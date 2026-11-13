@@ -1,0 +1,226 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import qs
+import qs.modules.abyss.looks
+import "looks/AbyssPresentation.js" as Presentation
+
+// One generic popup owner per output.
+//
+// Different popup kinds never mutate one live body's tangent geometry. A kind
+// switch retracts the current owner completely, then latches the next kind,
+// Edge, tangent anchor and optional adjacent-Edge join before reveal begins.
+// Kind switching stays serialized. Pyramid is only an output-level placement/
+ // presentation policy when this owner coexists with mature StyledPopups.
+Item {
+    id: root
+
+    required property var controller
+    required property string outputName
+    required property real outputWidth
+    required property real outputHeight
+
+    property var positions: []
+    property var presentationInsets: ({left:8,top:8,right:8,bottom:8})
+    property var obstacles: []
+    property var bodyInsetsResolver: null
+
+    property string requestedKind: ""
+    property bool requestedOpen: false
+    property string requestedFallbackEdge: "top"
+    property real requestedAlongCenter: 0
+    property string hoverKind: ""
+    property rect connectionSourceRect: Qt.rect(0,0,0,0)
+    // Supplied only by the exact visible module which opened this popup.
+    property string sourceJoinedEdge: ""
+    property bool sourceModuleHovered: false
+    property bool companionVisitActive: false
+
+    property string activeKind: ""
+    property var activePosition: ({})
+    property string activeFallbackEdge: "top"
+    property real activeAlongCenter: 0
+    property bool resident: false
+    property real offsetScale: 1
+    readonly property real revealProgress: 1 - offsetScale
+    readonly property string desiredKind:
+        requestedOpen ? String(requestedKind ?? "") : ""
+
+    readonly property bool open: resident
+    readonly property bool presented: body.presented
+    readonly property bool ready: body.ready
+    readonly property Item contentItem: body.contentItem
+    readonly property rect inputBounds: body.inputBounds
+    readonly property real progress: body.progress
+    readonly property var record: body.record
+    readonly property string contentKind: activeKind
+
+    signal closeRequested(string kind)
+
+    function beginReveal(): void {
+        if (!root.resident || root.activeKind.length === 0
+                || root.desiredKind !== root.activeKind)
+            return
+        retractTimer.stop()
+        // A reopened request cancels retraction immediately, but content may
+        // still be waiting for the shared deferred-loader readiness gate.
+        if (!body.ready)
+            return
+        if (!AbyssStyle.motionEnabled) {
+            root.offsetScale = 0
+            return
+        }
+        Qt.callLater(() => {
+            if (root.resident && body.ready
+                    && root.desiredKind === root.activeKind)
+                root.offsetScale = 0
+        })
+    }
+
+    function latch(kind): void {
+        if (!kind) return
+        body.resetPresentationOwner()
+        root.activeKind = String(kind)
+        root.activePosition = Object.assign({},
+            Presentation.resolve(root.positions,root.activeKind,root.outputName))
+        root.activeFallbackEdge = root.requestedFallbackEdge
+        root.activeAlongCenter = Number(root.requestedAlongCenter ?? 0)
+        root.offsetScale = 1
+        root.resident = true
+        root.beginReveal()
+    }
+
+    function finishRetract(): void {
+        if (!root.resident)
+            return
+        const previousKind = root.activeKind
+        root.resident = false
+        root.activeKind = ""
+        root.activePosition = ({})
+        if (previousKind === "dockAppMenu" && root.desiredKind !== "dockAppMenu"
+                && GlobalStates.abyssDockMenuModel !== undefined)
+            GlobalStates.abyssDockMenuModel = []
+        Qt.callLater(root.syncRequest)
+    }
+
+    function beginRetract(): void {
+        if (!root.resident)
+            return
+        root.offsetScale = 1
+        if (AbyssStyle.motionEnabled)
+            retractTimer.restart()
+        else
+            root.finishRetract()
+    }
+
+    function syncRequest(): void {
+        const desired=root.desiredKind
+        if (!desired) {
+            if (root.resident)
+                root.beginRetract()
+            return
+        }
+
+        if (!root.resident) {
+            root.latch(desired)
+            return
+        }
+
+        if (desired === root.activeKind) {
+            root.beginReveal()
+            return
+        }
+
+        // A different kind waits behind the current visual tail. It cannot
+        // inherit the old body's placement or animate from its previous anchor.
+        root.beginRetract()
+    }
+
+    onDesiredKindChanged: syncRequest()
+    onRequestedFallbackEdgeChanged:
+        if (!resident) activeFallbackEdge=requestedFallbackEdge
+    onRequestedAlongCenterChanged:
+        if (!resident) activeAlongCenter=requestedAlongCenter
+
+    Component.onCompleted: syncRequest()
+
+    Behavior on offsetScale {
+        enabled: AbyssStyle.motionEnabled
+        NumberAnimation {
+            duration: AbyssStyle.motionNormal
+            easing.type: Easing.InOutCubic
+        }
+    }
+
+    Timer {
+        id: retractTimer
+        interval: Math.max(1,AbyssStyle.motionNormal+20)
+        repeat: false
+        onTriggered: {
+            if (root.offsetScale >= .999)
+                root.finishRetract()
+        }
+    }
+
+    AbyssBodyHost {
+        id: body
+        anchors.fill: parent
+        identity: "popup"
+        includeEdgeConnection: true
+        connectionSourceRect: root.connectionSourceRect
+        controller: root.controller
+        outputName: root.outputName
+
+        // Tangent ownership is reset while hidden before every kind latch, so
+        // peer-induced pyramid reflow may animate without ever interpolating
+        // between two different generic popup anchors.
+        animatePlacementChanges: true
+        animatePresentation: false
+        placementCanResize: false
+        stableContentSize: true
+        stackPolicy: "pyramid"
+        semanticOpenOverride:
+            root.activeKind.length > 0
+            && root.desiredKind === root.activeKind
+
+        edge: Presentation.edge(root.activePosition,
+            root.activeFallbackEdge)
+        edgeInsets: root.bodyInsetsResolver
+            ? root.bodyInsetsResolver(edge,along,span)
+            : root.presentationInsets
+        padding: 14
+        span: (edge === "top" || edge === "bottom"
+            ? (contentItem.item?.desiredWidth ?? 390)
+            : (contentItem.item?.desiredHeight ?? 300)) + padding*2
+        depth: (edge === "top" || edge === "bottom"
+            ? (contentItem.item?.desiredHeight ?? 300)
+            : (contentItem.item?.desiredWidth ?? 390)) + padding*2
+        largeSurface: depth
+            > ((edge === "top" || edge === "bottom")
+                ? root.outputHeight : root.outputWidth)*.42
+        along: Presentation.along(root.activePosition,edge,span,
+            root.outputWidth,root.outputHeight,
+            root.activeAlongCenter-span/2,root.presentationInsets)
+        // joinedEdge: Presentation.joinedEdge(root.activeKind,
+        readonly property string configuredJoinedEdge: Presentation.joinedEdge(root.activeKind,
+            root.activePosition,edge,along,span,
+            root.outputWidth,root.outputHeight)
+        joinedEdge: configuredJoinedEdge.length > 0 ? configuredJoinedEdge
+            : edge === root.activeFallbackEdge ? root.sourceJoinedEdge : ""
+
+        placementPriority: root.activeKind === "dockAppMenu" ? -2 : 0
+        obstacles: root.obstacles
+        contentKind: root.activeKind
+        property bool triggerHovered:
+            (root.companionVisitActive && root.activeKind === "utilities") || (root.activeKind === "dockAppMenu"
+                ? GlobalStates.abyssDockMenuTriggerHovered
+                : ["wifi","bluetooth","utilities"].includes(root.activeKind)
+                    && (root.hoverKind === root.activeKind
+                        || (body.appliedJoinedEdge.length > 0 && root.sourceModuleHovered)))
+        source: "content/AbyssPopupContent.qml"
+
+        open: root.resident
+        externalProgress: root.revealProgress
+        onReadyChanged: if (ready) root.beginReveal()
+        onCloseRequested: root.closeRequested(root.activeKind)
+    }
+}

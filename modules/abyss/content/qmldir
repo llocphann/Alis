@@ -1,0 +1,20 @@
+module qs.modules.abyss.content
+AbyssSettingsContent 1.0 AbyssSettingsContent.qml
+AbyssDockContent 1.0 AbyssDockContent.qml
+AbyssLeftContent 1.0 AbyssLeftContent.qml
+AbyssPopupContent 1.0 AbyssPopupContent.qml
+AbyssNetworkPopup 1.0 AbyssNetworkPopup.qml
+AbyssRightContent 1.0 AbyssRightContent.qml
+AbyssClipboardContent 1.0 AbyssClipboardContent.qml
+AbyssOsdContent 1.0 AbyssOsdContent.qml
+AbyssNotificationsContent 1.0 AbyssNotificationsContent.qml
+AbyssDashboardContent 1.0 AbyssDashboardContent.qml
+AbyssControlContent 1.0 AbyssControlContent.qml
+AbyssOverviewContent 1.0 AbyssOverviewContent.qml
+AbyssUtilityContent 1.0 AbyssUtilityContent.qml
+AbyssUtilitiesPopup 1.0 AbyssUtilitiesPopup.qml
+
+AbyssLauncherControlsPopup 1.0 AbyssLauncherControlsPopup.qml
+AbyssDockAppMenuPopup 1.0 AbyssDockAppMenuPopup.qml
+AbyssNexusContent 1.0 AbyssNexusContent.qml
+AbyssWallpaperContent 1.0 AbyssWallpaperContent.qml

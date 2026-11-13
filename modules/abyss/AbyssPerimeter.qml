@@ -1,0 +1,3149 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Window
+import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
+import qs
+import qs.services
+import qs.modules.common
+import qs.modules.abyss.bar
+import qs.modules.abyss.looks
+import "looks/AbyssGeometry.js" as Geometry
+import "looks/AbyssLayout.js" as ModuleLayout
+import "looks/AbyssPresentation.js" as Presentation
+
+Scope {
+    id: root
+    readonly property var outputHosts:outputWindows.instances
+    // First native output frame, not merely Loader completion. The critical
+    // host uses this to perform its one-time cold input recovery *after* Wayland
+    // has had a real Perimeter frame to configure.
+    readonly property bool nativeInputFramesReady: {
+        let presented = 0
+        for (const output of (root.outputHosts ?? [])) {
+            if (!output?.presented) continue
+            presented++
+            if (!output.nativeFieldReady) return false
+        }
+        return presented > 0
+    }
+    property string largeTargetOutput: GlobalStates.resolveOutputName("",[])
+    // Match the mature ScreenCorners keyboard lease: hover previews may exist on
+    // several outputs, but only one Quick Notes editor may own keyboard focus.
+    property string quickNotesEditorOutput: ""
+    function setQuickNotesEditorOutput(outputName, focused): void {
+        const name = String(outputName ?? "")
+        if (focused) {
+            if (name && (!root.quickNotesEditorOutput
+                    || root.quickNotesEditorOutput === name))
+                root.quickNotesEditorOutput = name
+            return
+        }
+        if (root.quickNotesEditorOutput === name)
+            root.quickNotesEditorOutput = ""
+    }
+    readonly property string utilityKind: GlobalStates.sessionOpen ? "session" : GlobalStates.cheatsheetOpen ? "cheatsheet" : ShellUpdates.overlayOpen ? "update" : ""
+    readonly property string utilityIdentifier: utilityKind === "session" ? "abyssSessionScreen" : utilityKind === "cheatsheet" ? "iiCheatsheet" : "iiShellUpdate"
+    function closeUtility(): void {
+        if (utilityKind === "session") GlobalStates.sessionOpen = false
+        else if (utilityKind === "cheatsheet") GlobalStates.cheatsheetOpen = false
+        else ShellUpdates.closeOverlay()
+    }
+    onUtilityKindChanged: if (utilityKind) largeTargetOutput = GlobalStates.resolveOutputName("",[])
+    property var revealedBars: ({})
+    function setBarRevealed(name, value): void {
+        const next = Object.assign({},revealedBars)
+        if (value) next[name] = true
+        else delete next[name]
+        revealedBars = next
+    }
+    readonly property string barEdge: Geometry.edge(Config.options?.bar?.vertical ?? false, Config.options?.bar?.bottom ?? false)
+    function barOnOutput(name): bool {
+        return (Config.options?.enabledPanels ?? []).includes("abyssBar")
+            && GlobalStates.barOpen
+            && (!(Config.options?.bar?.autoHide?.enable ?? false)
+                || root.revealedBars[name]
+                || GlobalStates.barPopupHoverHeld(name)
+                // The explicit notification hotkey must still mount its
+                // existing mature popup when the unified launcher replaces
+                // the legacy corner and Abyss Bar is normally auto-hidden.
+                || (ModuleLayout.unifiedLauncherMode(Config.options?.abyss?.modules,
+                        "notificationActivity") === "module"
+                    && GlobalStates.notificationCenterExplicitOpen
+                    && GlobalStates.notificationCenterPresentationOutput === name
+                    && ModuleLayout.hasEnabledModule(
+                        Config.options?.abyss?.modules,name,"notificationActivity"))
+                || (GlobalStates.superDown && (Config.options?.bar?.autoHide?.showWhenPressingSuper ?? true))
+                || (GlobalStates.abyssPopupKind.length > 0
+                    && GlobalStates.resolveOutputName(GlobalStates.abyssPopupTargetOutput,[]) === name))
+            && Geometry.targets(name, Config.options?.bar?.screenList ?? [], Quickshell.screens.map(s => s.name))
+    }
+    function outputInsets(name, reservation = false) {
+        const live=outputWindows.instances.find(window=>window?.outputName===name)?.widthModuleLayer
+        const options=live?.layoutOptions ?? Object.assign({},ModuleLayout.optionsForOutput(Config.options?.abyss?.modules,name),{edgeThickness:AbyssStyle.perimeterThickness})
+        const result = ModuleLayout.edgeInsetsForModules([],options,Appearance.fontSizeScale,AbyssStyle.perimeterThickness,AbyssStyle.barThickness,false)
+        if (!root.barOnOutput(name) || (reservation && (Config.options?.bar?.autoHide?.enable ?? false))) return result
+        const screen = Quickshell.screens.find(s => s.name === name)
+        const vertical = !Geometry.horizontal(root.barEdge)
+        const zones = Geometry.barZones((vertical ? Config.options?.bar?.verticalLayout : Config.options?.bar?.layout) ?? {},vertical,Config.options?.bar?.modules ?? {})
+        const placements = live?.placements ?? ModuleLayout.resolve(Config.options?.abyss?.modules,name,ModuleLayout.seed(zones,root.barEdge,screen?.width ?? 1920,screen?.height ?? 1080))
+        return ModuleLayout.edgeInsetsForModules(
+            ModuleLayout.livePlacements(placements,Config.options?.abyss?.modules,false),
+            options,Appearance.fontSizeScale,AbyssStyle.perimeterThickness,
+            AbyssStyle.barThickness,reservation)
+    }
+    Connections {
+        target: Quickshell
+        function onScreensChanged(): void {
+            const owner = root.quickNotesEditorOutput
+            if (!owner) return
+            if (!Quickshell.screens.some(screen =>
+                    String(screen?.name ?? "") === owner))
+                root.quickNotesEditorOutput = ""
+        }
+    }
+    Connections {
+        target: GlobalStates
+        function onDashboardOpenChanged(): void {
+            if (GlobalStates.dashboardOpen) {
+                root.largeTargetOutput = GlobalStates.resolveOutputName("",[])
+                if (AlisIntergration.nexus?.isOpen && (AlisIntergration.nexus?.overlayMode ?? true))
+                    AlisIntergration.nexus.close()
+            }
+        }
+        function onSettingsOverlayOpenChanged(): void {
+            if (GlobalStates.settingsOverlayOpen && AlisIntergration.nexus?.isOpen && (AlisIntergration.nexus?.overlayMode ?? true))
+                AlisIntergration.nexus.close()
+        }
+        function onWallpaperSelectorOpenChanged(): void {
+            if (GlobalStates.wallpaperSelectorOpen && AlisIntergration.nexus?.isOpen && (AlisIntergration.nexus?.overlayMode ?? true))
+                AlisIntergration.nexus.close()
+        }
+        function onWallpaperLauncherOpenChanged(): void {
+            if (GlobalStates.wallpaperLauncherOpen && AlisIntergration.nexus?.isOpen && (AlisIntergration.nexus?.overlayMode ?? true))
+                AlisIntergration.nexus.close()
+        }
+        function onCoverflowSelectorOpenChanged(): void {
+            if (GlobalStates.coverflowSelectorOpen && AlisIntergration.nexus?.isOpen && (AlisIntergration.nexus?.overlayMode ?? true))
+                AlisIntergration.nexus.close()
+        }
+        function onControlPanelOpenChanged(): void { if (GlobalStates.controlPanelOpen) root.largeTargetOutput = GlobalStates.resolveOutputName("",[]) }
+        function onOverviewOpenChanged(): void { if (GlobalStates.overviewOpen) GlobalStates.clipboardOpen = false }
+        function onClipboardOpenChanged(): void {
+            if (GlobalStates.clipboardOpen) {
+                GlobalStates.abyssClipboardTargetOutput = GlobalStates.resolveOutputName("",[])
+                GlobalStates.overviewOpen = false
+            }
+        }
+    }
+    Connections {
+        target: AlisIntergration.nexus
+        ignoreUnknownSignals: true
+        function onIsOpenChanged(): void {
+            if (AlisIntergration.nexus?.isOpen && (AlisIntergration.nexus?.overlayMode ?? true)) {
+                root.largeTargetOutput = GlobalStates.resolveOutputName("",[])
+                GlobalStates.dashboardOpen = false
+                GlobalStates.settingsOverlayOpen = false
+                GlobalStates.controlPanelOpen = false
+                GlobalStates.overviewOpen = false
+            }
+        }
+    }
+    AbyssOsdController {}
+    // Diagnostic only: no input mutations, popup leases, or timers. The
+    // single read-only IPC snapshot is deliberately tied to the production
+    // PanelWindow, not an isolated hover fixture.
+    function hoverProbeSnapshot(): string {
+        const outputs = []
+        for (const host of (root.outputHosts ?? [])) {
+            try {
+                outputs.push(host?.hoverProbeOutput ? host.hoverProbeOutput()
+                    : { unavailable: true })
+            } catch (error) {
+                outputs.push({ probeError: String(error) })
+            }
+        }
+        return JSON.stringify({
+            timestamp: Date.now(),
+            family: String(Config.options?.panelFamily ?? ""),
+            shellEntryReady: GlobalStates.shellEntryReady,
+            deferredPanelsReady: GlobalStates.deferredPanelsReady,
+            compositorNiri: CompositorService.isNiri,
+            outputCount: outputs.length,
+            outputs: outputs
+        })
+    }
+    // Read-only, on-demand diagnostic for Dashboard Escape ownership.
+    // It never changes focus, edits data, or installs a background timer.
+    IpcHandler {
+        target: "dashboardEscProbe"
+        function snapshot(): string {
+            return JSON.stringify({
+                timestamp: Date.now(),
+                family: String(Config.options?.panelFamily ?? ""),
+                outputs: (root.outputHosts ?? []).map(host =>
+                    host?.dashboardEscapeProbe ? host.dashboardEscapeProbe()
+                        : {unavailable: true})
+            })
+        }
+    }
+    IpcHandler {
+        target: "abyssHoverProbe"
+        function snapshot(): string { return root.hoverProbeSnapshot() }
+        // Opt-in bounded present-interval capture. No sampling timer or
+        // telemetry workload exists until explicitly requested over IPC.
+        function startFrames(): string {
+            return JSON.stringify((root.outputHosts ?? []).map(host =>
+                host?.startFrameProbe ? host.startFrameProbe()
+                    : {unavailable:true}))
+        }
+        function stopFrames(): string {
+            return JSON.stringify((root.outputHosts ?? []).map(host =>
+                host?.stopFrameProbe ? host.stopFrameProbe()
+                    : {unavailable:true}))
+        }
+        // One-shot diagnostic experiment: request a compositor input-mask
+        // rebuild without remounting Abyss or changing any configuration.
+        // Do not use as an automatic startup workaround: first determine
+        // whether this alone restores native pointer delivery.
+        function swapMask(): string {
+            const results = []
+            for (const host of (root.outputHosts ?? [])) {
+                try {
+                    results.push(host?.hoverProbeSwapMask
+                        ? host.hoverProbeSwapMask()
+                        : { unavailable: true })
+                } catch (e) { results.push({ error: String(e) }) }
+            }
+            return JSON.stringify({ diagnostic: "identity-swap", outputs: results })
+        }
+        function remapWindow(): string {
+            const results = []
+            for (const host of (root.outputHosts ?? [])) {
+                try {
+                    results.push(host?.hoverProbeRemapWindow
+                        ? host.hoverProbeRemapWindow()
+                        : { unavailable: true })
+                } catch (e) { results.push({ error: String(e) }) }
+            }
+            return JSON.stringify({ diagnostic: "one-shot-remap", outputs: results })
+        }
+        function refreshMask(): string {
+            const results = []
+            for (const host of (root.outputHosts ?? [])) {
+                try {
+                    results.push(host?.hoverProbeRefreshMask
+                        ? host.hoverProbeRefreshMask()
+                        : { unavailable: true })
+                } catch (error) {
+                    results.push({ error: String(error) })
+                }
+            }
+            return JSON.stringify({ timestamp: Date.now(),
+                experimentalOneShot: true, outputs: results })
+        }
+    }
+    Component.onCompleted: {
+        GlobalStates.abyssPerimeterActive = true
+        Notifications.ensureInitialized()
+    }
+    Component.onDestruction: {
+        GlobalStates.abyssPerimeterActive = false
+    }
+    Variants {
+        id: outputWindows
+        model: Quickshell.screens
+        PanelWindow {
+            id: window
+            property alias widthModuleLayer: bar
+            objectName:"abyssOutputHost_"+modelData.name
+            required property var modelData
+            readonly property string outputName: modelData?.name ?? ""
+            readonly property bool nativeFieldReady: field.ready
+            property bool _probeMaskProxy: false
+            property bool _probeUnmapped: false
+            // Quiescent by default: these fields are only touched by the
+            // abyssHoverProbe.startFrames/stopFrames diagnostic IPC.
+            property bool _frameProbeEnabled: false
+            // Date.now() is epoch milliseconds (~1.8e12), far beyond QML
+            // int's 32-bit range. A wrapped previous timestamp produces
+            // fictitious trillion-millisecond frame intervals.
+            property real _frameProbePreviousMs: 0
+            property var _frameProbeIntervals: []
+            // Bounded, opt-in traces of slow intervals. The per-frame hot path
+            // reads existing clock/array state only; surface-state snapshots
+            // are taken ONLY if an interval actually exceeds 33.3ms.
+            property var _frameProbeSlowEvents: []
+            // Bounded frameSwapped-correlated Notification geometry samples.
+            // Never sample text, icons, filenames, processes or pixels.
+            property var _frameProbeNotificationFrames: []
+            property int _frameProbeNotificationFrameLimit: 160
+            property int _frameProbeNotificationDropped: 0
+            property real _frameProbePreviousNotificationProgress: 0
+            property int _frameProbeNotificationRecordChanges: 0
+            property int _frameProbeFieldRecordChanges: 0
+            property int _frameProbeAllocatorChanges: 0
+            property int _frameProbePrevNotificationRecordChanges: 0
+            property int _frameProbePrevFieldRecordChanges: 0
+            property int _frameProbePrevAllocatorChanges: 0
+            // Cheap, opt-in presence/motion counters: if every Panel is zero
+            // through the entire six-second window, slow frames cannot be
+            // attributed to an observed Panel animation. Never run at idle.
+            property var _frameProbePreviousPanelProgress: null
+            property int _frameProbePanelNonzeroFrames: 0
+            property int _frameProbePanelChangedFrames: 0
+            property int _frameProbePopupOpenFrames: 0
+            // Timer and frameSwapped use the same Qt event loop. Large timer
+            // gaps overlapping large swap gaps suggest scheduling stalls;
+            // normal timer cadence with sparse swaps suggests no render/present.
+            // They are correlations, not a profiler or compositor timestamps.
+            property real _frameProbeHeartbeatPrevMs: 0
+            property int _frameProbeHeartbeatCount: 0
+            property int _frameProbeHeartbeatOver100Ms: 0
+            property real _frameProbeHeartbeatMaxMs: 0
+            property var _frameProbeHeartbeatLateEvents: []
+            // At most 160 ticks (~8s at 50ms). Retain the FULL opt-in
+            // heartbeat chronology so a sparse frame-swapped gap can be
+            // compared to actual event-loop deliveries within that gap.
+            property var _frameProbeHeartbeatHistory: []
+            property real _frameProbeBarPrevProgress: -1
+            property int _frameProbeBarChangedFrames: 0
+            function recordProbeHeartbeat(now): void {
+                const previous=window._frameProbeHeartbeatPrevMs
+                const intervalMs=previous > 0 ? Math.max(0,now-previous) : null
+                if (window._frameProbeHeartbeatHistory.length < 160)
+                    window._frameProbeHeartbeatHistory.push({
+                        timestampMs:now,intervalMs:intervalMs})
+                if (previous > 0) {
+                    window._frameProbeHeartbeatCount++
+                    window._frameProbeHeartbeatMaxMs=Math.max(
+                        window._frameProbeHeartbeatMaxMs,intervalMs)
+                    if (intervalMs > 100) {
+                        window._frameProbeHeartbeatOver100Ms++
+                        if (window._frameProbeHeartbeatLateEvents.length < 30)
+                            window._frameProbeHeartbeatLateEvents.push({
+                                timestampMs:now,intervalMs:intervalMs})
+                    }
+                }
+                window._frameProbeHeartbeatPrevMs=now
+            }
+            function startFrameProbe(): var {
+                window._frameProbeIntervals = []
+                window._frameProbeSlowEvents = []
+                window._frameProbeNotificationFrames = []
+                window._frameProbeNotificationDropped = 0
+                window._frameProbePreviousNotificationProgress = 0
+                window._frameProbeNotificationRecordChanges = 0
+                window._frameProbeFieldRecordChanges = 0
+                window._frameProbeAllocatorChanges = 0
+                window._frameProbePrevNotificationRecordChanges = 0
+                window._frameProbePrevFieldRecordChanges = 0
+                window._frameProbePrevAllocatorChanges = 0
+                window._frameProbePreviousPanelProgress = null
+                window._frameProbePanelNonzeroFrames = 0
+                window._frameProbePanelChangedFrames = 0
+                window._frameProbePopupOpenFrames = 0
+                window._frameProbeHeartbeatPrevMs = 0
+                window._frameProbeHeartbeatCount = 0
+                window._frameProbeHeartbeatOver100Ms = 0
+                window._frameProbeHeartbeatMaxMs = 0
+                window._frameProbeHeartbeatLateEvents = []
+                window._frameProbeHeartbeatHistory = []
+                window._frameProbeBarPrevProgress = -1
+                window._frameProbeBarChangedFrames = 0
+                window._frameProbePreviousMs = 0
+                window._frameProbeEnabled = true
+                return {output:window.outputName,started:true,maxIntervals:600,
+                    notificationFrameLimit:window._frameProbeNotificationFrameLimit}
+            }
+            function stopFrameProbe(): var {
+                window._frameProbeEnabled = false
+                const intervals=window._frameProbeIntervals.slice()
+                intervals.sort((a,b)=>a-b)
+                const n=intervals.length
+                const percentile=p=>n ? intervals[Math.min(n-1,
+                    Math.max(0,Math.ceil(n*p)-1))] : null
+                const sum=intervals.reduce((a,b)=>a+b,0)
+                return {
+                    output:window.outputName,
+                    sample:"QQuickWindow frameSwapped wall-clock intervals (ms)",
+                    count:n,exhausted:n>=600,
+                    min:n?intervals[0]:null,
+                    p50:percentile(.5),p95:percentile(.95),
+                    p99:percentile(.99),max:n?intervals[n-1]:null,
+                    mean:n?sum/n:null,
+                    over16ms:intervals.filter(ms=>ms>16.7).length,
+                    over33ms:intervals.filter(ms=>ms>33.3).length,
+                    idleGapsOver100ms:intervals.filter(ms=>ms>100).length,
+                    slowEvents:window._frameProbeSlowEvents.slice(),
+                    notificationFrames:window._frameProbeNotificationFrames.slice(),
+                    notificationFramesDropped:window._frameProbeNotificationDropped,
+                    notificationFrameLimit:window._frameProbeNotificationFrameLimit,
+                    notificationRecordUpdates:window._frameProbeNotificationRecordChanges,
+                    fieldRecordUpdates:window._frameProbeFieldRecordChanges,
+                    allocatorUpdates:window._frameProbeAllocatorChanges,
+                    panelNonzeroFrames:window._frameProbePanelNonzeroFrames,
+                    panelProgressChangedFrames:window._frameProbePanelChangedFrames,
+                    popupOpenFrames:window._frameProbePopupOpenFrames,
+                    barProgressChangedFrames:window._frameProbeBarChangedFrames,
+                    heartbeatSampleCount:window._frameProbeHeartbeatCount,
+                    heartbeatOver100Ms:window._frameProbeHeartbeatOver100Ms,
+                    heartbeatMaxIntervalMs:window._frameProbeHeartbeatMaxMs,
+                    heartbeatLateEvents:window._frameProbeHeartbeatLateEvents.slice(),
+                    heartbeatHistory:window._frameProbeHeartbeatHistory.slice(),
+                    heartbeatHistoryExhausted:window._frameProbeHeartbeatHistory.length>=160,
+                    caveat:"swap wall-clock gaps include idle gaps; 50ms Qt timer lateness is only event-loop correlation, not GPU/compositor proof"
+                }
+            }
+            // Signal counts are enabled only during explicit IPC capture.
+            // No Date.now() calls are placed inside geometry bindings.
+            Connections {
+                target: notification
+                enabled: window._frameProbeEnabled
+                function onRecordChanged(): void {
+                    window._frameProbeNotificationRecordChanges++
+                }
+            }
+            Connections {
+                target: liquid
+                enabled: window._frameProbeEnabled
+                function onRecordsChanged(): void {
+                    window._frameProbeFieldRecordChanges++
+                }
+                function onBodyPlacementsChanged(): void {
+                    window._frameProbeAllocatorChanges++
+                }
+            }
+            function recordProbeNotificationFrame(now, intervalMs): void {
+                const progress=Number(notification.progress ?? 0)
+                const active=Boolean(notification.visualResident)
+                    || progress > .001
+                    || window._frameProbePreviousNotificationProgress > .001
+                const geometryDelta=window._frameProbeNotificationRecordChanges
+                    -window._frameProbePrevNotificationRecordChanges
+                const fieldDelta=window._frameProbeFieldRecordChanges
+                    -window._frameProbePrevFieldRecordChanges
+                const allocatorDelta=window._frameProbeAllocatorChanges
+                    -window._frameProbePrevAllocatorChanges
+                if (active) {
+                    const trace=window._frameProbeNotificationFrames
+                    if (trace.length < window._frameProbeNotificationFrameLimit) {
+                        trace.push({
+                            timestampMs:now, intervalMs:intervalMs,
+                            progress:progress,
+                            progressDelta:progress-window._frameProbePreviousNotificationProgress,
+                            paintDepth:Number(notification.record?.depth ?? 0),
+                            targetDepth:Number(notification.targetRecord?.depth ?? 0),
+                            visualInward:Number(notification.visualPlacementInward ?? 0),
+                            pyramidActive:Boolean(notification.pyramidPresentationActive),
+                            pyramidClosing:Boolean(notification.pyramidClosing),
+                            pyramidReopening:Boolean(notification.pyramidReopening),
+                            recordingVisible:Boolean(recording.visualResident),
+                            notificationRecordChanges:geometryDelta,
+                            fieldRecordChanges:fieldDelta,
+                            allocatorChanges:allocatorDelta,
+                            fieldRecordCount:Number(liquid.records?.length ?? 0)
+                        })
+                    } else window._frameProbeNotificationDropped++
+                }
+                window._frameProbePreviousNotificationProgress=progress
+                window._frameProbePrevNotificationRecordChanges
+                    =window._frameProbeNotificationRecordChanges
+                window._frameProbePrevFieldRecordChanges
+                    =window._frameProbeFieldRecordChanges
+                window._frameProbePrevAllocatorChanges
+                    =window._frameProbeAllocatorChanges
+            }
+            Timer {
+                id: frameHeartbeat
+                interval: 50
+                repeat: true
+                running: window._frameProbeEnabled
+                onTriggered: window.recordProbeHeartbeat(Date.now())
+            }
+            Connections {
+                target: field.Window.window
+                enabled: window._frameProbeEnabled
+                function onFrameSwapped(): void {
+                    const now=Date.now()
+                    // Five reused numeric state reads per sampled frame;
+                    // this instrumentation is off unless startFrames ran.
+                    const panels=[
+                        Number(leftPanel.progress ?? 0),
+                        Number(rightPanel.progress ?? 0),
+                        Number(dashboardBody.progress ?? 0),
+                        Number(controls.progress ?? 0),
+                        Number(settings.progress ?? 0)
+                    ]
+                    if (panels.some(value=>value>0.001))
+                        window._frameProbePanelNonzeroFrames++
+                    const previous=window._frameProbePreviousPanelProgress
+                    if (previous && panels.some((value,i)=>Math.abs(value-previous[i])>0.001))
+                        window._frameProbePanelChangedFrames++
+                    window._frameProbePreviousPanelProgress=panels
+                    if (liquid.popupsOpen) window._frameProbePopupOpenFrames++
+                    const currentBarProgress=Number(window.barProgress ?? 0)
+                    if (window._frameProbeBarPrevProgress >= 0
+                            && Math.abs(currentBarProgress
+                                - window._frameProbeBarPrevProgress) > 0.001)
+                        window._frameProbeBarChangedFrames++
+                    window._frameProbeBarPrevProgress=currentBarProgress
+                    if (window._frameProbePreviousMs > 0
+                            && window._frameProbeIntervals.length < 600) {
+                        const intervalMs = Math.max(0,now-window._frameProbePreviousMs)
+                        window._frameProbeIntervals.push(intervalMs)
+                        if (intervalMs > 33.3
+                                && window._frameProbeSlowEvents.length < 40) {
+                            // Occurs only for slow intervals, not every frame.
+                            // Correlation hints, not compositor present proof.
+                            window._frameProbeSlowEvents.push({
+                                timestampMs:now, intervalMs:intervalMs,
+                                barVisible:Boolean(bar.visible),
+                                barProgress:Number(window.barProgress ?? 0),
+                                liquidPopupsOpen:Boolean(liquid.popupsOpen),
+                                popupMotion:liquid.popupSlots.filter(slot=>slot?.popup)
+                                    .map(slot=>({
+                                        kind:String(slot.popup?._liquidAnchor?.kind ?? ""),
+                                        revealProgress:Number(slot.popup?.revealProgress ?? 0),
+                                        requestedVisible:Boolean(slot.popup?.requestedVisible)
+                                    })),
+                                leftPanelProgress:leftPanel.progress,
+                                rightPanelProgress:rightPanel.progress,
+                                dashboardProgress:dashboardBody.progress,
+                                controlPanelProgress:controls.progress,
+                                settingsProgress:settings.progress
+                            })
+                        }
+                    }
+                    window.recordProbeNotificationFrame(now,
+                        window._frameProbePreviousMs > 0
+                            ? Math.max(0,now-window._frameProbePreviousMs)
+                            : null)
+                    window._frameProbePreviousMs=now
+                    if (window._frameProbeIntervals.length >= 600)
+                        window._frameProbeEnabled=false
+                }
+            }
+            Timer {
+                id: probeRemapTimer
+                interval: 260
+                repeat: false
+                onTriggered: window._probeUnmapped = false
+            }
+            function _probeNormalIdle(): bool {
+                return window.presented && !window.editorOpen && field.ready
+                    && !liquid.activeDialog && !utility.open
+                    && !window.overviewDragging
+            }
+            function hoverProbeSwapMask(): var {
+                if (!window._probeNormalIdle())
+                    return { output: window.outputName, skipped: true,
+                        reason: "not normal idle" }
+                window._probeMaskProxy = !window._probeMaskProxy
+                return { output: window.outputName, skipped: false,
+                    maskProxy: window._probeMaskProxy }
+            }
+            function hoverProbeRemapWindow(): var {
+                if (!window._probeNormalIdle() || window._probeUnmapped)
+                    return { output: window.outputName, skipped: true,
+                        reason: "not safe to remap" }
+                window._probeUnmapped = true
+                probeRemapTimer.restart()
+                return { output: window.outputName, skipped: false,
+                    remapDurationMs: 260 }
+            }
+            // Diagnostic only: force a one-shot Region.changed notification
+            // while preserving the same mapped PanelWindow, layer and family.
+            // This is not an automatically scheduled fix.
+            function hoverProbeRefreshMask(): var {
+                if (!window.presented || window.editorOpen || !field.ready
+                        || liquid.activeDialog || utility.open
+                        || window.overviewDragging)
+                    return { output: window.outputName,
+                        skipped: true, reason: "mask mode not normal idle" }
+                let count = 0
+                for (const region of (bar.inputRegions ?? [])) {
+                    if (region) {
+                        region.changed()
+                        count++
+                    }
+                }
+                nativeInputMask.changed()
+                return { output: window.outputName, skipped: false,
+                    regionSignals: count, barVisible: bar.visible,
+                    fieldReady: field.ready,
+                    popupOpen: liquid.popupsOpen }
+            }
+            // This function is evaluated only by abyssHoverProbe.snapshot.
+            // Read-only hit test of the current Perimeter pointer coordinates.
+            // Source anchor QQuickWindow scene coordinates are NOT passed here.
+            // Only valid when the existing hosted HoverHandler has a point;
+            // null after leave is intentionally not treated as (0,0).
+            function hoverProbeGeometry(host, scenePoint): var {
+                if (!host) return null
+                const bounds=host.inputBounds
+                const raw=host.rawPresentationRecord?.surface ?? null
+                const joined=host.record?.surface ?? null
+                const strips=host.connectionRects ?? []
+                const rect=r=>r ? {x:r.x,y:r.y,w:r.width,h:r.height} : null
+                return {
+                    edge:String(host.edge ?? ""),
+                    joinedEdge:String(host.joinedEdge ?? ""),
+                    outputWidth:window.width,
+                    outputHeight:window.height,
+                    connectionInsets:host.connectionInsets ?? null,
+                    sourceBounds:rect(host.connectionSourceRect),
+                    sourceBridge:rect(host.sourceBridge),
+                    rawSurface:rect(raw),
+                    joinedSurface:rect(joined),
+                    pointHit:scenePoint ? {
+                        inInputBounds:Geometry.rectContains(bounds,
+                            scenePoint.x,scenePoint.y),
+                        inSourceBridge:Geometry.rectContains(host.sourceBridge,
+                            scenePoint.x,scenePoint.y),
+                        inShoulderStrip:strips.some(r=>Geometry.rectContains(r,
+                            scenePoint.x,scenePoint.y)),
+                        inSourceRegion:(host.controller?.sourceInputRegions ?? [])
+                            .some(r=>Geometry.rectContains(r,scenePoint.x,scenePoint.y)),
+                        inRawSurfaceBounds:Geometry.rectContains(raw,
+                            scenePoint.x,scenePoint.y)
+                    } : null
+                }
+            }
+            // No perpetual logging, pointer handlers or geometry changes.
+            function hoverProbeOutput(): var {
+                const modules = []
+                for (const id of (bar.moduleIds ?? [])) {
+                    const item = bar.itemForId(id)
+                    if (!item) {
+                        modules.push({ id: String(id), constructed: false })
+                        continue
+                    }
+                    const region = item.inputRegion
+                    const popup = item.companionPopup
+                    modules.push({
+                        id: String(id),
+                        kind: String(item.kind ?? ""),
+                        constructed: true,
+                        visible: Boolean(item.visible),
+                        enabled: Boolean(item.enabled),
+                        hovered: Boolean(item.hovered),
+                        featureHovered: item.feature?.hovered ?? null,
+                        featureContainsMouse: item.feature?.containsMouse ?? null,
+                        rect: { x: item.x, y: item.y, w: item.width, h: item.height },
+                        input: region ? { x: region.x, y: region.y,
+                            w: region.width, h: region.height } : null,
+                        popup: popup ? {
+                            anchorReady: Boolean(popup._anchorReady),
+                            liquidOwner: Boolean(popup._liquidAnchor),
+                            liquidControllerMatches: popup._liquidController === liquid,
+                            windowBound: Boolean(popup._anchorWindow),
+                            screenBound: Boolean(popup._anchorScreen),
+                            moduleHoverActive: Boolean(popup.moduleHoverActive),
+                            anchorHover: Boolean(popup._anchorHover?.hovered),
+                            requestedVisible: Boolean(popup.requestedVisible),
+                            presentationActive: Boolean(popup.presentationActive),
+                            hosted: popup._hostedController === liquid
+                        } : null
+                    })
+                }
+                return {
+                    output: window.outputName,
+                    windowVisible: Boolean(window.visible),
+                    presented: Boolean(window.presented),
+                    editorOpen: Boolean(window.editorOpen),
+                    fullscreenCovered: Boolean(window.fullscreenCovered),
+                    fieldReady: Boolean(field.ready),
+                    framePresented: Boolean(field.framePresented),
+                    barVisible: Boolean(bar.visible),
+                    barEnabled: Boolean(bar.enabled),
+                    barOnOutput: root.barOnOutput(window.outputName),
+                    barEditing: Boolean(bar.editing),
+                    barHover: Boolean(barHover.hovered),
+                    probeMaskProxy: window._probeMaskProxy,
+                    probeUnmapped: window._probeUnmapped,
+                    barInputRegionCount: bar.inputRegions.length,
+                    editorRegionCount: editor.regions.length,
+                    liquidPresented: Boolean(liquid.presented),
+                    liquidPopupsOpen: Boolean(liquid.popupsOpen),
+                    // Read only on explicit IPC snapshot: distinguish lost
+                    // source hover, lost body hover, a visible compositor
+                    // mask, and a timed semantic retract. Never log each
+                    // frame or force a repaint while diagnosing.
+                    barPopupHoverLease: GlobalStates.barPopupHoverHeld(window.outputName),
+                    popupSlots: liquid.popupSlots.map((slot,index) => {
+                        if (!slot) return null
+                        const p=slot.popup
+                        const host=liquid._popupHost(index)
+                        const bounds=host?.inputBounds ?? null
+                        const content=host?.record?.content ?? null
+                        return {
+                            kind:String(p?._liquidAnchor?.kind ?? ""),
+                            order:slot.order,
+                            active:Boolean(p?.presentationActive),
+                            requestedVisible:Boolean(p?.requestedVisible),
+                            semanticHold:Boolean(p?._liquidSemanticHold),
+                            lingerVisible:Boolean(p?._lingerVisible),
+                            // Read-only ownership inputs help distinguish
+                            // actual hover loss from configured grace holds.
+                            humanVisibleRequest:Boolean(p?.humanVisibleRequest),
+                            rawVisibleRequest:Boolean(p?._rawVisibleRequest),
+                            hoverActivates:Boolean(p?.hoverActivates),
+                            notificationHover: String(p?._liquidAnchor?.kind ?? "") === "notificationCenter"
+                                ? {
+                                    anchorHovered:Boolean(p?._anchorHovered),
+                                    entryBridgeHeld:Boolean(p?.entryBridgeHeld),
+                                    exitGraceHeld:Boolean(p?.exitGraceHeld),
+                                    hoverLeaseRequested:Boolean(p?.hoverLeaseRequested),
+                                    hoverSessionArmed:Boolean(p?.hoverSessionArmed),
+                                    hoverAllowed:Boolean(p?.hoverAllowed),
+                                    explicitForThisOutput:Boolean(p?.explicitForThisOutput)
+                                  } : null,
+                            moduleHover:Boolean(p?.moduleHoverActive),
+                            anchorHover:Boolean(p?._anchorHover?.hovered),
+                            // These points are each local to THEIR OWN
+                            // QQuickWindow. Never compare corner-source
+                            // coordinates directly to Perimeter coordinates.
+                            anchorScenePoint:p?._anchorHover?.hoverProbeScenePoint ?? null,
+                            bodyHover:Boolean(p?._bodyHovered),
+                            contentHover:Boolean(p?._contentHovered),
+                            contentScenePoint:host?.hoverProbeContentScenePoint ?? null,
+                            hoverGeometry:window.hoverProbeGeometry(host,
+                                host?.hoverProbeContentScenePoint ?? null),
+                            hosted:p?._hostedController === liquid,
+                            bodyAcceptsInput:Boolean(host?.acceptsInput),
+                            bodyReady:Boolean(host?.ready),
+                            hoverParentEnabled:Boolean(host?.hoverParent?.enabled),
+                            nativeRegionRegistered:Boolean(host?.nativeInputRegion
+                                && liquid.nativeInputRegions.includes(host.nativeInputRegion)),
+                            stripCount:host?.connectionRects?.length ?? 0,
+                            bounds:bounds ? {x:bounds.x,y:bounds.y,
+                                w:bounds.width,h:bounds.height} : null,
+                            content:content ? {x:content.x,y:content.y,
+                                w:content.width,h:content.height} : null
+                        }
+                    }),
+                    // NOTIF-I01/I02: sampled only on explicit opt-in IPC.
+                    // No notification text, filename, image, process command,
+                    // screenshot pixels or other user contents are exposed.
+                    notificationPresentation:{
+                        toastCount:Notifications.popupList.length,
+                        inhibited:Boolean(Notifications.popupInhibited),
+                        recording:Boolean(RecorderStatus.isRecording),
+                        centerOpen:Boolean(GlobalStates.notificationCenterOpen),
+                        toastOpen:Boolean(notification.open),
+                        toastResident:Boolean(notification.visualResident),
+                        toastRevealProgress:Number(notification.progress ?? 0),
+                        toastEdge:String(notification.edge ?? ""),
+                        toastSpan:Number(notification.span ?? 0),
+                        toastDepth:Number(notification.depth ?? 0),
+                        toastPaintDepth:Number(notification.record?.depth ?? 0),
+                        toastTargetDepth:Number(notification.targetRecord?.depth ?? 0),
+                        toastAlong:Number(notification.along ?? 0),
+                        toastDesiredHeight:Number(notification.contentItem.item?.desiredHeight ?? 0),
+                        toastMeasuredHeight:Number(notification.contentItem.item?.measuredPopupHeight ?? 0),
+                        toastLayoutReady:Boolean(notification.contentItem.item?.popupLayoutReady)
+                    },
+                    genericPopup:{
+                        activeKind:String(popup.activeKind ?? ""),
+                        desiredKind:String(popup.desiredKind ?? ""),
+                        resident:Boolean(popup.resident),
+                        requestedOpen:Boolean(popup.requestedOpen),
+                        progress:Number(popup.progress ?? 0),
+                        inputBounds:{x:popup.inputBounds.x,y:popup.inputBounds.y,
+                            w:popup.inputBounds.width,h:popup.inputBounds.height},
+                        triggerHover:Boolean(popup.contentItem.item?.triggerHovered),
+                        anchorScenePoint:popup.contentItem.item?.triggerHovered && barHover.hovered
+                            ? ({x:barHover.point.scenePosition.x,y:barHover.point.scenePosition.y}) : null,
+                        contentScenePoint:popup.contentItem.item?.hoverProbePoint?.() ?? null,
+                        focusHeld:Boolean(popup.contentItem.item?.editorFocusHeld)
+                    },
+                    modules: modules
+                }
+            }
+            function presentation(kind) { return Presentation.resolve(Config.options?.abyss?.positions,kind,outputName) }
+            function popupSourceModule(kind,edge,along) {
+                const moduleKind=kind==="utilities" ? "utilButtons"
+                    : ["wifi","bluetooth"].includes(kind) ? "tray" : ""
+                if (!moduleKind || !bar.visible) return null
+                for (const id of bar.moduleIds) {
+                    const module=bar.itemForId(id),g=module?.geometry,r=module?.inputRegion
+                    if (module?.kind===moduleKind && module.visible && r && g?.edge===edge
+                            && Math.abs(g.along+g.span/2-along)<.5)
+                        return module
+                }
+                return null
+            }
+            function popupSourceRect(kind,edge,along): rect {
+                const r=popupSourceModule(kind,edge,along)?.inputRegion
+                return r ? Qt.rect(r.x,r.y,r.width,r.height) : Qt.rect(0,0,0,0)
+            }
+            function positionEdge(kind,fallback) { return Presentation.edge(presentation(kind),fallback) }
+            function positionAlong(kind,edge,span,fallback) { return Presentation.along(presentation(kind),edge,span,width,height,fallback,nativeInsets) }
+            function sidebarAlong(kind,edge,span) {
+                const pos=presentation(kind)
+                const center=((Geometry.horizontal(edge) ? width : height)-span)/2
+                const fallback=pos?.joinCorner===true && (!pos?.alignment || pos.alignment==="source")
+                    ? ((Geometry.horizontal(edge) ? nativeInsets.left : nativeInsets.top) ?? 16)
+                    : center
+                // Center is physical-output centering. Unequal Edge thickness
+                // must not shift a Sidebar; explicit start/end/custom stay saved.
+                return pos?.alignment === "center"
+                    ? center : positionAlong(kind,edge,span,fallback)
+            }
+            function bodyInsets(edge,along,span,ownLauncherKind = "") {
+                return ModuleLayout.clearanceInsets(nativeInsets,
+                    bar.visible ? bar.clearanceDeformations : [],edge,along,span,ownLauncherKind)
+            }
+            readonly property bool fullscreenCovered: GameMode.hasFullscreenOnOutput(outputName)
+            readonly property bool presented: !GlobalStates.screenLocked
+                && (!fullscreenCovered || (Config.options?.abyss?.perimeter?.visibleInFullscreen ?? false))
+            // Fullscreen feedback owns only this transient body, never the
+            // suppressed Screen Edges, popup leases or keyboard focus.
+            readonly property bool physicalOsdKind: osd.presentationKind === "volume" || osd.presentationKind === "brightness"
+            readonly property bool physicalOsdRequested: !presented && fullscreenCovered && physicalOsdKind
+                && !GlobalStates.screenLocked
+                && (Config.options?.enabledPanels ?? []).includes("abyssOnScreenDisplay")
+                && (GlobalStates.osdVolumeOpen || GlobalStates.osdBrightnessOpen)
+                && Geometry.targets(outputName,Config.options?.osd?.screenList ?? [],Quickshell.screens.map(s => s.name))
+            readonly property bool physicalOsdResident: !presented && fullscreenCovered && physicalOsdKind
+                && !GlobalStates.screenLocked && (physicalOsdRequested || osd.visualResident)
+            readonly property var physicalInsets: ({left:0,top:0,right:0,bottom:0})
+            readonly property var paintInsets: physicalOsdResident ? physicalInsets : nativeInsets
+            readonly property bool editorOpen: GlobalStates.abyssEditing && GlobalStates.abyssEditorTargetOutput === outputName
+            readonly property bool nexusOpen: nexusBody.open
+            readonly property bool dashboardStageEditing: (dashboardBody.open
+                    && ((dashboardBody.contentItem.item?.editMode ?? false)
+                        || (dashboardBody.contentItem.item?.tabNamingActive ?? false)))
+                || (aux.open
+                    && ((aux.contentItem.item?.editMode ?? false)
+                        || (aux.contentItem.item?.tabNamingActive ?? false)))
+            readonly property bool settingsStageEditing: settings.open
+                && (settings.contentItem.item?.editMode ?? false)
+            readonly property bool widgetStageEditing: window.presented && field.ready
+                && GlobalStates.widgetEditMode
+                && DesktopWidgetLayout.outputAllowed(window.outputName)
+            readonly property bool wallpaperLauncherTargetOpen: window.presented && field.ready
+                && GlobalStates.wallpaperLauncherOpen
+                && (Config.options?.enabledPanels ?? []).includes("iiWallpaperSelector")
+                && GlobalStates.resolveOutputName(GlobalStates.wallpaperSelectorTargetMonitor, []) === window.outputName
+            readonly property bool wallpaperStageEditing: window.wallpaperLauncherTargetOpen
+                && DesktopEditStage.wallpaperStageEnabled
+            readonly property string editStageMode: !window.presented || !field.ready || !DesktopEditStage.stageEnabled ? ""
+                : window.editorOpen ? "abyss"
+                : window.settingsStageEditing ? "settings"
+                : window.dashboardStageEditing ? "dashboard"
+                : window.widgetStageEditing ? "widgets"
+                : window.wallpaperStageEditing ? "wallpaper"
+                : ""
+            property string retainedEditStageMode: ""
+            readonly property string displayEditStageMode: window.editStageMode.length > 0
+                ? window.editStageMode : window.retainedEditStageMode
+            readonly property var externalWidgetEditor: GlobalStates.desktopWidgetEditors[window.outputName] ?? null
+            readonly property var activeDashboardEditItem: {
+                if (dashboardBody.open && ((dashboardBody.contentItem.item?.editMode ?? false)
+                        || (dashboardBody.contentItem.item?.tabNamingActive ?? false)))
+                    return dashboardBody.contentItem.item
+                if (aux.open && ((aux.contentItem.item?.editMode ?? false)
+                        || (aux.contentItem.item?.tabNamingActive ?? false)))
+                    return aux.contentItem.item
+                return dashboardBody.contentItem.item ?? aux.contentItem.item ?? null
+            }
+            readonly property real rawStageDockWidth: {
+                const mode = window.displayEditStageMode
+                if (mode === "abyss")
+                    return editor.desiredDockWidth
+                if (mode === "widgets")
+                    return window.externalWidgetEditor?.desiredDockWidth ?? 960
+                if (mode === "dashboard")
+                    return window.activeDashboardEditItem?.editDockWidth ?? 940
+                if (mode === "settings")
+                    return settings.contentItem.item?.editDockWidth ?? 960
+                if (mode === "wallpaper")
+                    return stageWallpaperLoader.item?.desiredDockWidth ?? 980
+                return 960
+            }
+            readonly property real rawStageDockHeight: {
+                const mode = window.displayEditStageMode
+                if (mode === "abyss")
+                    return editor.desiredDockHeight
+                if (mode === "widgets")
+                    return window.externalWidgetEditor?.desiredDockHeight ?? 168
+                if (mode === "dashboard")
+                    return window.activeDashboardEditItem?.editDockHeight ?? 168
+                if (mode === "settings")
+                    return settings.contentItem.item?.editDockHeight ?? 168
+                if (mode === "wallpaper")
+                    return stageWallpaperLoader.item?.desiredDockHeight ?? 176
+                return 168
+            }
+            property real latchedStageDockWidth: 960
+            property real latchedStageDockHeight: 218
+            property real latchedStageLeftDockWidth: 248
+            property real latchedStageLeftDockHeight: 460
+            property real latchedStageRightDockWidth: 248
+            property real latchedStageRightDockHeight: 460
+            readonly property bool widgetManagerRightOpen: window.editStageMode === "widgets"
+            readonly property real rawStageLeftDockWidth: {
+                const mode = window.displayEditStageMode
+                if (mode === "abyss")
+                    return editor.desiredLeftDockWidth
+                if (mode === "dashboard")
+                    return window.activeDashboardEditItem?.editLeftDockWidth ?? 0
+                return 0
+            }
+            readonly property real rawStageLeftDockHeight: {
+                const mode = window.displayEditStageMode
+                if (mode === "abyss")
+                    return editor.desiredLeftDockHeight
+                if (mode === "dashboard")
+                    return window.activeDashboardEditItem?.editLeftDockHeight ?? 0
+                return 0
+            }
+            readonly property real rawStageRightDockWidth: {
+                const mode = window.displayEditStageMode
+                if (mode === "abyss")
+                    return editor.desiredRightDockWidth
+                if (mode === "widgets")
+                    return window.externalWidgetEditor?.desiredRightDockWidth ?? 380
+                if (mode === "dashboard")
+                    return window.activeDashboardEditItem?.editRightDockWidth ?? 0
+                return 0
+            }
+            readonly property real rawStageRightDockHeight: {
+                const mode = window.displayEditStageMode
+                if (mode === "abyss")
+                    return editor.desiredRightDockHeight
+                if (mode === "widgets")
+                    return window.externalWidgetEditor?.desiredRightDockHeight ?? 560
+                if (mode === "dashboard")
+                    return window.activeDashboardEditItem?.editRightDockHeight ?? 0
+                return 0
+            }
+            onRawStageDockWidthChanged: {
+                if (window.editStageMode.length > 0 && window.rawStageDockWidth > 200) {
+                    window.latchedStageDockWidth = Math.round(window.rawStageDockWidth)
+                    if (window.editStageProgress < 0.98)
+                        window.animatedStageDockWidth = window.latchedStageDockWidth
+                }
+            }
+            onRawStageDockHeightChanged: {
+                if (window.editStageMode.length > 0 && window.rawStageDockHeight > 40) {
+                    window.latchedStageDockHeight = Math.round(window.rawStageDockHeight)
+                    if (window.editStageProgress < 0.98)
+                        window.animatedStageDockHeight = window.latchedStageDockHeight
+                }
+            }
+            onRawStageLeftDockWidthChanged: {
+                if ((window.editStageMode === "abyss" || window.editStageMode === "dashboard") && window.rawStageLeftDockWidth > 160) {
+                    window.latchedStageLeftDockWidth = Math.round(window.rawStageLeftDockWidth)
+                    if (window.editStageProgress < 0.98)
+                        window.animatedStageLeftDockWidth = window.latchedStageLeftDockWidth
+                }
+            }
+            onRawStageLeftDockHeightChanged: {
+                if ((window.editStageMode === "abyss" || window.editStageMode === "dashboard") && window.rawStageLeftDockHeight > 120) {
+                    window.latchedStageLeftDockHeight = Math.round(window.rawStageLeftDockHeight)
+                    if (window.editStageProgress < 0.98)
+                        window.animatedStageLeftDockHeight = window.latchedStageLeftDockHeight
+                }
+            }
+            onRawStageRightDockWidthChanged: {
+                if ((window.editStageMode === "abyss" || window.editStageMode === "dashboard" || window.widgetManagerRightOpen) && window.rawStageRightDockWidth > 160) {
+                    window.latchedStageRightDockWidth = Math.round(window.rawStageRightDockWidth)
+                    if (window.editStageProgress < 0.98)
+                        window.animatedStageRightDockWidth = window.latchedStageRightDockWidth
+                }
+            }
+            onRawStageRightDockHeightChanged: {
+                if ((window.editStageMode === "abyss" || window.editStageMode === "dashboard" || window.widgetManagerRightOpen) && window.rawStageRightDockHeight > 120) {
+                    window.latchedStageRightDockHeight = Math.round(window.rawStageRightDockHeight)
+                    if (window.editStageProgress < 0.98)
+                        window.animatedStageRightDockHeight = window.latchedStageRightDockHeight
+                }
+            }
+            property real animatedStageDockWidth: window.latchedStageDockWidth
+            Behavior on animatedStageDockWidth {
+                enabled: AbyssStyle.motionEnabled && window.editStageProgress >= 0.98 && window.editStageMode.length > 0
+                NumberAnimation { duration: AbyssStyle.motionFast; easing.type: Easing.OutCubic }
+            }
+            property real animatedStageDockHeight: window.latchedStageDockHeight
+            Behavior on animatedStageDockHeight {
+                enabled: AbyssStyle.motionEnabled && window.editStageProgress >= 0.98 && window.editStageMode.length > 0
+                NumberAnimation { duration: AbyssStyle.motionFast; easing.type: Easing.OutCubic }
+            }
+            property real animatedStageLeftDockWidth: window.latchedStageLeftDockWidth
+            Behavior on animatedStageLeftDockWidth {
+                enabled: AbyssStyle.motionEnabled && window.editStageProgress >= 0.98 && window.editStageMode.length > 0
+                NumberAnimation { duration: AbyssStyle.motionFast; easing.type: Easing.OutCubic }
+            }
+            property real animatedStageLeftDockHeight: window.latchedStageLeftDockHeight
+            Behavior on animatedStageLeftDockHeight {
+                enabled: AbyssStyle.motionEnabled && window.editStageProgress >= 0.98 && window.editStageMode.length > 0
+                NumberAnimation { duration: AbyssStyle.motionFast; easing.type: Easing.OutCubic }
+            }
+            property real animatedStageRightDockWidth: window.latchedStageRightDockWidth
+            Behavior on animatedStageRightDockWidth {
+                enabled: AbyssStyle.motionEnabled && window.editStageProgress >= 0.98 && window.editStageMode.length > 0
+                NumberAnimation { duration: AbyssStyle.motionFast; easing.type: Easing.OutCubic }
+            }
+            property real animatedStageRightDockHeight: window.latchedStageRightDockHeight
+            Behavior on animatedStageRightDockHeight {
+                enabled: AbyssStyle.motionEnabled && window.editStageProgress >= 0.98 && window.editStageMode.length > 0
+                NumberAnimation { duration: AbyssStyle.motionFast; easing.type: Easing.OutCubic }
+            }
+            property real editStageProgress: window.editStageMode.length > 0 ? 1 : 0
+            Behavior on editStageProgress {
+                enabled: AbyssStyle.motionEnabled
+                NumberAnimation { duration: AbyssStyle.motionNormal; easing.type: Easing.OutCubic }
+            }
+            property real stageRightOpenProgress: (window.editStageMode === "abyss" || window.editStageMode === "dashboard" || window.widgetManagerRightOpen) ? 1 : 0
+            Behavior on stageRightOpenProgress {
+                enabled: AbyssStyle.motionEnabled
+                NumberAnimation { duration: AbyssStyle.motionNormal; easing.type: Easing.OutCubic }
+            }
+            property bool _coalescingStageSync: false
+            function syncDesktopEditStage(): void {
+                if (window._coalescingStageSync)
+                    return
+                if (window.editStageProgress <= 0.0001 && window.editStageMode.length === 0) {
+                    DesktopEditStage.clearStage(window.outputName)
+                    window.retainedEditStageMode = ""
+                    return
+                }
+                if (window.editStageMode.length > 0) {
+                    if (window.rawStageDockWidth > 200)
+                        window.latchedStageDockWidth = Math.round(window.rawStageDockWidth)
+                    if (window.rawStageDockHeight > 40)
+                        window.latchedStageDockHeight = Math.round(window.rawStageDockHeight)
+                    if (window.editStageProgress < 0.98) {
+                        window.animatedStageDockWidth = window.latchedStageDockWidth
+                        window.animatedStageDockHeight = window.latchedStageDockHeight
+                    }
+                    if (window.editStageMode === "abyss" || window.editStageMode === "dashboard") {
+                        if (window.rawStageLeftDockWidth > 160) {
+                            window.latchedStageLeftDockWidth = Math.round(window.rawStageLeftDockWidth)
+                            if (window.editStageProgress < 0.98)
+                                window.animatedStageLeftDockWidth = window.latchedStageLeftDockWidth
+                        }
+                        if (window.rawStageLeftDockHeight > 120) {
+                            window.latchedStageLeftDockHeight = Math.round(window.rawStageLeftDockHeight)
+                            if (window.editStageProgress < 0.98)
+                                window.animatedStageLeftDockHeight = window.latchedStageLeftDockHeight
+                        }
+                        if (window.rawStageRightDockWidth > 160) {
+                            window.latchedStageRightDockWidth = Math.round(window.rawStageRightDockWidth)
+                            if (window.editStageProgress < 0.98)
+                                window.animatedStageRightDockWidth = window.latchedStageRightDockWidth
+                        }
+                        if (window.rawStageRightDockHeight > 120) {
+                            window.latchedStageRightDockHeight = Math.round(window.rawStageRightDockHeight)
+                            if (window.editStageProgress < 0.98)
+                                window.animatedStageRightDockHeight = window.latchedStageRightDockHeight
+                        }
+                    } else if (window.widgetManagerRightOpen) {
+                        if (window.rawStageRightDockWidth > 160)
+                            window.latchedStageRightDockWidth = Math.round(window.rawStageRightDockWidth)
+                        if (window.rawStageRightDockHeight > 120)
+                            window.latchedStageRightDockHeight = Math.round(window.rawStageRightDockHeight)
+                    }
+                }
+                const mode = window.displayEditStageMode
+                const hasLeft = mode === "abyss"
+                    || (mode === "dashboard" && window.rawStageLeftDockWidth > 160)
+                const hasRight = mode === "abyss"
+                    || (mode === "dashboard" && window.rawStageRightDockWidth > 160)
+                    || (mode === "widgets" && (window.widgetManagerRightOpen || window.stageRightOpenProgress > 0.001))
+                const leftProg = hasLeft ? window.editStageProgress : 0
+                const rightProg = (mode === "abyss" || (mode === "dashboard" && hasRight))
+                    ? window.editStageProgress
+                    : (hasRight ? Math.min(window.editStageProgress, window.stageRightOpenProgress) : 0)
+                DesktopEditStage.setStage(
+                    window.outputName,
+                    mode,
+                    window.editStageProgress,
+                    window.animatedStageDockWidth,
+                    window.animatedStageDockHeight,
+                    hasLeft ? window.animatedStageLeftDockWidth : 0,
+                    hasLeft ? window.animatedStageLeftDockHeight : 0,
+                    hasRight ? window.animatedStageRightDockWidth : 0,
+                    hasRight ? window.animatedStageRightDockHeight : 0,
+                    leftProg,
+                    rightProg
+                )
+            }
+            onEditStageModeChanged: {
+                window._coalescingStageSync = true
+                if (window.editStageMode.length > 0) {
+                    window.retainedEditStageMode = window.editStageMode
+                    if (window.rawStageDockWidth > 200) {
+                        window.latchedStageDockWidth = Math.round(window.rawStageDockWidth)
+                        window.animatedStageDockWidth = window.latchedStageDockWidth
+                    }
+                    if (window.rawStageDockHeight > 40) {
+                        window.latchedStageDockHeight = Math.round(window.rawStageDockHeight)
+                        window.animatedStageDockHeight = window.latchedStageDockHeight
+                    }
+                    if (window.rawStageLeftDockWidth > 160) {
+                        window.latchedStageLeftDockWidth = Math.round(window.rawStageLeftDockWidth)
+                        window.animatedStageLeftDockWidth = window.latchedStageLeftDockWidth
+                    }
+                    if (window.rawStageLeftDockHeight > 120) {
+                        window.latchedStageLeftDockHeight = Math.round(window.rawStageLeftDockHeight)
+                        window.animatedStageLeftDockHeight = window.latchedStageLeftDockHeight
+                    }
+                    if (window.rawStageRightDockWidth > 160) {
+                        window.latchedStageRightDockWidth = Math.round(window.rawStageRightDockWidth)
+                        window.animatedStageRightDockWidth = window.latchedStageRightDockWidth
+                    }
+                    if (window.rawStageRightDockHeight > 120) {
+                        window.latchedStageRightDockHeight = Math.round(window.rawStageRightDockHeight)
+                        window.animatedStageRightDockHeight = window.latchedStageRightDockHeight
+                    }
+                }
+                if (window.editStageMode === "widgets" || window.editStageMode === "abyss" || window.editStageMode === "wallpaper")
+                    DesktopEditStage.park(window.outputName)
+                else if (DesktopEditStage.parkedOutput === window.outputName)
+                    DesktopEditStage.unpark()
+                window._coalescingStageSync = false
+                window.syncDesktopEditStage()
+            }
+            onWidgetManagerRightOpenChanged: window.syncDesktopEditStage()
+            onEditStageProgressChanged: window.syncDesktopEditStage()
+            onStageRightOpenProgressChanged: if (window.editStageProgress > 0.0001) window.syncDesktopEditStage()
+            onAnimatedStageDockWidthChanged: if (window.editStageProgress > 0.0001) window.syncDesktopEditStage()
+            onAnimatedStageDockHeightChanged: if (window.editStageProgress > 0.0001) window.syncDesktopEditStage()
+            onAnimatedStageLeftDockWidthChanged: if (window.editStageProgress > 0.0001) window.syncDesktopEditStage()
+            onAnimatedStageLeftDockHeightChanged: if (window.editStageProgress > 0.0001) window.syncDesktopEditStage()
+            onAnimatedStageRightDockWidthChanged: if (window.editStageProgress > 0.0001) window.syncDesktopEditStage()
+            onAnimatedStageRightDockHeightChanged: if (window.editStageProgress > 0.0001) window.syncDesktopEditStage()
+            readonly property var editCard: DesktopEditStage.cardFor(window.outputName, window.width, window.height)
+            readonly property bool editStageVisible: window.editCard.p > 0.001
+            readonly property bool stageCapturesDesktop: window.editStageMode === "abyss"
+                || window.editStageMode === "dashboard"
+                || window.editStageMode === "settings"
+            readonly property bool stageHostActive: window.visible && window.presented && Config.ready && DesktopEditStage.stageEnabled
+            onStageHostActiveChanged: DesktopEditStage.setHost(window.outputName, window.stageHostActive)
+            onOutputNameChanged: {
+                if (window.stageHostActive)
+                    DesktopEditStage.setHost(window.outputName, true)
+            }
+            Component.onCompleted: {
+                window.adoptDesktopStageChildren()
+                DesktopEditStage.setHost(window.outputName, window.stageHostActive)
+            }
+            Component.onDestruction: {
+                DesktopEditStage.setHost(window.outputName, false)
+                DesktopEditStage.clearStage(window.outputName)
+                if (DesktopEditStage.parkedOutput === window.outputName)
+                    DesktopEditStage.unpark()
+            }
+            readonly property Item stageAbyssDockHost: DesktopEditStage.stageEnabled ? stageAbyssDockContainer : null
+            readonly property Item stageDashboardDockHost: DesktopEditStage.stageEnabled ? stageDashboardDockContainer : null
+            readonly property Item stageLeftDashboardDockHost: DesktopEditStage.stageEnabled ? stageLeftDashboardDockContainer : null
+            readonly property Item stageRightDashboardDockHost: DesktopEditStage.stageEnabled ? stageRightDashboardDockContainer : null
+            readonly property Item stageSettingsDockHost: DesktopEditStage.stageEnabled ? stageSettingsDockContainer : null
+            onPresentedChanged: if (!presented && editorOpen) GlobalStates.abyssEditing = false
+            screen: modelData
+            // Keep the Top surface mapped across fullscreen and behind WlSessionLock so cold boot completes while locked.
+            visible: Config.ready && !window._probeUnmapped
+            color: "transparent"
+            exclusionMode: ExclusionMode.Ignore
+            readonly property bool hasPerimeterEscapeRouter: true
+            exclusiveZone: 0
+            WlrLayershell.namespace: "alis:abyss-perimeter"
+            // Niri needs a stable overlay for hit-tested Screen Edge modules
+            // when the output is presented, even before the first hover popup.
+            // Hidden/covered outputs retain the old Top fallback. Otherwise liquid.popupsOpen
+            // switches Top -> Overlay at pointer entry, which can invalidate
+            // hover just as the popup begins opening. Keep native-dialog/
+            // Polkit overrides and the existing shaped input mask.
+            WlrLayershell.layer: GlobalStates.settingsNativeDialogOpen ? WlrLayer.Bottom : PolkitService.active ? WlrLayer.Top : (window.physicalOsdResident || (CompositorService.isNiri && window.presented) || window.editorOpen || Boolean(window.editStageVisible) || wallpaperBody.open || (keyboardBody.open && (Config.options?.osk?.keepOnTop ?? false)) || utility.open || liquid.popupsOpen || toastBody.open || dialogBody.open || companionExtension.editing || settings.open || dashboardBody.open || Boolean(window.nexusOpen) || controls.open || (window.fullscreenCovered && window.presented)) ? WlrLayer.Overlay : WlrLayer.Top
+            WlrLayershell.keyboardFocus: !window.presented || !field.ready || GlobalStates.regionSelectorOpen || GlobalStates.settingsNativeDialogOpen || PolkitService.active || window.overviewDragging || companionExtension.curiosityOwned
+                ? WlrKeyboardFocus.None
+                : (window.editorOpen || window.wallpaperStageEditing || (utility.presented && utility.ready) || liquid.popupExclusiveFocus || (popup.presented && (popup.contentItem.item?.keyboardFocus ?? false)) || (dialogBody.presented && dialogBody.ready) || (aux.presented && aux.ready) || (wallpaperBody.presented && wallpaperBody.ready) || (clipboardBody.presented && clipboardBody.ready) || (settings.presented && settings.ready) || (dashboardBody.presented && dashboardBody.ready) || (nexusBody.presented && nexusBody.ready) || (controls.presented && controls.ready) || (companionExtension.editing && !companionExtension.keyboardFocusOnDemand)) ? WlrKeyboardFocus.Exclusive
+                : (window.widgetStageEditing || companionExtension.keyboardFocusOnDemand || liquid.popupOnDemandFocus || (leftPanel.presented && leftPanel.ready) || (rightPanel.presented && rightPanel.ready) || (popup.presented && popup.ready && popup.activeKind !== "dockAppMenu") || (notification.presented && notification.ready && notification.contentKind === "center"))
+                    ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+            anchors { top: true; bottom: true; left: true; right: true }
+            Item { id: emptyInput; width: 0; height: 0 }
+            readonly property bool overviewDragging: aux.open && (aux.contentItem.item?.applicationDragActive ?? false)
+            readonly property Region dragPassThrough: Region {}
+            mask: window.overviewDragging ? dragPassThrough : liquid.activeDialog ? dialogInputMask : utility.open ? utilityInputMask : (window._probeMaskProxy ? probeProxyInputMask : nativeInputMask)
+            // Equally shaped alternative Region identity. An explicit IPC
+            // toggle tests re-binding QWindow.mask instead of only sending
+            // Region.changed. No full-output/unmasked pointer interception.
+            readonly property Region probeProxyInputMask: Region {
+                regions: [nativeInputMask]
+            }
+            readonly property Region dialogInputMask: Region {
+                x: dialogBody.inputBounds.x; y: dialogBody.inputBounds.y
+                width: window.presented && field.ready ? dialogBody.inputBounds.width : 0
+                height: dialogBody.inputBounds.height
+            }
+            readonly property Region utilityInputMask: Region {
+                Region {
+                    x: utility.inputBounds.x; y: utility.inputBounds.y
+                    width: window.presented && field.ready ? utility.inputBounds.width : 0
+                    height: utility.inputBounds.height
+                }
+                Region { regions: companionExtension.inputRegions }
+            }
+            readonly property Region nativeInputMask: Region {
+                Region { x: window.overlayPopupBounds.x; y: window.overlayPopupBounds.y; width: window.presented && field.ready && window.overlayPopupActive ? window.overlayPopupBounds.width : 0; height: window.overlayPopupBounds.height }
+                Region { regions: window.presented && field.ready && bar.visible ? bar.inputRegions : [] }
+                Region { regions: companionExtension.inputRegions }
+                Region { regions: window.presented && field.ready && editor.visible ? editor.regions : [] }
+                Region { item: window.presented && revealTrigger.visible ? revealTrigger : emptyInput }
+                Region { item: window.presented && dockTrigger.visible ? dockTrigger : emptyInput }
+                Region { x: widgetEditorBody.inputBounds.x; y: widgetEditorBody.inputBounds.y; width: window.presented && field.ready ? widgetEditorBody.inputBounds.width : 0; height: widgetEditorBody.inputBounds.height }
+                Region { x: leftReveal.x; y: leftReveal.y; width: leftReveal.available ? leftReveal.width : 0; height: leftReveal.height }
+                Region { x: rightReveal.x; y: rightReveal.y; width: rightReveal.available ? rightReveal.width : 0; height: rightReveal.height }
+                Region { x: leftPanel.inputBounds.x; y: leftPanel.inputBounds.y; width: window.presented && field.ready ? leftPanel.inputBounds.width : 0; height: leftPanel.inputBounds.height }
+                Region { x: rightPanel.inputBounds.x; y: rightPanel.inputBounds.y; width: window.presented && field.ready ? rightPanel.inputBounds.width : 0; height: rightPanel.inputBounds.height }
+                Region { regions: window.presented && field.ready ? liquid.nativeInputRegions : [] }
+                Region { x: dock.inputBounds.x; y: dock.inputBounds.y; width: window.presented && field.ready && !window.widgetStageEditing ? dock.inputBounds.width : 0; height: dock.inputBounds.height }
+                Region { item:corners.notesAvailable ? corners.notesAnchor : emptyInput }
+                Region { item:corners.centerAvailable ? corners.centerAnchor : emptyInput }
+                Region { regions:corners.sidebarRegions }
+                Region { x: notification.inputBounds.x; y: notification.inputBounds.y; width: window.presented && field.ready ? notification.inputBounds.width : 0; height: notification.inputBounds.height }
+                Region { x: toastBody.inputBounds.x; y: toastBody.inputBounds.y; width: window.presented && field.ready ? toastBody.inputBounds.width : 0; height: toastBody.inputBounds.height }
+                Region { x: osd.inputBounds.x; y: osd.inputBounds.y; width: (window.presented || window.physicalOsdResident) && field.ready ? osd.inputBounds.width : 0; height: osd.inputBounds.height }
+                Region { x: dashboardBody.inputBounds.x; y: dashboardBody.inputBounds.y; width: window.presented && field.ready ? dashboardBody.inputBounds.width : 0; height: dashboardBody.inputBounds.height }
+                Region { x: nexusBody.inputBounds.x; y: nexusBody.inputBounds.y; width: window.presented && field.ready && !GlobalStates.settingsNativeDialogOpen && !GlobalStates.regionSelectorOpen && !GlobalStates.annotationEditorOpen && !PolkitService.active ? nexusBody.inputBounds.width : 0; height: nexusBody.inputBounds.height }
+                Region { x: controls.inputBounds.x; y: controls.inputBounds.y; width: window.presented && field.ready ? controls.inputBounds.width : 0; height: controls.inputBounds.height }
+                Region { x: settings.inputBounds.x; y: settings.inputBounds.y; width: window.presented && field.ready && !GlobalStates.settingsNativeDialogOpen && !PolkitService.active ? settings.inputBounds.width : 0; height: settings.inputBounds.height }
+                Region { x: aux.inputBounds.x; y: aux.inputBounds.y; width: window.presented && field.ready ? aux.inputBounds.width : 0; height: aux.inputBounds.height }
+                Region {x:keyboardBody.inputBounds.x;y:keyboardBody.inputBounds.y;width:window.presented && field.ready ? keyboardBody.inputBounds.width : 0;height:keyboardBody.inputBounds.height}
+                Region { x:wallpaperBody.inputBounds.x;y:wallpaperBody.inputBounds.y;width:window.presented && field.ready && !GlobalStates.settingsNativeDialogOpen && !PolkitService.active ? wallpaperBody.inputBounds.width : 0;height:wallpaperBody.inputBounds.height }
+                Region { x: clipboardBody.inputBounds.x; y: clipboardBody.inputBounds.y; width: window.presented && field.ready ? clipboardBody.inputBounds.width : 0; height: clipboardBody.inputBounds.height }
+                Region {
+                    readonly property bool morphingStage: window.editStageVisible && window.editStageProgress < 0.999
+                    x: 0; y: 0
+                    width: window.presented && field.ready && window.editStageVisible
+                        ? (morphingStage ? window.width : Math.max(0, Math.ceil(window.editCard.x))) : 0
+                    height: window.height
+                }
+                Region { x: Math.floor(window.editCard.right); y: 0; width: window.presented && field.ready && window.editStageVisible && window.editStageProgress >= 0.999 ? Math.max(0, window.width - Math.floor(window.editCard.right)) : 0; height: window.height }
+                Region { x: 0; y: 0; width: window.presented && field.ready && window.editStageVisible && window.editStageProgress >= 0.999 ? window.width : 0; height: Math.max(0, Math.ceil(window.editCard.y)) }
+                Region { x: 0; y: Math.floor(window.editCard.bottom); width: window.presented && field.ready && window.editStageVisible && window.editStageProgress >= 0.999 ? window.width : 0; height: Math.max(0, window.height - Math.floor(window.editCard.bottom)) }
+                Region { x: Math.floor(window.editCard.x); y: Math.floor(window.editCard.y); width: window.presented && field.ready && window.stageCapturesDesktop && window.editStageProgress >= 0.999 ? Math.ceil(window.editCard.width) : 0; height: Math.ceil(window.editCard.height) }
+            }
+            function closeGenericPopup(expectedKind = ""): void {
+                const expected = String(expectedKind ?? "")
+
+                // Hover-owned generic surfaces (Wi-Fi/Bluetooth/Utilities/etc.)
+                // must never dismiss a newer mature StyledPopup. A stale idle
+                // timer may only close the generic popup it originally owned.
+                const current = String(GlobalStates.abyssPopupKind ?? "")
+                if (expected && current !== expected)
+                    return
+                if (current === "dockAppMenu") {
+                    GlobalStates.abyssDockMenuOwnerId = ""
+                    GlobalStates.abyssDockMenuTriggerHovered = false
+                }
+                GlobalStates.abyssPopupKind = ""
+            }
+            function closePopup(): void {
+                // Semantic "close all" remains reserved for Escape/backdrop
+                // and explicit global transitions.
+                liquid.dismissPopups()
+                window.closeGenericPopup()
+            }
+            // An edit Escape must be handled by the active Window, not by an
+            // editor sub-item: Quick Notes, drag handles and toolbar buttons
+            // can all own QQuickItem focus. Keep only ONE shortcut per output.
+            property bool dashboardEscapeCancelPending: false
+            property int dashboardEscapeCancelCount: 0
+            property int dashboardEscapeFallbackCount: 0
+            property real dashboardEscapeLastCancelMs: 0
+            readonly property Item activeWindowFocusItem: window.contentItem?.Window.activeFocusItem
+                ?? perimeterEscapeFallback.Window.activeFocusItem
+                ?? null
+            function dashboardEscapeProbe(): var {
+                return {
+                    output: window.outputName,
+                    presented: Boolean(window.presented),
+                    active: Boolean(window.active),
+                    focusItem: String(window.activeWindowFocusItem?.objectName ?? ""),
+                    fallbackActiveFocus: Boolean(perimeterEscapeFallback.activeFocus),
+                    requestedKeyboardFocus: Number(window.WlrLayershell.keyboardFocus),
+                    dashboardOpen: Boolean(dashboardBody.open),
+                    dashboardReady: Boolean(dashboardBody.ready),
+                    dashboardEditMode: Boolean(dashboardBody.contentItem?.item?.editMode),
+                    bodyEscapeCount: dashboardBody.escapeKeyCount,
+                    fallbackEscapeCount: window.dashboardEscapeFallbackCount,
+                    ownerShortcutEnabled: dashboardEditEscapeShortcut.enabled,
+                    cancelCount: window.dashboardEscapeCancelCount,
+                    lastCancelMs: window.dashboardEscapeLastCancelMs
+                }
+            }
+            function cancelDashboardEditFromEscape(): bool {
+                if (window.dashboardEscapeCancelPending)
+                    return true
+                const dashboard = dashboardBody.presented ? dashboardBody.contentItem?.item : null
+                const overview = aux.presented ? aux.contentItem?.item : null
+                const target = (dashboard?.editMode || dashboard?.tabNamingActive) ? dashboard
+                    : (overview?.editMode || overview?.tabNamingActive) ? overview : null
+                if (!target || typeof target.handleEscape !== "function")
+                    return false
+                window.dashboardEscapeCancelPending = true
+                try {
+                    target.handleEscape()
+                    window.dashboardEscapeCancelCount++
+                    window.dashboardEscapeLastCancelMs = Date.now()
+                    // Preserve keyboard ownership for the next physical press.
+                    window.ensureEscapeFocus()
+                    console.info("[DashboardEscape] edit canceled; surface="
+                        + (target === dashboard ? "dashboard" : "overview"))
+                } finally {
+                    Qt.callLater(() => window.dashboardEscapeCancelPending = false)
+                }
+                return true
+            }
+            readonly property bool anyInteractiveBodyPresented: aux.presented
+                || clipboardBody.presented || leftPanel.presented
+                || rightPanel.presented || popup.presented || dashboardBody.presented
+                || nexusBody.presented || settings.presented || controls.presented || wallpaperBody.presented
+                || window.wallpaperStageEditing
+                || utility.presented || dialogBody.presented || window.editorOpen
+                || companionExtension.popupOpen
+            readonly property bool anyBodyVisualResident: aux.visualResident
+                || clipboardBody.visualResident || leftPanel.visualResident
+                || rightPanel.visualResident || popup.visualResident || dashboardBody.visualResident
+                || nexusBody.visualResident || settings.visualResident || controls.visualResident || wallpaperBody.visualResident
+                || window.wallpaperStageEditing
+                || utility.visualResident || dialogBody.visualResident || notification.visualResident || osd.visualResident
+            function presentedBodyHostForItem(item: Item): var {
+                if (!item || item === window.contentItem || item === perimeterEscapeFallback)
+                    return null
+                const popupHosts = ["0", "1", "2", "3"]
+                    .map(k => liquid.popupHosts[k])
+                    .filter(h => Boolean(h && h.presented))
+                const activeRoots = [
+                    aux.presented ? aux : null,
+                    dashboardBody.presented ? dashboardBody : null,
+                    nexusBody.presented ? nexusBody : null,
+                    settings.presented ? settings : null,
+                    controls.presented ? controls : null,
+                    leftPanel.presented ? leftPanel : null,
+                    rightPanel.presented ? rightPanel : null,
+                    clipboardBody.presented ? clipboardBody : null,
+                    wallpaperBody.presented ? wallpaperBody : null,
+                    window.wallpaperStageEditing ? stageWallpaperDockContainer : null,
+                    utility.presented ? utility : null,
+                    dialogBody.presented ? dialogBody : null,
+                    popup.presented ? popup : null,
+                    editor.visible ? editor : null,
+                    window.editStageVisible ? stageEditDock : null,
+                    window.editStageVisible ? stageLeftEditDock : null,
+                    window.editStageVisible ? stageRightEditDock : null,
+                    window.widgetStageEditing ? stageWidgetDockContainer : null,
+                    window.windowOverlay ?? null,
+                    companionExtension.extension ?? null,
+                    companionExtension.talkCloudItem ?? null,
+                    companionExtension.pocketPaneItem ?? null
+                ].concat(popupHosts)
+                let node = item
+                while (node && node !== window.contentItem) {
+                    if (!node.visible || !node.enabled)
+                        return null
+                    if (activeRoots.includes(node))
+                        return node
+                    if ((node.objectName === "abyssDashboardEditPopup"
+                            || node.objectName === "abyssSettingsEditPopup")
+                            && activeRoots.includes(node.body))
+                        return node.body
+                    if (node.objectName === "abyssEdgeEditorToolbar"
+                            && activeRoots.includes(node.editorOwner))
+                        return node.editorOwner
+                    for (const ph of popupHosts) {
+                        if (ph.embeddedItem === node)
+                            return ph
+                    }
+                    node = node.parent
+                }
+                return null
+            }
+            function isFocusInsidePresentedBody(item: Item): bool {
+                return window.presentedBodyHostForItem(item) !== null
+            }
+            function ensureEscapeFocus(): void {
+                if (!window.presented || !field.ready || !window.anyInteractiveBodyPresented
+                        || GlobalStates.regionSelectorOpen || GlobalStates.annotationEditorOpen)
+                    return
+                if (window.isFocusInsidePresentedBody(window.activeWindowFocusItem))
+                    return
+                if (editor.visible && editor.enabled) {
+                    editor.forceActiveFocus()
+                    if (window.isFocusInsidePresentedBody(window.activeWindowFocusItem))
+                        return
+                }
+                if (window.wallpaperStageEditing && stageWallpaperLoader.item) {
+                    if (typeof stageWallpaperLoader.item.focusPrimarySurface === "function")
+                        stageWallpaperLoader.item.focusPrimarySurface()
+                    else
+                        stageWallpaperLoader.item.forceActiveFocus()
+                    if (window.isFocusInsidePresentedBody(window.activeWindowFocusItem))
+                        return
+                }
+                if (companionExtension.popupOpen && companionExtension.editing && companionExtension.talkCloudItem) {
+                    if (typeof companionExtension.talkCloudItem.requestKeyboardFocus === "function")
+                        companionExtension.talkCloudItem.requestKeyboardFocus()
+                    if (window.isFocusInsidePresentedBody(window.activeWindowFocusItem))
+                        return
+                }
+                const interactivePopupHosts = ["0", "1", "2", "3"]
+                    .map(k => liquid.popupHosts[k])
+                    .filter(h => Boolean(h && h.presented && h.acceptsInput && h.ready
+                        && ((h.hostedPopup?.keyboardFocus ?? false)
+                            || (h.hostedPopup?.keyboardFocusOnDemand ?? false))))
+                const sidebarAndPopupPeers = interactivePopupHosts
+                    .concat([leftPanel, rightPanel])
+                    .sort((a, b) => Number(b?.activationOrder ?? 0) - Number(a?.activationOrder ?? 0))
+                const candidateHosts = [
+                    dialogBody,
+                    utility,
+                    wallpaperBody,
+                    clipboardBody,
+                    aux,
+                    settings,
+                    nexusBody,
+                    dashboardBody,
+                    controls,
+                    popup
+                ].concat(sidebarAndPopupPeers)
+                for (const host of candidateHosts) {
+                    if (!host || !host.presented || !host.acceptsInput || !host.ready)
+                        continue
+                    const item = host.embeddedItem ?? host.contentItem?.item ?? null
+                    if (item && typeof item.focusPrimarySurface === "function") {
+                        item.focusPrimarySurface()
+                    } else if (item && item.visible && item.enabled) {
+                        item.forceActiveFocus()
+                    } else {
+                        host.forceActiveFocus()
+                    }
+                    if (window.isFocusInsidePresentedBody(window.activeWindowFocusItem))
+                        return
+                }
+                perimeterEscapeFallback.forceActiveFocus()
+            }
+            readonly property var currentFocusItem: window.activeWindowFocusItem ?? null
+            onCurrentFocusItemChanged: {
+                Qt.callLater(window.ensureEscapeFocus)
+            }
+            onAnyInteractiveBodyPresentedChanged: {
+                window.ensureEscapeFocus()
+                Qt.callLater(window.ensureEscapeFocus)
+            }
+            Shortcut {
+                id: dashboardEditEscapeShortcut
+                sequences: ["Escape"]
+                context: Qt.WindowShortcut
+                autoRepeat: false
+                enabled: window.presented && field.ready
+                    && ((dashboardBody.presented
+                        && ((dashboardBody.contentItem?.item?.editMode ?? false)
+                            || (dashboardBody.contentItem?.item?.tabNamingActive ?? false)))
+                        || (aux.presented
+                            && ((aux.contentItem?.item?.editMode ?? false)
+                                || (aux.contentItem?.item?.tabNamingActive ?? false))))
+                onActivated: window.cancelDashboardEditFromEscape()
+                onActivatedAmbiguously: console.warn(
+                    "[DashboardEscape] ambiguous Escape shortcut in Abyss output")
+            }
+            Shortcut {
+                id: perimeterInteractiveEscapeShortcut
+                sequences: ["Escape"]
+                context: Qt.WindowShortcut
+                autoRepeat: false
+                enabled: window.presented && field.ready
+                    && (window.anyInteractiveBodyPresented || window.widgetStageEditing)
+                    && !dashboardEditEscapeShortcut.enabled
+                    && !liquid.popupExclusiveFocus
+                onActivated: perimeterEscapeFallback.triggerEscape()
+                onActivatedAmbiguously: perimeterEscapeFallback.triggerEscape()
+            }
+            Item {
+                id: perimeterEscapeFallback
+                objectName: "perimeterEscapeFallback"
+                anchors.fill: parent
+                focus: window.anyInteractiveBodyPresented
+                Keys.onEscapePressed: event => {
+                    perimeterEscapeFallback.triggerEscape(event)
+                }
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Escape && (event.modifiers === Qt.NoModifier || event.modifiers === Qt.KeypadModifier)) {
+                        perimeterEscapeFallback.triggerEscape(event)
+                        return
+                    }
+                    if (nexusBody.presented
+                            && typeof nexusBody.contentItem?.item?.forwardKeyEvent === "function"
+                            && nexusBody.contentItem.item.forwardKeyEvent(event)) {
+                        window.ensureEscapeFocus()
+                        return
+                    }
+                }
+                function triggerEscape(event = null): void {
+                    window.dashboardEscapeFallbackCount++
+                    if (window.closeActiveOverlayPopups()) {
+                        if (event) event.accepted = true
+                        window.ensureEscapeFocus()
+                        return
+                    }
+                    if (companionExtension.popupOpen && companionExtension.handleEscape()) {
+                        if (event) event.accepted = true
+                        window.ensureEscapeFocus()
+                        return
+                    }
+                    if (window.cancelDashboardEditFromEscape()) {
+                        if (event) event.accepted = true
+                        return
+                    }
+                    if (dashboardBody.presented
+                            && typeof dashboardBody.contentItem?.item?.handleEscape === "function"
+                            && dashboardBody.contentItem.item.handleEscape()) {
+                        if (event) event.accepted = true
+                        window.ensureEscapeFocus()
+                        return
+                    }
+                    if (nexusBody.presented
+                            && typeof nexusBody.contentItem?.item?.handleEscape === "function"
+                            && nexusBody.contentItem.item.handleEscape()) {
+                        if (event) event.accepted = true
+                        window.ensureEscapeFocus()
+                        return
+                    }
+                    if (aux.presented
+                            && typeof aux.contentItem?.item?.handleEscape === "function"
+                            && aux.contentItem.item.handleEscape()) {
+                        if (event) event.accepted = true
+                        window.ensureEscapeFocus()
+                        return
+                    }
+                    if (settings.presented
+                            && typeof settings.contentItem?.item?.handleEscape === "function"
+                            && settings.contentItem.item.handleEscape()) {
+                        if (event) event.accepted = true
+                        window.ensureEscapeFocus()
+                        return
+                    }
+                    if (clipboardBody.presented
+                            && typeof clipboardBody.contentItem?.item?.handleEscape === "function"
+                            && clipboardBody.contentItem.item.handleEscape()) {
+                        if (event) event.accepted = true
+                        window.ensureEscapeFocus()
+                        return
+                    }
+                    if (window.wallpaperStageEditing
+                            && typeof stageWallpaperLoader.item?.handleEscape === "function"
+                            && stageWallpaperLoader.item.handleEscape()) {
+                        if (event) event.accepted = true
+                        return
+                    }
+                    if (wallpaperBody.presented
+                            && typeof wallpaperBody.contentItem?.item?.handleEscape === "function"
+                            && wallpaperBody.contentItem.item.handleEscape()) {
+                        if (event) event.accepted = true
+                        return
+                    }
+                    if (editor.visible) {
+                        editor.finish(false)
+                        if (event) event.accepted = true
+                        return
+                    }
+                    if (window.widgetStageEditing) {
+                        GlobalStates.setWidgetEditMode(false)
+                        if (event) event.accepted = true
+                        return
+                    }
+                    window.closePopup()
+                    if (root.utilityKind) root.closeUtility()
+                    GlobalStates.closeSidebarLeft()
+                    GlobalStates.closeSidebarRight()
+                    GlobalStates.dashboardOpen = false
+                    GlobalStates.controlPanelOpen = false
+                    GlobalStates.settingsOverlayOpen = false
+                    if (AlisIntergration.nexus?.isOpen && (AlisIntergration.nexus?.overlayMode ?? true))
+                        AlisIntergration.nexus.close()
+                    GlobalStates.clipboardOpen = false
+                    GlobalStates.overviewOpen = false
+                    GlobalStates.wallpaperLauncherOpen = false
+                    GlobalStates.oskOpen = false
+                    if (liquid.activeDialog) liquid.activeDialog.dismiss()
+                    GlobalStates.closeNotificationCenter()
+                    if (event) event.accepted = true
+                }
+            }
+            readonly property alias edgeEditor: editor
+            AbyssEdgeEditor {
+                id: editor
+                z: 30
+                anchors.fill: parent
+                visible: window.editorOpen && window.presented && field.ready
+                outputName: window.outputName
+                moduleLayer: bar
+                controller: liquid
+                edgeInsets: window.nativeInsets
+                externalDockParent: DesktopEditStage.stageEnabled ? stageAbyssDockContainer : null
+                externalLeftDockParent: DesktopEditStage.stageEnabled ? stageLeftAbyssDockContainer : null
+                externalRightDockParent: DesktopEditStage.stageEnabled ? stageRightAbyssDockContainer : null
+            }
+            property string transientPopupHoverKind: ""
+            AbyssBar {
+                id: bar
+                outputName: window.outputName
+                liquidController: liquid
+                leftSidebarRecord: leftPanel.progress > 0.001 ? leftPanel.record : null
+                rightSidebarRecord: rightPanel.progress > 0.001 ? rightPanel.record : null
+                popupObstacleRects: window.popupObstacleRects
+                basePaintInsets: window.paintInsets
+                edge: root.barEdge
+                editing: editor.visible || window.widgetStageEditing
+                draggedIds: editor._dragging ? editor.targetIds : []
+                draftPlacements: editor.visible ? editor.draft : null
+                draftOptions: editor.visible ? editor.draftOptions : null
+                visible: window.presented && field.ready && (window.editorOpen || root.barOnOutput(window.outputName))
+                opacity: GlobalStates.abyssColdPerimeterRecreatePending ? 0 : 1
+                anchors.fill: parent
+                HoverHandler { id: barHover; blocking: false; onHoveredChanged: { if (hovered) { barClose.stop(); root.setBarRevealed(window.outputName,true) } else barClose.restart() } }
+                onInteraction: (edge,along,span,strength) => liquid.impulse(edge,along,span,strength)
+                onLayoutRepairRequested: GlobalStates.startAbyssEditing(window.outputName)
+                onNotesEditorFocusChanged: (outputName, focused) => root.setQuickNotesEditorOutput(outputName, focused)
+                onPopupRequested: (kind,edge,along) => {
+                    companionExtension.yieldToUser()
+                    const same = GlobalStates.abyssPopupKind === kind
+                        && GlobalStates.abyssPopupTargetOutput === window.outputName
+                    // Utilities is hover-owned. A click while it is already open
+                    // is an idempotent keep-open action, not a surprising toggle-close.
+                    if (kind === "utilities" && same)
+                        return
+                    window.closeGenericPopup()
+                    if (!same) {
+                        GlobalStates.abyssPopupTargetOutput = window.outputName
+                        GlobalStates.abyssPopupAlong = along
+                        GlobalStates.abyssPopupEdge = edge
+                        GlobalStates.abyssPopupKind = kind
+                    }
+                }
+                onPopupHoveredRequested: (kind,edge,along) => {
+                    companionExtension.yieldToUser()
+                    const same = GlobalStates.abyssPopupKind === kind
+                        && GlobalStates.abyssPopupTargetOutput === window.outputName
+                    if (same)
+                        return
+                    window.closeGenericPopup()
+                    GlobalStates.abyssPopupTargetOutput = window.outputName
+                    GlobalStates.abyssPopupAlong = along
+                    GlobalStates.abyssPopupEdge = edge
+                    GlobalStates.abyssPopupKind = kind
+                }
+                onPopupHoverStateChanged: (kind,edge,along,hovered) => {
+                    if (!["wifi","bluetooth","utilities"].includes(kind))
+                        return
+                    if (hovered) {
+                        window.transientPopupHoverKind = kind
+                        return
+                    }
+                    if (window.transientPopupHoverKind === kind)
+                        window.transientPopupHoverKind = ""
+                }
+            }
+            AlisCompanionSurface {
+                id: companionExtension
+                anchors.fill: parent
+                host: window
+                hostLiquid: liquid
+                hostField: field
+                hostBar: bar
+                hostLeftPanel: leftPanel
+                hostRightPanel: rightPanel
+                hostCorners: corners
+                hostUtility: utility
+                hostBarHover: barHover
+                hostRevealHover: revealHover
+            }
+            Item {
+                id: revealTrigger
+                visible: window.presented && field.ready && !window.editStageVisible && (Config.options?.bar?.autoHide?.enable ?? false)
+                    && GlobalStates.barOpen && (Config.options?.enabledPanels ?? []).includes("abyssBar")
+                    && Geometry.targets(window.outputName,Config.options?.bar?.screenList ?? [],Quickshell.screens.map(s => s.name))
+                x: root.barEdge === "right" ? window.width-width : 0
+                y: root.barEdge === "bottom" ? window.height-height : 0
+                width: Geometry.horizontal(root.barEdge) ? window.width : AbyssStyle.perimeterThickness
+                height: Geometry.horizontal(root.barEdge) ? AbyssStyle.perimeterThickness : window.height
+                HoverHandler { id: revealHover; onHoveredChanged: { if (hovered) root.setBarRevealed(window.outputName,true); else barClose.restart() } }
+            }
+            Timer {
+                id: barClose; interval: 220; repeat: false
+                // Hover state is transient; popup ownership has its own leases.
+                // Clearing revealedBars while a popup is open lets the lease
+                // release hide the Bar immediately after the popup retracts,
+                // instead of leaving the Bar stuck open until another hover.
+                onTriggered: if (!barHover.hovered && !revealHover.hovered)
+                    root.setBarRevealed(window.outputName,false)
+            }
+            property real barProgress: root.barOnOutput(window.outputName) ? 1 : 0
+            Behavior on barProgress {
+                enabled: AbyssStyle.motionEnabled
+                NumberAnimation { duration: AbyssStyle.motionNormal; easing.type: Easing.OutCubic }
+            }
+            // Module strips can expand the painted inset without changing the
+            // user's physical Edge width. R02 corner ownership reads the latter.
+            readonly property var configuredInsets: ModuleLayout.edgeInsetsForModules(
+                [],bar.layoutOptions,Appearance.fontSizeScale,
+                AbyssStyle.perimeterThickness,AbyssStyle.barThickness,false)
+            readonly property var nativeInsets: bar.visible
+                ? ModuleLayout.edgeInsetsForModules(bar.activePlacements,bar.layoutOptions,
+                    Appearance.fontSizeScale,AbyssStyle.perimeterThickness,
+                    AbyssStyle.barThickness,false)
+                : configuredInsets
+            AbyssSurfaceController {
+                id: liquid
+                outputName: window.outputName
+                outputWidth: window.width
+                outputHeight: window.height
+                presented: window.presented
+                presentationItem: field
+                dialogHost: dialogBody
+                edgeInsets: window.paintInsets
+                externalBlockers: companionExtension.obstacleRects
+                moduleRecords: bar.visible ? bar.deformations : []
+                cornerWidthInsets: window.configuredInsets
+                roundZeroCorners: bar.layoutOptions.edgeRoundZeroCorners ?? {}
+                // Editing disables the mature module's input, but its handle
+                // still owns the same source pixels. Do not let a popup behind
+                // that handle acquire body hover and keep itself alive during
+                // the gesture. Pin/keyboard requests remain independent.
+                sourceInputRegions: (bar.visible ? bar.inputRegions : []).concat(
+                    editor.visible ? editor.inputRegions : [])
+            }
+            readonly property var sideObstacles: {
+                // Keep the filter phase before either selected record read.
+                const leftVisible = leftPanel.progress > 0.001
+                const rightVisible = rightPanel.progress > 0.001
+                const result = []
+                if (leftVisible) result.push(leftPanel.record)
+                if (rightVisible) result.push(rightPanel.record)
+                return result
+            }
+            readonly property var popupObstacleRects: {
+                const rects = []
+                for (const k of ["0", "1", "2", "3"]) {
+                    const h = liquid.popupHosts[k]
+                    if (h && h.progress > 0.001 && h.record?.surface)
+                        rects.push(h.record.surface)
+                }
+                if (popup.progress > 0.001 && popup.record?.surface)
+                    rects.push(popup.record.surface)
+                if (notification.progress > 0.001 && notification.record?.surface)
+                    rects.push(notification.record.surface)
+                if (aux.progress > 0.001 && aux.record?.surface)
+                    rects.push(aux.record.surface)
+                return rects
+            }
+            function dockBlockedByPopups(dockSurface): bool {
+                if (!dockSurface) return false
+                const genericSurface = popup.targetRecord?.surface ?? popup.record?.surface ?? null
+                if (popup.requestedOpen && popup.activeKind !== "dockAppMenu"
+                        && genericSurface && liquid._rectsOverlap(genericSurface, dockSurface, 10))
+                    return true
+                for (const k of ["0", "1", "2", "3"]) {
+                    const h = liquid.popupHosts[k]
+                    const hostSurface = h?.requestedRecord?.surface ?? h?.targetRecord?.surface ?? h?.record?.surface ?? null
+                    if (h && h.open && hostSurface && liquid._rectsOverlap(hostSurface, dockSurface, 10))
+                        return true
+                }
+                return false
+            }
+            AbyssSpectrumController {
+                waves:liquid.waves
+                outputName:window.outputName
+                barEdge:root.barEdge
+                presented:window.presented && field.ready && !window.editorOpen
+            }
+            readonly property bool sidebarRevealAvailable: window.presented && field.ready && !window.editorOpen && !window.editStageVisible
+                && (Config.options?.abyss?.sidebars?.hoverEnabled ?? true)
+                && Geometry.targets(window.outputName,Config.options?.sidebar?.screenList ?? [],Quickshell.screens.map(s=>s.name))
+            readonly property bool sidebarOpeningAllowed: !utility.open && !settings.open && !nexusBody.open
+                && !controls.open && !clipboardBody.open && !dialogBody.open && !GlobalStates.settingsNativeDialogOpen
+                && !PolkitService.active && !GlobalStates.regionSelectorOpen
+            readonly property bool leftEdgebarPopupOpen: corners.notesOpen
+                || ["0","1","2","3"].some(k => {
+                    const h = liquid.popupHosts[k]
+                    return Boolean(h && h.open && h.vacancyRole === "quickNotes")
+                })
+            readonly property bool rightEdgebarPopupOpen: corners.centerOpen
+                || ["0","1","2","3"].some(k => {
+                    const h = liquid.popupHosts[k]
+                    return Boolean(h && h.open && h.vacancyRole === "notificationCenter")
+                })
+            readonly property bool overviewPopupOpen: (aux.open && GlobalStates.overviewMode === "taskview")
+                || ["0","1","2","3"].some(k => {
+                    const h = liquid.popupHosts[k]
+                    return Boolean(h && h.open && h.presentationKind === "workspaces")
+                })
+            readonly property bool leftEdgebarDirectInteracting: corners.notesDirectInteracting
+                || Boolean(bar.hoveredModuleKinds["notesTimers"])
+                || ["0","1","2","3"].some(k => {
+                    const h = liquid.popupHosts[k]
+                    return Boolean(h && h.open && h.vacancyRole === "quickNotes" && (h.directHovered || h.contentFocused))
+                })
+            readonly property bool rightEdgebarDirectInteracting: corners.centerDirectInteracting
+                || Boolean(bar.hoveredModuleKinds["notificationActivity"])
+                || ["0","1","2","3"].some(k => {
+                    const h = liquid.popupHosts[k]
+                    return Boolean(h && h.open && h.vacancyRole === "notificationCenter" && (h.directHovered || h.contentFocused))
+                })
+            readonly property bool overviewDirectInteracting: Boolean(bar.hoveredModuleKinds["workspaces"])
+                || (aux.open && GlobalStates.overviewMode === "taskview" && (aux.vacancyHovered || aux.contentFocused))
+                || ["0","1","2","3"].some(k => {
+                    const h = liquid.popupHosts[k]
+                    return Boolean(h && h.open && h.presentationKind === "workspaces" && (h.directHovered || h.contentFocused))
+                })
+            readonly property bool leftSidebarDirectInteracting: leftReveal.edgeHovered
+                || leftReveal.bodyHovered
+                || (leftPanel.open && leftPanel.contentFocused)
+            readonly property bool rightSidebarDirectInteracting: rightReveal.edgeHovered
+                || rightReveal.bodyHovered
+                || (rightPanel.open && rightPanel.contentFocused)
+            readonly property int earliestSidebarOrder: {
+                const l = leftPanel.open && leftPanel.activationOrder > 0 ? leftPanel.activationOrder : 0
+                const r = rightPanel.open && rightPanel.activationOrder > 0 ? rightPanel.activationOrder : 0
+                if (l > 0 && r > 0) return Math.min(l, r)
+                return l > 0 ? l : r
+            }
+            readonly property int earliestOverviewOrder: {
+                let minOrder = aux.open && GlobalStates.overviewMode === "taskview" && aux.activationOrder > 0
+                    ? aux.activationOrder : 0
+                for (const k of ["0", "1", "2", "3"]) {
+                    const h = liquid.popupHosts[k]
+                    if (h && h.open && h.presentationKind === "workspaces" && h.activationOrder > 0)
+                        minOrder = minOrder > 0 ? Math.min(minOrder, h.activationOrder) : h.activationOrder
+                }
+                return minOrder
+            }
+            component SidebarReveal: AbyssSidebarReveal {
+                required property string attachedEdge
+                required property var sidebarBody
+                property bool peerOpen: false
+                readonly property bool horizontal: Geometry.horizontal(attachedEdge)
+                readonly property real triggerThickness: Math.max(AbyssStyle.perimeterThickness,
+                    Config.options?.sidebar?.edgeOpen?.regionWidth ?? 2)
+                readonly property var restingContent: sidebarBody.targetRecord.content
+                readonly property real axisExtent: horizontal ? window.width : window.height
+                // Closed trigger is strictly a ~180px band (~16.7% of 1080p) at the exact
+                // physical center of the Screen Edge, unaffected by Quick Notes / popups.
+                readonly property real closedSpan: Math.round(Math.min(220,
+                    Math.max(140, axisExtent * (180 / 1080))))
+                readonly property real openStart: horizontal
+                    ? Math.max(0, restingContent.x)
+                    : Math.max(0, restingContent.y)
+                readonly property real openSpan: Math.max(closedSpan,
+                    horizontal ? restingContent.width : restingContent.height)
+                readonly property bool expandedEdgeSpan: sidebarBody.open
+                readonly property real triggerSpan: expandedEdgeSpan
+                    ? openSpan
+                    : closedSpan
+                readonly property real triggerCenter: axisExtent / 2
+                x: attachedEdge === "right" ? window.width-width
+                    : horizontal ? (expandedEdgeSpan
+                        ? Math.max(0, Math.min(window.width-width, openStart))
+                        : Math.max(0, Math.min(window.width-width, triggerCenter-width/2))) : 0
+                y: attachedEdge === "bottom" ? window.height-height
+                    : horizontal ? 0 : (expandedEdgeSpan
+                        ? Math.max(0, Math.min(window.height-height, openStart))
+                        : Math.max(0, Math.min(window.height-height, triggerCenter-height/2)))
+                width: horizontal ? triggerSpan : triggerThickness
+                height: horizontal ? triggerThickness : triggerSpan
+                openingAllowed: window.sidebarOpeningAllowed
+                closeBlocked: GlobalStates.activeContextMenuCount>0 || dialogBody.open || dashboardBody.open || nexusBody.open || aux.open || GlobalStates.settingsNativeDialogOpen
+                z: 220
+            }
+            SidebarReveal {
+                id: leftReveal
+                attachedEdge: leftPanel.edge
+                sidebarBody: leftPanel
+                available: window.sidebarRevealAvailable && (Config.options?.enabledPanels ?? []).includes("abyssSidebarLeft")
+                open: leftPanel.open
+                transientOpen: GlobalStates.sidebarLeftTransient
+                bodyItem: leftPanel.hoverParent
+                peerOpen: window.leftEdgebarPopupOpen || window.overviewPopupOpen
+                peerHovered: window.leftEdgebarDirectInteracting || window.overviewDirectInteracting
+                onRevealRequested: GlobalStates.openSidebarLeft(window.outputName, true)
+                onHideRequested: if (GlobalStates.sidebarLeftPresentationOutput===window.outputName) GlobalStates.closeSidebarLeft()
+            }
+            SidebarReveal {
+                id: rightReveal
+                attachedEdge: rightPanel.edge
+                sidebarBody: rightPanel
+                available: window.sidebarRevealAvailable && (Config.options?.enabledPanels ?? []).includes("abyssSidebarRight")
+                open: rightPanel.open
+                transientOpen: GlobalStates.sidebarRightTransient
+                bodyItem: rightPanel.hoverParent
+                peerOpen: window.rightEdgebarPopupOpen || window.overviewPopupOpen
+                peerHovered: window.rightEdgebarDirectInteracting || window.overviewDirectInteracting
+                onRevealRequested: GlobalStates.openSidebarRight(window.outputName, true)
+                onHideRequested: if (GlobalStates.sidebarRightPresentationOutput===window.outputName) GlobalStates.closeSidebarRight()
+            }
+            AbyssCorners {
+                id:corners;anchors.fill:parent;controller:liquid;outputName:window.outputName
+                attachmentThickness:window.nativeInsets.bottom
+                quickNotesEditorOutput: root.quickNotesEditorOutput
+                presentationEnabled:window.presented && field.ready && !window.editorOpen && !window.editStageVisible
+                blocked:settings.open || dashboardBody.open || nexusBody.open || utility.open || controls.open || aux.open || clipboardBody.open
+                    || GlobalStates.settingsNativeDialogOpen || PolkitService.active || GlobalStates.regionSelectorOpen
+                onQuickNotesEditorLeaseChanged:(outputName,focused)=>
+                    root.setQuickNotesEditorOutput(outputName,focused)
+            }
+            AbyssBodyHost {
+                id: widgetEditorBody
+                identity: "widgetEditor"
+                controller: liquid
+                anchors.fill: parent
+                outputName: window.outputName
+                embeddedItem: GlobalStates.desktopWidgetEditors[window.outputName] ?? null
+                readonly property var editorWorkArea: ({
+                    left:window.nativeInsets.left, top:window.nativeInsets.top,
+                    right:window.width-window.nativeInsets.right,
+                    bottom:window.height-window.nativeInsets.bottom})
+                readonly property var editorPlacement: embeddedItem?.placement ?? {edge:"bottom",along:0,span:900,depth:64}
+                edge: editorPlacement.edge
+                along: editorPlacement.along
+                span: editorPlacement.span
+                depth: editorPlacement.depth
+                padding: 6
+                edgeInsets: window.bodyInsets(edge,along,span)
+                placementPriority: 1
+                placementCanResize: false
+                placementCanStackInward: false
+                animatePlacementChanges: false
+                stableContentSize: true
+                open: window.presented && field.ready && embeddedItem !== null && GlobalStates.widgetEditMode && !DesktopEditStage.hosted(window.outputName)
+                Binding {
+                    target: widgetEditorBody.embeddedItem
+                    property: "abyssHost"
+                    value: widgetEditorBody
+                    when: widgetEditorBody.embeddedItem !== null && !DesktopEditStage.hosted(window.outputName)
+                    restoreMode: Binding.RestoreBindingOrValue
+                }
+            }
+            AbyssBodyHost {
+                id: leftPanel
+                // Reveal clips a final-size Sidebar; controls never reflow per frame.
+                stableContentSize: true
+                monotonicNotificationReveal: true
+                // Its painted padding/shoulders also retain the hover lease.
+                includeEdgeConnection: true
+                identity: "leftPanel"
+                // Only the actual reveal strip bridges a thicker painted Edge.
+                connectionSourceRect: leftReveal.available
+                    ? Qt.rect(leftReveal.x,leftReveal.y,leftReveal.width,leftReveal.height)
+                    : Qt.rect(0,0,0,0)
+                controller: liquid
+                anchors.fill: parent
+                edge: window.positionEdge(identity,ShellLayoutController.sidebarAssignments().featureSidebar)
+                joinedEdge: Presentation.joinedEdge(identity,
+                    window.presentation(identity),edge,along,span,
+                    window.width,window.height)
+                outputName: window.outputName
+                vacancyRole: "featureSidebar"
+                minimumDepth: Math.min(depth, 180)
+                placementPriority: window.overviewPopupOpen
+                    && ((leftPanel.open && rightPanel.open)
+                        || (window.earliestOverviewOrder > 0
+                            && (leftPanel.activationOrder <= 0 || window.earliestOverviewOrder < leftPanel.activationOrder)))
+                    ? 1 : 2
+                open: window.presented && field.ready && (Config.options?.enabledPanels ?? []).includes("abyssSidebarLeft")
+                    && GlobalStates.sidebarLeftOpen && GlobalStates.sidebarLeftPresentationOutput === window.outputName
+
+                edgeInsets: window.bodyInsets(edge,along,span,"cava")
+                along: window.sidebarAlong(identity,edge,span)
+                readonly property var sizeState:ShellLayoutController.currentState("featureSidebar",window.outputName)
+                readonly property real bodyWidth:Math.min(window.width*.8,(sizeState.width ?? 460)+(GlobalStates.sidebarLeftExpanded ? 190 : 0))
+                readonly property real bodyHeight:Math.min(window.height-window.nativeInsets.top-window.nativeInsets.bottom-72,
+                    sizeState.sizeMode === "custom" ? sizeState.customHeight : Math.max(320,contentItem.item?.preferredContentHeight ?? window.height*.7))
+                span:Geometry.horizontal(edge) ? bodyWidth : bodyHeight
+                depth:Geometry.horizontal(edge) ? bodyHeight : bodyWidth
+                source: "content/AbyssLeftContent.qml"
+                onCloseRequested: GlobalStates.closeSidebarLeft()
+            }
+            AbyssBodyHost {
+                id: rightPanel
+                // Reveal clips a final-size Sidebar; controls never reflow per frame.
+                stableContentSize: true
+                monotonicNotificationReveal: true
+                includeEdgeConnection: true
+                identity: "rightPanel"
+                connectionSourceRect: rightReveal.available
+                    ? Qt.rect(rightReveal.x,rightReveal.y,rightReveal.width,rightReveal.height)
+                    : Qt.rect(0,0,0,0)
+                controller: liquid
+                anchors.fill: parent
+                edge: window.positionEdge(identity,ShellLayoutController.sidebarAssignments().systemSidebar)
+                joinedEdge: Presentation.joinedEdge(identity,
+                    window.presentation(identity),edge,along,span,
+                    window.width,window.height)
+                outputName: window.outputName
+                vacancyRole: "systemSidebar"
+                minimumDepth: Math.min(depth, 180)
+                placementPriority: window.overviewPopupOpen
+                    && ((leftPanel.open && rightPanel.open)
+                        || (window.earliestOverviewOrder > 0
+                            && (rightPanel.activationOrder <= 0 || window.earliestOverviewOrder < rightPanel.activationOrder)))
+                    ? 1 : 2
+                open: window.presented && field.ready && (Config.options?.enabledPanels ?? []).includes("abyssSidebarRight")
+                    && GlobalStates.sidebarRightOpen && GlobalStates.sidebarRightPresentationOutput === window.outputName
+
+                edgeInsets: window.bodyInsets(edge,along,span,"cava")
+                along: window.sidebarAlong(identity,edge,span)
+                readonly property var sizeState:ShellLayoutController.currentState("systemSidebar",window.outputName)
+                readonly property real bodyWidth:Math.min(window.width*.8,sizeState.width ?? 460)
+                readonly property real bodyHeight:Math.min(window.height-window.nativeInsets.top-window.nativeInsets.bottom-72,
+                    sizeState.sizeMode === "custom" ? sizeState.customHeight : Math.max(420,contentItem.item?.preferredContentHeight ?? window.height*.7))
+                span:Geometry.horizontal(edge) ? bodyWidth : bodyHeight
+                depth:Geometry.horizontal(edge) ? bodyHeight : bodyWidth
+                source: "content/AbyssRightContent.qml"
+                onCloseRequested: GlobalStates.closeSidebarRight()
+            }
+            AbyssGenericPopupPresenter {
+                id: popup
+                anchors.fill: parent
+                controller: liquid
+                outputName: window.outputName
+                outputWidth: window.width
+                outputHeight: window.height
+                positions: Config.options?.abyss?.positions ?? []
+                presentationInsets: window.nativeInsets
+                obstacles: window.sideObstacles
+
+                requestedKind: GlobalStates.abyssPopupKind
+                requestedOpen: window.presented && field.ready
+                    && (Config.options?.enabledPanels ?? []).includes("abyssPopup")
+                    && requestedKind.length > 0
+                    && GlobalStates.resolveOutputName(
+                        GlobalStates.abyssPopupTargetOutput,[]) === window.outputName
+                requestedFallbackEdge:
+                    GlobalStates.abyssPopupEdge || root.barEdge
+                requestedAlongCenter: GlobalStates.abyssPopupAlong
+                hoverKind: window.transientPopupHoverKind
+                connectionSourceRect: window.popupSourceRect(
+                    activeKind,activeFallbackEdge,activeAlongCenter)
+                sourceJoinedEdge: window.popupSourceModule(
+                    activeKind,activeFallbackEdge,activeAlongCenter)?.popupJoinedEdge ?? ""
+                sourceModuleHovered: Boolean(window.popupSourceModule(
+                    activeKind,activeFallbackEdge,activeAlongCenter)?.hovered)
+                companionVisitActive: companionExtension.utilitiesVisitActive
+                bodyInsetsResolver: (edge,along,span) =>
+                    window.bodyInsets(edge,along,span)
+
+                onCloseRequested: kind => window.closeGenericPopup(kind)
+            }
+            // Stable slots avoid destroying/recreating a mature popup's visual
+            // content when another popup opens. The controller owns slot
+            // assignment; every host remains an ordinary Abyss participant so
+            // anchor-preserving composition, input masks and focus arbitration
+            // apply to all simultaneous popups.
+            Repeater {
+                id: styledPopupHosts
+                model: liquid.popupCapacity
+
+                delegate: AbyssBodyHost {
+                    id: styledPopupHost
+                    required property int index
+                    readonly property var popupEntry: liquid.popupSlots[index] ?? null
+                    readonly property var hostedPopup: popupEntry?.popup ?? null
+                    // Existing content HoverHandler exposes scene position only
+                    // while hovered. No additional handlers or input regions.
+                    readonly property var hoverProbeContentScenePoint:
+                        popupContentHover.hovered
+                            ? ({ x: popupContentHover.point.scenePosition.x,
+                                 y: popupContentHover.point.scenePosition.y })
+                            : null
+                    readonly property string presentationKind: {
+                        const explicitKind = String(
+                            hostedPopup?.liquidPresentationKind ?? "")
+                        return explicitKind.length > 0
+                            ? explicitKind
+                            : (hostedPopup?._liquidAnchor?.kind ?? "popup")
+                    }
+
+                    identity: "styledPopup" + index
+                    stableContentSize: true
+                    includeEdgeConnection: true
+                    stackPolicy: "pyramid"
+                    semanticOpenOverride:
+                        hostedPopup?.liquidSemanticVisible ?? false
+                    readonly property var configuredPresentation:
+                        window?.presentation(presentationKind) ?? ({})
+                    readonly property string configuredJoinedEdge:
+                        Presentation.joinedEdge(presentationKind,
+                            configuredPresentation,edge,along,span,
+                            window?.width ?? 0,window?.height ?? 0)
+                    readonly property string unifiedConfiguredJoinedEdge:
+                        presentationKind === "notesTimers"
+                            ? Presentation.joinedEdge("quickNotes",
+                                window?.presentation("quickNotes") ?? ({}),edge,along,span,
+                                window?.width ?? 0,window?.height ?? 0)
+                            : presentationKind === "notificationActivity"
+                                ? Presentation.joinedEdge("notificationCenter",
+                                    window?.presentation("notificationCenter") ?? ({}),edge,along,span,
+                                    window?.width ?? 0,window?.height ?? 0)
+                                : ""
+                    joinedEdge: configuredJoinedEdge.length > 0
+                        ? configuredJoinedEdge
+                        : unifiedConfiguredJoinedEdge.length > 0
+                            ? unifiedConfiguredJoinedEdge
+                            : (hostedPopup?._liquidAnchor?.popupJoinedEdge ?? "")
+                    controller: liquid
+                    anchors.fill: parent
+                    edge: window?.positionEdge(presentationKind,
+                        hostedPopup?._attachmentEdge ?? root?.barEdge ?? "top") ?? "top"
+                    outputName: window.outputName
+                    preserveAspect: presentationKind === "workspaces"
+                    placementPriority: presentationKind === "workspaces"
+                        ? ((leftPanel.open && rightPanel.open)
+                            || !(window.earliestSidebarOrder > 0
+                                && (styledPopupHost.activationOrder <= 0 || window.earliestSidebarOrder < styledPopupHost.activationOrder))
+                            ? 2 : 1)
+                        : (vacancyRole === "quickNotes" || vacancyRole === "notificationCenter")
+                            ? 1
+                            : 0
+                    vacancyRole: (presentationKind === "quickNotes" || presentationKind === "notesTimers")
+                        ? "quickNotes"
+                        : ((presentationKind === "notificationCenter" || presentationKind === "notificationActivity")
+                            ? "notificationCenter" : "")
+                    open: window.presented && field.ready
+                        && (hostedPopup?.presentationActive ?? false)
+                        && ((hostedPopup?.requestedVisible ?? false)
+                            || ((hostedPopup?.hoverActivates ?? false)
+                                && (hostedPopup?._lingerVisible ?? false)))
+                    animatePresentation: true
+                    // The notification/history surface already animates
+                    // StyledPopup.revealProgress on open, close and reversal.
+                    // Do not multiply it by a second host availability tween:
+                    // that creates an uneven double-eased slide. Other popup
+                    // kinds continue to use their established host motion.
+                    singleExternalReveal: presentationKind === "notificationCenter"
+                        || presentationKind === "notificationActivity"
+                        || presentationKind === "quickNotes"
+                        || presentationKind === "notesTimers"
+                    externalProgress: hostedPopup?.revealProgress ?? 0
+                    embeddedItem: hostedPopup?.contentItem ?? null
+                    // Unified popups originate from local mini-launchers.
+                    // Exclude the SAME launcher from clearance, otherwise its
+                    // own local surface displaces the popup away from the Edge
+                    // and makes the inward left/right rim visibly thicker.
+                    edgeInsets: window?.bodyInsets(edge,along,span,
+                        (presentationKind === "notesTimers"
+                         || presentationKind === "notificationActivity")
+                            ? presentationKind : "")
+                        ?? ({left:0,top:0,right:0,bottom:0})
+                    padding: 14
+                    span: (Geometry.horizontal(edge)
+                        ? (embeddedItem?.implicitWidth ?? 1)
+                        : (embeddedItem?.implicitHeight ?? 1))+padding*2
+                    depth: (Geometry.horizontal(edge)
+                        ? (embeddedItem?.implicitHeight ?? 1)
+                        : (embeddedItem?.implicitWidth ?? 1))+padding*2
+                    minimumSpan: Math.min(span, presentationKind === "workspaces" ? 420 : 240)
+                    minimumDepth: Math.min(depth, presentationKind === "workspaces" ? 140 : 180)
+                    largeSurface: depth
+                        > (Geometry.horizontal(edge) ? window.height : window.width)*.42
+                    readonly property rect anchorBounds:
+                        hostedPopup?._anchorRect(window?.width ?? 0,window?.height ?? 0)
+                            ?? Qt.rect(0,0,0,0)
+                    connectionSourceRect: {
+                        const source=hostedPopup?._liquidAnchor
+                        const region=source?.inputRegion
+                        // Visual anchors intentionally include the Bar's full
+                        // thickness. Only its real, output-owned source pixels
+                        // bound the hover corridor across the remaining gap.
+                        return source?.liquidController===liquid && region
+                            ? Qt.rect(region.x,region.y,region.width,region.height)
+                            : Qt.rect(0,0,0,0)
+                    }
+                    along: window?.positionAlong(presentationKind,edge,span,
+                        (Geometry.horizontal(edge)
+                            ? anchorBounds.x+anchorBounds.width/2
+                            : anchorBounds.y+anchorBounds.height/2)-span/2) ?? 0
+                    obstacles: window.sideObstacles
+
+                    onPopupEntryChanged: {
+                        retainedPlacement = null
+                        activationOrder = 0
+                        resetPyramidMotion()
+                        if (semanticOpen) markOpened(true)
+                    }
+                    onCloseRequested: hostedPopup?.dismissPresentation()
+                    Component.onCompleted:
+                        liquid.registerPopupHost(index,styledPopupHost)
+                    Component.onDestruction:
+                        liquid.unregisterPopupHost(index,styledPopupHost)
+
+                    readonly property bool directHovered:
+                        popupContentHover.hovered
+                        || (hostedPopup?._anchorHover?.hovered ?? false)
+                        || (hostedPopup?.moduleHoverActive ?? false)
+                    readonly property bool pairedSidebarHovered:
+                        open && ((vacancyRole === "quickNotes" && window.leftSidebarDirectInteracting)
+                            || (vacancyRole === "notificationCenter" && window.rightSidebarDirectInteracting)
+                            || (presentationKind === "workspaces" && (window.leftSidebarDirectInteracting || window.rightSidebarDirectInteracting)))
+                    readonly property bool effectiveContentHovered:
+                        popupContentHover.hovered || pairedSidebarHovered
+                    onEffectiveContentHoveredChanged: {
+                        if (hostedPopup)
+                            hostedPopup._contentHovered = effectiveContentHovered
+                    }
+                    onHostedPopupChanged: {
+                        if (hostedPopup)
+                            hostedPopup._contentHovered = effectiveContentHovered
+                    }
+                    HoverHandler {
+                        id: popupContentHover
+                        parent: styledPopupHost.hoverParent
+                        enabled: styledPopupHost.open
+                    }
+                }
+            }
+            property bool dockHovered: false
+            readonly property bool desktopHasApps: {
+                if (ToplevelManager.activeToplevel?.activated)
+                    return true
+                if (CompositorService.isNiri) {
+                    const activeWs = (NiriService.allWorkspaces ?? []).find(ws => ws.output === window.outputName && ws.is_active)
+                    if (activeWs)
+                        return (activeWs.active_window_id !== null && activeWs.active_window_id !== undefined)
+                            || (NiriService.windows ?? []).some(w => w.workspace_id === activeWs.id)
+                    return !!NiriService.activeWindow
+                }
+                return (ToplevelManager.toplevels?.values ?? []).length > 0
+            }
+            // Retain the source/arrival water during a visit and its final dive.
+            // This reads semantic placement and the actor's presentation, not
+            // the derived scene/permission, so Dock geometry cannot bind back
+            // into its own open decision. Policy reset removes the hold at once.
+
+            readonly property string dockEdge: ["top","bottom","left","right"].includes(Config.options?.dock?.position) ? Config.options.dock.position : "bottom"
+            AbyssBodyHost {
+                id: dock
+                stableContentSize: true
+                residentContent: !GlobalStates.abyssColdPerimeterRecreatePending
+                includeEdgeConnection: true
+                property real cachedSpan: 220
+                readonly property real measuredSpan: contentItem.item?.desiredSpan ?? cachedSpan
+                readonly property bool _rawRequestDockShow: Boolean(contentItem.item?.requestDockShow)
+                property bool latchedRequestDockShow: false
+                on_RawRequestDockShowChanged: {
+                    if (_rawRequestDockShow === latchedRequestDockShow)
+                        return
+                    const nextReq = _rawRequestDockShow
+                    Qt.callLater(() => { dock.latchedRequestDockShow = nextReq })
+                }
+                readonly property bool attachedPopupHold:
+                    liquid.hasPopupAnchoredTo(dock)
+                onMeasuredSpanChanged: {
+                    if (contentItem.item && measuredSpan > 0 && Math.abs(cachedSpan - measuredSpan) > 0.5) {
+                        const nextSpan = measuredSpan
+                        Qt.callLater(() => {
+                            if (nextSpan > 0)
+                                dock.cachedSpan = nextSpan
+                        })
+                    }
+                }
+                readonly property rect popupCheckSurface: {
+                    const checkSpan = Math.min((Geometry.horizontal(edge) ? window.width : window.height) - 80,
+                        Math.max(140, cachedSpan))
+                    const checkAlong = (Geometry.horizontal(edge) ? window.width : window.height) / 2 - checkSpan / 2
+                    return Geometry.panel(window.width, window.height, window.nativeInsets,
+                        edge, checkAlong, checkSpan, depth, 1, padding, [], false).surface
+                }
+                identity: "dock"
+                controller: liquid
+                anchors.fill: parent
+                edge: window.dockEdge
+                outputName: window.outputName
+                open: window.presented && field.ready && GlobalStates.shellEntryReady && (!GlobalStates.widgetEditMode || DesktopEditStage.hosted(window.outputName))
+                    && (Config.options?.enabledPanels ?? []).includes("abyssDock") && (Config.options?.dock?.enable ?? true)
+                    && Geometry.targets(window.outputName,Config.options?.dock?.screenList ?? [],Quickshell.screens.map(s => s.name))
+                    && !window.editorOpen && !settings.open && !dashboardBody.open && !nexusBody.open && !controls.open
+                    && !aux.open && !clipboardBody.open && !utility.open
+                    && (GlobalStates.abyssPopupKind === "dockAppMenu"
+                        || popup.activeKind === "dockAppMenu"
+                        || attachedPopupHold
+                        || latchedRequestDockShow
+                        || !window.dockBlockedByPopups(popupCheckSurface))
+                    && (((Config.options?.dock?.pinnedOnStartup ?? false) && !(Config.options?.dock?.hoverToReveal ?? false)) || window.dockHovered
+                        || (!window.desktopHasApps && companionExtension.dockHeld)
+                        || attachedPopupHold
+                        || latchedRequestDockShow
+                        || (GlobalStates.widgetEditMode && DesktopEditStage.hosted(window.outputName))
+                        || ((Config.options?.dock?.showOnDesktop ?? true) && !window.desktopHasApps && !ToplevelManager.activeToplevel?.activated))
+                edgeInsets: window.bodyInsets(edge,along,span)
+                span: Math.min((Geometry.horizontal(edge) ? window.width : window.height)-80,
+                    Math.max(140,measuredSpan))
+                along: (Geometry.horizontal(edge) ? window.width : window.height)/2-span/2
+                depth: AbyssStyle.dockThickness
+                padding: 12
+                obstacles: {
+                    // Keep the first concat's evaluation/copy phase intact.
+                    const result = window.sideObstacles.concat(notification.progress > 0.001 ? [notification.record] : [])
+                    if (popup.progress > 0.001 && popup.activeKind !== "dockAppMenu") result.push(popup.record)
+                    return result
+                }
+                source: "content/AbyssDockContent.qml"
+                HoverHandler { id: dockHover; parent: dock.hoverParent; onHoveredChanged: { if (hovered) { dockClose.stop(); window.dockHovered = true } else dockClose.restart() } }
+            }
+            Item {
+                id: dockTrigger
+                visible: window.presented && field.ready && !window.editStageVisible && (Config.options?.dock?.hoverToReveal ?? false)
+                    && (Config.options?.dock?.enable ?? true) && (Config.options?.enabledPanels ?? []).includes("abyssDock")
+                    && Geometry.targets(window.outputName,Config.options?.dock?.screenList ?? [],Quickshell.screens.map(s => s.name))
+                width: Geometry.horizontal(window.dockEdge) ? dock.span : AbyssStyle.perimeterThickness
+                height: Geometry.horizontal(window.dockEdge) ? AbyssStyle.perimeterThickness : dock.span
+                x: Geometry.horizontal(window.dockEdge) ? (window.width-width)/2 : window.dockEdge === "left" ? 0 : window.width-width
+                y: Geometry.horizontal(window.dockEdge) ? window.dockEdge === "top" ? 0 : window.height-height : (window.height-height)/2
+                HoverHandler { id: dockRevealHover; onHoveredChanged: { if (hovered) { dockClose.stop(); window.dockHovered = true } else dockClose.restart() } }
+            }
+            Timer { id: dockClose; interval: 260; repeat: false; onTriggered: if (!dockRevealHover.hovered && !dockHover.hovered) window.dockHovered = false }
+            AbyssBodyHost {
+                id:keyboardBody;identity:"keyboard"
+                stableContentSize:true
+                controller:liquid;anchors.fill:parent;outputName:window.outputName
+                z:(Config.options?.osk?.keepOnTop ?? false) ? 10000 : 0
+                property string draftEdge:""
+                property real draftAlong:NaN
+                property real dragOriginX:0
+                property real dragOriginY:0
+                property bool dragActive:false
+                edge:draftEdge || (["top","bottom"].includes(window.positionEdge(identity,"bottom")) ? window.positionEdge(identity,"bottom") : "bottom")
+                open:window.presented && field.ready && GlobalStates.oskOpen
+                    && (Config.options?.enabledPanels ?? []).includes("iiOnScreenKeyboard")
+                    && GlobalStates.resolveOutputName(GlobalStates.oskTargetMonitor,[])===window.outputName
+                edgeInsets:window.bodyInsets(edge,along,span)
+                readonly property real naturalWidth:Math.max(1,contentItem.item?.implicitWidth ?? 970)
+                readonly property real naturalHeight:Math.max(1,contentItem.item?.implicitHeight ?? 300)
+                readonly property real fitScale:Math.max(.01,Math.min(1,
+                    (Math.min(1010,window.width*.94)-2*padding)/naturalWidth,
+                    (window.height*.72-2*padding)/naturalHeight))
+                span:naturalWidth*fitScale+2*padding
+                depth:naturalHeight*fitScale+2*padding
+                placementCanResize:false
+                along:Number.isFinite(draftAlong) ? draftAlong : window.positionAlong(identity,edge,span,window.width/2-span/2)
+                source:"../onScreenKeyboard/AbyssKeyboardContent.qml"
+                function beginKeyboardDrag():void {
+                    dragActive=true;animatePlacementChanges=false
+                    dragOriginX=inputBounds.x+inputBounds.width/2
+                    dragOriginY=inputBounds.y+inputBounds.height/2
+                }
+                function moveKeyboardDrag(dx,dy):void {
+                    if(!dragActive)return
+                    draftEdge=dragOriginY+dy<window.height/2 ? "top" : "bottom"
+                    draftAlong=Math.max(window.nativeInsets.left,Math.min(window.width-window.nativeInsets.right-span,dragOriginX+dx-span/2))
+                }
+                function finishKeyboardDrag():void {
+                    if(!dragActive)return
+                    dragActive=false;animatePlacementChanges=true
+                    const start=window.nativeInsets.left,end=Math.max(start,window.width-window.nativeInsets.right-span)
+                    Config.setNestedValue("abyss.positions",Presentation.save(Config.options?.abyss?.positions,identity,outputName,
+                        {edge:edge,alignment:"custom",position:end>start ? Math.max(0,Math.min(1,(along-start)/(end-start))) : .5}))
+                    draftEdge="";draftAlong=NaN
+                }
+                onOpenChanged:if(!open){dragActive=false;draftEdge="";draftAlong=NaN;animatePlacementChanges=true}
+                onCloseRequested:GlobalStates.oskOpen=false
+            }
+            AbyssBodyHost {
+                id:wallpaperBody;identity:"wallpaper"
+                // Reveal clips the customization dock instead of resizing its cards and search row.
+                stableContentSize:true
+                controller:liquid;anchors.fill:parent;outputName:window.outputName
+                edge:window.positionEdge(identity,"bottom")
+                open:window.wallpaperLauncherTargetOpen && !DesktopEditStage.wallpaperStageEnabled
+                edgeInsets:window.bodyInsets(edge,along,span)
+                readonly property real contentWidth:Math.min(1080,window.width*.92)
+                readonly property real contentHeight:Math.min(Math.max(176,(contentItem.item?.desiredDockHeight ?? 176)+padding*2),window.height*.66)
+                span:Geometry.horizontal(edge) ? contentWidth : contentHeight
+                depth:Geometry.horizontal(edge) ? contentHeight : contentWidth
+                along:window.positionAlong(identity,edge,span,(Geometry.horizontal(edge) ? window.width : window.height)/2-span/2)
+                minimumSpan:Math.min(span,420);minimumDepth:Math.min(depth,120)
+                source:"content/AbyssWallpaperContent.qml"
+                onReadyChanged:if(ready && contentItem.item)contentItem.item.embedded=true
+                onCloseRequested:GlobalStates.wallpaperLauncherOpen=false
+            }
+            // Distinct hosts retain their own content until retraction ends.
+            // Switching the aux Loader to Overview on clipboard close briefly
+            // rendered Dashboard inside the still-visible Clipboard silhouette.
+            AbyssBodyHost {
+                id: clipboardBody
+                stableContentSize: true
+                identity: "clipboard"
+                controller: liquid
+                anchors.fill: parent
+                edge: window.positionEdge(identity,"bottom")
+                outputName: window.outputName
+                open: window.presented && field.ready && GlobalStates.clipboardOpen
+                    && (Config.options?.enabledPanels ?? []).includes("abyssClipboard")
+                    && GlobalStates.resolveOutputName(GlobalStates.abyssClipboardTargetOutput,[]) === window.outputName
+                edgeInsets: window.bodyInsets(edge,along,span)
+                readonly property real contentWidth: 640
+                readonly property real contentHeight: window.height*.42
+                span: Geometry.horizontal(edge) ? contentWidth : contentHeight
+                along: window.positionAlong(identity,edge,span,(Geometry.horizontal(edge) ? window.width : window.height)/2-span/2)
+                depth: Geometry.horizontal(edge) ? contentHeight : contentWidth
+                obstacles: window.sideObstacles
+                source: "content/AbyssClipboardContent.qml"
+                onCloseRequested: GlobalStates.clipboardOpen = false
+            }
+            AbyssBodyHost {
+                id: aux
+                stableContentSize: true
+                warmContent: true
+                retainAfterFirstOpen: true
+                identity: "aux"
+                controller: liquid
+                anchors.fill: parent
+                readonly property string presentationKind: "overview"
+                edge: window.positionEdge(presentationKind,"bottom")
+                outputName: window.outputName
+                preserveAspect: GlobalStates.overviewMode === "taskview"
+                minimumDepth: Math.min(depth, GlobalStates.overviewMode === "taskview" ? 140 : 360)
+                placementPriority: GlobalStates.overviewMode !== "taskview"
+                    ? 3
+                    : ((leftPanel.open && rightPanel.open)
+                        || !(window.earliestSidebarOrder > 0
+                            && (aux.activationOrder <= 0 || window.earliestSidebarOrder < aux.activationOrder))
+                        ? 2 : 1)
+                open: window.presented && field.ready && GlobalStates.overviewOpen
+                    && (Config.options?.enabledPanels ?? []).includes("abyssOverview")
+                    && GlobalStates.overviewPresentationOutput === window.outputName
+                edgeInsets: window.bodyInsets(edge,along,span)
+                largeSurface: true
+                readonly property real contentWidth: GlobalStates.overviewMode === "taskview" ? window.width*.9 : window.width*(Config.options?.dashboard?.widthRatio ?? .72)+40
+                readonly property real contentHeight: (contentItem.item?.desiredHeight ?? window.height*.72)+padding*2
+                span: Geometry.horizontal(edge) ? contentWidth : contentHeight
+                along: window.positionAlong(presentationKind,edge,span,(Geometry.horizontal(edge) ? window.width : window.height)/2-span/2)
+                depth: Geometry.horizontal(edge) ? contentHeight : contentWidth
+                source: "content/AbyssOverviewContent.qml"
+                onCloseRequested: GlobalStates.overviewOpen = false
+            }
+            AbyssBodyHost {
+                id: settings
+                stableContentSize: true
+                warmContent: true
+                retainAfterFirstOpen: true
+                monotonicNotificationReveal: true
+                identity: "settings"
+                controller: liquid
+                anchors.fill: parent
+                edge: window.positionEdge(identity,"bottom")
+                outputName: window.outputName
+                open: window.presented && field.ready && GlobalStates.settingsOverlayOpen
+                    && GlobalStates.settingsOverlayPresentationOutput === window.outputName
+                largeSurface: true
+                edgeInsets: window.bodyInsets(edge,along,span)
+                span: Geometry.horizontal(edge) ? Math.min(1600,Math.max(900,window.width*.9)) : Math.min(1080,Math.max(720,window.height*.92))
+                along: window.positionAlong(identity,edge,span,((Geometry.horizontal(edge) ? window.width : window.height)-span)/2)
+                depth: Geometry.horizontal(edge) ? Math.min(1080,Math.max(720,window.height*.92)) : Math.min(1600,Math.max(900,window.width*.9))
+                source: "content/AbyssSettingsContent.qml"
+                onCloseRequested: GlobalStates.settingsOverlayOpen = false
+            }
+            AbyssBodyHost {
+                id: dashboardBody
+                stableContentSize: true
+                warmContent: true
+                retainAfterFirstOpen: true
+                monotonicNotificationReveal: true
+                identity: "dashboard"
+                controller: liquid
+                anchors.fill: parent
+                edge: window.positionEdge(identity,"bottom")
+                outputName: window.outputName
+                open: window.presented && field.ready && GlobalStates.dashboardOpen
+                    && root.largeTargetOutput === window.outputName && (Config.options?.enabledPanels ?? []).includes("iiDashboard")
+                largeSurface: true
+                edgeInsets: window.bodyInsets(edge,along,span)
+                span: Geometry.horizontal(edge) ? window.width*(Config.options?.dashboard?.widthRatio ?? .72)+40 : window.height*(Config.options?.dashboard?.heightRatio ?? .72)+40
+                along: window.positionAlong(identity,edge,span,((Geometry.horizontal(edge) ? window.width : window.height)-span)/2)
+                depth: Geometry.horizontal(edge) ? window.height*(Config.options?.dashboard?.heightRatio ?? .72)+40 : window.width*(Config.options?.dashboard?.widthRatio ?? .72)+40
+                source: "content/AbyssDashboardContent.qml"
+                onCloseRequested: GlobalStates.dashboardOpen = false
+            }
+            AbyssBodyHost {
+                id: nexusBody
+                stableContentSize: true
+                warmContent: Boolean(AlisIntergration.nexusEnabled)
+                retainAfterFirstOpen: Boolean(AlisIntergration.nexusEnabled)
+                monotonicNotificationReveal: true
+                identity: "nexus"
+                controller: liquid
+                anchors.fill: parent
+                edge: window.positionEdge(identity,"bottom")
+                outputName: window.outputName
+                open: window.presented && field.ready
+                    && Boolean(AlisIntergration.nexusEnabled)
+                    && Boolean(AlisIntergration.nexus?.isOpen)
+                    && Boolean(AlisIntergration.nexus?.overlayMode ?? true)
+                    && root.largeTargetOutput === window.outputName
+                largeSurface: true
+                edgeInsets: window.bodyInsets(edge,along,span)
+                span: Geometry.horizontal(edge) ? Math.min(1680,Math.max(960,window.width*.9)) : Math.min(1080,Math.max(720,window.height*.9))
+                along: window.positionAlong(identity,edge,span,((Geometry.horizontal(edge) ? window.width : window.height)-span)/2)
+                depth: Geometry.horizontal(edge) ? Math.min(1080,Math.max(720,window.height*.9)) : Math.min(1680,Math.max(960,window.width*.9))
+                source: "content/AbyssNexusContent.qml"
+                onCloseRequested: if (AlisIntergration.nexus) AlisIntergration.nexus.close()
+            }
+            AbyssBodyHost {
+                id: controls
+                stableContentSize: true
+                retainAfterFirstOpen: true
+                identity: "controls"
+                controller: liquid
+                anchors.fill: parent
+                edge: window.positionEdge(identity,"right")
+                outputName: window.outputName
+                open: window.presented && field.ready && GlobalStates.controlPanelOpen
+                    && root.largeTargetOutput === window.outputName && (Config.options?.enabledPanels ?? []).includes("iiControlPanel")
+                edgeInsets: window.bodyInsets(edge,along,span)
+                span: Geometry.horizontal(edge) ? Math.max(380,window.width*.23) : Math.min(950,window.height-100)
+                along: window.positionAlong(identity,edge,span,((Geometry.horizontal(edge) ? window.width : window.height)-span)/2)
+                depth: Geometry.horizontal(edge) ? Math.min(950,window.height-100) : Math.max(380,window.width*.23)
+                source: "content/AbyssControlContent.qml"
+                onCloseRequested: GlobalStates.controlPanelOpen = false
+            }
+            AbyssBodyHost {
+                id: notification
+                identity: "notification"
+                controller: liquid
+                anchors.fill: parent
+                // Keep toast labels/cards at their full resting dimensions
+                // behind the shrinking reveal clip. Its closing surface must
+                // not relayout content as the Notification Center opens.
+                stableContentSize: true
+                // A short toast should glide out and back in without the
+                // generic popup's second overshoot/settle animation pass.
+                // Keep the existing content-size settle and timeout gates.
+                monotonicNotificationReveal: true
+                // Pyramid reveal/close uses the Recording pill as a visual
+                // origin when nearby, while preserving the existing allocator.
+                // The constant external factor reuses availabilityProgress.
+                stackPolicy: "pyramid"
+                externalProgress: 1
+                // Recording has priority over this banner when their Edge
+                // anchors overlap. Snap the banner to the allocator's chosen
+                // inward tier BEFORE its first reveal pixel. Animating that
+                // initial reflow at the same time as the slide creates a
+                // visible sideways/downward kink. Once visible, peer-induced
+                // placement changes still animate as before.
+                animatePlacementChanges: progress > 0.001
+                // Keep the banner's ListView loaded at target size while its
+                // delegates settle, before the visible reveal and allocator
+                // begin. On recording stop the saved-file-path card can require
+                // multiple layout passes; opening at a provisional height
+                // caused repeated field/placement work during animation.
+                residentContent: Notifications.popupList.length > 0
+                    && !Notifications.popupInhibited
+                // This host ONLY owns transient notification banners. An open
+                // Notification Center has its own mature StyledPopup slot.
+                // Do not repurpose a closing banner into "center" content:
+                // the prior branch changed its requested height/edge while
+                // its animated surface was still visually resident.
+                readonly property string position: Config.options?.notifications?.position ?? "topRight"
+                readonly property string presentationKind: "notifications"
+                edge: window.positionEdge(presentationKind,
+                    position.startsWith("bottom") ? "bottom" : "top")
+                joinedEdge: window.presentation(presentationKind).joinCorner===true
+                    ? ModuleLayout.adjacentEdge({edge:edge,along:along,span:span},window.width,window.height) : ""
+                outputName: window.outputName
+                open: window.presented && field.ready && (!GlobalStates.notificationCenterOpen
+                        && !Notifications.popupInhibited && Notifications.popupList.length > 0
+                        && (contentItem.item?.popupLayoutReady ?? false)
+                        && (Config.options?.enabledPanels ?? []).includes("abyssNotificationPopup")
+                        && Geometry.targets(window.outputName,Config.options?.notifications?.screenList ?? [],Quickshell.screens.map(s => s.name)))
+                edgeInsets: window.bodyInsets(edge,along,span)
+                readonly property real contentWidth:
+                    (contentItem.item?.desiredWidth
+                        ?? Appearance.sizes.notificationPopupWidth)+padding*2
+                readonly property real contentHeight: Math.min(window.height*.42,
+                    Math.max(100,(contentItem.item?.desiredHeight ?? 130)+padding*2))
+                span: Geometry.horizontal(edge) ? contentWidth : contentHeight
+                along: window.positionAlong(presentationKind,edge,span,
+                    position.endsWith("Left") ? 40
+                        : (Geometry.horizontal(edge) ? window.width : window.height)-span-40)
+                depth: Geometry.horizontal(edge) ? contentHeight : contentWidth
+                obstacles: window.sideObstacles.concat(popup.open ? [popup.record] : [])
+                contentKind: "popup"
+                source: "content/AbyssNotificationsContent.qml"
+                onCloseRequested: GlobalStates.closeNotificationCenter()
+            }
+            // Reload/system toasts reuse the same output-owned Abyss field.
+            // ToastManager remains the single queue/timer owner; the legacy
+            // independent PanelWindow is never loaded while Abyss is active.
+            AbyssBodyHost {
+                id: toastBody
+                stableContentSize: true
+                identity: "toast"
+                controller: liquid
+                anchors.fill: parent
+                edge: "top"
+                joinedEdge: "right"
+                outputName: window.outputName
+                open: window.presented && field.ready
+                    && (GlobalStates.toastManager?.useAbyssPresentation ?? false)
+                    && !(GlobalStates.toastManager?.suppressOnScreenToasts ?? false)
+                    && (GlobalStates.toastManager?.toasts?.length ?? 0) > 0
+                    && GlobalStates.toastManager?.presentationOutputName === window.outputName
+                animatePresentation: false
+                externalProgress: GlobalStates.toastManager?.surfaceRevealProgress ?? 0
+                placementPriority: 1
+                edgeInsets: window.bodyInsets(edge,along,span)
+                padding: 8
+                span: (contentItem.item?.desiredWidth ?? 180)+padding*2
+                depth: (contentItem.item?.desiredHeight ?? 54)+padding*2
+                along: Math.max(window.nativeInsets.left,
+                    window.width-window.nativeInsets.right-span)
+                source: "content/AbyssToastContent.qml"
+            }
+            AbyssBodyHost {
+                id: osd
+                stableContentSize: true
+                identity: "osd"
+                controller: liquid
+                anchors.fill: parent
+                // IPC/OSD joins the same output-level Pyramid neighborhood as
+                // connected popups. The existing availability animation remains
+                // its only reveal driver (no extra timer or independent window).
+                stackPolicy: "pyramid"
+                externalProgress: 1
+                readonly property string presentationKind: GlobalStates.abyssOsdKind === "media" ? "mediaOsd" : GlobalStates.abyssOsdKind
+                edge: window.positionEdge(presentationKind,root.barEdge)
+                joinedEdge: window.presentation(presentationKind).joinCorner===true
+                    ? ModuleLayout.adjacentEdge({edge:edge,along:along,span:span},window.width,window.height) : ""
+                outputName: window.outputName
+                open: (window.presented || window.physicalOsdRequested) && field.ready && (Config.options?.enabledPanels ?? []).includes("abyssOnScreenDisplay")
+                    && !(editor.visible && editor.editingPopups)
+                    && (GlobalStates.osdVolumeOpen || GlobalStates.osdBrightnessOpen || GlobalStates.osdMicOpen || GlobalStates.osdMediaOpen || GlobalStates.osdKeyboardLayoutOpen)
+                    && Geometry.targets(window.outputName,Config.options?.osd?.screenList ?? [],Quickshell.screens.map(s => s.name))
+                edgeInsets: window.physicalOsdResident ? window.physicalInsets : window.bodyInsets(edge,along,span)
+                padding: 12
+                span: (Geometry.horizontal(edge) ? (contentItem.item?.desiredWidth ?? Appearance.sizes.osdWidth) : (contentItem.item?.desiredHeight ?? 48))+padding*2
+                along: Presentation.along(window.presentation(presentationKind),edge,span,window.width,window.height,
+                    (Geometry.horizontal(edge) ? window.width : window.height)/2-span/2,
+                    window.physicalOsdResident ? window.physicalInsets : window.nativeInsets)
+                depth: (Geometry.horizontal(edge) ? (contentItem.item?.desiredHeight ?? 48) : (contentItem.item?.desiredWidth ?? Appearance.sizes.osdWidth))+padding*2
+                source: "content/AbyssOsdContent.qml"
+                HoverHandler {
+                    parent: osd.contentItem
+                    enabled: osd.open
+                    onHoveredChanged: {
+                        if (GlobalStates.abyssOsdKind === "media") {
+                            if (hovered) GlobalStates.abyssOsdHoverOutput = window.outputName
+                            else if (GlobalStates.abyssOsdHoverOutput === window.outputName) GlobalStates.abyssOsdHoverOutput = ""
+                        } else if (hovered && GlobalStates.abyssOsdKind !== "voiceSearch") GlobalStates.osdDismissed()
+                    }
+                }
+            }
+            AbyssRecordingBody {
+                id: recording
+                anchors.fill: parent
+                controller: liquid
+                outputName: window.outputName
+                targetOutput: GlobalStates.primaryScreen?.name === window.outputName
+                available: window.presented && field.ready && GlobalStates.deferredPanelsReady
+                enabledPanel: (Config.options?.enabledPanels ?? []).includes("iiRecordingOsd")
+                edgeInsets: window.bodyInsets(edge,along,span)
+            }
+            AbyssBodyHost {
+                id: utility
+                stableContentSize: true
+                property string retainedKind: "session"
+                z: 15
+                identity: "utility"
+                controller: liquid
+                anchors.fill: parent
+                edge: window.positionEdge(contentKind,"bottom")
+                outputName: window.outputName
+                open: window.presented && field.ready && root.utilityKind.length > 0
+                    && root.largeTargetOutput === window.outputName
+                    && (Config.options?.enabledPanels ?? []).includes(root.utilityIdentifier)
+                largeSurface: true
+                edgeInsets: window.bodyInsets(edge,along,span)
+                span: (Geometry.horizontal(edge) ? (contentItem.item?.desiredWidth ?? 640) : (contentItem.item?.desiredHeight ?? 700))+padding*2
+                along: window.positionAlong(contentKind,edge,span,((Geometry.horizontal(edge) ? window.width : window.height)-span)/2)
+                depth: (Geometry.horizontal(edge) ? (contentItem.item?.desiredHeight ?? 700) : (contentItem.item?.desiredWidth ?? 640))+padding*2
+                // A closing host still paints its previous feature. Empty
+                // utilityKind must not select the Update fallback mid-slide.
+                contentKind: root.utilityKind || retainedKind
+                onContentKindChanged: if(contentKind) retainedKind=contentKind
+                source: "content/AbyssUtilityContent.qml"
+                onCloseRequested: root.closeUtility()
+            }
+            AbyssBodyHost {
+                id: dialogBody
+                stableContentSize: true
+                z: 20
+                identity: "dialog"
+                controller: liquid
+                anchors.fill: parent
+                edge: window.positionEdge(identity,"right")
+                outputName: window.outputName
+                vacancyRole: String(
+                    liquid.activeDialog?.liquidVacancyRole ?? "")
+                open: window.presented && field.ready && liquid.activeDialog !== null
+                embeddedItem: liquid.activeDialog
+                span: (Geometry.horizontal(edge) ? (liquid.activeDialog?.liquidWidth ?? 350) : (liquid.activeDialog?.liquidHeight ?? 450))+padding*2
+                depth: (Geometry.horizontal(edge) ? (liquid.activeDialog?.liquidHeight ?? 450) : (liquid.activeDialog?.liquidWidth ?? 350))+padding*2
+                along: window.positionAlong(identity,edge,span,((Geometry.horizontal(edge) ? window.width : window.height)-span)/2)
+                edgeInsets: window.bodyInsets(edge,along,span)
+                onCloseRequested: if (liquid.activeDialog) liquid.activeDialog.dismiss()
+            }
+            // Sequential, idle-gated background warmup after startup so the
+            // user's very first open of Dashboard, Settings, Nexus, Sidebars,
+            // Control Panel, Wallpaper Launcher, or Clipboard is instantaneous
+            // without causing any startup or active-interaction frame drops.
+            readonly property bool warmupTargetOutput: window.presented && field.ready
+                && GlobalStates.shellEntryReady && GlobalStates.deferredPanelsReady
+                && !GlobalStates.abyssColdPerimeterRecreatePending
+                && !GlobalStates.screenLocked
+                && root.largeTargetOutput === window.outputName
+            readonly property bool warmupIdle: warmupTargetOutput
+                && !window.anyInteractiveBodyPresented
+                && !window.anyBodyVisualResident
+                && !liquid.popupsOpen
+                && !companionExtension.motionBusy
+            property int _warmupCursor: 0
+            property bool _editStageWarmReady: false
+            readonly property var _warmupQueue: [
+                { host: leftPanel, enabled: (Config.options?.enabledPanels ?? []).includes("abyssSidebarLeft") },
+                { host: rightPanel, enabled: (Config.options?.enabledPanels ?? []).includes("abyssSidebarRight") },
+                { host: dashboardBody, enabled: (Config.options?.enabledPanels ?? []).includes("iiDashboard") },
+                { host: settings, enabled: true },
+                { host: nexusBody, enabled: Boolean(AlisIntergration.nexusEnabled) }
+            ]
+            Connections {
+                target: DesktopEditStage
+                function onWallpaperStageEnabledChanged() {
+                    if (DesktopEditStage.wallpaperStageEnabled)
+                        wallpaperBody.backgroundPreload = false
+                }
+            }
+            Timer {
+                id: backgroundWarmupTimer
+                interval: window._warmupCursor === 0 ? 3200 : 1100
+                repeat: true
+                running: window.warmupIdle && (window._warmupCursor < window._warmupQueue.length || !window._editStageWarmReady)
+                onTriggered: {
+                    if (!window.warmupIdle)
+                        return
+                    while (window._warmupCursor < window._warmupQueue.length) {
+                        const entry = window._warmupQueue[window._warmupCursor]
+                        const host = entry?.host ?? null
+                        if (!host || !entry.enabled) {
+                            window._warmupCursor++
+                            continue
+                        }
+                        if (!host.backgroundPreload) {
+                            host.backgroundPreload = true
+                            return
+                        }
+                        if (host.contentItem.status === Loader.Loading || !host._rawContentReady) {
+                            return
+                        }
+                        window._warmupCursor++
+                        return
+                    }
+                    window._editStageWarmReady = true
+                }
+            }
+            Image {
+                id: stageDesktopWallpaperFallback
+                z: -2
+                anchors.fill: parent
+                visible: window.editStageVisible && !window.widgetStageEditing && !window.wallpaperStageEditing && window.desktopHasApps
+                asynchronous: true
+                smooth: true
+                fillMode: Image.PreserveAspectCrop
+                source: {
+                    if (!visible)
+                        return "";
+                    if (Wallpapers.internalPreviewActive && Wallpapers.internalPreviewPath.length > 0
+                            && (Wallpapers.internalPreviewMonitor.length === 0 || Wallpapers.internalPreviewMonitor === window.outputName)) {
+                        const preview = Wallpapers.internalPreviewPath;
+                        if (Wallpapers.isVideoFile(preview)) {
+                            void Wallpapers.videoFirstFrames;
+                            const ff = Wallpapers.getVideoFirstFramePath(preview);
+                            if (ff)
+                                return (ff.startsWith("file://") ? ff : "file://" + ff) + "?ff=1";
+                            Wallpapers.ensureVideoFirstFrame(preview);
+                            return "";
+                        }
+                        const encoded = preview.split("/").map(seg => encodeURIComponent(seg)).join("/");
+                        return "file://" + encoded;
+                    }
+                    return WallpaperListener.wallpaperUrlForScreen(window.screen);
+                }
+                sourceSize: Qt.size(Math.min(1920, Math.max(1, window.width)), Math.min(1080, Math.max(1, window.height)))
+            }
+            AbyssField {
+                id: field
+                boundInterior: true
+                outputName: window.outputName
+                renderScale: window.modelData?.devicePixelRatio ?? 1
+                z: -1
+                anchors.fill: parent
+                visible: window.presented || window.physicalOsdResident || GlobalStates.screenLocked || GlobalStates.abyssColdPerimeterRecreatePending
+                opacity: (GlobalStates.abyssColdPerimeterRecreatePending || GlobalStates.screenLocked) ? 0.001 : 1
+                edgeInsets: window.paintInsets
+                roundZeroCorners: window.presented ? bar.layoutOptions.edgeRoundZeroCorners ?? {} : {}
+                cornerWidthInsets: window.configuredInsets
+                records: window.presented ? liquid.records : window.physicalOsdResident ? [osd.record] : []
+                waveTexture: liquid.waves.texture
+                waterLink: companionExtension.waterLink
+            }
+            Item {
+                id: abyssDesktopStage
+                objectName: "abyssDesktopStage"
+                width: window.width
+                height: window.height
+                transform: [
+                    Scale {
+                        xScale: window.editCard.s
+                        yScale: window.editCard.s
+                    },
+                    Translate {
+                        x: window.editCard.x
+                        y: window.editCard.y
+                    }
+                ]
+            }
+            readonly property Item windowOverlay: stageEditDock.Controls.Overlay.overlay ?? null
+            onWindowOverlayChanged: {
+                if (!window.windowOverlay)
+                    return
+                if (window.windowOverlay.parent && window.windowOverlay.parent !== window.contentItem)
+                    window.windowOverlay.parent = window.contentItem
+                if (window.windowOverlay.z < 2000)
+                    window.windowOverlay.z = 2000
+            }
+            property var _activeOverlayPopups: []
+            property int _overlayBoundsEpoch: 0
+            readonly property bool overlayPopupActive: _activeOverlayPopups.length > 0
+            readonly property rect overlayPopupBounds: {
+                void window._overlayBoundsEpoch
+                const entries = window._activeOverlayPopups ?? []
+                let minX = 1e9
+                let minY = 1e9
+                let maxX = -1e9
+                let maxY = -1e9
+                for (let i = 0; i < entries.length; ++i) {
+                    const entry = entries[i]
+                    const popupObj = entry?.popup ?? null
+                    const item = entry?.item ?? null
+                    if (!popupObj || !popupObj.visible || !item || !item.visible
+                            || item.width <= 0 || item.height <= 0)
+                        continue
+                    const tl = item.mapToItem(window.contentItem, 0, 0)
+                    minX = Math.min(minX, tl.x)
+                    minY = Math.min(minY, tl.y)
+                    maxX = Math.max(maxX, tl.x + item.width)
+                    maxY = Math.max(maxY, tl.y + item.height)
+                }
+                if (maxX <= minX || maxY <= minY)
+                    return Qt.rect(0, 0, 0, 0)
+                return Qt.rect(
+                    Math.floor(minX) - 4,
+                    Math.floor(minY) - 4,
+                    Math.ceil(maxX - minX) + 8,
+                    Math.ceil(maxY - minY) + 8
+                )
+            }
+            function bumpOverlayBounds(): void {
+                window._overlayBoundsEpoch++
+            }
+            function registerOverlayPopup(popupObj, popupItem): void {
+                if (!popupObj)
+                    return
+                const next = (window._activeOverlayPopups ?? []).filter(
+                    entry => entry && entry.popup && entry.popup !== popupObj)
+                next.push({ popup: popupObj, item: popupItem ?? popupObj.background ?? popupObj.contentItem ?? null })
+                window._activeOverlayPopups = next
+                window._overlayBoundsEpoch++
+            }
+            function unregisterOverlayPopup(popupObj): void {
+                const cur = window._activeOverlayPopups ?? []
+                const next = cur.filter(entry => entry && entry.popup && entry.popup !== popupObj && entry.popup.visible)
+                if (next.length !== cur.length) {
+                    window._activeOverlayPopups = next
+                    window._overlayBoundsEpoch++
+                }
+            }
+            function closeActiveOverlayPopups(): bool {
+                const entries = (window._activeOverlayPopups ?? []).slice()
+                let closed = false
+                for (let i = 0; i < entries.length; ++i) {
+                    const popupObj = entries[i]?.popup ?? null
+                    if (popupObj && popupObj.visible && typeof popupObj.close === "function") {
+                        popupObj.close()
+                        closed = true
+                    }
+                }
+                if (window.windowOverlay) {
+                    const kids = window.windowOverlay.children ?? []
+                    for (let i = 0; i < kids.length; ++i) {
+                        const kid = kids[i]
+                        if (kid && kid.visible && typeof kid.close === "function") {
+                            kid.close()
+                            closed = true
+                        }
+                    }
+                }
+                if (closed) {
+                    window._activeOverlayPopups = []
+                    window._overlayBoundsEpoch++
+                }
+                return closed
+            }
+            property bool _adoptingStageChildren: false
+            function adoptDesktopStageChildren(): void {
+                if (window._adoptingStageChildren)
+                    return
+                const rootContent = window.contentItem
+                if (!rootContent)
+                    return
+                window._adoptingStageChildren = true
+                const overlay = window.windowOverlay
+                if (overlay) {
+                    if (overlay.parent && overlay.parent !== rootContent)
+                        overlay.parent = rootContent
+                    if (overlay.z < 2000)
+                        overlay.z = 2000
+                }
+                const excluded = [
+                    perimeterEscapeFallback,
+                    abyssDesktopStage,
+                    editStageFrame,
+                    stageEditDock,
+                    stageLeftEditDock,
+                    stageRightEditDock,
+                    overlay
+                ]
+                const kids = Array.from(rootContent.children)
+                for (let i = 0; i < kids.length; ++i) {
+                    const child = kids[i]
+                    if (!child || excluded.includes(child))
+                        continue
+                    if (Number(child.z ?? 0) >= 900 || String(child).startsWith("QQuickOverlay"))
+                        continue
+                    child.parent = abyssDesktopStage
+                }
+                window._adoptingStageChildren = false
+            }
+            Connections {
+                target: window.contentItem
+                function onChildrenChanged() {
+                    window.adoptDesktopStageChildren()
+                }
+            }
+            AbyssEditStageFrame {
+                id: editStageFrame
+                objectName: "abyssEditStageFrame"
+                z: 500
+                anchors.fill: parent
+                card: window.editCard
+                warmBackdrop: window._editStageWarmReady
+            }
+            Item {
+                id: stageLeftEditDock
+                objectName: "abyssStageLeftEditDock"
+                z: 505
+                visible: window.editStageVisible
+                    && window.editCard.leftDockWidth > 0
+                    && window.editCard.leftDockHeight > 0
+                    && window.editCard.leftProgress > 0.001
+                x: window.editCard.leftDockX
+                y: window.editCard.leftDockY
+                width: window.editCard.leftDockWidth
+                height: window.editCard.leftDockHeight
+                clip: true
+                layer.enabled: window.editStageProgress > 0.001 && window.editStageProgress < 0.999
+
+                Item {
+                    id: stageLeftAbyssDockContainer
+                    objectName: "stageLeftAbyssDockHost"
+                    anchors.fill: parent
+                    visible: window.displayEditStageMode === "abyss" && stageLeftEditDock.visible
+                }
+                Item {
+                    id: stageLeftDashboardDockContainer
+                    objectName: "stageLeftDashboardDockHost"
+                    anchors.fill: parent
+                    visible: window.displayEditStageMode === "dashboard" && stageLeftEditDock.visible
+                }
+            }
+            Item {
+                id: stageRightEditDock
+                objectName: "abyssStageRightEditDock"
+                z: 505
+                visible: window.editStageVisible
+                    && window.editCard.rightDockWidth > 0
+                    && window.editCard.rightDockHeight > 0
+                    && window.editCard.rightProgress > 0.001
+                x: window.editCard.rightDockX
+                y: window.editCard.rightDockY
+                width: window.editCard.rightDockWidth
+                height: window.editCard.rightDockHeight
+                clip: true
+                layer.enabled: window.editStageProgress > 0.001 && window.editStageProgress < 0.999
+
+                Item {
+                    id: stageRightAbyssDockContainer
+                    objectName: "stageRightAbyssDockHost"
+                    anchors.fill: parent
+                    visible: window.displayEditStageMode === "abyss" && stageRightEditDock.visible
+                }
+                Item {
+                    id: stageRightDashboardDockContainer
+                    objectName: "stageRightDashboardDockHost"
+                    anchors.fill: parent
+                    visible: window.displayEditStageMode === "dashboard" && stageRightEditDock.visible
+                }
+                Item {
+                    id: stageRightWidgetManagerContainer
+                    objectName: "stageRightWidgetManagerHost"
+                    anchors.fill: parent
+                    visible: window.displayEditStageMode === "widgets" && stageRightEditDock.visible
+                    Binding {
+                        target: window.externalWidgetEditor
+                        property: "abyssRightHost"
+                        value: stageRightWidgetManagerContainer
+                        when: window.externalWidgetEditor !== null && DesktopEditStage.hosted(window.outputName)
+                        restoreMode: Binding.RestoreBindingOrValue
+                    }
+                }
+            }
+            Item {
+                id: stageEditDock
+                objectName: "abyssStageEditDock"
+                z: 505
+                visible: window.editStageVisible
+                x: window.editCard.dockX
+                y: window.editCard.dockY
+                width: window.editCard.dockWidth
+                height: window.editCard.dockHeight
+                clip: true
+                layer.enabled: window.editStageProgress > 0.001 && window.editStageProgress < 0.999
+
+                Item {
+                    id: stageAbyssDockContainer
+                    objectName: "stageAbyssDockHost"
+                    anchors.fill: parent
+                    visible: window.displayEditStageMode === "abyss" && window.editStageVisible
+                }
+                Item {
+                    id: stageWidgetDockContainer
+                    objectName: "stageWidgetDockHost"
+                    anchors.fill: parent
+                    visible: window.displayEditStageMode === "widgets" && window.editStageVisible
+                    QtObject {
+                        id: stageWidgetDockAdapter
+                        readonly property real padding: 4
+                        readonly property Item contentParent: stageWidgetDockContainer
+                        readonly property bool visualResident: stageWidgetDockContainer.visible
+                        readonly property var editorWorkArea: ({
+                            left: 0,
+                            top: 0,
+                            right: Math.max(1, stageWidgetDockContainer.width),
+                            bottom: Math.max(1, stageWidgetDockContainer.height)
+                        })
+                        readonly property var targetRecord: ({
+                            content: Qt.rect(
+                                0,
+                                0,
+                                Math.max(1, stageWidgetDockContainer.width),
+                                Math.max(1, stageWidgetDockContainer.height)
+                            )
+                        })
+                    }
+                    Binding {
+                        target: window.externalWidgetEditor
+                        property: "abyssHost"
+                        value: stageWidgetDockAdapter
+                        when: window.externalWidgetEditor !== null && DesktopEditStage.hosted(window.outputName)
+                        restoreMode: Binding.RestoreBindingOrValue
+                    }
+                }
+                Item {
+                    id: stageDashboardDockContainer
+                    objectName: "stageDashboardDockHost"
+                    anchors.fill: parent
+                    visible: window.displayEditStageMode === "dashboard" && window.editStageVisible
+                }
+                Item {
+                    id: stageSettingsDockContainer
+                    objectName: "stageSettingsDockHost"
+                    anchors.fill: parent
+                    visible: window.displayEditStageMode === "settings" && window.editStageVisible
+                }
+                Item {
+                    id: stageWallpaperDockContainer
+                    objectName: "stageWallpaperDockHost"
+                    anchors.fill: parent
+                    visible: window.displayEditStageMode === "wallpaper" && window.editStageVisible
+                    Loader {
+                        id: stageWallpaperLoader
+                        anchors.fill: parent
+                        active: DesktopEditStage.wallpaperStageEnabled
+                            && (window.wallpaperStageEditing || (window.displayEditStageMode === "wallpaper" && window.editStageVisible))
+                            && GlobalStates.deferredPanelsReady
+                        source: "content/AbyssWallpaperContent.qml"
+                        onLoaded: {
+                            if (item) {
+                                item.embedded = true
+                                item.outputName = Qt.binding(() => window.outputName)
+                                item.closeRequested.connect(() => { GlobalStates.wallpaperLauncherOpen = false })
+                                Qt.callLater(window.ensureEscapeFocus)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    component Reservation: PanelWindow {
+        id: reservation
+        required property var modelData
+        required property string edge
+        readonly property bool horizontal: Geometry.horizontal(edge)
+        readonly property bool mapped: Config.ready && !GlobalStates.screenLocked
+            && !GlobalStates.abyssColdPerimeterRecreatePending
+            && !GameMode.hasFullscreenOnOutput(modelData?.name ?? "")
+        readonly property bool persistentDock: (Config.options?.enabledPanels ?? []).includes("abyssDock")
+            && (Config.options?.dock?.enable ?? true) && (Config.options?.dock?.pinnedOnStartup ?? false)
+            && !(Config.options?.dock?.hoverToReveal ?? false) && !GlobalStates.widgetEditMode
+            && Geometry.targets(modelData?.name ?? "",Config.options?.dock?.screenList ?? [],Quickshell.screens.map(s => s.name))
+        readonly property string dockEdge: ["top","bottom","left","right"].includes(Config.options?.dock?.position) ? Config.options.dock.position : "bottom"
+        readonly property real thickness: root.outputInsets(modelData?.name ?? "",true)[edge]
+            + (persistentDock && edge === dockEdge ? AbyssStyle.dockThickness : 0)
+        screen: modelData
+        visible: mapped
+        color: "transparent"
+        exclusiveZone: mapped ? thickness : 0
+        implicitWidth: horizontal ? 1 : thickness
+        implicitHeight: horizontal ? thickness : 1
+        WlrLayershell.namespace: "alis:abyss-reservation-" + edge
+        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        anchors {
+            top: edge !== "bottom"
+            bottom: edge !== "top"
+            left: edge !== "right"
+            right: edge !== "left"
+        }
+        mask: Region {}
+    }
+    Variants { model: Quickshell.screens; Reservation { edge: "top" } }
+    Variants { model: Quickshell.screens; Reservation { edge: "bottom" } }
+    Variants { model: Quickshell.screens; Reservation { edge: "left" } }
+    Variants { model: Quickshell.screens; Reservation { edge: "right" } }
+}

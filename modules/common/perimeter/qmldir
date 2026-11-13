@@ -1,0 +1,13 @@
+module qs.modules.common.perimeter
+singleton PerimeterTopology 1.0 PerimeterTopology.qml
+singleton PerimeterTokens 1.0 PerimeterTokens.qml
+ConnectedSurfaceGeometry 1.0 ConnectedSurfaceGeometry.qml
+ConnectedSurfaceConnector 1.0 ConnectedSurfaceConnector.qml
+ConnectedSurfaceFrame 1.0 ConnectedSurfaceFrame.qml
+ConnectedSurfaceRevealClip 1.0 ConnectedSurfaceRevealClip.qml
+ConnectedSurfaceContentHost 1.0 ConnectedSurfaceContentHost.qml
+ConnectedSurfaceMask 1.0 ConnectedSurfaceMask.qml
+ConnectedSurfaceAbyssField 1.0 ConnectedSurfaceAbyssField.qml
+ConnectedSurfaceAbyssFrame 1.0 ConnectedSurfaceAbyssFrame.qml
+ConnectedSurfaceBodyMask 1.0 ConnectedSurfaceBodyMask.qml
+ConnectedSurfaceAbyssEdgeSurface 1.0 ConnectedSurfaceAbyssEdgeSurface.qml

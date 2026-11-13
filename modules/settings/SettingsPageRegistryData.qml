@@ -1,0 +1,1537 @@
+pragma Singleton
+import "SettingsNavigation.js" as Navigation
+import QtQuick
+import Quickshell
+import qs.services
+import qs.modules.common
+
+/**
+ * Single source of truth for the Settings UI shared between the overlay
+ * (modules/settings/SettingsOverlay.qml) and the standalone window
+ * (settings.qml): page list, sidebar categories and the static search index.
+ * Component paths are relative to the shell root — resolve with
+ * Quickshell.shellPath(page.component).
+ *
+ * Historical numeric slots survive only as null migration gaps so old
+ * persisted indices can be migrated without retaining retired Settings pages.
+ * Navigation consumes only real, applicable pages.
+ */
+Singleton {
+    id: root
+
+    readonly property var legacyHiddenIndexes: [0, 5, 8, 13, 14, 16, 17, 18, 19, 20, 21, 27, 28, 29, 30, 31, 32, 34, 35, 36]
+
+    readonly property var pages: [
+        {
+            key: "quick",
+            name: Translation.tr("Quick"),
+            icon: "instant_mix",
+            desc: Translation.tr("Wallpaper & quick tweaks"),
+            essential: true,
+            component: "modules/settings/QuickConfig.qml"
+        },
+        {
+            key: "system",
+            name: Translation.tr("System"),
+            icon: "browse",
+            desc: Translation.tr("Audio, power, fan control, language, lock"),
+            essential: true,
+            component: "modules/settings/GeneralConfig.qml",
+            subTabs: [
+                { value: "audio", name: Translation.tr("Audio, Power & Time"), icon: "volume_up" },
+                { value: "safety", name: Translation.tr("Lock Screen & Security"), icon: "lock" }
+            ]
+        },
+        {
+            key: "bar",
+            name: Translation.tr("Bar"),
+            icon: "toast",
+            iconRotation: 180,
+            desc: Translation.tr("Position, tray, modules"),
+            essential: true,
+            component: "modules/settings/BarConfig.qml"
+        },
+        {
+            key: "wallpaper",
+            name: Translation.tr("Wallpaper"),
+            icon: "texture",
+            desc: Translation.tr("Backend, effects, backdrop"),
+            essential: false,
+            component: "modules/settings/BackgroundConfig.qml"
+        },
+        {
+            key: "themes",
+            name: Translation.tr("Themes"),
+            icon: "palette",
+            desc: Translation.tr("Material colors, typography and motion"),
+            essential: true,
+            component: "modules/settings/ThemesConfig.qml",
+            subTabs: [
+                { value: "colors", name: Translation.tr("Themes & Style"), icon: "palette" },
+                { value: "advanced", name: Translation.tr("Custom Theme"), icon: "edit" }
+            ]
+        },
+        {
+            key: "panels",
+            name: Translation.tr("Panels"),
+            icon: "bottom_app_bar",
+            desc: Translation.tr("Dock, sidebars, overview"),
+            essential: true,
+            component: "modules/settings/InterfaceConfig.qml"
+        },
+        {
+            key: "tools",
+            name: Translation.tr("Capture & Tools"),
+            icon: "build",
+            desc: Translation.tr("Screen recording, screenshots and OSD"),
+            essential: false,
+            component: "modules/settings/ToolsConfig.qml"
+        },
+        {
+            key: "services",
+            name: Translation.tr("Search & Services"),
+            icon: "settings",
+            desc: Translation.tr("Search launcher, weather, network, updates and idle"),
+            essential: false,
+            component: "modules/settings/ServicesConfig.qml"
+        },
+        {
+            key: "advanced",
+            name: Translation.tr("Advanced"),
+            icon: "construction",
+            desc: Translation.tr("Color gen, performance"),
+            essential: false,
+            component: "modules/settings/AdvancedConfig.qml"
+        },
+        {
+            key: "shortcuts",
+            name: Translation.tr("Shortcuts"),
+            icon: "keyboard",
+            desc: Translation.tr("Keybindings reference"),
+            essential: true,
+            component: "modules/settings/CheatsheetConfig.qml"
+        },
+        {
+            key: "modules",
+            name: "Shell & Interface",
+            icon: "extension",
+            desc: Translation.tr("Panel style, Settings UI and window switcher"),
+            essential: false,
+            component: "modules/settings/ModulesConfig.qml"
+        },
+        {
+            key: "waffle-style",
+            name: Translation.tr("Waffle Style"),
+            icon: "window",
+            desc: Translation.tr("Win11-style taskbar"),
+            essential: false,
+            component: "modules/settings/WaffleConfig.qml"
+        },
+        {
+            key: "compositor",
+            name: Translation.tr("Display & Input"),
+            icon: "desktop_windows",
+            desc: Translation.tr("Displays, touchpad, mouse, window layout and rules"),
+            essential: false,
+            component: "modules/settings/NiriConfig.qml",
+            subTabs: [
+                { value: "displays", name: Translation.tr("Displays & Windows"), icon: "desktop_windows" },
+                { value: "input", name: Translation.tr("Mouse & Touchpad"), icon: "mouse" }
+            ]
+        },
+        null, // Index 13: retired About.
+        null, // Index 14: retired Desktop Widgets (moved to Edit Widgets Mode).
+        {
+            key: "monitors",
+            name: Translation.tr("Monitors"),
+            icon: "display_settings",
+            desc: Translation.tr("Per-monitor shell visibility and arrangement"),
+            essential: true,
+            component: "modules/settings/MonitorVisibilityConfig.qml"
+        },
+        {
+            key: "dashboard",
+            name: Translation.tr("Dashboard & Overview"),
+            icon: "space_dashboard",
+            desc: Translation.tr("Dashboard hub, local music and workspace overview"),
+            essential: false,
+            component: "modules/settings/DashboardConfig.qml"
+        },
+        {
+            key: "applications",
+            name: Translation.tr("Applications"),
+            icon: "inventory_2",
+            desc: Translation.tr("Manage AppImage, zsync and tar.gz applications"),
+            essential: true,
+            component: "modules/settings/ApplicationsConfig.qml"
+        },
+                null,
+                null,
+                null,
+                null,
+        {
+            key: "dock",
+            name: Translation.tr("Dock & Dashboard"),
+            icon: "call_to_action",
+            desc: Translation.tr("Dock, window indicators, dashboard hub and local music"),
+            essential: false,
+            component: "modules/settings/DockConfig.qml"
+        },
+        {
+            key: "sidebars",
+            name: Translation.tr("Sidebars & Overview"),
+            icon: "side_navigation",
+            desc: Translation.tr("Sidebars, edgebars and workspace overview"),
+            essential: false,
+            component: "modules/settings/SidebarsConfig.qml"
+        },
+        {
+            key: "ai",
+            name: Translation.tr("AI"),
+            icon: "neurology",
+            desc: Translation.tr("Providers, models, behavior, voice input"),
+            essential: false,
+            component: "modules/settings/AiConfig.qml"
+        },
+        {
+            key: "effects",
+            name: Translation.tr("Effects & Visuals"),
+            icon: "blur_on",
+            desc: Translation.tr("Blur, glass, motion, color generation and Cava"),
+            essential: true,
+            component: "modules/settings/EffectsConfig.qml"
+        },
+        {
+            key: "shell-layout",
+            name: Translation.tr("Shell Layout"),
+            icon: "dashboard_customize",
+            desc: Translation.tr("Move and resize persistent shell surfaces"),
+            essential: true,
+            component: "modules/settings/ShellLayoutConfig.qml"
+        },
+                null,
+                null,
+        {
+            key: "overview",
+            name: Translation.tr("Overview"),
+            icon: "overview_key",
+            desc: Translation.tr("Workspace hover and workspace preview layout"),
+            essential: false,
+            component: "modules/settings/OverviewConfig.qml"
+        },
+                null,
+                null,
+        null, // Index 32: merged into Surface & Waves (index 2).
+        {key:"abyss-popups",name:"Notifications & Popups",icon:"notifications",desc:"Notifications, Edge Bar popups and placement",component:"modules/settings/AbyssPopupsConfig.qml"},
+        {key:"abyss-modules",name:"Bar & Modules",icon:"widgets",desc:"Edge modules and behavior",component:"modules/settings/AbyssModulesConfig.qml"},
+        null, // Index 35: retired Automation. Keep persisted route compatibility.
+                null,
+        {key:"companion",name:Translation.tr("Companion"),icon:"water_drop",desc:Translation.tr("Aqua and Octo appearance, personality and movement"),essential:true,component:"modules/settings/CompanionConfig.qml"}
+        ,{key: "integrations",name:Translation.tr("Integrations"),icon:"extension",desc:Translation.tr("Nexus, calendar and connected applications"),essential:false,component:"modules/settings/IntegrationsConfig.qml"}
+        ,{key: "default-apps",name:Translation.tr("Applications"),icon:"apps",desc:Translation.tr("Default apps, utilities, portable AppImage/tar.gz and startup apps"),essential:true,component:"modules/settings/DefaultAppsConfig.qml",subTabs:[{value:"primary",name:Translation.tr("Default Apps"),icon:"apps"},{value:"utilities",name:Translation.tr("System Utilities"),icon:"tune"},{value:"autostart",name:Translation.tr("Autostart"),icon:"rocket_launch"}]}
+    ]
+
+    // v7 information architecture: navigation reflects the user's intent,
+    // not the QML implementation folder or renderer. Historical page slots are
+    // stable for saved routes, search results and existing deep links.
+    readonly property var defaultCategories: [
+        { label: Config.options?.panelFamily === "abyss" ? Translation.tr("Abyss & Bar") : Translation.tr("Bar & Shell"), pages: Config.options?.panelFamily === "abyss" ? [2, 33, 37, 24] : [2, 26, 37, 24] },
+        { label: Translation.tr("Appearance"), pages: [4, 3, 25] },
+        { label: Translation.tr("Panels & Dock"), pages: [22, 23] },
+        { label: Translation.tr("Display & Windows"), pages: [15, 12, 10, 11] },
+        { label: Translation.tr("System & Power"), pages: [1, 7] },
+        { label: Translation.tr("Integrations"), pages: [38] },
+        { label: Translation.tr("Applications"), pages: [39] },
+        { label: Translation.tr("Tools & Shortcuts"), pages: [6, 9] }
+    ]
+
+    readonly property var _arrangement: Navigation.arrange(
+        Config.options?.settingsUi?.categories ?? "", defaultCategories,
+        pages.length, legacyHiddenIndexes)
+    readonly property var categories: _arrangement.groups
+    readonly property var hiddenPages: _arrangement.hidden
+    readonly property var customPageNames: _arrangement.names ?? ({})
+
+    function iconForPage(idx) {
+        return (idx >= 0 && idx < pages.length) ? (pages[idx]?.icon ?? "settings") : "settings";
+    }
+
+    property var _staticSearchIndex: null
+
+    Connections {
+        target: Translation
+        function onLanguageCodeChanged(): void { root._staticSearchIndex = null }
+        function onTranslationsChanged(): void { root._staticSearchIndex = null }
+    }
+
+    function searchIndex(): var {
+        if (_staticSearchIndex !== null)
+            return _staticSearchIndex
+
+        _staticSearchIndex = [
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Customization Stage (Edit Mode)"),
+            label: Translation.tr("Shrink desktop in Edit mode"),
+            description: Translation.tr("Configure desktop stage zoom scale, empty-workspace parking, and Change Wallpaper stage preview"),
+            keywords: ["abyss", "edit mode", "desktop", "shrink", "zoom", "scale", "stage", "customization", "dock", "wallpaper", "widgets", "dashboard", "settings"]
+        },
+        {
+            pageIndex: 34, pageName: root.pages[34].name,
+            section: Translation.tr("Modules"),
+            label: Translation.tr("Quick Notes & Notifications access modes"),
+            description: Translation.tr("Switch each Quick Notes/Timers or Notifications/Activities icon on for Module Icon, off for Edgebar Hover"),
+            keywords: ["abyss", "module", "screen edge", "edgebar", "hover",
+                "quick notes", "quicknotes", "timers", "notifications", "activities",
+                "launcher", "icon", "show", "hide", "mode"]
+        },
+        {pageIndex:38,pageName:root.pages[38].name,section:"Calendar Sync",label:"External calendars",description:"ICS/iCal sources",keywords:["calendar","ics","ical","integrations"]},
+        {pageIndex:38,pageName:root.pages[38].name,section:"Nexus",label:"Nexus theming",description:"Active theme and vault paths",keywords:["nexus","theme","vault","config","integration"]},
+        {pageIndex:37,pageName:root.pages[37].name,section:Translation.tr("Overview"),label:Translation.tr("Enable Companion"),description:Translation.tr("Aqua and Octo appearance, personality and movement"),keywords:["aqua","octo","companion","droplet","pet","mascot","fullscreen","interactive"]},
+        {pageIndex:37,pageName:root.pages[37].name,section:Translation.tr("Rendering"),label:Translation.tr("Companion size"),description:Translation.tr("Keep your companion small or give it a little more room."),keywords:["aqua","octo","companion","size","liquid"]},
+        {pageIndex:37,pageName:root.pages[37].name,section:Translation.tr("Behavior"),label:Translation.tr("Personality"),description:Translation.tr("Appearance frequency"),keywords:["aqua","octo","companion","calm","balanced","energetic","hyperactive","frequency","visits","animations","reflection","bubbles"]},
+        {pageIndex:37,pageName:root.pages[37].name,section:Translation.tr("Rendering"),label:Translation.tr("Rendering quality"),description:Translation.tr("Bubbles and floor reflections"),keywords:["aqua","octo","companion","rendering","performance","balanced","quality","glass","liquid","refraction","reflection","transparency"]},
+        {pageIndex:37,pageName:root.pages[37].name,section:Translation.tr("AI"),label:Translation.tr("Enable local AI"),description:Translation.tr("Check-ins and reminders"),keywords:["aqua","octo","companion","ai","local","llm","ollama","chat","nexus","mood","energy","schedule"]},
+        {
+            pageIndex: 38, pageName: root.pages[38].name,
+            section: Translation.tr("To-do & Quick Notes"),
+            label: Translation.tr("To-do & Quick Notes"),
+            description: Translation.tr("Shared vault for tasks and Zettelkasten notes"),
+            keywords: ["todo", "to-do", "quick notes", "zettelkasten", "nexus", "tasks", "markdown", "vault", "sync", "data"]
+        },
+        {
+            pageIndex: 38, pageName: root.pages[38].name,
+            section: "TLP",
+            label: Translation.tr("Battery & TLP"),
+            description: Translation.tr("Power profiles, processor, disks, PCIe, USB, radios and battery care"),
+            keywords: ["tlp", "power", "battery", "cpu", "processor", "disk", "pcie", "usb", "radio", "energy", "profile", "charge", "system", "settings"]
+        },
+        {
+            pageIndex: 38, pageName: root.pages[38].name,
+            section: "TLP",
+            label: Translation.tr("Battery & TLP"),
+            description: Translation.tr("Hardware-aware TLP battery charge thresholds"),
+            keywords: ["tlp", "battery", "charge", "limit", "threshold", "thinkpad", "conservation", "system", "settings", "power"]
+        },
+        {
+            pageIndex: 26, pageName: root.pages[26].name,
+            section: Translation.tr("Live shell layout"),
+            label: Translation.tr("Edit live"),
+            description: Translation.tr("Move bar, dock and sidebars directly on the desktop"),
+            keywords: ["layout", "move", "position", "sidebar", "bar", "dock", "output", "edit", "live"]
+        },
+        {
+            pageIndex: 26, pageName: root.pages[26].name,
+            section: Translation.tr("Live shell layout"),
+            label: Translation.tr("Sidebar size"),
+            description: Translation.tr("Full, fit and custom sidebar height and width"),
+            keywords: ["layout", "sidebar", "size", "height", "width", "fit", "custom", "resize", "reset"]
+        },
+        {
+            pageIndex: 0, pageName: root.pages[0].name,
+            section: Translation.tr("Wallpaper & Colors"),
+            label: Translation.tr("Wallpaper & Colors"),
+            description: Translation.tr("Wallpaper, palette and transparency settings"),
+            keywords: ["wallpaper", "colors", "palette", "theme", "background"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Appearance & Layout"),
+            label: Translation.tr("Bar position"),
+            description: Translation.tr("Choose the Classic Bar screen edge"),
+            keywords: ["bar", "position", "top", "bottom", "left", "right", "screen", "edge"]
+        },
+        {
+            pageIndex: 0, pageName: root.pages[0].name,
+            section: Translation.tr("Capture locations"),
+            label: Translation.tr("Recordings folder"),
+            description: Translation.tr("Where screen recordings are saved"),
+            keywords: ["capture", "record", "recording", "video", "save", "path", "folder", "directory"]
+        },
+        {
+            pageIndex: 0, pageName: root.pages[0].name,
+            section: Translation.tr("Capture locations"),
+            label: Translation.tr("Screenshots folder"),
+            description: Translation.tr("Where Alis screenshots are saved"),
+            keywords: ["capture", "screenshot", "snip", "save", "path", "folder", "directory", "picture"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Audio"),
+            label: Translation.tr("Audio"),
+            description: Translation.tr("Volume protection and limits"),
+            keywords: ["audio", "volume", "earbang", "limit", "sound"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Audio"),
+            label: Translation.tr("Volume protection"),
+            description: Translation.tr("Prevent sudden volume spikes"),
+            keywords: ["volume", "protection", "earbang", "spike", "loud", "limit", "max"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Audio"),
+            label: Translation.tr("Max volume increase"),
+            description: Translation.tr("Maximum volume jump allowed per step"),
+            keywords: ["volume", "increase", "step", "max", "jump"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Battery"),
+            label: Translation.tr("Battery"),
+            description: Translation.tr("Battery warnings and auto suspend thresholds"),
+            keywords: ["battery", "low", "critical", "suspend", "full"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Battery"),
+            label: Translation.tr("Low battery threshold"),
+            description: Translation.tr("Percentage to show low battery warning"),
+            keywords: ["battery", "low", "warning", "threshold", "percentage"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Battery"),
+            label: Translation.tr("Critical battery"),
+            description: Translation.tr("Percentage for critical battery warning"),
+            keywords: ["battery", "critical", "danger", "threshold"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Battery"),
+            label: Translation.tr("Auto suspend"),
+            description: Translation.tr("Automatically suspend on critical battery"),
+            keywords: ["battery", "suspend", "sleep", "auto", "critical"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Battery"),
+            label: Translation.tr("Charge limit"),
+            description: Translation.tr("Limit maximum charge to preserve battery health"),
+            keywords: ["battery", "charge", "limit", "health", "threshold", "conservation", "sysfs"]
+        },
+        {
+            pageIndex: 38, pageName: root.pages[38].name,
+            section: "Thinkfan",
+            label: Translation.tr("Fan Control"),
+            description: Translation.tr("ThinkFan ownership, fan status and cooling controls"),
+            keywords: ["fan", "fan control", "thinkfan", "thermal", "cooling", "rpm", "temperature", "system"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Language"),
+            label: Translation.tr("Language"),
+            description: Translation.tr("Interface language and AI translations"),
+            keywords: ["language", "locale", "translation", "gemini", "idioma", "español", "english"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Language"),
+            label: Translation.tr("UI Language"),
+            description: Translation.tr("Interface display language"),
+            keywords: ["language", "locale", "ui", "display", "idioma", "english", "spanish", "chinese", "japanese", "russian"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Sounds"),
+            label: Translation.tr("Sounds"),
+            description: Translation.tr("Battery, Pomodoro and notification sounds"),
+            keywords: ["sound", "notification", "pomodoro", "battery", "alert", "audio"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Sounds"),
+            label: Translation.tr("Notification sound"),
+            description: Translation.tr("Play sound when a notification arrives"),
+            keywords: ["sound", "notification", "alert", "ring", "chime"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Time"),
+            label: Translation.tr("Time"),
+            description: Translation.tr("Clock format and seconds"),
+            keywords: ["time", "clock", "24h", "12h", "format"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Time"),
+            label: Translation.tr("Clock format"),
+            description: Translation.tr("Time display format (e.g., hh:mm or h:mm AP)"),
+            keywords: ["time", "clock", "format", "24h", "12h", "am", "pm", "hour", "minute"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Time"),
+            label: Translation.tr("Show seconds"),
+            description: Translation.tr("Update clock every second"),
+            keywords: ["time", "seconds", "precision", "clock", "update"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Appearance & Layout"),
+            label: Translation.tr("Bar position"),
+            description: Translation.tr("Bar position and auto hide"),
+            keywords: ["bar", "position", "auto", "hide", "corner", "top", "bottom", "float", "vertical"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Appearance & Layout"),
+            label: Translation.tr("Auto hide"),
+            description: Translation.tr("Automatically hide the bar"),
+            keywords: ["bar", "auto", "hide", "show", "hover", "reveal"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Audio spectrum"),
+            label: Translation.tr("Bar audio spectrum"),
+            description: Translation.tr("Bars, waves, frequency accents and dynamic curve fit"),
+            keywords: ["spectrum", "audio", "cava", "bars", "wave", "origin", "bottom", "top", "center", "mirror", "ribbon", "density", "gap", "smoothing", "edge", "curve", "headroom", "profile", "accent", "bass", "warm", "vocal", "treble", "smile"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Appearance & Layout"),
+            label: Translation.tr("Vertical bar"),
+            description: Translation.tr("Use vertical bar layout on the side"),
+            keywords: ["bar", "vertical", "side", "left", "orientation"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Screen Edge"),
+            label: Translation.tr("Screen edge width (px)"),
+            description: Translation.tr("Set the persistent connected screen-edge thickness"),
+            keywords: ["screen", "edge", "width", "thickness", "perimeter", "connected", "bar", "gap"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Screen Edge"),
+            label: Translation.tr("Corner radius (px)"),
+            description: Translation.tr("Set Screen Edge, Bar and outward popup contact radius"),
+            keywords: ["screen", "edge", "corner", "radius", "rounding", "popup", "sidebar", "dashboard", "caelestia"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Screen Edge"),
+            label: Translation.tr("Screen edge shadow"),
+            description: Translation.tr("Configure Screen Edge and connected surface shadows"),
+            keywords: ["screen", "edge", "shadow", "popup", "physical", "size", "opacity", "blur", "perimeter", "caelestia"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Appearance & Layout"),
+            label: Translation.tr("Blur background"),
+            description: Translation.tr("Enable glass blur behind the bar"),
+            keywords: ["bar", "blur", "glass", "background", "transparent"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Notifications"),
+            label: Translation.tr("Notification indicator"),
+            description: Translation.tr("Notification unread count in the bar"),
+            keywords: ["notifications", "unread", "indicator", "count", "badge", "bar"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("System Tray"),
+            label: Translation.tr("System tray"),
+            description: Translation.tr("System tray icons behaviour"),
+            keywords: ["tray", "systray", "icons", "pinned", "monochrome"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("System Tray"),
+            label: Translation.tr("Monochrome tray icons"),
+            description: Translation.tr("Tint tray icons to match theme"),
+            keywords: ["tray", "monochrome", "tint", "icons", "theme", "color", "classic"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Utility Buttons"),
+            label: Translation.tr("Utility buttons"),
+            description: Translation.tr("Screen snip, color picker and toggles"),
+            keywords: ["screen", "snip", "color", "picker", "mic", "dark", "mode", "performance", "screenshot", "record", "notepad", "keyboard"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Utility Buttons"),
+            label: Translation.tr("Screen record button"),
+            description: Translation.tr("Show screen record button in bar"),
+            keywords: ["screen", "record", "button", "bar", "recording", "video"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Utility Buttons"),
+            label: Translation.tr("Dark mode toggle"),
+            description: Translation.tr("Show dark/light mode toggle in bar"),
+            keywords: ["dark", "mode", "light", "toggle", "bar", "theme"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Workspaces"),
+            label: Translation.tr("Workspaces"),
+            description: Translation.tr("Workspace indicator count, numbers and icons"),
+            keywords: ["workspace", "numbers", "icons", "delays", "scroll", "indicator"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Workspaces"),
+            label: Translation.tr("App icons in workspaces"),
+            description: Translation.tr("Show app icons inside workspace indicators"),
+            keywords: ["workspace", "app", "icons", "show", "indicator"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Workspaces"),
+            label: Translation.tr("Monochrome workspace icons"),
+            description: Translation.tr("Tint workspace app icons to match theme"),
+            keywords: ["workspace", "monochrome", "icons", "tint", "theme"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Workspaces"),
+            label: Translation.tr("Scroll behavior"),
+            description: Translation.tr("Workspace or column scroll behavior"),
+            keywords: ["workspace", "scroll", "column", "behavior", "mouse", "touchpad"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Modules"),
+            label: Translation.tr("Bar weather"),
+            description: Translation.tr("Show weather in the bar"),
+            keywords: ["weather", "bar", "temperature", "enable"]
+        },
+        {
+            pageIndex: 2, pageName: root.pages[2].name,
+            section: Translation.tr("Bar module layout"),
+            label: Translation.tr("Bar module layout"),
+            description: Translation.tr("Reorder modules with separate Top/Bottom and Left/Right presets"),
+            keywords: ["bar", "module", "layout", "order", "reorder", "resources", "media", "clock", "vertical", "left", "right", "top", "bottom", "preset"]
+        },
+        {
+            pageIndex: 3, pageName: root.pages[3].name,
+            section: Translation.tr("Wallpaper effects"),
+            label: Translation.tr("Wallpaper effects"),
+            description: Translation.tr("Wallpaper blur and dim overlay"),
+            keywords: ["blur", "dim", "wallpaper", "effects", "overlay"]
+        },
+        {
+            pageIndex: 3, pageName: root.pages[3].name,
+            section: Translation.tr("Wallpaper effects"),
+            label: Translation.tr("Wallpaper blur"),
+            description: Translation.tr("Blur the wallpaper when windows are open"),
+            keywords: ["blur", "wallpaper", "background", "radius", "gaussian"]
+        },
+        {
+            pageIndex: 3, pageName: root.pages[3].name,
+            section: Translation.tr("Wallpaper effects"),
+            label: Translation.tr("Wallpaper dim"),
+            description: Translation.tr("Darken wallpaper overlay"),
+            keywords: ["dim", "wallpaper", "darken", "overlay", "opacity"]
+        },
+        {
+            pageIndex: 3, pageName: root.pages[3].name,
+            section: Translation.tr("Wallpaper effects"),
+            label: Translation.tr("Dynamic dim"),
+            description: Translation.tr("Extra dim when windows are present on workspace"),
+            keywords: ["dynamic", "dim", "windows", "workspace", "darken"]
+        },
+        {
+            pageIndex: 3, pageName: root.pages[3].name,
+            section: Translation.tr("Fullscreen behavior"),
+            label: Translation.tr("Hide main wallpaper in fullscreen"),
+            description: Translation.tr("Reduce background rendering while keeping the overview backdrop available"),
+            keywords: ["fullscreen", "wallpaper", "background", "gaming", "performance", "overview", "backdrop", "hide"]
+        },
+        {
+            pageIndex: 3, pageName: root.pages[3].name,
+            section: Translation.tr("Multi-monitor"),
+            label: Translation.tr("Backdrop"),
+            description: Translation.tr("Panel backdrop wallpaper and effects"),
+            keywords: ["backdrop", "panel", "wallpaper", "blur", "vignette", "saturation"]
+        },
+        {
+            pageIndex: 3, pageName: root.pages[3].name,
+            section: Translation.tr("Multi-monitor"),
+            label: Translation.tr("Show entire backdrop"),
+            description: Translation.tr("Fit the full backdrop without cropping"),
+            keywords: ["backdrop", "wallpaper", "fit", "full", "entire", "crop", "zoom", "bars"]
+        },
+        {
+            pageIndex: 3, pageName: root.pages[3].name,
+            section: Translation.tr("Multi-monitor"),
+            label: Translation.tr("Backdrop vignette"),
+            description: Translation.tr("Vignette darkening effect on backdrop"),
+            keywords: ["backdrop", "vignette", "darken", "edges", "effect"]
+        },
+        {
+            pageIndex: 4, pageName: root.pages[4].name,
+            section: Translation.tr("Color Themes"),
+            label: Translation.tr("Theme Presets"),
+            description: Translation.tr("Predefined color themes like Gruvbox, Catppuccin, Nord, Dracula"),
+            keywords: ["theme", "preset", "gruvbox", "catppuccin", "nord", "dracula", "material", "colors", "palette", "monokai", "solarized", "tokyo", "night", "everforest", "rose", "pine"]
+        },
+        {
+            pageIndex: 4, pageName: root.pages[4].name,
+            section: Translation.tr("Color Themes"),
+            label: Translation.tr("Auto Theme"),
+            description: Translation.tr("Automatic colors from wallpaper"),
+            keywords: ["auto", "wallpaper", "dynamic", "colors", "material you", "generate"]
+        },
+        {
+            pageIndex: 4, pageName: root.pages[4].name,
+            section: Translation.tr("Custom Theme Editor"),
+            label: Translation.tr("Custom Theme Editor"),
+            description: Translation.tr("Create and edit custom color themes"),
+            keywords: ["custom", "theme", "editor", "color", "create", "edit", "picker"]
+        },
+        {
+            pageIndex: 4, pageName: root.pages[4].name,
+            section: Translation.tr("Typography"),
+            label: Translation.tr("Font settings"),
+            description: Translation.tr("Main font, title font, monospace font and size"),
+            keywords: ["font", "typography", "size", "family", "main", "title", "monospace", "scale"]
+        },
+        {
+            pageIndex: 4, pageName: root.pages[4].name,
+            section: Translation.tr("Typography"),
+            label: Translation.tr("Font sync"),
+            description: Translation.tr("Sync fonts with GTK/KDE system apps"),
+            keywords: ["font", "sync", "gtk", "kde", "system", "apps"]
+        },
+        {
+            pageIndex: 4, pageName: root.pages[4].name,
+            section: Translation.tr("Icon Theme"),
+            label: Translation.tr("Icon theme"),
+            description: Translation.tr("System icon theme for tray and apps"),
+            keywords: ["icon", "theme", "tray", "system", "apps", "gtk"]
+        },
+        {
+            pageIndex: 4, pageName: root.pages[4].name,
+            section: Translation.tr("Icon Theme"),
+            label: Translation.tr("Dock icon theme"),
+            description: Translation.tr("Separate icon theme for the dock"),
+            keywords: ["dock", "icon", "theme", "separate", "override"]
+        },
+        {
+            pageIndex: 4, pageName: root.pages[4].name,
+            section: Translation.tr("Terminal Colors"),
+            label: Translation.tr("Terminal theming"),
+            description: Translation.tr("Apply wallpaper colors to terminal emulators"),
+            keywords: ["terminal", "theme", "kitty", "alacritty", "foot", "wezterm", "ghostty", "konsole", "colors"]
+        },
+        {
+            pageIndex: 0, pageName: root.pages[0].name,
+            section: Translation.tr("Wallpaper & Colors"),
+            label: Translation.tr("Transparency"),
+            description: Translation.tr("Panel and content transparency"),
+            keywords: ["transparency", "opacity", "translucent", "see-through", "glass"]
+        },
+        {
+            pageIndex: 4, pageName: root.pages[4].name,
+            section: Translation.tr("Theme Scheduling"),
+            label: Translation.tr("Theme schedule"),
+            description: Translation.tr("Automatically switch themes at day/night times"),
+            keywords: ["theme", "schedule", "day", "night", "auto", "switch", "time"]
+        },
+        {
+            pageIndex: 4, pageName: root.pages[4].name,
+            section: Translation.tr("Typography"),
+            label: Translation.tr("UI scale (%)"),
+            description: Translation.tr("Scale the entire shell UI for HiDPI / 4K monitors"),
+            keywords: ["scale", "dpi", "hidpi", "4k", "zoom", "size", "display", "monitor", "resolution"]
+        },
+        {
+            pageIndex: 25, pageName: root.pages[25].name,
+            section: Translation.tr("Visual Effects"),
+            label: Translation.tr("Overlay"),
+            description: Translation.tr("Fullscreen overlay effects and animations"),
+            keywords: ["overlay", "darken", "scrim", "zoom", "animation", "opacity"]
+        },
+        {
+            pageIndex: 25, pageName: root.pages[25].name,
+            section: Translation.tr("Visual Effects"),
+            label: Translation.tr("Overlay opacity"),
+            description: Translation.tr("Background opacity of overlay panels"),
+            keywords: ["overlay", "opacity", "background", "transparent", "panel"]
+        },
+        {
+            pageIndex: 10, pageName: root.pages[10].name,
+            section: Translation.tr("Alt-Tab switcher (Material ii)"),
+            label: Translation.tr("Alt+Tab Switcher"),
+            description: Translation.tr("Window switcher preset and behavior"),
+            keywords: ["alt", "tab", "switcher", "window", "preset", "default", "list", "compact"]
+        },
+        {
+            pageIndex: 10, pageName: root.pages[10].name,
+            section: Translation.tr("Alt-Tab switcher (Material ii)"),
+            label: Translation.tr("Alt+Tab preset"),
+            description: Translation.tr("Switcher style: default sidebar or centered list"),
+            keywords: ["alt", "tab", "preset", "style", "sidebar", "list", "compact"]
+        },
+        {
+            pageIndex: 22, pageName: root.pages[22].name,
+            section: Translation.tr("Dock"),
+            label: Translation.tr("Dock"),
+            description: Translation.tr("Dock position and behaviour"),
+            keywords: ["dock", "position", "pinned", "hover", "reveal", "desktop", "show"]
+        },
+        {
+            pageIndex: 22, pageName: root.pages[22].name,
+            section: Translation.tr("Dock"),
+            label: Translation.tr("Dock enable"),
+            description: Translation.tr("Enable or disable the dock"),
+            keywords: ["dock", "enable", "disable", "show", "hide"]
+        },
+        {
+            pageIndex: 22, pageName: root.pages[22].name,
+            section: Translation.tr("Dock"),
+            label: Translation.tr("Dock position"),
+            description: Translation.tr("Dock position: top, bottom, left, right"),
+            keywords: ["dock", "position", "top", "bottom", "left", "right"]
+        },
+        {
+            pageIndex: 22, pageName: root.pages[22].name,
+            section: Translation.tr("Dock"),
+            label: Translation.tr("Pinned apps"),
+            description: Translation.tr("Apps pinned to the dock"),
+            keywords: ["dock", "pinned", "apps", "pin", "favorite"]
+        },
+        {
+            pageIndex: 22, pageName: root.pages[22].name,
+            section: Translation.tr("Dock"),
+            label: Translation.tr("Show on desktop"),
+            description: Translation.tr("Show dock when no window is focused"),
+            keywords: ["dock", "desktop", "show", "focus", "window", "empty"]
+        },
+        {
+            pageIndex: 22, pageName: root.pages[22].name,
+            section: Translation.tr("Dock"),
+            label: Translation.tr("Window preview"),
+            description: Translation.tr("Show window preview on hover"),
+            keywords: ["dock", "preview", "hover", "window", "thumbnail"]
+        },
+        {
+            pageIndex: 22, pageName: root.pages[22].name,
+            section: Translation.tr("Dock"),
+            label: Translation.tr("Dock icon size"),
+            description: Translation.tr("Size of dock icons"),
+            keywords: ["dock", "icon", "size", "height"]
+        },
+        {
+            pageIndex: 22, pageName: root.pages[22].name,
+            section: Translation.tr("Dock"),
+            label: Translation.tr("Monochrome dock icons"),
+            description: Translation.tr("Tint dock icons to match theme"),
+            keywords: ["dock", "monochrome", "icons", "tint", "theme"]
+        },
+        {
+            pageIndex: 22, pageName: root.pages[22].name,
+            section: Translation.tr("Dock"),
+            label: Translation.tr("Smart indicator"),
+            description: Translation.tr("Show which window is focused in the dock"),
+            keywords: ["dock", "smart", "indicator", "focused", "window", "dots"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Lock screen"),
+            label: Translation.tr("Lock screen"),
+            description: Translation.tr("Lock screen behaviour and style"),
+            keywords: ["lock", "screen", "hyprlock", "blur", "password", "security"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Lock screen"),
+            label: Translation.tr("Lock screen blur"),
+            description: Translation.tr("Blur effect on the lock screen wallpaper"),
+            keywords: ["lock", "blur", "radius", "zoom", "wallpaper"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Lock screen"),
+            label: Translation.tr("Keyring unlock"),
+            description: Translation.tr("Unlock keyring when unlocking the screen"),
+            keywords: ["lock", "keyring", "unlock", "security", "password", "gnome"]
+        },
+        {
+            pageIndex: 10, pageName: root.pages[10].name,
+            section: Translation.tr("Notifications"),
+            label: Translation.tr("Notifications"),
+            description: Translation.tr("Notification timeouts and popup position"),
+            keywords: ["notifications", "timeout", "popup", "position"]
+        },
+        {
+            pageIndex: 10, pageName: root.pages[10].name,
+            section: Translation.tr("Notifications"),
+            label: Translation.tr("Notification timeout"),
+            description: Translation.tr("Duration before notification auto-closes"),
+            keywords: ["notification", "timeout", "duration", "auto", "close", "dismiss"]
+        },
+        {
+            pageIndex: 10, pageName: root.pages[10].name,
+            section: Translation.tr("Notifications"),
+            label: Translation.tr("Notification position"),
+            description: Translation.tr("Where popup notifications appear on screen"),
+            keywords: ["notification", "position", "popup", "corner", "top", "bottom", "left", "right"]
+        },
+        {
+            pageIndex: 10, pageName: root.pages[10].name,
+            section: Translation.tr("Notifications"),
+            label: Translation.tr("Do Not Disturb"),
+            description: Translation.tr("Silence all notifications"),
+            keywords: ["notification", "dnd", "silent", "mute", "disturb", "quiet", "do not"]
+        },
+        {
+            pageIndex: 10, pageName: root.pages[10].name,
+            section: Translation.tr("Notifications"),
+            label: Translation.tr("Notification badge sync"),
+            description: Translation.tr("Auto-sync badge count with popup list"),
+            keywords: ["notification", "badge", "sync", "count", "unread", "legacy"]
+        },
+        {
+            pageIndex: 10, pageName: root.pages[10].name,
+            section: Translation.tr("Notifications"),
+            label: Translation.tr("Edge margin"),
+            description: Translation.tr("Spacing between notifications and screen edge"),
+            keywords: ["notification", "margin", "edge", "spacing", "gap"]
+        },
+        {
+            pageIndex: 10, pageName: root.pages[10].name,
+            section: Translation.tr("Notifications"),
+            label: Translation.tr("Notification center"),
+            description: Translation.tr("Bottom-right hover history popup"),
+            keywords: ["notification", "center", "history", "bottom", "right", "hover", "corner", "popup"]
+        },
+        {
+            pageIndex: 10, pageName: root.pages[10].name,
+            section: Translation.tr("Notifications"),
+            label: Translation.tr("Notification center hover"),
+            description: Translation.tr("Configure hover delay, close grace and corner hit size"),
+            keywords: ["notification", "center", "hover", "delay", "grace", "corner", "size"]
+        },
+        {
+            pageIndex: 10, pageName: root.pages[10].name,
+            section: Translation.tr("Notifications"),
+            label: Translation.tr("Notification center behavior"),
+            description: Translation.tr("Configure read state and fullscreen access"),
+            keywords: ["notification", "center", "read", "toast", "fullscreen", "behavior"]
+        },
+        {
+            pageIndex: 6, pageName: root.pages[6].name,
+            section: Translation.tr("Region selector (screen snipping/Google Lens)"),
+            label: Translation.tr("Region selector"),
+            description: Translation.tr("Screen snipping target regions and Lens behaviour"),
+            keywords: ["region", "selector", "snip", "lens", "screenshot", "google"]
+        },
+        {
+            pageIndex: 23, pageName: root.pages[23].name,
+            section: Translation.tr("Sidebars"),
+            label: Translation.tr("Sidebars"),
+            description: Translation.tr("Sidebar toggles, sliders and corner open"),
+            keywords: ["sidebar", "quick", "toggles", "sliders", "corner"]
+        },
+        {
+            pageIndex: 23, pageName: root.pages[23].name,
+            section: Translation.tr("Sidebars"),
+            label: Translation.tr("Arrange sidebar sections"),
+            description: Translation.tr("Reorder right sidebar system, slider, toggle and widget sections"),
+            keywords: ["sidebar", "right", "arrange", "order", "sections", "widgets", "drag"]
+        },
+        {
+            pageIndex: 23, pageName: root.pages[23].name,
+            section: Translation.tr("Sidebars"),
+            label: Translation.tr("Arrange sidebar tabs"),
+            description: Translation.tr("Reorder the tabs shown in the left sidebar"),
+            keywords: ["sidebar", "left", "arrange", "order", "tabs", "drag", "widgets", "ai"]
+        },
+        {
+            pageIndex: 23, pageName: root.pages[23].name,
+            section: Translation.tr("Sidebars"),
+            label: Translation.tr("Fit left sidebar to widgets"),
+            description: Translation.tr("Shrink the left sidebar to its content on the Widgets tab instead of full height"),
+            keywords: ["sidebar", "left", "widgets", "fit", "collapse", "compact", "shrink", "height"]
+        },
+        {
+            pageIndex: 6, pageName: root.pages[6].name,
+            section: Translation.tr("Region selector (screen snipping/Google Lens)"),
+            label: Translation.tr("Remember last snip choice"),
+            description: Translation.tr("Reopen the unified snip menu with the last action and shape picked in its toolbar"),
+            keywords: ["screenshot", "snip", "remember", "region", "rectangle", "default", "action", "shape"]
+        },
+        {
+            pageIndex: 7, pageName: root.pages[7].name,
+            section: Translation.tr("Search"),
+            label: Translation.tr("Search surface style"),
+            description: Translation.tr("Default or island (gradient card) search surface"),
+            keywords: ["search", "style", "island", "card", "gradient", "launcher", "apps"]
+        },
+        {
+            pageIndex: 23, pageName: root.pages[23].name,
+            section: Translation.tr("Sidebars"),
+            label: Translation.tr("Corner open"),
+            description: Translation.tr("Open sidebar by hovering screen corners"),
+            keywords: ["sidebar", "corner", "open", "hover", "edge", "clickless"]
+        },
+        {
+            pageIndex: 23, pageName: root.pages[23].name,
+            section: Translation.tr("Sidebars"),
+            label: Translation.tr("Quick toggles style"),
+            description: Translation.tr("Classic or Android-style quick toggles"),
+            keywords: ["sidebar", "quick", "toggles", "style", "android", "classic"]
+        },
+        {
+            pageIndex: 23, pageName: root.pages[23].name,
+            section: Translation.tr("Sidebars"),
+            label: Translation.tr("Right sidebar header"),
+            description: Translation.tr("Profile card with avatar and banner, or the classic uptime row"),
+            keywords: ["sidebar", "header", "profile", "avatar", "uptime", "user", "distro", "classic"]
+        },
+        {
+            pageIndex: 23, pageName: root.pages[23].name,
+            section: Translation.tr("Sidebars"),
+            label: Translation.tr("Header banner"),
+            description: Translation.tr("Live wallpaper, custom media, a solid plate, or no banner at all"),
+            keywords: ["sidebar", "header", "banner", "wallpaper", "video", "gif", "image", "solid", "custom", "picture"]
+        },
+        {
+            pageIndex: 23, pageName: root.pages[23].name,
+            section: Translation.tr("Sidebars"),
+            label: Translation.tr("Keep sidebars loaded"),
+            description: Translation.tr("Keep sidebar content in memory for faster opening"),
+            keywords: ["sidebar", "loaded", "memory", "keep", "preload", "fast"]
+        },
+        {
+            pageIndex: 23, pageName: root.pages[23].name,
+            section: Translation.tr("Sidebars"),
+            label: Translation.tr("Music"),
+            description: Translation.tr("Media & content"),
+            keywords: ["music", "local", "mpd", "mpris", "library", "playlist", "queue", "sidebar"]
+        },
+        {
+            pageIndex: 6, pageName: root.pages[6].name,
+            section: Translation.tr("On-screen display"),
+            label: Translation.tr("OSD timeout"),
+            description: Translation.tr("How long the volume, brightness and media OSD stays visible"),
+            keywords: ["osd", "volume", "brightness", "media", "timeout", "duration"]
+        },
+        {
+            pageIndex: 6, pageName: root.pages[6].name,
+            section: Translation.tr("On-screen display"),
+            label: Translation.tr("Media OSD"),
+            description: Translation.tr("Control explicit media feedback; automatic changes stay hidden during games"),
+            keywords: ["osd", "media", "music", "player", "shortcuts", "track", "fullscreen", "game", "automatic", "skip"]
+        },
+        {
+            pageIndex: 23, pageName: root.pages[23].name,
+            section: Translation.tr("Overview"),
+            label: Translation.tr("Workspace hover"),
+            description: Translation.tr("Open the connected workspace Overview from Bar hover"),
+            keywords: ["overview", "workspace", "hover", "bar", "popup", "delay", "preview"]
+        },
+        {
+            pageIndex: 23, pageName: root.pages[23].name,
+            section: Translation.tr("Overview"),
+            label: Translation.tr("Overview"),
+            description: Translation.tr("Overview scale, rows and columns"),
+            keywords: ["overview", "grid", "rows", "columns", "scale"]
+        },
+        {
+            pageIndex: 23, pageName: root.pages[23].name,
+            section: Translation.tr("Overview"),
+            label: Translation.tr("Overview scale"),
+            description: Translation.tr("Size of workspace thumbnails in overview"),
+            keywords: ["overview", "scale", "size", "workspace", "thumbnail"]
+        },
+        {
+            pageIndex: 23, pageName: root.pages[23].name,
+            section: Translation.tr("Overview"),
+            label: Translation.tr("Window previews in overview"),
+            description: Translation.tr("Show window thumbnails in overview"),
+            keywords: ["overview", "preview", "window", "thumbnail"]
+        },
+        {
+            pageIndex: 10, pageName: root.pages[10].name,
+            section: Translation.tr("Wallpaper selector"),
+            label: Translation.tr("Wallpaper selector"),
+            description: Translation.tr("Wallpaper picker behaviour"),
+            keywords: ["wallpaper", "selector", "file", "dialog", "picker"]
+        },
+        {
+            pageIndex: 6, pageName: root.pages[6].name,
+            section: Translation.tr("Screen recording"),
+            label: Translation.tr("Screen recording"),
+            description: Translation.tr("Screen recording settings and shortcuts"),
+            keywords: ["screen", "record", "recording", "video", "capture", "wf-recorder", "audio", "system sound", "desktop audio", "microphone", "mic", "mix", "pipewire", "discord", "compress", "10mb"]
+        },
+        {
+            pageIndex: 6, pageName: root.pages[6].name,
+            section: Translation.tr("Screen recording"),
+            label: Translation.tr("Recording folder"),
+            description: Translation.tr("Choose where screen recordings are saved"),
+            keywords: ["recording", "video", "save", "path", "folder", "directory", "destination"]
+        },
+        {
+            pageIndex: 6, pageName: root.pages[6].name,
+            section: Translation.tr("Region selector (screen snipping/Google Lens)"),
+            label: Translation.tr("Region selector"),
+            description: Translation.tr("Screenshot region selector tool"),
+            keywords: ["region", "selector", "screenshot", "snip", "area", "capture"]
+        },
+        {
+            pageIndex: 6, pageName: root.pages[6].name,
+            section: Translation.tr("Region selector (screen snipping/Google Lens)"),
+            label: Translation.tr("Screenshots folder"),
+            description: Translation.tr("Choose where Alis screenshots are saved"),
+            keywords: ["screenshot", "snip", "capture", "save", "path", "folder", "directory", "destination"]
+        },
+        {
+            pageIndex: 6, pageName: root.pages[6].name,
+            section: Translation.tr("On-screen display"),
+            label: Translation.tr("On-screen display"),
+            description: Translation.tr("Volume and brightness OSD settings"),
+            keywords: ["osd", "on", "screen", "display", "volume", "brightness"]
+        },
+        {
+            pageIndex: 24, pageName: root.pages[24].name,
+            section: Translation.tr("Get started"),
+            label: Translation.tr("AI"),
+            description: Translation.tr("Providers, models, behavior and voice input for the assistant"),
+            keywords: ["ai", "assistant", "chat", "llm", "sidebar", "gemini", "ollama", "openai", "claude", "mistral"]
+        },
+        {
+            pageIndex: 24, pageName: root.pages[24].name,
+            section: Translation.tr("Assistant behavior"),
+            label: Translation.tr("AI system prompt"),
+            description: Translation.tr("Custom instructions for the AI assistant"),
+            keywords: ["ai", "prompt", "system", "instructions", "custom", "assistant", "personality"]
+        },
+        {
+            pageIndex: 24, pageName: root.pages[24].name,
+            section: Translation.tr("Providers & models"),
+            label: Translation.tr("AI providers"),
+            description: Translation.tr("Add Ollama, OpenRouter, Gemini, Groq or any compatible endpoint"),
+            keywords: ["ai", "provider", "model", "api", "key", "endpoint", "ollama", "openrouter", "gemini", "groq", "local", "add"]
+        },
+        {
+            pageIndex: 24, pageName: root.pages[24].name,
+            section: Translation.tr("Assistant behavior"),
+            label: Translation.tr("AI tools & temperature"),
+            description: Translation.tr("Default tool mode (functions, search) and creativity"),
+            keywords: ["ai", "tool", "functions", "search", "temperature", "creativity"]
+        },
+        {
+            pageIndex: 24, pageName: root.pages[24].name,
+            section: Translation.tr("Voice input"),
+            label: Translation.tr("Voice input"),
+            description: Translation.tr("Dictate messages to the assistant and voice search duration"),
+            keywords: ["voice", "mic", "microphone", "dictate", "speech", "transcribe", "recording"]
+        },
+        {
+            pageIndex: 7, pageName: root.pages[7].name,
+            section: Translation.tr("Networking"),
+            label: Translation.tr("User agent"),
+            description: Translation.tr("Custom user agent string for web requests"),
+            keywords: ["network", "user", "agent", "http", "web", "request"]
+        },
+        {
+            pageIndex: 7, pageName: root.pages[7].name,
+            section: Translation.tr("Resources"),
+            label: Translation.tr("Resource monitor interval"),
+            description: Translation.tr("Polling interval for CPU/RAM/disk monitor"),
+            keywords: ["resources", "cpu", "memory", "ram", "disk", "interval", "poll", "monitor"]
+        },
+        {
+            pageIndex: 7, pageName: root.pages[7].name,
+            section: Translation.tr("Search"),
+            label: Translation.tr("Search"),
+            description: Translation.tr("Search engine, prefix configuration"),
+            keywords: ["search", "prefix", "engine", "web", "google", "app", "launcher"]
+        },
+        {
+            pageIndex: 7, pageName: root.pages[7].name,
+            section: Translation.tr("Search"),
+            label: Translation.tr("Search engine"),
+            description: Translation.tr("Default search engine URL"),
+            keywords: ["search", "engine", "url", "google", "duckduckgo", "web"]
+        },
+        {
+            pageIndex: 7, pageName: root.pages[7].name,
+            section: Translation.tr("Search"),
+            label: Translation.tr("Search prefixes"),
+            description: Translation.tr("Type shortcuts: / for actions, > for apps, = for math"),
+            keywords: ["search", "prefix", "shortcut", "action", "app", "math", "emoji", "clipboard"]
+        },
+        {
+            pageIndex: 7, pageName: root.pages[7].name,
+            section: Translation.tr("Weather"),
+            label: Translation.tr("Weather"),
+            description: Translation.tr("Weather units, GPS and city"),
+            keywords: ["weather", "gps", "city", "fahrenheit", "celsius", "temperature", "units"]
+        },
+        {
+            pageIndex: 7, pageName: root.pages[7].name,
+            section: Translation.tr("Idle & Sleep"),
+            label: Translation.tr("Idle & Power"),
+            description: Translation.tr("Screen off, lock and suspend timeouts"),
+            keywords: ["idle", "power", "screen", "off", "lock", "suspend", "sleep", "timeout"]
+        },
+        {
+            pageIndex: 7, pageName: root.pages[7].name,
+            section: Translation.tr("Idle & Sleep"),
+            label: Translation.tr("Screen off timeout"),
+            description: Translation.tr("Time before screen turns off"),
+            keywords: ["screen", "off", "timeout", "idle", "dpms", "blank"]
+        },
+        {
+            pageIndex: 7, pageName: root.pages[7].name,
+            section: Translation.tr("Idle & Sleep"),
+            label: Translation.tr("Lock timeout"),
+            description: Translation.tr("Time before screen locks"),
+            keywords: ["lock", "timeout", "idle", "auto", "security"]
+        },
+        {
+            pageIndex: 25, pageName: root.pages[25].name,
+            section: Translation.tr("Visual Effects"),
+            label: Translation.tr("Night light"),
+            description: Translation.tr("Blue light filter / color temperature"),
+            keywords: ["night", "light", "blue", "filter", "color", "temperature", "warm", "redshift"]
+        },
+        {
+            pageIndex: 25, pageName: root.pages[25].name,
+            section: Translation.tr("Visual Effects"),
+            label: Translation.tr("Night light schedule"),
+            description: Translation.tr("Automatic night light based on time"),
+            keywords: ["night", "light", "schedule", "auto", "time", "sunset", "sunrise"]
+        },
+        {
+            pageIndex: 0, pageName: root.pages[0].name,
+            section: Translation.tr("Game Mode"),
+            label: Translation.tr("GameMode"),
+            description: Translation.tr("Auto-detect fullscreen games and reduce effects"),
+            keywords: ["game", "mode", "fullscreen", "performance", "fps", "auto", "detect", "animations", "effects"]
+        },
+        {
+            pageIndex: 39, pageName: root.pages[39].name,
+            section: Translation.tr("Core Applications"),
+            label: Translation.tr("Default applications"),
+            description: Translation.tr("Preferred terminal, browser, editor, file manager and system utilities"),
+            keywords: ["apps", "applications", "terminal", "browser", "editor", "file", "manager", "explorer", "flatpak", "flathub", "default", "xdg", "mime"]
+        },
+        {
+            pageIndex: 39, pageName: root.pages[39].name,
+            section: Translation.tr("Core Applications"),
+            label: Translation.tr("Default Terminal"),
+            description: Translation.tr("Terminal used by shell actions, tools, keybinds, and package commands"),
+            keywords: ["terminal", "kitty", "foot", "ghostty", "alacritty", "wezterm", "konsole", "default", "apps"]
+        },
+        {
+            pageIndex: 39, pageName: root.pages[39].name,
+            section: Translation.tr("Core Applications"),
+            label: Translation.tr("Default Web Browser"),
+            description: Translation.tr("Web browser for links, search actions and web apps (Native & Flatpak)"),
+            keywords: ["browser", "web", "firefox", "zen", "chromium", "brave", "flatpak", "flathub", "xdg", "default"]
+        },
+        {
+            pageIndex: 39, pageName: root.pages[39].name,
+            section: Translation.tr("Core Applications"),
+            label: Translation.tr("Default Code / Text Editor"),
+            description: Translation.tr("Text and code editor for config files and quick edits"),
+            keywords: ["editor", "code", "text", "zed", "vscode", "codium", "kate", "neovide", "flatpak", "default"]
+        },
+        {
+            pageIndex: 39, pageName: root.pages[39].name,
+            section: Translation.tr("Core Applications"),
+            label: Translation.tr("Default File Manager"),
+            description: Translation.tr("File manager for folders, downloads and Super+E"),
+            keywords: ["file", "manager", "explorer", "folders", "nautilus", "dolphin", "thunar", "nemo", "flatpak", "default"]
+        },
+        {
+            pageIndex: 25, pageName: root.pages[25].name,
+            section: Translation.tr("Color generation"),
+            label: Translation.tr("Color generation"),
+            description: Translation.tr("Wallpaper-based color theming and palette type"),
+            keywords: ["color", "generation", "theming", "wallpaper", "material you", "palette"]
+        },
+        {
+            pageIndex: 4, pageName: root.pages[4].name,
+            section: Translation.tr("Color Themes"),
+            label: Translation.tr("Palette type"),
+            description: Translation.tr("Material You palette algorithm variant"),
+            keywords: ["palette", "type", "scheme", "content", "expressive", "fidelity", "tonal", "spot", "monochrome"]
+        },
+        {
+            pageIndex: 25, pageName: root.pages[25].name,
+            section: Translation.tr("Cava options"),
+            label: Translation.tr("Cava color source and response"),
+            description: Translation.tr("Theme, vibrant or album-art palettes for internal visualizers and standalone cava"),
+            keywords: ["cava", "visualizer", "spectrum", "audio", "palette", "vibrant", "saturated", "album", "cover", "sensitivity", "bars", "framerate", "stereo", "wave", "opacity", "reset"]
+        },
+        {
+            pageIndex: 4, pageName: root.pages[4].name,
+            section: Translation.tr("Terminal Colors"),
+            label: Translation.tr("Terminal color adjustments"),
+            description: Translation.tr("Fine-tune terminal theme colors"),
+            keywords: ["terminal", "color", "saturation", "brightness", "harmony", "adjustment"]
+        },
+        {
+            pageIndex: 25, pageName: root.pages[25].name,
+            section: Translation.tr("Motion and power"),
+            label: Translation.tr("Low power mode"),
+            description: Translation.tr("Reduce resource usage for low-end hardware"),
+            keywords: ["performance", "low", "power", "mode", "reduce", "battery", "laptop"]
+        },
+        {
+            pageIndex: 25, pageName: root.pages[25].name,
+            section: Translation.tr("Motion and power"),
+            label: Translation.tr("Notify when a restart would free memory"),
+            description: Translation.tr("Warn when accumulated JS heap makes a shell restart worthwhile"),
+            keywords: ["performance", "memory", "leak", "notification", "warning", "restart", "watchdog"]
+        },
+        {
+            pageIndex: 25, pageName: root.pages[25].name,
+            section: Translation.tr("Blur and glass"),
+            label: Translation.tr("Allow compositor blur"),
+            description: Translation.tr("Allow exact shaped blur regions on supported Niri surfaces"),
+            keywords: ["performance", "native", "blur", "niri", "gpu", "compositor", "glass"]
+        },
+        {
+            pageIndex: 25, pageName: root.pages[25].name,
+            section: Translation.tr("Color generation"),
+            label: Translation.tr("Scrolling"),
+            description: Translation.tr("Touchpad and mouse scroll speed"),
+            keywords: ["scroll", "touchpad", "mouse", "speed", "fast", "slow", "sensitivity"]
+        },
+        {
+            pageIndex: 9, pageName: root.pages[9].name,
+            section: Translation.tr("Add keybind"),
+            label: Translation.tr("Keyboard Shortcuts"),
+            description: Translation.tr("Niri and ii keybindings reference"),
+            keywords: ["shortcuts", "keybindings", "hotkeys", "keyboard", "cheatsheet", "terminal", "clipboard", "volume", "brightness", "screenshot", "lock", "workspace", "window", "focus", "move", "fullscreen", "floating", "overview", "settings", "wallpaper", "media", "play", "pause"]
+        },
+        {
+            pageIndex: 10, pageName: root.pages[10].name,
+            section: Translation.tr("Shell Modules"),
+            label: Translation.tr("Panel Modules"),
+            description: Translation.tr("Enable or disable shell modules"),
+            keywords: ["modules", "panels", "enable", "disable", "bar", "sidebar", "overview"]
+        },
+        {
+            pageIndex: 10, pageName: root.pages[10].name,
+            section: Translation.tr("Shell Modules"),
+            label: Translation.tr("Enable notification popups"),
+            description: Translation.tr("Toggle notification toast popups"),
+            keywords: ["module", "notification", "popup", "toast", "enable", "disable"]
+        },
+        {
+            pageIndex: 10, pageName: root.pages[10].name,
+            section: Translation.tr("Shell Modules"),
+            label: Translation.tr("Enable dock"),
+            description: Translation.tr("Toggle dock panel"),
+            keywords: ["module", "dock", "enable", "disable", "panel"]
+        },
+        {
+            pageIndex: 10, pageName: root.pages[10].name,
+            section: Translation.tr("Shell Modules"),
+            label: Translation.tr("Enable overview"),
+            description: Translation.tr("Toggle workspace overview"),
+            keywords: ["module", "overview", "enable", "disable", "workspace"]
+        },
+        {
+            pageIndex: 10, pageName: root.pages[10].name,
+            section: Translation.tr("Shell Modules"),
+            label: Translation.tr("Enable sidebars"),
+            description: Translation.tr("Toggle left and right sidebars"),
+            keywords: ["module", "sidebar", "left", "right", "enable", "disable"]
+        },
+        {
+            pageIndex: 11, pageName: root.pages[11].name,
+            section: Translation.tr("Alt+Tab Switcher"),
+            label: Translation.tr("Alt+Tab Switcher"),
+            description: Translation.tr("Window switcher style and behavior"),
+            keywords: ["alt", "tab", "switcher", "windows", "thumbnails"]
+        },
+        {
+            pageIndex: 11, pageName: root.pages[11].name,
+            section: Translation.tr("Taskbar"),
+            label: Translation.tr("Waffle Taskbar"),
+            description: Translation.tr("Windows 11 style taskbar settings"),
+            keywords: ["waffle", "taskbar", "windows", "bottom", "tray"]
+        },
+        {
+            pageIndex: 11, pageName: root.pages[11].name,
+            section: Translation.tr("Start Menu"),
+            label: Translation.tr("Waffle Start Menu"),
+            description: Translation.tr("Start menu size and behavior"),
+            keywords: ["waffle", "start", "menu", "apps", "pinned"]
+        },
+        {
+            pageIndex: 11, pageName: root.pages[11].name,
+            section: Translation.tr("Widgets Panel"),
+            label: Translation.tr("Waffle Action Center"),
+            description: Translation.tr("Quick toggles and action center"),
+            keywords: ["waffle", "action", "center", "toggles", "quick"]
+        },
+        {
+            pageIndex: 11, pageName: root.pages[11].name,
+            section: Translation.tr("Widgets Panel"),
+            label: Translation.tr("Waffle Widgets"),
+            description: Translation.tr("Widgets panel settings"),
+            keywords: ["waffle", "widgets", "panel", "weather", "calendar"]
+        },
+        {
+            pageIndex: 11, pageName: root.pages[11].name,
+            section: Translation.tr("Alt+Tab Switcher"),
+            label: Translation.tr("Waffle Alt+Tab"),
+            description: Translation.tr("Waffle window switcher with thumbnails"),
+            keywords: ["waffle", "alt", "tab", "switcher", "thumbnails", "carousel"]
+        },
+        {
+            pageIndex: 11, pageName: root.pages[11].name,
+            section: Translation.tr("Wallpaper"),
+            label: Translation.tr("Waffle Background"),
+            description: Translation.tr("Waffle-specific wallpaper and backdrop settings"),
+            keywords: ["waffle", "background", "wallpaper", "backdrop", "effects"]
+        },
+        {
+            pageIndex: 11, pageName: root.pages[11].name,
+            section: Translation.tr("Wallpaper"),
+            label: Translation.tr("Hide main wallpaper in fullscreen"),
+            description: Translation.tr("Hide the Waffle wallpaper while keeping the Task View backdrop available"),
+            keywords: ["waffle", "fullscreen", "wallpaper", "background", "gaming", "performance", "task view", "backdrop", "hide"]
+        },
+        {
+            pageIndex: 12, pageName: root.pages[12].name,
+            section: Translation.tr("Displays"),
+            label: Translation.tr("Displays"),
+            description: Translation.tr("Monitor configuration and display outputs"),
+            keywords: ["display", "monitor", "output", "screen", "resolution", "refresh", "rate"]
+        },
+        {
+            pageIndex: 12, pageName: root.pages[12].name,
+            section: Translation.tr("Touchpad"),
+            label: Translation.tr("Touchpad"),
+            description: Translation.tr("Touchpad gestures, tap and scroll"),
+            keywords: ["touchpad", "tap", "scroll", "gesture", "natural", "click", "input"]
+        },
+        {
+            pageIndex: 12, pageName: root.pages[12].name,
+            section: Translation.tr("Mouse"),
+            label: Translation.tr("Mouse"),
+            description: Translation.tr("Mouse acceleration and speed"),
+            keywords: ["mouse", "acceleration", "speed", "pointer", "input"]
+        },
+        {
+            pageIndex: 12, pageName: root.pages[12].name,
+            section: Translation.tr("Trackpoint"),
+            label: Translation.tr("Trackpoint"),
+            description: Translation.tr("Trackpoint speed and acceleration"),
+            keywords: ["trackpoint", "speed", "acceleration", "thinkpad", "input"]
+        },
+        {
+            pageIndex: 12, pageName: root.pages[12].name,
+            section: Translation.tr("General Input"),
+            label: Translation.tr("General Input"),
+            description: Translation.tr("Focus follows mouse, workspace auto-back-and-forth"),
+            keywords: ["input", "focus", "mouse", "workspace", "auto", "back", "forth"]
+        },
+        {
+            pageIndex: 12, pageName: root.pages[12].name,
+            section: Translation.tr("Cursor"),
+            label: Translation.tr("Cursor"),
+            description: Translation.tr("Cursor theme, size, and hide on typing"),
+            keywords: ["cursor", "theme", "size", "hide", "typing", "pointer"]
+        },
+        {
+            pageIndex: 12, pageName: root.pages[12].name,
+            section: Translation.tr("Layout"),
+            label: Translation.tr("Window gaps"),
+            description: Translation.tr("Inner and outer gap size between windows"),
+            keywords: ["gap", "gaps", "window", "inner", "outer", "spacing"]
+        },
+        {
+            pageIndex: 12, pageName: root.pages[12].name,
+            section: Translation.tr("Layout"),
+            label: Translation.tr("Window border"),
+            description: Translation.tr("Active and inactive window border width and color"),
+            keywords: ["border", "window", "active", "inactive", "color", "width"]
+        },
+        {
+            pageIndex: 12, pageName: root.pages[12].name,
+            section: Translation.tr("Layout"),
+            label: Translation.tr("Focus ring"),
+            description: Translation.tr("Focus ring width and color"),
+            keywords: ["focus", "ring", "color", "width", "active", "inactive"]
+        },
+        {
+            pageIndex: 12, pageName: root.pages[12].name,
+            section: Translation.tr("Layout"),
+            label: Translation.tr("Default column display"),
+            description: Translation.tr("Default column width for new windows"),
+            keywords: ["column", "display", "width", "default", "layout", "proportion"]
+        },
+        {
+            pageIndex: 12, pageName: root.pages[12].name,
+            section: Translation.tr("Layout"),
+            label: Translation.tr("Window shadow"),
+            description: Translation.tr("Window shadow softness, spread, offset, color"),
+            keywords: ["shadow", "window", "softness", "spread", "offset", "color"]
+        },
+        {
+            pageIndex: 12, pageName: root.pages[12].name,
+            section: Translation.tr("Layout"),
+            label: Translation.tr("Struts"),
+            description: Translation.tr("Reserved screen edge space for panels"),
+            keywords: ["struts", "edge", "space", "panel", "reserved", "left", "right", "top", "bottom"]
+        },
+        {
+            pageIndex: 12, pageName: root.pages[12].name,
+            section: Translation.tr("Layout"),
+            label: Translation.tr("Clip windows"),
+            description: Translation.tr("Clip windows to their workspace bounds"),
+            keywords: ["clip", "window", "workspace", "bounds", "hotspot"]
+        },
+        {
+            pageIndex: 12, pageName: root.pages[12].name,
+            section: Translation.tr("Animations"),
+            label: Translation.tr("Per-animation toggles"),
+            description: Translation.tr("Enable or disable individual compositor animations"),
+            keywords: ["animation", "toggle", "enable", "disable", "compositor", "transition"]
+        },
+        { pageIndex: 15, pageName: root.pages[15].name, section: Translation.tr("Monitor arrangement"), label: Translation.tr("Arrange monitors"), description: Translation.tr("Drag displays to match the physical layout of your desk"), keywords: ["monitor", "display", "arrange", "layout", "position", "drag", "niri", "output", "screen", "snap"] },
+        { pageIndex: 15, pageName: root.pages[15].name, section: Translation.tr("Overview placement"), label: Translation.tr("Active screen only"), description: Translation.tr("Open the overview on the monitor where it was invoked"), keywords: ["overview", "monitor", "screen", "focused", "active", "output"] },
+        { pageIndex: 33, pageName: root.pages[33].name, section: Translation.tr("Popups"), label: Translation.tr("Notification surfaces and OSD indicators"), description: Translation.tr("Choose which monitors show transient notifications, the notification center and OSD feedback"), keywords: ["monitor", "visibility", "notifications", "center", "history", "osd", "popups", "secondary", "workspace"] },
+        { pageIndex: 22, pageName: root.pages[22].name, section: Translation.tr("Dashboard"), label: Translation.tr("Dashboard"), description: Translation.tr("Centered welcome hub panel with configurable widgets"), keywords: ["dashboard", "hub", "welcome", "panel", "home", "greeting"] },
+        { pageIndex: 22, pageName: root.pages[22].name, section: Translation.tr("Dashboard"), label: Translation.tr("Panel width"), description: Translation.tr("Dashboard width as a percentage of the screen"), keywords: ["dashboard", "width", "size", "ratio", "screen"] },
+        { pageIndex: 22, pageName: root.pages[22].name, section: Translation.tr("Dashboard"), label: Translation.tr("Panel height"), description: Translation.tr("Dashboard height as a percentage of the screen"), keywords: ["dashboard", "height", "size", "ratio", "screen", "scroll"] },
+        { pageIndex: 22, pageName: root.pages[22].name, section: Translation.tr("Dashboard"), label: Translation.tr("GitHub username"), description: Translation.tr("GitHub user for the contributions heatmap widget"), keywords: ["dashboard", "github", "contributions", "heatmap", "username", "activity"] },
+        { pageIndex: 22, pageName: root.pages[22].name, section: Translation.tr("Dashboard"), label: Translation.tr("Dashboard canvas"), description: Translation.tr("Move and resize Dashboard modules freely with grid snapping"), keywords: ["dashboard", "widgets", "modules", "canvas", "grid", "snap", "resize", "move", "weather", "media", "calendar"] },
+        { pageIndex: 22, pageName: root.pages[22].name, section: Translation.tr("Dashboard"), label: Translation.tr("Local Music"), description: Translation.tr("Dashboard music page, MPD connection and library folder"), keywords: ["dashboard", "music", "local", "mpd", "host", "port", "library", "folder", "lyrics", "genre"] },
+        { pageIndex: 38, pageName: root.pages[38].name, section: Translation.tr("Spaced Repetition"), label: Translation.tr("Spaced Repetition"), description: Translation.tr("Vocabulary flashcards, SM-2+ scheduling, daily limits, CEFR extraction and auto-syntax"), keywords: ["dashboard", "spaced", "repetition", "vocabulary", "flashcards", "anki", "nexus", "cefr", "sm2", "study", "language", "english", "german", "memory"] },
+        { pageIndex: 38, pageName: root.pages[38].name, section: Translation.tr("Spaced Repetition"), label: Translation.tr("Daily limits & queue priority"), description: Translation.tr("Configure daily new cards, review limits and CEFR/due queue order"), keywords: ["spaced", "repetition", "daily", "limit", "new", "review", "queue", "priority", "cefr", "boost", "leech"] },
+        {
+            pageIndex: 39, pageName: root.pages[39].name,
+            section: Translation.tr("Portable Applications"),
+            label: Translation.tr("Applications (AppImage & tar.gz)"),
+            description: Translation.tr("Add and remove AppImage, zsync and tar.gz applications with desktop icons"),
+            keywords: ["applications", "appimage", "zsync", "tar.gz", "tgz", "portable", "desktop", "icon", "install", "remove"]
+        },
+        {
+            pageIndex: 39, pageName: root.pages[39].name,
+            section: Translation.tr("System Utilities"),
+            label: Translation.tr("System Utilities"),
+            description: Translation.tr("Default tools for account management, network settings, Bluetooth, volume mixer and task manager"),
+            keywords: ["utilities", "system", "network", "bluetooth", "volume", "mixer", "task", "manager", "account"]
+        },
+        {
+            pageIndex: 39, pageName: root.pages[39].name,
+            section: Translation.tr("How autostart works"),
+            label: Translation.tr("Autostart"),
+            description: Translation.tr("Launch apps and monitor background user services when Alis starts"),
+            keywords: ["autostart", "startup", "launch", "apps", "services", "systemd", "daemon", "boot", "discord", "steam", "telegram"]
+        },
+        { pageIndex: 25, pageName: root.pages[25].name, section: Translation.tr("Blur and glass"), label: Translation.tr("Default blur backend"), description: Translation.tr("Let the style choose, use wallpaper glass, compositor blur, or disable blur"), keywords: ["effects", "blur", "backend", "wallpaper", "compositor", "style", "glass"] },
+        { pageIndex: 25, pageName: root.pages[25].name, section: Translation.tr("Per-area overrides"), label: Translation.tr("Bars, dock, panels, islands and widgets"), description: Translation.tr("Override the blur backend independently for each shell area"), keywords: ["effects", "area", "bar", "dock", "panel", "island", "widget"] },
+        { pageIndex: 25, pageName: root.pages[25].name, section: Translation.tr("Motion and power"), label: Translation.tr("Reduce animations"), description: Translation.tr("Use immediate reduced-motion state changes"), keywords: ["motion", "animation", "reduce", "accessibility", "performance"] }
+        ]
+        return _staticSearchIndex
+    }
+}

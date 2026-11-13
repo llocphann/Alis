@@ -1,0 +1,1525 @@
+pragma Singleton
+pragma ComponentBehavior: Bound
+
+import qs.modules.common
+import qs.modules.common.models
+import qs.modules.common.functions
+import qs.services
+import QtQuick
+import Qt.labs.folderlistmodel
+import Quickshell
+import Quickshell.Io
+import "root:"
+import "root:modules/common/functions/md5.js" as MD5
+
+Singleton {
+    id: root
+
+    signal wallpaperBlurTransitionRequested(var targetMonitors, int durationMs)
+
+    readonly property bool _debugWallpaperUrls: (Quickshell.env("ALIS_DEBUG_WALLPAPER_URLS") ?? "") === "1"
+
+    // Suppression flag: prevents ThemeService from firing a duplicate
+    // switchwall.sh run while a direct apply() is already in progress.
+    property bool _applyInProgress: false
+    property string _queuedApplyPath: ""
+    property bool _queuedApplyDarkMode: Appearance.m3colors.darkmode
+    property bool _queuedApplyNoSwitch: false
+    // Keep the expensive wallpaper/color generation away from the Liquid
+    // render handoff. The latest global selection wins until the compositor
+    // has finished painting it; a deadline covers hidden/instant surfaces.
+    property string _pendingLiquidThemePath: ""
+    property bool _pendingLiquidThemeDarkMode: false
+    readonly property string backendProvider: "awww"
+    readonly property bool awwwBackendEnabled: true
+
+    // Single gate for all animated wallpaper surfaces (background, backdrops, lock):
+    // freeze video/GIF playback while discharging to save power.
+    readonly property bool batteryPauseActive: (Config.options?.background?.pauseAnimationOnBattery ?? true) && Battery.onBattery
+
+    // ─── Transient wallpaper preview ───
+    // Single entry point for pickers that show a wallpaper before it is applied.
+    // Browsing updates shell colors transiently without writing Config or
+    // applying colors to external applications.
+    //
+    // Which engine is visible depends on the file and the configuration: awww
+    // paints static images, while the internal Video/AnimatedImage/crossfader
+    // paints videos, GIFs, and everything else whenever awww is disabled,
+    // unavailable, or displaced by dynamic parallax. Rather than guess the
+    // owner, the preview is published to both — the visible one shows it and
+    // the other is a no-op. Crucially this only supplies a path; it never
+    // suppresses externalMainWallpaperEligible, so the engine that renders
+    // while browsing is the same one that renders after applying.
+    property string internalPreviewPath: ""
+    property string internalPreviewMonitor: ""
+    readonly property bool internalPreviewActive: internalPreviewPath.length > 0
+
+    function previewWallpaper(path: string, monitorName = ""): void {
+        const normalizedPath = FileUtils.trimFileProtocol(String(path ?? ""))
+        if (!normalizedPath) {
+            root.cancelWallpaperPreview()
+            return
+        }
+
+        root.internalPreviewMonitor = String(monitorName ?? "")
+        root.internalPreviewPath = normalizedPath
+        MaterialThemeLoader.previewWallpaperColors(normalizedPath,
+            root._videoThumbDir + "/" + MD5.hash(normalizedPath) + ".jpg",
+            root._shouldDeferThemeForLiquid(normalizedPath))
+        // When Abyss DesktopEditStage owns the shrunk Change Wallpaper preview,
+        // Background.qml's WallpaperCrossfader renders the live transition inside
+        // the Desktop Stage; avoid driving a hidden 4K awww transition underneath.
+        const stageOwnsPreview = (Config.options?.panelFamily === "abyss")
+            && DesktopEditStage.wallpaperStageEnabled
+            && GlobalStates.wallpaperLauncherOpen
+        if (!stageOwnsPreview)
+            AwwwBackend.previewImage(normalizedPath, monitorName)
+    }
+
+    // Restore whatever the config says without repainting through a different
+    // engine. Called from every launcher exit path that is not an apply.
+    function cancelWallpaperPreview(): void {
+        root._clearInternalPreview()
+        MaterialThemeLoader.cancelColorPreview()
+        AwwwBackend.cancelPreview()
+    }
+
+    // The caller is about to apply for real; that apply repaints on its own.
+    function clearWallpaperPreview(): void {
+        root._clearInternalPreview()
+        MaterialThemeLoader.cancelColorPreview()
+        AwwwBackend.clearPreview()
+    }
+
+    function commitWallpaperPreview(path = ""): void {
+        const normalizedPath = FileUtils.trimFileProtocol(String(path ?? ""))
+        root._clearInternalPreview()
+        MaterialThemeLoader.commitColorPreview(normalizedPath)
+        AwwwBackend.clearPreview()
+    }
+
+    function _clearInternalPreview(): void {
+        root.internalPreviewPath = ""
+        root.internalPreviewMonitor = ""
+    }
+
+    function internalPreviewFor(monitorName: string, fallbackPath: string): string {
+        if (!root.internalPreviewActive)
+            return fallbackPath
+        if (root.internalPreviewMonitor
+                && root.internalPreviewMonitor !== String(monitorName ?? ""))
+            return fallbackPath
+        return root.internalPreviewPath
+    }
+
+    // Wallpaper path resolution for aurora/backdrop
+    readonly property bool isWaffleFamily: (Config.options?.panelFamily ?? "ii") === "waffle"
+    readonly property bool useBackdropWallpaper: isWaffleFamily
+        ? ((Config.options?.waffles?.background?.backdrop?.enable ?? false) && (Config.options?.waffles?.background?.backdrop?.hideWallpaper ?? false))
+        : ((Config.options?.background?.backdrop?.enable ?? false) && (Config.options?.background?.backdrop?.hideWallpaper ?? false))
+    readonly property bool backdropOnlyShadowOverrideWanted: Config.ready && CompositorService.isNiri && useBackdropWallpaper
+    property bool _backdropShadowSyncQueued: false
+
+    function _scheduleBackdropShadowSync(): void {
+        if (!Config.ready || !CompositorService.isNiri)
+            return
+        backdropShadowSyncTimer.restart()
+    }
+
+    onBackdropOnlyShadowOverrideWantedChanged: root._scheduleBackdropShadowSync()
+
+    Connections {
+        target: Config
+        function onReadyChanged(): void {
+            if (Config.ready)
+                root._scheduleBackdropShadowSync()
+        }
+    }
+
+    Timer {
+        id: backdropShadowSyncTimer
+        interval: 80
+        repeat: false
+        onTriggered: {
+            if (backdropShadowSyncProcess.running) {
+                root._backdropShadowSyncQueued = true
+                return
+            }
+            backdropShadowSyncProcess.command = [
+                Quickshell.shellPath("scripts/native-dispatch"),
+                "niri",
+                "sync-backdrop-overview-shadow",
+                root.backdropOnlyShadowOverrideWanted ? "on" : "off"
+            ]
+            backdropShadowSyncProcess.running = true
+        }
+    }
+
+    Process {
+        id: backdropShadowSyncProcess
+        onExited: (exitCode) => {
+            if (exitCode !== 0)
+                console.warn("Wallpapers: failed to sync Niri backdrop overview shadow")
+            if (root._backdropShadowSyncQueued) {
+                root._backdropShadowSyncQueued = false
+                backdropShadowSyncTimer.restart()
+            }
+        }
+    }
+
+    // Resolve the "main" wallpaper path — multi-monitor aware
+    // When multi-monitor is enabled, uses the focused monitor's wallpaper
+    // so Aurora blur/glass on all panels matches what's actually on screen.
+    readonly property string _resolvedMainWallpaperPath: {
+        if (WallpaperListener.multiMonitorEnabled) {
+            const focused = WallpaperListener.getFocusedMonitor()
+            if (focused) {
+                const data = WallpaperListener.effectivePerMonitor[focused]
+                if (data && data.path) return data.path
+            }
+        }
+        return Config.options?.background?.wallpaperPath ?? ""
+    }
+
+    readonly property bool useBackdropForColors: Config.options?.appearance?.wallpaperTheming?.useBackdropForColors ?? false
+
+    function currentThemingWallpaperPath(monitorName = ""): string {
+        const targetMonitor = monitorName || (WallpaperListener.multiMonitorEnabled ? WallpaperListener.getFocusedMonitor() : "")
+        const mainPath = currentMainWallpaperPath(targetMonitor)
+        const waffleMainPath = currentWaffleWallpaperPath(targetMonitor)
+
+        if (root.useBackdropWallpaper || root.useBackdropForColors) {
+            if (root.isWaffleFamily) {
+                const waffleBackdrop = Config.options?.waffles?.background?.backdrop ?? {}
+                return (waffleBackdrop.useMainWallpaper ?? true) ? waffleMainPath : (waffleBackdrop.wallpaperPath || waffleMainPath)
+            }
+
+            const iiBackdrop = Config.options?.background?.backdrop ?? {}
+            if (iiBackdrop.useMainWallpaper ?? true)
+                return mainPath
+            if (WallpaperListener.multiMonitorEnabled && targetMonitor) {
+                const monitorData = WallpaperListener.effectivePerMonitor[targetMonitor] ?? null
+                if (monitorData && monitorData.backdropPath)
+                    return monitorData.backdropPath
+            }
+            return iiBackdrop.wallpaperPath || mainPath
+        }
+
+        return root.isWaffleFamily ? waffleMainPath : mainPath
+    }
+
+    readonly property string effectiveWallpaperPath: {
+        return root.currentThemingWallpaperPath()
+    }
+
+    readonly property string effectiveWallpaperUrl: {
+        const path = root.effectiveWallpaperPath
+        if (!path || path.length === 0) return ""
+        // For videos, return image-safe URL (all consumers are Image/ColorQuantizer)
+        if (root.isVideoFile(path)) {
+            const _dep = root.videoFirstFrames // reactive binding
+            const ff = root.videoFirstFrames[path]
+            // Cache-bust so Image(cache:true) surfaces reload when the first frame appears.
+            if (ff) return (ff.startsWith("file://") ? ff : "file://" + ff) + "?ff=1"
+            const expected = root._videoThumbDir + "/" + MD5.hash(path) + ".jpg"
+            root.ensureVideoFirstFrame(path)
+            return "file://" + expected + "?ff=0"
+        }
+        return path.startsWith("file://") ? path : ("file://" + path)
+    }
+
+    onEffectiveWallpaperUrlChanged: {
+        if (root._debugWallpaperUrls) {
+            console.log("[Wallpapers] effectiveWallpaperPath=", root.effectiveWallpaperPath)
+            console.log("[Wallpapers] effectiveWallpaperUrl=", root.effectiveWallpaperUrl)
+        }
+        // Schedule a deferred GC pass to reclaim orphaned pixmaps/textures
+        // from the previous wallpaper.  The delay gives the scene graph one
+        // frame to drop references before we collect.
+        _gcTimer.restart()
+    }
+
+    Timer {
+        id: _gcTimer
+        interval: 2000
+        onTriggered: gc()
+    }
+
+    // ── Video first-frame system ──────────────────────────────────────────
+    // Generates and caches first-frame JPGs for video wallpapers
+    readonly property string _videoThumbDir: {
+        const xdgCache = Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")
+        return xdgCache + "/quickshell/video_thumbnails"
+    }
+
+    property var videoFirstFrames: ({})
+
+    function isVideoFile(path: string): bool {
+        if (!path) return false
+        const lp = path.toLowerCase()
+        return lp.endsWith(".mp4") || lp.endsWith(".webm") || lp.endsWith(".mkv") || lp.endsWith(".avi") || lp.endsWith(".mov")
+    }
+
+    function getVideoFirstFramePath(videoPath: string): string {
+        if (!videoPath) return ""
+        return root.videoFirstFrames[videoPath] ?? ""
+    }
+
+    property var _ffPending: ({})
+
+    function ensureVideoFirstFrame(videoPath: string) {
+        if (!videoPath || !isVideoFile(videoPath)) return
+        if (root.videoFirstFrames[videoPath]) return
+        if (root._ffPending[videoPath]) return
+
+        // Check config thumbnailPath (global wallpaper match)
+        const configWp = Config.options?.background?.wallpaperPath ?? ""
+        const configThumb = Config.options?.background?.thumbnailPath ?? ""
+        if (configWp === videoPath && configThumb) {
+            const expected = root._videoThumbDir + "/" + MD5.hash(videoPath) + ".jpg"
+            const thumbPath = FileUtils.trimFileProtocol(configThumb)
+            if (thumbPath === expected) {
+                _cacheFirstFrame(videoPath, expected)
+                return
+            }
+        }
+
+        // Queue async check → generate (with dedup)
+        root._ffPending[videoPath] = true
+        // Use md5 hash of full path to match switchwall.sh and avoid basename collisions
+        const hash = MD5.hash(videoPath)
+        const expectedPath = root._videoThumbDir + "/" + hash + ".jpg"
+        root._ffQueue.push({ videoPath: videoPath, outputPath: expectedPath })
+        if (!_ffCheckProc.running && !_ffGenProc.running) _processNextFF()
+    }
+
+    function _cacheFirstFrame(videoPath: string, imagePath: string) {
+        const copy = Object.assign({}, root.videoFirstFrames)
+        copy[videoPath] = imagePath
+        root.videoFirstFrames = copy
+
+        if (root._debugWallpaperUrls) {
+            console.log("[Wallpapers] Cached first-frame:", videoPath, "->", imagePath)
+        }
+    }
+
+    property var _ffQueue: []
+
+    function _processNextFF() {
+        if (root._ffQueue.length === 0) return
+        const item = root._ffQueue.shift()
+        _ffCheckProc._videoPath = item.videoPath
+        _ffCheckProc._outputPath = item.outputPath
+        _ffCheckProc.command = ["test", "-f", item.outputPath]
+        _ffCheckProc.running = true
+    }
+
+    Process {
+        id: _ffCheckProc
+        property string _videoPath
+        property string _outputPath
+        onExited: (exitCode) => {
+            if (exitCode === 0) {
+                root._cacheFirstFrame(_ffCheckProc._videoPath, _ffCheckProc._outputPath)
+                root._processNextFF()
+            } else {
+                _ffGenProc._videoPath = _ffCheckProc._videoPath
+                _ffGenProc._outputPath = _ffCheckProc._outputPath
+                _ffGenProc.command = ["bash", "-c",
+                    // Wallpaper loops usually fade in from black, so frame 0 gives
+                    // this file a nearly black palette — and this frame is what the
+                    // theming pipeline quantizes. Pick a representative frame.
+                    "mkdir -p " + JSON.stringify(root._videoThumbDir) +
+                    " && ffmpeg -y -i " + JSON.stringify(_ffCheckProc._videoPath) +
+                    " -vf " + JSON.stringify("thumbnail=n=100") +
+                    " -frames:v 1 -update 1 -q:v 2 " + JSON.stringify(_ffCheckProc._outputPath) +
+                    " || ffmpeg -y -i " + JSON.stringify(_ffCheckProc._videoPath) +
+                    " -vframes 1 -update 1 -q:v 2 " + JSON.stringify(_ffCheckProc._outputPath)]
+                _ffGenProc.running = true
+            }
+        }
+    }
+
+    Process {
+        id: _ffGenProc
+        property string _videoPath
+        property string _outputPath
+        onExited: (exitCode) => {
+            if (exitCode === 0) {
+                root._cacheFirstFrame(_ffGenProc._videoPath, _ffGenProc._outputPath)
+            }
+            root._processNextFF()
+        }
+    }
+    // ── End video first-frame system ──────────────────────────────────────
+
+    property string thumbgenScriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/thumbnails/thumbgen-venv.sh`
+    property string generateThumbnailsMagickScriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/thumbnails/generate-thumbnails-magick.sh`
+
+    // Calculate standard Freedesktop thumbnail path
+    // size: "normal" (128), "large" (256), "x-large" (512), "xx-large" (1024)
+    function getExpectedThumbnailPath(filePath: string, size = "large"): string {
+        if (!filePath) return ""
+        // Ensure path is absolute and clean
+        let cleanPath = FileUtils.trimFileProtocol(filePath)
+        if (!cleanPath.startsWith("/")) cleanPath = Quickshell.env("PWD") + "/" + cleanPath
+
+        // Encode URI path segments (similar to python urllib.parse.quote(p, safe=""))
+        // JS encodeURIComponent encodes everything except A-Za-z0-9-_.!~*'()
+        // We need to match Python's behavior for strict path encoding
+        const parts = cleanPath.split("/")
+        for (let i = 0; i < parts.length; i++) {
+            const p = parts[i]
+            // Manual encoding for characters that encodeURIComponent misses or handles differently if needed
+            // But standard encodeURIComponent is usually close enough for file paths
+            parts[i] = encodeURIComponent(p).replace(/[!'()*]/g, function(c) {
+                return '%' + c.charCodeAt(0).toString(16);
+            });
+        }
+        const url = "file://" + parts.join("/")
+
+        const md5Hash = MD5.hash(url)
+        const cacheDir = Directories.genericCachePath + "/thumbnails/" + size
+        return cacheDir + "/" + md5Hash + ".png"
+    }
+
+    property alias directory: folderModel.folder
+    readonly property string effectiveDirectory: FileUtils.trimFileProtocol(folderModel.folder.toString())
+    property url defaultFolder: Qt.resolvedUrl(Directories.wallpapersPath)
+    property alias folderModel: folderModel
+    property bool _folderModelTransitioning: false
+    readonly property bool folderModelReady: !root._folderModelTransitioning
+        && folderModel.status === FolderListModel.Ready
+    property string searchQuery: ""
+    readonly property list<string> extensions: ["jpg", "jpeg", "png", "webp", "avif", "bmp", "svg", "gif", "mp4", "webm", "mkv", "avi", "mov"]
+    property list<string> wallpapers: []
+    property int _wallpaperCacheIndex: 0
+    property var _wallpaperCacheBuilder: []
+    property int _wallpaperCacheBatchesSincePublish: 0
+    readonly property bool thumbnailGenerationRunning: thumbgenProc.running
+    property real thumbnailGenerationProgress: 0
+    property var _knownThumbnailOutputs: ({})
+    property bool _knownThumbnailsPreloaded: false
+
+    signal changed()
+    signal folderChanged()
+    signal thumbnailGenerated(directory: string)
+    signal thumbnailGeneratedFile(filePath: string)
+
+    function preloadKnownThumbnails(): void {
+        if (root._knownThumbnailsPreloaded || _preloadThumbnailsProc.running)
+            return
+        const cacheRoot = FileUtils.trimFileProtocol(String(Directories.genericCache ?? "")) + "/thumbnails"
+        if (!cacheRoot || cacheRoot === "/thumbnails")
+            return
+        _preloadThumbnailsProc.command = ["/usr/bin/find", cacheRoot, "-type", "f", "-name", "*.png", "-print"]
+        _preloadThumbnailsProc.running = true
+    }
+
+    Timer {
+        id: _preloadThumbnailsBootTimer
+        interval: 650
+        running: true
+        repeat: false
+        onTriggered: root.preloadKnownThumbnails()
+    }
+
+    Process {
+        id: _preloadThumbnailsProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const map = Object.assign({}, root._knownThumbnailOutputs ?? {})
+                for (const rawLine of String(text ?? "").split("\n")) {
+                    const clean = rawLine.trim()
+                    if (clean.length > 0)
+                        map[clean] = true
+                }
+                root._knownThumbnailOutputs = map
+                root._knownThumbnailsPreloaded = true
+            }
+        }
+    }
+
+    function hasKnownThumbnail(outputPath: string): bool {
+        const normalizedPath = FileUtils.trimFileProtocol(String(outputPath ?? ""))
+        return normalizedPath.length > 0 && !!root._knownThumbnailOutputs[normalizedPath]
+    }
+
+    function rememberThumbnail(outputPath: string): void {
+        const normalizedPath = FileUtils.trimFileProtocol(String(outputPath ?? ""))
+        if (!normalizedPath || root._knownThumbnailOutputs[normalizedPath]) return
+        root._knownThumbnailOutputs[normalizedPath] = true
+    }
+
+    function forgetThumbnail(outputPath: string): void {
+        const normalizedPath = FileUtils.trimFileProtocol(String(outputPath ?? ""))
+        if (!normalizedPath || !root._knownThumbnailOutputs[normalizedPath]) return
+        delete root._knownThumbnailOutputs[normalizedPath]
+    }
+
+    function load() {}
+    function refresh() {} // Compatibility - FolderListModel auto-refreshes
+
+    function _beginFolderModelTransition(): void {
+        root._folderModelTransitioning = true
+    }
+
+    function _scheduleFolderModelTransitionEnd(): void {
+        if (folderModel.status === FolderListModel.Ready)
+            folderModelTransitionTimer.restart()
+    }
+
+    function _setFolderModelDirectory(path: url): void {
+        root._beginFolderModelTransition()
+        root.directory = path
+        root._scheduleFolderModelTransitionEnd()
+    }
+
+    function rebuildWallpapersCache(): void {
+        root.wallpapers = []
+        root._wallpaperCacheBuilder = []
+        root._wallpaperCacheIndex = 0
+        root._wallpaperCacheBatchesSincePublish = 0
+        wallpaperCacheTimer.restart()
+    }
+
+    function appendWallpapersCacheBatch(): void {
+        const builder = root._wallpaperCacheBuilder
+        const batchEnd = Math.min(folderModel.count, root._wallpaperCacheIndex + 64)
+        for (let i = root._wallpaperCacheIndex; i < batchEnd; i++) {
+            const path = folderModel.get(i, "filePath") || FileUtils.trimFileProtocol(folderModel.get(i, "fileURL"))
+            if (path && path.length)
+                builder.push(path)
+        }
+
+        root._wallpaperCacheIndex = batchEnd
+        root._wallpaperCacheBatchesSincePublish++
+        const complete = root._wallpaperCacheIndex >= folderModel.count
+        if (complete || root._wallpaperCacheBatchesSincePublish >= 4) {
+            root.wallpapers = builder.slice()
+            root._wallpaperCacheBatchesSincePublish = 0
+        }
+        if (!complete)
+            wallpaperCacheTimer.restart()
+    }
+
+    function currentMainWallpaperPath(monitorName = ""): string {
+        const targetMonitor = monitorName || (WallpaperListener.multiMonitorEnabled ? WallpaperListener.getFocusedMonitor() : "")
+        if (WallpaperListener.multiMonitorEnabled && targetMonitor) {
+            const data = WallpaperListener.effectivePerMonitor[targetMonitor] ?? null
+            if (data && data.path)
+                return data.path
+        }
+        return Config.options?.background?.wallpaperPath ?? ""
+    }
+
+    function currentWaffleWallpaperPath(monitorName = ""): string {
+        const mainPath = currentMainWallpaperPath(monitorName)
+        const waffleBackground = Config.options?.waffles?.background ?? {}
+        return (waffleBackground.useMainWallpaper ?? true) ? mainPath : (waffleBackground.wallpaperPath || mainPath)
+    }
+
+    function currentWallpaperPathForTarget(target = "main", monitorName = ""): string {
+        const normalizedTarget = target && target.length > 0 ? target : "main"
+        const mainPath = currentMainWallpaperPath(monitorName)
+
+        switch (normalizedTarget) {
+        case "backdrop": {
+            const iiBackdrop = Config.options?.background?.backdrop ?? {}
+            const useMainWallpaper = iiBackdrop.useMainWallpaper ?? true
+            if (useMainWallpaper)
+                return mainPath
+            if (WallpaperListener.multiMonitorEnabled && monitorName) {
+                const monitorData = WallpaperListener.effectivePerMonitor[monitorName] ?? null
+                if (monitorData && monitorData.backdropPath)
+                    return monitorData.backdropPath
+            }
+            return iiBackdrop.wallpaperPath || mainPath
+        }
+        case "waffle": {
+            return currentWaffleWallpaperPath(monitorName)
+        }
+        case "waffle-backdrop": {
+            const waffleBackdrop = Config.options?.waffles?.background?.backdrop ?? {}
+            const waffleMain = currentWaffleWallpaperPath(monitorName)
+            if (waffleBackdrop.useMainWallpaper ?? true)
+                return waffleMain
+            if (WallpaperListener.multiMonitorEnabled && monitorName) {
+                const monitorData = WallpaperListener.effectivePerMonitor[monitorName] ?? null
+                if (monitorData && monitorData.backdropPath)
+                    return monitorData.backdropPath
+            }
+            return waffleBackdrop.wallpaperPath || waffleMain
+        }
+        default:
+            return mainPath
+        }
+    }
+
+    function isCurrentWallpaperPath(path: string, target = "main", monitorName = ""): bool {
+        const currentPath = FileUtils.trimFileProtocol(String(currentWallpaperPathForTarget(target, monitorName) ?? ""))
+        const normalizedPath = FileUtils.trimFileProtocol(String(path ?? ""))
+        return currentPath.length > 0 && currentPath === normalizedPath
+    }
+
+    function _applyRequestKey(path: string, darkMode: bool, noSwitch: bool): string {
+        return [noSwitch ? "noswitch" : "switch", FileUtils.trimFileProtocol(String(path ?? "")), darkMode ? "dark" : "light"].join("|")
+    }
+
+    function _allMonitorNames(): var {
+        const names = []
+        for (const screen of Quickshell.screens) {
+            const name = WallpaperListener.getMonitorName(screen)
+            if (name && name.length > 0)
+                names.push(name)
+        }
+        return names
+    }
+
+    function _transitionTargetMonitors(monitorName = ""): var {
+        if (monitorName && monitorName.length > 0)
+            return [monitorName]
+        return _allMonitorNames()
+    }
+
+    function _wallpaperTransitionSettleMs(): int {
+        return Math.max(
+            AwwwBackend.active ? (AwwwBackend.transitionDurationMs + 400) : 0,
+            Appearance.calcEffectiveDuration(Config.options?.background?.transition?.duration ?? 800)
+        )
+    }
+
+    function requestWallpaperBlurTransition(monitorName = ""): void {
+        root.wallpaperBlurTransitionRequested(_transitionTargetMonitors(monitorName), _wallpaperTransitionSettleMs())
+    }
+
+    function _shouldDeferThemeForLiquid(path: string): bool {
+        const type = String(Config.options?.background?.transition?.type ?? "")
+        return (type === "alisMelt" || type === "inirMelt" || type === "wallfx")
+            && !AwwwBackend.active
+            && (Config.options?.background?.transition?.enable ?? true)
+            && Appearance.animationsEnabled
+            && !WallpaperListener.isVideoPath(path)
+            && !WallpaperListener.isGifPath(path)
+    }
+
+    function _deferLiquidTheme(path: string, darkMode: bool): void {
+        root._pendingLiquidThemePath = FileUtils.trimFileProtocol(String(path ?? ""))
+        root._pendingLiquidThemeDarkMode = darkMode
+        // Hold theme generation for 2 compositor frames (~32ms) while Liquid
+        // primes its GPU textures, then run Auto Theming in parallel with the
+        // transition animation so UI colors morph without lag.
+        liquidThemeDeadline.interval = 32
+        liquidThemeDeadline.restart()
+    }
+
+    function liquidWallpaperTransitionFinished(displayedSource: string): void {
+        const rendered = FileUtils.trimFileProtocol(String(displayedSource ?? ""))
+        // Release any still-pending preview palette after texture prime/swap.
+        if (root.internalPreviewActive && rendered === root.internalPreviewPath)
+            MaterialThemeLoader.previewWallpaperPresented(rendered)
+
+        const pending = root._pendingLiquidThemePath
+        if (!pending || rendered !== pending) {
+            MaterialThemeLoader.notifyWallpaperTransitionFinished()
+            return
+        }
+        MaterialThemeLoader.notifyWallpaperTransitionFinished()
+        // One-frame margin after prime/swap; rapid requests reset the deadline.
+        liquidThemeDeadline.interval = 16
+        liquidThemeDeadline.restart()
+    }
+
+    function _flushLiquidTheme(): void {
+        const path = root._pendingLiquidThemePath
+        const darkMode = root._pendingLiquidThemeDarkMode
+        root._pendingLiquidThemePath = ""
+        if (path !== "")
+            root._queueWallpaperScript(path, darkMode, false)
+    }
+
+    Timer {
+        id: liquidThemeDeadline
+        repeat: false
+        interval: 32
+        onTriggered: root._flushLiquidTheme()
+    }
+
+    function _runWallpaperScript(path: string, darkMode: bool, noSwitch: bool): void {
+        const normalizedPath = FileUtils.trimFileProtocol(String(path ?? ""))
+        if (!normalizedPath || normalizedPath.length === 0)
+            return
+
+        root._applyInProgress = true
+        _applySuppressTimer.restart()
+        applyProc.activeRequestKey = root._applyRequestKey(normalizedPath, darkMode, noSwitch)
+        const command = MaterialThemeLoader.wallpaperSwitchCommand([
+            "--image", normalizedPath,
+            "--mode", (darkMode ? "dark" : "light"),
+            "--skip-config-write"
+        ])
+        if (noSwitch)
+            command.splice(command.length - 1, 0, "--noswitch")
+        MaterialThemeLoader.themeProfileStage("qml_switchwall_dispatch", 0)
+        applyProc.exec(command)
+    }
+
+    function _queueWallpaperScript(path: string, darkMode: bool, noSwitch: bool): void {
+        const normalizedPath = FileUtils.trimFileProtocol(String(path ?? ""))
+        if (!normalizedPath || normalizedPath.length === 0)
+            return
+
+        const requestKey = root._applyRequestKey(normalizedPath, darkMode, noSwitch)
+        if (applyProc.running) {
+            if (applyProc.activeRequestKey === requestKey || applyProc.pendingRequestKey === requestKey)
+                return
+
+            root._queuedApplyPath = normalizedPath
+            root._queuedApplyDarkMode = darkMode
+            root._queuedApplyNoSwitch = noSwitch
+            applyProc.pendingRequestKey = requestKey
+            root._applyInProgress = true
+            _applySuppressTimer.restart()
+            return
+        }
+
+        root._queuedApplyPath = ""
+        applyProc.pendingRequestKey = ""
+        root._runWallpaperScript(normalizedPath, darkMode, noSwitch)
+    }
+
+    Process {
+        id: applyProc
+        property string activeRequestKey: ""
+        property string pendingRequestKey: ""
+
+        onExited: {
+            MaterialThemeLoader.themeProfileStage("qml_switchwall_exited", 0)
+            const nextKey = pendingRequestKey
+            const nextPath = root._queuedApplyPath
+            const nextDarkMode = root._queuedApplyDarkMode
+            const nextNoSwitch = root._queuedApplyNoSwitch
+
+            activeRequestKey = ""
+            pendingRequestKey = ""
+            root._queuedApplyPath = ""
+
+            if (nextKey !== "" && nextPath !== "") {
+                root._runWallpaperScript(nextPath, nextDarkMode, nextNoSwitch)
+                return
+            }
+
+            root._applyInProgress = false
+        }
+    }
+
+    // Clears _applyInProgress after switchwall.sh has had time to start.
+    // 3 seconds is enough for the script to begin; ThemeService debounce is 260ms.
+    Timer {
+        id: _applySuppressTimer
+        interval: 3000
+        onTriggered: {
+            if (root._pendingLiquidThemePath !== "") {
+                // Continue suppressing ThemeService's parallel color generation
+                // until the deferred owned apply starts or the deadline fires.
+                _applySuppressTimer.restart()
+                return
+            }
+            if (!applyProc.running && applyProc.pendingRequestKey === "")
+                root._applyInProgress = false
+        }
+    }
+
+    function openFallbackPicker(darkMode = Appearance.m3colors.darkmode) {
+        MaterialThemeLoader.themeProfileStage("qml_fallback_picker_generator_request", 0)
+        applyProc.exec(MaterialThemeLoader.wallpaperSwitchCommand(["--mode", (darkMode ? "dark" : "light")]))
+    }
+
+    function applySelectionTarget(path, target = "main", darkMode = Appearance.m3colors.darkmode, monitorName = "") {
+        const normalizedPath = FileUtils.trimFileProtocol(String(path ?? ""))
+        if (!normalizedPath || normalizedPath.length === 0) return
+
+        const normalizedTarget = target && target.length > 0 ? target : "main"
+        const lowerPath = normalizedPath.toLowerCase()
+        const isVideo = lowerPath.endsWith(".mp4") || lowerPath.endsWith(".webm") || lowerPath.endsWith(".mkv")
+            || lowerPath.endsWith(".avi") || lowerPath.endsWith(".mov")
+        const isGif = lowerPath.endsWith(".gif")
+        const needsThumbnail = isVideo || isGif
+        const thumbnailPath = needsThumbnail ? root.getExpectedThumbnailPath(normalizedPath, "large") : ""
+
+        switch (normalizedTarget) {
+        case "backdrop":
+            Config.setNestedValue("background.backdrop.useMainWallpaper", false)
+            Config.setNestedValue("background.backdrop.wallpaperPath", normalizedPath)
+            Config.setNestedValue("background.backdrop.thumbnailPath", thumbnailPath)
+            if (needsThumbnail)
+                root.ensureThumbnailForPath(normalizedPath, "large")
+            if (Config.options?.appearance?.wallpaperTheming?.useBackdropForColors) {
+                MaterialThemeLoader.themeProfileStage("qml_backdrop_generator_request", 0)
+                Quickshell.execDetached(MaterialThemeLoader.wallpaperSwitchCommand(["--noswitch"]))
+            }
+            root.changed()
+            return
+        case "waffle":
+            if ((Config.options?.panelFamily ?? "ii") === "waffle")
+                root.requestWallpaperBlurTransition("")
+            Config.setNestedValue("waffles.background.useMainWallpaper", false)
+            Config.setNestedValue("waffles.background.wallpaperPath", normalizedPath)
+            Config.setNestedValue("waffles.background.thumbnailPath", thumbnailPath)
+            if (needsThumbnail)
+                root.ensureThumbnailForPath(normalizedPath, "large")
+            // Regen colors from this wallpaper when waffle is active
+            if ((Config.options?.panelFamily ?? "ii") === "waffle") {
+                root._applyInProgress = true
+                _applySuppressTimer.restart()
+                root._queueWallpaperScript(normalizedPath, darkMode, true)
+            }
+            root.changed()
+            return
+        case "waffle-backdrop":
+            Config.setNestedValue("waffles.background.backdrop.useMainWallpaper", false)
+            Config.setNestedValue("waffles.background.backdrop.wallpaperPath", normalizedPath)
+            Config.setNestedValue("waffles.background.backdrop.thumbnailPath", thumbnailPath)
+            if (needsThumbnail)
+                root.ensureThumbnailForPath(normalizedPath, "large")
+            if ((Config.options?.panelFamily ?? "ii") === "waffle"
+                    && (Config.options?.appearance?.wallpaperTheming?.useBackdropForColors ?? false)) {
+                root._applyInProgress = true
+                _applySuppressTimer.restart()
+                root._queueWallpaperScript(normalizedPath, darkMode, true)
+            }
+            root.changed()
+            return
+        default:
+            root.apply(normalizedPath, darkMode, monitorName)
+            return
+        }
+    }
+
+    function apply(path, darkMode = Appearance.m3colors.darkmode, monitorName = "") {
+        const normalizedPath = FileUtils.trimFileProtocol(String(path ?? ""))
+        if (!normalizedPath || normalizedPath.length === 0) return
+
+        if (monitorName === "")
+            MaterialThemeLoader.themeProfileStage("qml_wallpaper_request", 0)
+        root.requestWallpaperBlurTransition(monitorName)
+        MaterialThemeLoader.notifyWallpaperTransitionStarted(root._wallpaperTransitionSettleMs())
+
+        const lowerPath = normalizedPath.toLowerCase()
+        const isVideo = root.isVideoFile(normalizedPath)
+        const isGif = lowerPath.endsWith(".gif")
+        const resolvedThumbnailPath = isVideo
+            ? (root._videoThumbDir + "/" + MD5.hash(normalizedPath) + ".jpg")
+            : (isGif ? root.getExpectedThumbnailPath(normalizedPath, "large") : "")
+        if (isVideo)
+            root.ensureVideoFirstFrame(normalizedPath)
+        else if (isGif)
+            root.ensureThumbnailForPath(normalizedPath, "large")
+
+        if (monitorName !== "") {
+            // Per-monitor: update config directly in QML to avoid race condition
+            // (switchwall.sh and QML both write config.json — the 50ms write timer causes data loss)
+            updatePerMonitorConfig(normalizedPath, monitorName)
+            root.changed()
+            return
+        }
+
+        // Suppress ThemeService duplicate regeneration while switchwall.sh runs
+        root._applyInProgress = true
+        _applySuppressTimer.restart()
+
+        if (root.awwwBackendEnabled && AwwwBackend.supportsMainWallpaper(normalizedPath)) {
+            Config.setNestedValue("background.wallpaperPath", normalizedPath)
+            Config.setNestedValue("background.thumbnailPath", resolvedThumbnailPath)
+            root._queueWallpaperScript(normalizedPath, darkMode, false)
+            root.changed()
+            return
+        }
+
+        // Always set wallpaper path from QML to avoid race condition with Config write timer.
+        // Liquid owns its own compositor frames. A concurrent switchwall.sh run
+        // performs CPU-heavy color extraction and can stall texture upload.
+        Config.setNestedValue("background.wallpaperPath", normalizedPath)
+        Config.setNestedValue("background.thumbnailPath", resolvedThumbnailPath)
+        if (root._shouldDeferThemeForLiquid(normalizedPath)) {
+            root._deferLiquidTheme(normalizedPath, darkMode)
+        } else {
+            liquidThemeDeadline.stop()
+            root._pendingLiquidThemePath = ""
+            root._queueWallpaperScript(normalizedPath, darkMode, false)
+        }
+        root.changed()
+    }
+
+    // Apply only the color scheme from an image without changing the active wallpaper
+    function applyColorsOnly(imagePath, darkMode = Appearance.m3colors.darkmode) {
+        const normalizedPath = FileUtils.trimFileProtocol(String(imagePath ?? ""))
+        if (!normalizedPath || normalizedPath.length === 0) return
+
+        MaterialThemeLoader.themeProfileStage("qml_color_only_request", 0)
+        Config.setNestedValue("appearance.wallpaperTheming.previewSourcePath", normalizedPath)
+
+        root._applyInProgress = true
+        _applySuppressTimer.restart()
+
+        root._queueWallpaperScript(normalizedPath, darkMode, true)
+    }
+
+    function updatePerMonitorConfig(path: string, monitorName: string) {
+        const currentArray = Config.options?.background?.wallpapersByMonitor ?? []
+        const newArray = []
+        let currentEntry = null
+        for (const entry of currentArray) {
+            if (entry && entry.monitor === monitorName) {
+                currentEntry = entry
+            } else if (entry) {
+                newArray.push(entry)
+            }
+        }
+
+        let wsFirst = 1, wsLast = 10
+        if (CompositorService.isNiri) {
+            const range = detectNiriWorkspaceRange(monitorName)
+            if (range) { wsFirst = range.first; wsLast = range.last }
+        }
+
+        newArray.push(Object.assign({}, currentEntry ?? {}, {
+            monitor: monitorName,
+            path: path,
+            workspaceFirst: wsFirst,
+            workspaceLast: wsLast
+        }))
+
+        Config.setNestedValue("background.wallpapersByMonitor", newArray)
+    }
+
+    function updatePerMonitorBackdropConfig(backdropPath: string, monitorName: string) {
+        const currentArray = Config.options?.background?.wallpapersByMonitor ?? []
+        const newArray = []
+        let found = false
+        for (const entry of currentArray) {
+            if (!entry) continue
+            if (entry.monitor === monitorName) {
+                found = true
+                newArray.push(Object.assign({}, entry, { backdropPath: backdropPath }))
+            } else {
+                newArray.push(entry)
+            }
+        }
+        if (!found) {
+            // Monitor not in array yet — create entry with global wallpaper as main path
+            let wsFirst = 1, wsLast = 10
+            if (CompositorService.isNiri) {
+                const range = detectNiriWorkspaceRange(monitorName)
+                if (range) { wsFirst = range.first; wsLast = range.last }
+            }
+            newArray.push({
+                monitor: monitorName,
+                path: Config.options?.background?.wallpaperPath ?? "",
+                workspaceFirst: wsFirst,
+                workspaceLast: wsLast,
+                backdropPath: backdropPath
+            })
+        }
+        Config.setNestedValue("background.wallpapersByMonitor", newArray)
+    }
+
+    Process {
+        id: selectProc
+        property string filePath: ""
+        property bool darkMode: Appearance.m3colors.darkmode
+        property string monitorName: ""
+        property string target: ""
+        function select(filePath, darkMode = Appearance.m3colors.darkmode, monitorName = "", target = "") {
+            selectProc.filePath = filePath
+            selectProc.darkMode = darkMode
+            selectProc.monitorName = monitorName
+            selectProc.target = target
+            selectProc.exec(["test", "-d", FileUtils.trimFileProtocol(filePath)])
+        }
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode === 0) {
+                setDirectory(selectProc.filePath)
+                return
+            }
+            const target = root.resolveSelectionTarget(selectProc.target, selectProc.monitorName)
+            if (target !== "main") {
+                root.applySelectionTarget(selectProc.filePath, target, selectProc.darkMode, selectProc.monitorName)
+                return
+            }
+            root.apply(selectProc.filePath, selectProc.darkMode, selectProc.monitorName)
+        }
+    }
+
+    function resolveSelectionTarget(target = "", monitorName = ""): string {
+        const normalizedTarget = String(target ?? "")
+        if (normalizedTarget.length > 0)
+            return normalizedTarget
+        if (monitorName && monitorName.length > 0)
+            return "main"
+        return currentSelectionTarget()
+    }
+
+    function currentSelectionTarget(): string {
+        const configTarget = Config.options?.wallpaperSelector?.selectionTarget ?? "main"
+        if (configTarget && configTarget !== "main")
+            return configTarget
+
+        const globalTarget = GlobalStates.wallpaperSelectionTarget ?? "main"
+        if (globalTarget && globalTarget !== "main")
+            return globalTarget
+
+        if ((Config.options?.panelFamily ?? "ii") === "waffle")
+            return (Config.options?.waffles?.background?.useMainWallpaper ?? true) ? "main" : "waffle"
+
+        return "main"
+    }
+
+    function select(filePath, darkMode = Appearance.m3colors.darkmode, monitorName = "", target = "") {
+        selectProc.select(filePath, darkMode, monitorName, target)
+    }
+
+    function randomFromCurrentFolder(darkMode = Appearance.m3colors.darkmode, monitorName = "", target = "") {
+        if (folderModel.count === 0) return
+        const randomIndex = Math.floor(Math.random() * folderModel.count)
+        const filePath = folderModel.get(randomIndex, "filePath")
+        root.select(filePath, darkMode, monitorName, target)
+    }
+
+    // Detect workspace range for a monitor (Niri-specific)
+    function detectNiriWorkspaceRange(monitorName: string): var {
+        if (!CompositorService.isNiri) return null
+
+        const workspaces = NiriService.workspaces ?? {}
+        const outputWorkspaces = []
+
+        for (const wsId in workspaces) {
+            const ws = workspaces[wsId]
+            if (ws && ws.output === monitorName) {
+                outputWorkspaces.push(ws.idx)
+            }
+        }
+
+        if (outputWorkspaces.length === 0) return null
+
+        outputWorkspaces.sort((a, b) => a - b)
+        return {
+            first: outputWorkspaces[0],
+            last: outputWorkspaces[outputWorkspaces.length - 1]
+        }
+    }
+
+    Process {
+        id: validateDirProc
+        property string nicePath: ""
+        property bool _pendingFileCheck: false
+        function setDirectoryIfValid(path) {
+            validateDirProc.nicePath = FileUtils.trimFileProtocol(path).replace(/\/+$/, "")
+            if (/^\/*$/.test(validateDirProc.nicePath)) validateDirProc.nicePath = "/"
+            validateDirProc._pendingFileCheck = false
+            validateDirProc.exec(["test", "-d", validateDirProc.nicePath])
+        }
+        onExited: (exitCode, exitStatus) => {
+            if (!validateDirProc._pendingFileCheck) {
+                if (exitCode === 0) {
+                    root._setFolderModelDirectory(Qt.resolvedUrl(validateDirProc.nicePath))
+                    return
+                }
+                validateDirProc._pendingFileCheck = true
+                validateDirProc.exec(["test", "-f", validateDirProc.nicePath])
+                return
+            }
+            if (exitCode === 0) {
+                root._setFolderModelDirectory(Qt.resolvedUrl(FileUtils.parentDirectory(validateDirProc.nicePath)))
+            } else {
+                root._scheduleFolderModelTransitionEnd()
+            }
+        }
+    }
+
+    function setDirectory(path) {
+        root._beginFolderModelTransition()
+        validateDirProc.setDirectoryIfValid(path)
+    }
+    function navigateUp() {
+        root._beginFolderModelTransition()
+        folderModel.navigateUp()
+        root._scheduleFolderModelTransitionEnd()
+    }
+    function navigateBack() {
+        root._beginFolderModelTransition()
+        folderModel.navigateBack()
+        root._scheduleFolderModelTransitionEnd()
+    }
+    function navigateForward() {
+        root._beginFolderModelTransition()
+        folderModel.navigateForward()
+        root._scheduleFolderModelTransitionEnd()
+    }
+
+    FolderListModelWithHistory {
+        id: folderModel
+        folder: Qt.resolvedUrl(root.defaultFolder)
+        caseSensitive: false
+        nameFilters: {
+            const query = root.searchQuery.trim().toLowerCase()
+            // Check if query is an extension filter (e.g., ".gif", ".mp4")
+            if (query.startsWith(".")) {
+                const ext = query.slice(1)
+                if (root.extensions.includes(ext)) return [`*.${ext}`]
+            }
+            // Normal search: apply query to all extensions
+            const parts = query.split(" ")
+            let searchParts = ""
+            for (let i = 0; i < parts.length; i++) {
+                const part = parts[i]
+                if (part.length > 0)
+                    searchParts += `*${part}*`
+            }
+            return root.extensions.map(ext => `*${searchParts}*.${ext}`)
+        }
+        showDirs: true
+        showDotAndDotDot: false
+        showOnlyReadable: true
+        sortField: FolderListModel.Time
+        sortReversed: false
+        onCountChanged: root.rebuildWallpapersCache()
+        onFolderChanged: {
+            root.folderChanged()
+            root._scheduleFolderModelTransitionEnd()
+        }
+        onStatusChanged: {
+            if (folderModel.status === FolderListModel.Loading)
+                root._beginFolderModelTransition()
+            else if (folderModel.status === FolderListModel.Ready)
+                root._scheduleFolderModelTransitionEnd()
+        }
+    }
+
+    Timer {
+        id: folderModelTransitionTimer
+        interval: 0
+        repeat: false
+        onTriggered: {
+            if (folderModel.status === FolderListModel.Ready)
+                root._folderModelTransitioning = false
+        }
+    }
+
+    Timer {
+        id: wallpaperCacheTimer
+        interval: 0
+        repeat: false
+        onTriggered: root.appendWallpapersCacheBatch()
+    }
+
+    property string _pendingThumbnailSize: ""
+    property string _pendingThumbnailDir: ""
+    property var _singleThumbPending: ({})
+    property var _singleThumbQueue: []
+
+    function generateThumbnail(size: string) {
+        if (!(size === "normal" || size === "large" || size === "x-large" || size === "xx-large")) throw new Error("Invalid thumbnail size")
+        root._pendingThumbnailSize = size
+        root._pendingThumbnailDir = FileUtils.trimFileProtocol(root.directory)
+        thumbgenDebounce.restart()
+    }
+
+    // A still frame owned by Alis, not the shared freedesktop thumbnail cache.
+    // Both write to ~/.cache/thumbnails/<size>/<md5>.png, and the desktop's own
+    // video thumbnailer decorates its output with a film-strip border — whoever
+    // wrote first won, so a surface that wants a clean frame could not rely on
+    // that path. The generator here is the same ffmpeg call, private location.
+    function videoStillPath(filePath: string): string {
+        const clean = FileUtils.trimFileProtocol(String(filePath ?? ""))
+        if (!clean) return ""
+        return `${Directories.stateUserPath}/generated/wallpaper/still-${MD5.hash(clean)}.png`
+    }
+
+    function ensureVideoStill(filePath: string): void {
+        const clean = FileUtils.trimFileProtocol(String(filePath ?? ""))
+        if (!clean || !root.isVideoFile(clean)) return
+        const outputPath = root.videoStillPath(clean)
+        if (!outputPath) return
+
+        const key = `still:${clean}`
+        if (root._singleThumbPending[key]) return
+        root._singleThumbPending[key] = true
+        root._singleThumbQueue.push({ key: key, filePath: clean, size: "large", outputPath: outputPath })
+        if (!_singleThumbProc.running)
+            _processNextSingleThumb()
+    }
+
+    function ensureThumbnailForPath(filePath: string, size = "large") {
+        const normalizedPath = FileUtils.trimFileProtocol(String(filePath ?? ""))
+        if (!normalizedPath || normalizedPath.length === 0) return
+        if (!(size === "normal" || size === "large" || size === "x-large" || size === "xx-large")) return
+
+        const outputPath = root.getExpectedThumbnailPath(normalizedPath, size)
+        if (!outputPath || outputPath.length === 0) return
+
+        const key = `${size}:${normalizedPath}`
+        if (root._singleThumbPending[key]) return
+
+        root._singleThumbPending[key] = true
+        root._singleThumbQueue.push({ key: key, filePath: normalizedPath, size: size, outputPath: outputPath })
+
+        if (!_singleThumbProc.running)
+            _processNextSingleThumb()
+    }
+
+    function _processNextSingleThumb() {
+        if (root._singleThumbQueue.length === 0) return
+
+        const item = root._singleThumbQueue.shift()
+        const maxSize = Images.thumbnailSizes[item.size] ?? 256
+        const outputDir = FileUtils.parentDirectory(item.outputPath)
+        // Paths are shell data, including quotes, dollars and backticks.
+        // Publish only a complete PNG so cancelled work cannot poison the cache.
+        const quote = value => "'" + StringUtils.shellSingleQuoteEscape(String(value)) + "'"
+        const output = quote(item.outputPath)
+        const commandBody = "mkdir -p -- " + quote(outputDir)
+            + " || exit 2; [ -s " + output + " ] && exit 0; "
+            + "tmp=$(mktemp " + quote(item.outputPath + ".XXXXXX") + ") || exit 2; "
+            + "trap 'rm -f -- \"$tmp\"' EXIT; "
+            + (root.isVideoFile(item.filePath)
+                ? "nice -n 19 ffmpeg -y -i " + quote(item.filePath)
+                    + " -vf " + quote(`thumbnail=n=100,scale='min(${maxSize},iw)':'min(${maxSize},ih)':force_original_aspect_ratio=decrease`)
+                    + " -frames:v 1 -f image2 -vcodec png \"$tmp\""
+                : "nice -n 19 magick " + quote(item.filePath + "[0]")
+                    + " -resize " + `${maxSize}x${maxSize}` + " png:\"$tmp\"")
+            + " >/dev/null 2>&1 && [ -s \"$tmp\" ] && mv -- \"$tmp\" " + output + " && exit 1; exit 2"
+
+
+        _singleThumbProc._key = item.key
+        _singleThumbProc._filePath = item.filePath
+        _singleThumbProc._outputPath = item.outputPath
+        _singleThumbProc.command = ["bash", "-c", commandBody]
+        _singleThumbProc.running = true
+    }
+
+    function _finishSingleThumb(key: string) {
+        delete root._singleThumbPending[key]
+    }
+
+    Timer {
+        id: thumbgenDebounce
+        interval: 300
+        onTriggered: {
+            if (thumbgenProc.running) return
+            thumbgenProc.directory = root._pendingThumbnailDir
+            thumbgenProc._size = root._pendingThumbnailSize
+            thumbgenProc.command = ["/usr/bin/nice", "-n", "19", thumbgenScriptPath, "--size", root._pendingThumbnailSize, "--workers", "4", "--machine_progress", "-d", root._pendingThumbnailDir]
+            root.thumbnailGenerationProgress = 0
+            thumbgenProc.running = true
+        }
+    }
+
+    Process {
+        id: thumbgenProc
+        property string directory
+        property string _size: ""
+        environment: ({
+            "ALIS_VENV": Quickshell.env("ALIS_VENV") || Quickshell.env("HOME") + "/.local/state/quickshell/.venv",
+            "ILLOGICAL_IMPULSE_VIRTUAL_ENV": Quickshell.env("ALIS_VENV") || Quickshell.env("HOME") + "/.local/state/quickshell/.venv"
+        })
+        stdout: SplitParser {
+            onRead: data => {
+                let match = data.match(/PROGRESS (\d+)\/(\d+)/)
+                if (match) root.thumbnailGenerationProgress = parseInt(match[1]) / parseInt(match[2])
+                match = data.match(/FILE (.+)/)
+                if (match) root.thumbnailGeneratedFile(match[1])
+            }
+        }
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode !== 0) {
+                thumbgenFallbackProc.command = ["/usr/bin/nice", "-n", "19", generateThumbnailsMagickScriptPath, "--size", thumbgenProc._size, "-d", FileUtils.trimFileProtocol(thumbgenProc.directory)]
+                thumbgenFallbackProc.running = true
+                return
+            }
+            root.thumbnailGenerated(thumbgenProc.directory)
+        }
+    }
+
+    Process {
+        id: thumbgenFallbackProc
+        onExited: root.thumbnailGenerated(thumbgenProc.directory)
+    }
+
+    Process {
+        id: _singleThumbProc
+        property string _key: ""
+        property string _filePath: ""
+        property string _outputPath: ""
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode === 0 || exitCode === 1)
+                root.rememberThumbnail(_singleThumbProc._outputPath)
+            if (exitCode === 1)
+                root.thumbnailGeneratedFile(_singleThumbProc._filePath)
+            root._finishSingleThumb(_singleThumbProc._key)
+            root._processNextSingleThumb()
+        }
+    }
+
+    // ── Auto wallpaper cycling ──────────────────────────────────────────
+    readonly property bool autoWallpaperEnabled: Config.options?.background?.autoWallpaper?.enable ?? false
+    readonly property int autoWallpaperInterval: Config.options?.background?.autoWallpaper?.intervalMinutes ?? 30
+    readonly property bool autoWallpaperGenerateColors: Config.options?.background?.autoWallpaper?.generateColors ?? true
+    readonly property string autoWallpaperFolder: Config.options?.background?.autoWallpaper?.folder ?? ""
+
+    Timer {
+        id: autoWallpaperTimer
+        interval: root.autoWallpaperInterval * 60 * 1000
+        running: root.autoWallpaperEnabled && !GlobalStates.screenLocked
+        repeat: true
+        onTriggered: root._cycleAutoWallpaper()
+    }
+
+    function _cycleAutoWallpaper() {
+        // Use custom folder or current folder
+        const customFolder = root.autoWallpaperFolder
+        if (customFolder && customFolder.length > 0) {
+            // Switch to custom folder temporarily, pick random, then switch back
+            const previousFolder = root.effectiveDirectory
+            _autoPickProc._previousFolder = previousFolder
+            _autoPickProc._targetFolder = customFolder
+            _autoPickProc.command = ["test", "-d", customFolder]
+            _autoPickProc.running = true
+            return
+        }
+        // Use current folder
+        if (folderModel.count === 0) return
+        _pickRandomAndApply()
+    }
+
+    function _pickRandomAndApply() {
+        if (folderModel.count === 0) return
+        const currentPath = Config.options?.background?.wallpaperPath ?? ""
+        let attempts = 0
+        let randomIndex, filePath
+        // Try to pick a different wallpaper than the current one
+        do {
+            randomIndex = Math.floor(Math.random() * folderModel.count)
+            filePath = folderModel.get(randomIndex, "filePath")
+            attempts++
+        } while (filePath === currentPath && attempts < 5 && folderModel.count > 1)
+
+        if (!filePath) return
+
+        if (root.autoWallpaperGenerateColors) {
+            root.apply(filePath, Appearance.m3colors.darkmode)
+        } else {
+            // Just change wallpaper path without running color generation
+            Config.setNestedValue("background.wallpaperPath", filePath)
+        }
+    }
+
+    Process {
+        id: _autoPickProc
+        property string _previousFolder: ""
+        property string _targetFolder: ""
+        onExited: (exitCode) => {
+            if (exitCode === 0) {
+                // Folder exists, temporarily set it and pick random
+                root._setFolderModelDirectory(Qt.resolvedUrl(_autoPickProc._targetFolder))
+                // Wait for folder model to update before picking
+                _autoPickFolderDelay.restart()
+            }
+        }
+    }
+
+    Timer {
+        id: _autoPickFolderDelay
+        interval: 500
+        onTriggered: root._pickRandomAndApply()
+    }
+    // ── End auto wallpaper cycling ──────────────────────────────────────
+
+    // ── Shared Favourites & Pocket-Dots (`wallfx`) Favourite-Only Helpers ──
+    readonly property string favouritesCachePath: `${FileUtils.trimFileProtocol(Directories.stateUserPath)}/wallpaper-selector/favourites.json`
+    readonly property string wallfxHelperPath: Quickshell.shellPath("scripts/wallfx/wallfx_helper.py")
+    readonly property string wallfxInstallScriptPath: Quickshell.shellPath("scripts/wallfx/install-wallfx-ai.sh")
+    property var favouritesDb: ({})
+    property int favouritesRevision: 0
+    readonly property int favouriteCount: {
+        void root.favouritesRevision
+        const db = root.favouritesDb ?? {}
+        const seen = new Set()
+        for (const k of Object.keys(db)) {
+            if (!db[k]) continue
+            const base = k.includes("/") ? k.substring(k.lastIndexOf("/") + 1) : k
+            seen.add(base)
+        }
+        return seen.size
+    }
+
+    property bool wallfxAiAvailable: false
+    property bool wallfxAiInstalling: false
+    property bool wallfxBakingFavourites: false
+    property int wallfxPerfilCached: 0
+    property int wallfxSpreadReady: 0
+    property string wallfxStatusMessage: ""
+
+    function isFavourite(path: string): bool {
+        void root.favouritesRevision
+        const clean = FileUtils.trimFileProtocol(String(path ?? ""))
+        if (!clean) return false
+        const base = clean.includes("/") ? clean.substring(clean.lastIndexOf("/") + 1) : clean
+        const db = root.favouritesDb ?? {}
+        return Boolean(db[clean] || db[base])
+    }
+
+    function toggleFavourite(path: string): bool {
+        const clean = FileUtils.trimFileProtocol(String(path ?? ""))
+        if (!clean) return false
+        const base = clean.includes("/") ? clean.substring(clean.lastIndexOf("/") + 1) : clean
+        const nextDb = Object.assign({}, root.favouritesDb ?? {})
+        const currentlyFav = Boolean(nextDb[clean] || nextDb[base])
+        if (currentlyFav) {
+            delete nextDb[clean]
+            delete nextDb[base]
+        } else {
+            nextDb[clean] = true
+            nextDb[base] = true
+        }
+        root.favouritesDb = nextDb
+        root.favouritesRevision++
+        _saveSharedFavouritesDebounce.restart()
+        if (!currentlyFav && !root.isVideoFile(clean) && !clean.toLowerCase().endsWith(".gif")) {
+            if (root.wallfxAiAvailable || (Config.options?.background?.transition?.type === "wallfx"))
+                root._bakeSingleFavouriteAsync(clean)
+        }
+        return !currentlyFav
+    }
+
+    property string _lastSavedFavouritesPayload: ""
+
+    FileView {
+        id: sharedFavouritesFileView
+        path: Qt.resolvedUrl("file://" + root.favouritesCachePath)
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const raw = String(sharedFavouritesFileView.text() ?? "").trim()
+                if (raw.length > 0) {
+                    if (raw === root._lastSavedFavouritesPayload)
+                        return
+                    const parsed = JSON.parse(raw)
+                    if (parsed && typeof parsed === "object") {
+                        root._lastSavedFavouritesPayload = raw
+                        root.favouritesDb = parsed
+                        root.favouritesRevision++
+                    }
+                }
+            } catch (e) {}
+        }
+    }
+
+    Timer {
+        id: _saveSharedFavouritesDebounce
+        interval: 180
+        repeat: false
+        onTriggered: {
+            const payload = JSON.stringify(root.favouritesDb ?? {})
+            root._lastSavedFavouritesPayload = payload
+            const dirPath = FileUtils.parentDirectory(root.favouritesCachePath)
+            const q = value => "'" + StringUtils.shellSingleQuoteEscape(String(value)) + "'"
+            _saveSharedFavouritesProc.command = [
+                "/usr/bin/bash", "-c",
+                "mkdir -p -- " + q(dirPath) + " && tmp=$(mktemp " + q(root.favouritesCachePath + ".XXXXXX") + ") && printf '%s' " + q(payload) + " > \"$tmp\" && mv -- \"$tmp\" " + q(root.favouritesCachePath)
+            ]
+            _saveSharedFavouritesProc.running = true
+        }
+    }
+
+    Process {
+        id: _saveSharedFavouritesProc
+    }
+
+    function _bakeSingleFavouriteAsync(cleanPath: string): void {
+        if (!cleanPath) return
+        Quickshell.execDetached([
+            "/usr/bin/nice", "-n", "19", "/usr/bin/python3",
+            root.wallfxHelperPath, "resolve", cleanPath,
+            "--favourite", "1", "--favourites-file", root.favouritesCachePath
+        ])
+    }
+
+    function refreshWallfxStatus(): void {
+        if (_wallfxStatusProc.running) return
+        _wallfxStatusProc.command = ["/usr/bin/python3", root.wallfxHelperPath, "status"]
+        _wallfxStatusProc.running = true
+    }
+
+    function installWallfxAi(): void {
+        if (root.wallfxAiInstalling) return
+        root.wallfxAiInstalling = true
+        root.wallfxStatusMessage = Translation.tr("Installing AI cutout environment & BiRefNet-Lite model...")
+        _wallfxInstallProc.command = ["/usr/bin/bash", root.wallfxInstallScriptPath]
+        _wallfxInstallProc.running = true
+    }
+
+    function bakeFavouriteWallpapers(): void {
+        if (root.wallfxBakingFavourites) return
+        root.wallfxBakingFavourites = true
+        root.wallfxStatusMessage = Translation.tr("Baking character outlines for Favourite wallpapers...")
+        const wpRoot = FileUtils.trimFileProtocol(Config.options?.wallpapers?.directory || Directories.wallpapersPath)
+        _wallfxBakeAllProc.command = [
+            "/usr/bin/nice", "-n", "19", "/usr/bin/python3",
+            root.wallfxHelperPath, "bake-favourites",
+            root.favouritesCachePath, wpRoot
+        ]
+        _wallfxBakeAllProc.running = true
+    }
+
+    Process {
+        id: _wallfxStatusProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const info = JSON.parse((text ?? "").trim() || "{}")
+                    root.wallfxAiAvailable = Boolean(info.aiAvailable)
+                    root.wallfxPerfilCached = Number(info.perfilCached ?? 0)
+                    root.wallfxSpreadReady = Number(info.spreadReady ?? 0)
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: _wallfxInstallProc
+        onExited: (exitCode) => {
+            root.wallfxAiInstalling = false
+            if (exitCode === 0) {
+                root.wallfxStatusMessage = Translation.tr("AI cutout ready. Baking Favourite wallpapers...")
+                root.refreshWallfxStatus()
+                root.bakeFavouriteWallpapers()
+            } else {
+                root.wallfxStatusMessage = Translation.tr("Failed to install AI cutout environment (check uv / network).")
+                root.refreshWallfxStatus()
+            }
+        }
+    }
+
+    Process {
+        id: _wallfxBakeAllProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const res = JSON.parse((text ?? "").trim() || "{}")
+                    root.wallfxStatusMessage = `${res.perfilReady ?? 0}/${res.favouritesTotal ?? 0} Favourite outlines ready`
+                } catch (e) {}
+            }
+        }
+        onExited: () => {
+            root.wallfxBakingFavourites = false
+            root.refreshWallfxStatus()
+        }
+    }
+
+    Component.onCompleted: {
+        Qt.callLater(root.refreshWallfxStatus)
+    }
+}

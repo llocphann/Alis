@@ -1,0 +1,82 @@
+name: Nix package
+
+on:
+  push:
+    paths:
+      - '.github/workflows/nix.yml'
+      - 'flake.nix'
+      - 'flake.lock'
+      - 'nix/**'
+      - 'VERSION'
+      - 'CHANGELOG.md'
+      - 'README.md'
+      - 'LICENSE'
+      - 'go.mod'
+      - 'qmldir'
+      - '*.qml'
+      - 'docs/**'
+      - 'setup'
+      - 'modules/**'
+      - 'services/**'
+      - 'scripts/**'
+      - 'assets/**'
+      - 'translations/**'
+      - 'defaults/**'
+      - 'dots/**'
+      - 'sdata/**'
+  pull_request:
+    paths:
+      - '.github/workflows/nix.yml'
+      - 'flake.nix'
+      - 'flake.lock'
+      - 'nix/**'
+      - 'VERSION'
+      - 'CHANGELOG.md'
+      - 'README.md'
+      - 'LICENSE'
+      - 'go.mod'
+      - 'qmldir'
+      - '*.qml'
+      - 'docs/**'
+      - 'setup'
+      - 'modules/**'
+      - 'services/**'
+      - 'scripts/**'
+      - 'assets/**'
+      - 'translations/**'
+      - 'defaults/**'
+      - 'dots/**'
+      - 'sdata/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nix-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31.11.1
+
+      - name: Evaluate flake outputs
+        run: nix flake check --no-build --print-build-logs
+
+      - name: Validate Alis-only flake exports
+        run: |
+          test "$(nix eval --raw .#packages.x86_64-linux.alis.pname)" = alis
+          if nix eval --raw .#packages.x86_64-linux.alis.pname >/dev/null 2>&1; then
+            echo "Legacy alis flake export must not remain" >&2
+            exit 1
+          fi
+
+      - name: Build Alis package
+        run: nix build .#alis --print-build-logs
+

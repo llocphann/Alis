@@ -1,0 +1,46 @@
+module qs.modules.settings
+SettingsOverlayNativeHost 1.0 SettingsOverlayNativeHost.qml
+singleton SettingsPageRegistryData 1.0 SettingsPageRegistryData.qml
+singleton SettingsPageRegistry 1.0 SettingsPageRegistry.qml
+singleton SettingsArrangement 1.0 SettingsArrangement.qml
+singleton SettingsChromeLayout 1.0 SettingsChromeLayout.qml
+QuickConfig 1.0 QuickConfig.qml
+BarConfig 1.0 BarConfig.qml
+ThemesConfig 1.0 ThemesConfig.qml
+QuickWallpaperItem 1.0 QuickWallpaperItem.qml
+ThemePresetCard 1.0 ThemePresetCard.qml
+ColorPickerRow 1.0 ColorPickerRow.qml
+BatteryChargeLimitSettings 1.0 BatteryChargeLimitSettings.qml
+TlpSettingRow 1.0 TlpSettingRow.qml
+GeneralConfigCore 1.0 GeneralConfigCore.qml
+TlpPowerSettings 1.0 TlpPowerSettings.qml
+WaffleConfig 1.0 WaffleConfig.qml
+AutostartConfig 1.0 AutostartConfig.qml
+ApplicationsConfig 1.0 ApplicationsConfig.qml
+AdvancedConfig 1.0 AdvancedConfig.qml
+InterfaceConfig 1.0 InterfaceConfig.qml
+OverviewConfig 1.0 OverviewConfig.qml
+DashboardConfig 1.0 DashboardConfig.qml
+DashboardMusicSettings 1.0 DashboardMusicSettings.qml
+DashboardSpacedRepetitionSettings 1.0 DashboardSpacedRepetitionSettings.qml
+EffectsConfig 1.0 EffectsConfig.qml
+ModulesConfig 1.0 ModulesConfig.qml
+DockConfig 1.0 DockConfig.qml
+SidebarsConfig 1.0 SidebarsConfig.qml
+SettingsOverlay 1.0 SettingsOverlay.qml
+SettingsWorkspaceScrim 1.0 SettingsWorkspaceScrim.qml
+SettingsFocus 1.0 SettingsFocus.qml
+SettingsPageHost 1.0 SettingsPageHost.qml
+SettingsNavEditPane 1.0 SettingsNavEditPane.qml
+SettingsChromeEditFrame 1.0 SettingsChromeEditFrame.qml
+SettingsNativeDialogGuard 1.0 SettingsNativeDialogGuard.qml
+MonitorVisibilityConfig 1.0 MonitorVisibilityConfig.qml
+CompanionConfig 1.0 CompanionConfig.qml
+DefaultAppsConfig 1.0 DefaultAppsConfig.qml
+IntegrationsConfig 1.0 IntegrationsConfig.qml
+NexusThemeSettings 1.0 NexusThemeSettings.qml
+
+NexusTodoSettings 1.0 NexusTodoSettings.qml
+ThinkfanSettings 1.0 ThinkfanSettings.qml
+AiConfig 1.0 AiConfig.qml
+CustomSettingsTabPage 1.0 CustomSettingsTabPage.qml

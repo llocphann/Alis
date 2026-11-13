@@ -1,0 +1,1699 @@
+import qs
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Dialogs
+import QtQuick.Layouts
+import Qt5Compat.GraphicalEffects
+import Quickshell
+import Quickshell.Io
+import qs.services
+import qs.modules.common
+import qs.modules.common.widgets
+import qs.modules.common.functions
+
+ContentPage {
+    id: root
+    settingsPageIndex: 0
+    settingsPageName: Translation.tr("Quick")
+    readonly property bool isOverlayPage: GlobalStates.settingsOverlayOpen ?? false
+    property string activeSection: "wallpaper"
+    property string captureFolderTarget: "recordings"
+    readonly property string effectiveRecordingPath: {
+        const configured = String(Config.getNestedValue("screenRecord.savePath", ""))
+        return configured.length > 0 ? configured : Directories.videosPath
+    }
+    readonly property string effectiveScreenshotPath: Directories.screenshotsPath
+
+    function openCaptureFolderDialog(target: string): void {
+        root.captureFolderTarget = target
+        captureFolderDialog.open()
+    }
+
+    SettingsTaskNavigator {
+        showTabBar: false
+        icon: "bolt"
+        title: Translation.tr("Quick")
+        description: Translation.tr("Wallpaper, game mode, capture folders and quick actions.")
+        summary: Translation.tr("Wallpaper · game mode · capture · quick actions")
+        currentValue: root.activeSection
+        onSelected: value => root.activeSection = value
+        options: [
+            { displayName: Translation.tr("Wallpaper"), icon: "format_paint", value: "wallpaper" },
+            { displayName: Translation.tr("Game mode"), icon: "sports_esports", value: "game" },
+            { displayName: Translation.tr("Capture"), icon: "photo_camera", value: "capture" },
+            { displayName: Translation.tr("Actions"), icon: "bolt", value: "actions" }
+        ]
+    }
+
+    FolderDialog {
+        id: captureFolderDialog
+        title: root.captureFolderTarget === "screenshots"
+            ? Translation.tr("Select screenshots folder")
+            : Translation.tr("Select recordings folder")
+        currentFolder: `file://${root.captureFolderTarget === "screenshots"
+            ? root.effectiveScreenshotPath : root.effectiveRecordingPath}`
+        onAccepted: {
+            const path = FileUtils.trimFileProtocol(String(selectedFolder))
+            Config.setNestedValue(root.captureFolderTarget === "screenshots"
+                ? "regionSelector.savePath" : "screenRecord.savePath", path)
+        }
+    }
+
+    SettingsNativeDialogGuard {
+        dialog: captureFolderDialog
+        dialogKey: "quick-capture-folder"
+    }
+    // Deferred in both modes: entering the page must never kick off directory-wide
+    // thumbnail generation. The user asks for the grid explicitly.
+    property bool quickGridLoaded: false
+
+    Component.onCompleted: {
+        Wallpapers.load()
+    }
+
+    // Wallpaper selection
+    SettingsCardSection {
+        settingsTaskSection: "wallpaper"
+        visible: true
+        expanded: true
+        icon: "format_paint"
+        title: Translation.tr("Wallpaper & Colors")
+        Layout.fillWidth: true
+
+        SettingsGroup {
+            // ── Hero wallpaper preview ──
+            Rectangle {
+                id: heroCard
+                Layout.fillWidth: true
+                Layout.preferredHeight: 220
+                radius: Appearance.rounding.normal
+                color: Appearance.angelEverywhere ? Appearance.angel.colGlassCard
+                     : Appearance.alisEverywhere ? Appearance.alis.colLayer0
+                     : Appearance.auroraEverywhere ? Appearance.aurora.colSubSurface
+                     : Appearance.colors.colLayer0
+                border.width: Appearance.angelEverywhere ? Appearance.angel.cardBorderWidth
+                    : Appearance.alisEverywhere ? 1 : (Appearance.auroraEverywhere ? 0 : 1)
+                border.color: Appearance.angelEverywhere ? Appearance.angel.colCardBorder
+                           : Appearance.alisEverywhere ? Appearance.alis.colBorder
+                           : Appearance.colors.colLayer0Border
+                layer.enabled: true
+                layer.smooth: true
+                layer.effect: OpacityMask {
+                    maskSource: Rectangle {
+                        width: heroCard.width
+                        height: heroCard.height
+                        radius: heroCard.radius
+                    }
+                }
+
+                StyledImage {
+                    id: wallpaperPreview
+                    anchors.fill: parent
+                    fillMode: Image.PreserveAspectCrop
+                    source: Wallpapers.effectiveWallpaperUrl
+                    cache: false
+                    mipmap: true
+                    smooth: true
+                }
+
+                // Top gradient for controls
+                Rectangle {
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: 60
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.45) }
+                        GradientStop { position: 1.0; color: "transparent" }
+                    }
+                }
+
+                // Bottom gradient for controls
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: 80
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: "transparent" }
+                        GradientStop { position: 0.4; color: Qt.rgba(0, 0, 0, 0.25) }
+                        GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.65) }
+                    }
+                }
+
+                // Right-side gradient for button contrast
+                Rectangle {
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    anchors.right: parent.right
+                    width: parent.width * 0.45
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "transparent" }
+                        GradientStop { position: 0.6; color: Qt.rgba(0, 0, 0, 0.25) }
+                        GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.55) }
+                    }
+                }
+
+                // Light/Dark toggle — top right
+                ButtonGroup {
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.margins: 10
+                    uniformCellSizes: true
+                    spacing: 0
+
+                    SelectionGroupButton {
+                        buttonIcon: "light_mode"
+                        buttonText: Translation.tr("Light")
+                        toggled: !Appearance.m3colors.darkmode
+                        leftmost: true
+                        onClicked: MaterialThemeLoader.setDarkMode(false)
+                    }
+                    SelectionGroupButton {
+                        buttonIcon: "dark_mode"
+                        buttonText: Translation.tr("Dark")
+                        toggled: Appearance.m3colors.darkmode
+                        rightmost: true
+                        onClicked: MaterialThemeLoader.setDarkMode(true)
+                    }
+                }
+
+                // Bottom right — choose file button with keyboard shortcut
+                RippleButtonWithIcon {
+                    anchors.bottom: parent.bottom
+                    anchors.right: parent.right
+                    anchors.margins: 10
+                    buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.full
+                    materialIcon: "wallpaper"
+                    colBackground: Qt.rgba(Appearance.colors.colLayer1.r, Appearance.colors.colLayer1.g, Appearance.colors.colLayer1.b, 0.75)
+                    colBackgroundHover: Qt.rgba(Appearance.colors.colLayer1.r, Appearance.colors.colLayer1.g, Appearance.colors.colLayer1.b, 0.85)
+                    onClicked: {
+                        Quickshell.execDetached(`${Directories.wallpaperSwitchScriptPath}`);
+                    }
+                    mainContentComponent: Component {
+                        RowLayout {
+                            spacing: 8
+                            StyledText {
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                text: Translation.tr("Choose file")
+                                color: Appearance.colors.colOnLayer0
+                            }
+                            RowLayout {
+                                spacing: 2
+                                KeyboardKey { key: "Ctrl" }
+                                KeyboardKey { key: "Alt" }
+                                StyledText {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    text: "+"
+                                    color: ColorUtils.transparentize(Appearance.colors.colOnLayer0, 0.4)
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                }
+                                KeyboardKey { key: "T" }
+                            }
+                        }
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Pick wallpaper image on your system")
+                    }
+                }
+            }
+
+            // ── Color scheme variant chips ──
+
+            ConfigSpinBox {
+                icon: "palette"
+                text: Translation.tr("Wallpaper color strength") + " (%)"
+                value: Math.round((Config.options?.appearance?.wallpaperTheming?.colorStrength ?? 1.0) * 100)
+                from: 60
+                to: 180
+                stepSize: 5
+                property bool _ready: false
+                Component.onCompleted: _ready = true
+                onValueChanged: {
+                    if (!_ready) return;
+                    Config.setNestedValue("appearance.wallpaperTheming.colorStrength", value / 100)
+                    if (ThemeService.isAutoTheme)
+                        Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, "--noswitch"])
+                }
+
+                StyledToolTip {
+                    text: Translation.tr("Wallpaper accent saturation: 100% default; higher is more vivid.")
+                }
+            }
+
+            // ── Options strip ──
+            ConfigRow {
+                SettingsSwitch {
+                    buttonIcon: "ev_shadow"
+                    text: Translation.tr("Transparency")
+                    checked: Config.options?.appearance?.transparency?.enable ?? false
+                    onCheckedChanged: {
+                        Config.setNestedValue("appearance.transparency.enable", checked)
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Might look ass. Unsupported.")
+                    }
+                }
+
+                SettingsSwitch {
+                    buttonIcon: "palette"
+                    text: Translation.tr("Colors only")
+                    checked: Config.options?.appearance?.wallpaperTheming?.colorsOnlyMode ?? false
+                    onCheckedChanged: {
+                        Config.setNestedValue("appearance.wallpaperTheming.colorsOnlyMode", checked)
+                        if (!checked)
+                            Config.setNestedValue("appearance.wallpaperTheming.previewSourcePath", "")
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Use any thumbnail as the theme source while keeping the current wallpaper")
+                    }
+                }
+            }
+
+            // ── Wallpaper browser ──
+            ContentSubsection {
+                title: Translation.tr("Quick select")
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    RowLayout {
+                        Layout.fillWidth: true
+
+                        // Folder breadcrumb
+                        RowLayout {
+                            spacing: 4
+                            MaterialSymbol {
+                                text: "folder"
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                color: Appearance.colors.colSubtext
+                            }
+                            StyledText {
+                                Layout.fillWidth: true
+                                elide: Text.ElideMiddle
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                text: FileUtils.trimFileProtocol(Wallpapers.effectiveDirectory)
+                                color: Appearance.colors.colSubtext
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        RippleButtonWithIcon {
+                            buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.full
+                            materialIcon: "folder_open"
+                            mainText: Translation.tr("Current folder")
+                            onClicked: {
+                                const currentPath = Config.options?.background?.wallpaperPath ?? "";
+                                if (currentPath && currentPath.length) {
+                                    Wallpapers.setDirectory(FileUtils.parentDirectory(currentPath));
+                                } else {
+                                    Wallpapers.setDirectory(Wallpapers.defaultFolder.toString());
+                                }
+                            }
+                            StyledToolTip {
+                                text: Translation.tr("Switch to the folder containing the current wallpaper")
+                            }
+                        }
+                        RippleButtonWithIcon {
+                            buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.full
+                            materialIcon: "apps"
+                            mainText: Translation.tr("Selector")
+                            onClicked: {
+                                Config.setNestedValue("wallpaperSelector.selectionTarget", "main")
+                                if (Config.options?.background?.multiMonitor?.enable && multiMonitorPanel.selectedMonitor) {
+                                    Config.setNestedValue("wallpaperSelector.targetMonitor", multiMonitorPanel.selectedMonitor)
+                                }
+                                Quickshell.execDetached([Quickshell.shellPath("scripts/alis"), "wallpaperSelector", "toggle"]);
+                            }
+                            StyledToolTip {
+                                text: Translation.tr("Open the full wallpaper selector overlay")
+                            }
+                        }
+                    }
+
+                    // Backdrop selection mode indicator
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: visible ? bdModeRow.implicitHeight + 12 : 0
+                        visible: multiMonitorPanel.visible && multiMonitorPanel.backdropViewActive
+                        radius: Appearance.rounding.small
+                        color: Appearance.alisEverywhere
+                            ? Qt.rgba(Appearance.alis.colAccent.r, Appearance.alis.colAccent.g, Appearance.alis.colAccent.b, 0.15)
+                            : Qt.rgba(Appearance.colors.colTertiary.r, Appearance.colors.colTertiary.g, Appearance.colors.colTertiary.b, 0.15)
+                        border.width: 1
+                        border.color: Appearance.alisEverywhere
+                            ? Qt.rgba(Appearance.alis.colAccent.r, Appearance.alis.colAccent.g, Appearance.alis.colAccent.b, 0.3)
+                            : Qt.rgba(Appearance.colors.colTertiary.r, Appearance.colors.colTertiary.g, Appearance.colors.colTertiary.b, 0.3)
+
+                        RowLayout {
+                            id: bdModeRow
+                            anchors.fill: parent
+                            anchors.margins: 6
+                            spacing: 6
+                            MaterialSymbol {
+                                text: "blur_on"
+                                font.pixelSize: Appearance.font.pixelSize.normal
+                                color: Appearance.alisEverywhere ? Appearance.alis.colAccent : Appearance.colors.colTertiary
+                            }
+                            StyledText {
+                                Layout.fillWidth: true
+                                text: Translation.tr("Selecting backdrop wallpaper")
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                color: Appearance.alisEverywhere ? Appearance.alis.colOnLayer1 : Appearance.colors.colOnLayer1
+                            }
+                            MaterialSymbol {
+                                text: "close"
+                                font.pixelSize: Appearance.font.pixelSize.normal
+                                color: Appearance.colors.colSubtext
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: multiMonitorPanel.backdropViewActive = false
+                                }
+                            }
+                        }
+
+                        Behavior on Layout.preferredHeight {
+                            enabled: Appearance.animationsEnabled
+                            animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+                        }
+                    }
+
+                    Rectangle {
+                        id: placeholderCard
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: quickGridDeferredContent.implicitHeight + 24
+                        opacity: root.quickGridLoaded ? 0 : 1
+                        visible: opacity > 0
+                        scale: root.quickGridLoaded ? 0.96 : 1
+                        radius: Appearance.rounding.normal
+                        Behavior on Layout.preferredHeight { enabled: Appearance.animationsEnabled; NumberAnimation { duration: Appearance.animation.elementMoveExit.duration; easing.type: Appearance.animation.elementMoveExit.type; easing.bezierCurve: Appearance.animation.elementMoveExit.bezierCurve } }
+                        Behavior on opacity { enabled: Appearance.animationsEnabled; NumberAnimation { duration: Appearance.animation.elementMoveExit.duration; easing.type: Appearance.animation.elementMoveExit.type; easing.bezierCurve: Appearance.animation.elementMoveExit.bezierCurve } }
+                        Behavior on scale { enabled: Appearance.animationsEnabled; NumberAnimation { duration: Appearance.animation.elementMoveExit.duration; easing.type: Appearance.animation.elementMoveExit.type; easing.bezierCurve: Appearance.animation.elementMoveExit.bezierCurve } }
+                        color: Appearance.angelEverywhere ? Appearance.angel.colGlassCard
+                             : Appearance.alisEverywhere ? Appearance.alis.colLayer0
+                             : Appearance.auroraEverywhere ? Appearance.aurora.colSubSurface
+                             : Appearance.colors.colLayer0
+                        border.width: Appearance.angelEverywhere ? Appearance.angel.cardBorderWidth
+                            : Appearance.alisEverywhere ? 1 : (Appearance.auroraEverywhere ? 0 : 1)
+                        border.color: Appearance.angelEverywhere ? Appearance.angel.colCardBorder
+                                   : Appearance.alisEverywhere ? Appearance.alis.colBorder
+                                   : Appearance.colors.colLayer0Border
+
+                        ColumnLayout {
+                            id: quickGridDeferredContent
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            spacing: 10
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                text: Translation.tr("Quick wallpaper thumbnails are loaded on demand.")
+                                wrapMode: Text.WordWrap
+                                color: Appearance.colors.colOnLayer0
+                                font.pixelSize: Appearance.font.pixelSize.normal
+                                font.weight: Font.Medium
+                            }
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                text: Translation.tr("Load grid on demand; full selector remains available.")
+                                wrapMode: Text.WordWrap
+                                color: Appearance.colors.colSubtext
+                                font.pixelSize: Appearance.font.pixelSize.small
+                            }
+
+                            RippleButtonWithIcon {
+                                buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.full
+                                materialIcon: "image"
+                                mainText: Translation.tr("Load quick grid")
+                                onClicked: root.quickGridLoaded = true
+                            }
+                        }
+                    }
+
+                    Item {
+                        id: quickGridHost
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: quickGridLoader.active && quickGridLoader.item ? quickGridLoader.item.implicitHeight : 0
+                        clip: true
+                        Behavior on Layout.preferredHeight { enabled: Appearance.animationsEnabled; NumberAnimation { duration: Appearance.animation.elementResize.duration; easing.type: Appearance.animation.elementResize.type; easing.bezierCurve: Appearance.animation.elementResize.bezierCurve } }
+
+                        Loader {
+                            id: quickGridLoader
+                            anchors.fill: parent
+                            active: root.quickGridLoaded
+                            asynchronous: true
+
+                            sourceComponent: Rectangle {
+                                id: gridCard
+                                width: quickGridHost.width
+                                height: implicitHeight
+                                opacity: quickGridLoader.item ? 1 : 0
+                                scale: quickGridLoader.item ? 1 : 0.95
+                                Behavior on opacity { enabled: Appearance.animationsEnabled; NumberAnimation { duration: Appearance.animation.elementMoveEnter.duration; easing.type: Appearance.animation.elementMoveEnter.type; easing.bezierCurve: Appearance.animation.elementMoveEnter.bezierCurve } }
+                                Behavior on scale { enabled: Appearance.animationsEnabled; NumberAnimation { duration: Appearance.animation.elementMoveEnter.duration; easing.type: Appearance.animation.elementMoveEnter.type; easing.bezierCurve: Appearance.animation.elementMoveEnter.bezierCurve } }
+                                implicitHeight: {
+                                    const itemCount = Wallpapers.folderModel?.count ?? 0
+                                    if (itemCount === 0) return 120
+                                    const cols = Math.max(1, Math.floor((width - 2 * Appearance.sizes.spacingSmall) / 110))
+                                    const rows = Math.ceil(itemCount / cols)
+                                    const cellH = ((width - 2 * Appearance.sizes.spacingSmall) / cols) * 0.67
+                                    return Math.min(280, Math.max(120, rows * cellH + 2 * Appearance.sizes.spacingSmall))
+                                }
+                                radius: Appearance.rounding.normal
+                                color: Appearance.angelEverywhere ? Appearance.angel.colGlassCard
+                                     : Appearance.alisEverywhere ? Appearance.alis.colLayer0
+                                     : Appearance.auroraEverywhere ? Appearance.aurora.colSubSurface
+                                     : Appearance.colors.colLayer0
+                                border.width: Appearance.angelEverywhere ? Appearance.angel.cardBorderWidth
+                                    : Appearance.alisEverywhere ? 1 : (Appearance.auroraEverywhere ? 0 : 1)
+                                border.color: Appearance.angelEverywhere ? Appearance.angel.colCardBorder
+                                           : Appearance.alisEverywhere ? Appearance.alis.colBorder
+                                           : Appearance.colors.colLayer0Border
+                                clip: true
+
+                                GridView {
+                                    id: wallpaperGrid
+                                    anchors.fill: parent
+                                    anchors.margins: Appearance.sizes.spacingSmall
+                                    model: Wallpapers.folderModelReady ? Wallpapers.folderModel : null
+                                    Component.onCompleted: Wallpapers.generateThumbnail("large")
+
+                                    add: Transition {
+                                        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Appearance.animation.elementMoveEnter.duration; easing.type: Appearance.animation.elementMoveEnter.type; easing.bezierCurve: Appearance.animation.elementMoveEnter.bezierCurve }
+                                        NumberAnimation { property: "scale"; from: 0.85; to: 1; duration: Appearance.animation.elementMoveEnter.duration; easing.type: Appearance.animation.elementMoveEnter.type; easing.bezierCurve: Appearance.animation.elementMoveEnter.bezierCurve }
+                                    }
+                                    populate: Transition {
+                                        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Appearance.animation.elementMoveEnter.duration; easing.type: Appearance.animation.elementMoveEnter.type; easing.bezierCurve: Appearance.animation.elementMoveEnter.bezierCurve }
+                                        NumberAnimation { property: "scale"; from: 0.85; to: 1; duration: Appearance.animation.elementMoveEnter.duration; easing.type: Appearance.animation.elementMoveEnter.type; easing.bezierCurve: Appearance.animation.elementMoveEnter.bezierCurve }
+                                    }
+
+                                    Connections {
+                                        target: Wallpapers
+                                        function onFolderChanged() {
+                                            Wallpapers.generateThumbnail("large")
+                                        }
+                                    }
+
+                                    // Responsive cell sizing - fill available width
+                                    property int minCellWidth: 110
+                                    property int columns: Math.max(1, Math.floor(width / minCellWidth))
+                                    cellWidth: width / columns
+                                    cellHeight: cellWidth * 0.67  // 3:2 aspect ratio
+
+                                    interactive: contentHeight > height
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    cacheBuffer: cellHeight * 2
+                                    property int currentHoverIndex: -1
+                                    ScrollBar.vertical: StyledScrollBar { policy: wallpaperGrid.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+
+                                    delegate: Item {
+                                        id: delegateItem
+                                        required property int index
+                                        required property bool fileIsDir
+                                        required property string filePath
+                                        required property string fileName
+                                        required property url fileUrl
+
+                                        width: wallpaperGrid.cellWidth
+                                        height: wallpaperGrid.cellHeight
+
+                                        QuickWallpaperItem {
+                                            anchors.fill: parent
+                                            fileModelData: ({
+                                                filePath: delegateItem.filePath,
+                                                fileName: delegateItem.fileName,
+                                                fileIsDir: delegateItem.fileIsDir,
+                                                fileUrl: delegateItem.fileUrl
+                                            })
+                                            isSelected: {
+                                                if (delegateItem.fileIsDir) return false
+                                                if (multiMonitorPanel.visible && multiMonitorPanel.backdropViewActive)
+                                                    return delegateItem.filePath === multiMonitorPanel.backdropPath
+                                                if (Config.options?.appearance?.wallpaperTheming?.colorsOnlyMode ?? false) {
+                                                    const previewPath = Config.options?.appearance?.wallpaperTheming?.previewSourcePath ?? ""
+                                                    return delegateItem.filePath === previewPath
+                                                }
+                                                const multiMon = (Config.options?.background?.multiMonitor?.enable ?? false) && multiMonitorPanel.selectedMonitor
+                                                const currentWallpaperPath = Config.options?.background?.wallpaperPath ?? ""
+                                                return delegateItem.filePath === (multiMon
+                                                    ? (WallpaperListener.effectivePerMonitor[multiMonitorPanel.selectedMonitor]?.path ?? currentWallpaperPath)
+                                                    : currentWallpaperPath)
+                                            }
+                                            isHovered: delegateItem.index === wallpaperGrid.currentHoverIndex
+
+                                            onEntered: wallpaperGrid.currentHoverIndex = delegateItem.index
+                                            onExited: if (wallpaperGrid.currentHoverIndex === delegateItem.index) wallpaperGrid.currentHoverIndex = -1
+                                            onActivated: {
+                                                if (delegateItem.fileIsDir) {
+                                                    Wallpapers.setDirectory(delegateItem.filePath);
+                                                } else if (multiMonitorPanel.visible && multiMonitorPanel.backdropViewActive) {
+                                                    const multiMon = Config.options?.background?.multiMonitor?.enable ?? false
+                                                    if (multiMon && multiMonitorPanel.selectedMonitor) {
+                                                        Wallpapers.updatePerMonitorBackdropConfig(delegateItem.filePath, multiMonitorPanel.selectedMonitor)
+                                                    } else {
+                                                        Config.setNestedValue("background.backdrop.wallpaperPath", delegateItem.filePath)
+                                                    }
+                                                    Config.setNestedValue("background.backdrop.useMainWallpaper", false)
+                                                    Wallpapers.ensureVideoFirstFrame(delegateItem.filePath)
+                                                } else if (Config.options?.appearance?.wallpaperTheming?.colorsOnlyMode) {
+                                                    Wallpapers.applyColorsOnly(delegateItem.filePath, Appearance.m3colors.darkmode)
+                                                } else {
+                                                    const mon = (Config.options?.background?.multiMonitor?.enable ?? false) ? (multiMonitorPanel.selectedMonitor || "") : ""
+                                                    Wallpapers.select(delegateItem.filePath, Appearance.m3colors.darkmode, mon);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                MaterialPlaceholderMessage {
+                                    anchors.centerIn: parent
+                                    maximumWidth: 360
+                                    shown: Wallpapers.folderModel.count === 0
+                                    icon: "image"
+                                    text: Translation.tr("No images found")
+                                    explanation: Translation.tr("Add wallpapers to this folder or choose a different location")
+                                    shape: MaterialShape.Shape.Bun
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Multi-monitor management panel
+        SettingsGroup {
+            id: multiMonitorPanel
+            visible: Config.options?.background?.multiMonitor?.enable ?? false
+            Layout.fillWidth: true
+
+                property string selectedMonitor: {
+                    const primary = GlobalStates.primaryScreen
+                    const primaryName = primary ? (WallpaperListener.getMonitorName(primary) ?? "") : ""
+                    if (primaryName) return primaryName
+                    const focused = WallpaperListener.getFocusedMonitor()
+                    if (focused) return focused
+                    const screens = Quickshell.screens
+                    if (!screens || screens.length === 0) return ""
+                    return WallpaperListener.getMonitorName(screens[0]) ?? ""
+                }
+
+                readonly property var selMonData: WallpaperListener.effectivePerMonitor[selectedMonitor] ?? { path: "", isVideo: false, isGif: false, isAnimated: false, hasCustomWallpaper: false }
+                readonly property string selMonPath: selMonData.path || (Config.options?.background?.wallpaperPath ?? "")
+                property bool backdropViewActive: false
+
+                // Backdrop wallpaper data for stacked preview
+                readonly property var iiBackdrop: Config.options?.background?.backdrop ?? {}
+                readonly property bool backdropEnabled: iiBackdrop.enable ?? false
+                readonly property string backdropPath: {
+                    const useMain = iiBackdrop.useMainWallpaper ?? true;
+                    if (!useMain) {
+                        // Per-monitor backdrop takes priority
+                        const perMonBd = selMonData.backdropPath ?? ""
+                        if (perMonBd) return perMonBd
+                        // Fall back to global backdrop
+                        const globalBd = iiBackdrop.wallpaperPath || ""
+                        if (globalBd) return globalBd
+                    }
+                    return selMonPath;
+                }
+                readonly property string backdropUrl: {
+                    const p = backdropPath
+                    if (!p) return ""
+                    return p.startsWith("file://") ? p : "file://" + p
+                }
+
+                // Delayed color regeneration (waits for config file write before script reads)
+                Timer {
+                    id: colorRegenTimer
+                    interval: 1000
+                    onTriggered: Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, "--noswitch"])
+                }
+
+                // Visual monitor layout
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 220
+                    radius: Appearance.rounding.normal
+                    color: Appearance.angelEverywhere ? Appearance.angel.colGlassCard
+                         : Appearance.alisEverywhere ? Appearance.alis.colLayer0
+                         : Appearance.auroraEverywhere ? Appearance.aurora.colSubSurface
+                         : Appearance.colors.colLayer0
+                    border.width: Appearance.angelEverywhere ? Appearance.angel.cardBorderWidth
+                        : Appearance.alisEverywhere ? 1 : (Appearance.auroraEverywhere ? 0 : 1)
+                    border.color: Appearance.angelEverywhere ? Appearance.angel.colCardBorder
+                               : Appearance.alisEverywhere ? Appearance.alis.colBorder
+                               : Appearance.colors.colLayer0Border
+
+                    RowLayout {
+                        anchors.centerIn: parent
+                        spacing: Appearance.sizes.spacingSmall
+                        height: parent.height - 24
+
+                        Repeater {
+                            model: Quickshell.screens
+
+                            Item {
+                                id: monitorStack
+                                required property var modelData
+                                required property int index
+
+                                readonly property string monName: WallpaperListener.getMonitorName(modelData) ?? ""
+                                readonly property var wpData: WallpaperListener.effectivePerMonitor[monName] ?? { path: "" }
+                                readonly property string wpPath: wpData.path || (Config.options?.background?.wallpaperPath ?? "")
+                                readonly property bool isSelected: monName === multiMonitorPanel.selectedMonitor
+                                readonly property bool isGif: WallpaperListener.isGifPath(wpPath)
+                                readonly property bool isVideo: WallpaperListener.isVideoPath(wpPath)
+                                readonly property real aspectRatio: modelData.width / Math.max(1, modelData.height)
+                                readonly property real cardHeight: parent.height - 16
+                                property bool showingBackdrop: false
+
+                                readonly property string backdropPath: {
+                                    const bd = Config.options?.background?.backdrop ?? {}
+                                    const useMain = bd.useMainWallpaper ?? true
+                                    if (!useMain) {
+                                        // Per-monitor backdrop takes priority
+                                        const perMonBd = wpData.backdropPath ?? ""
+                                        if (perMonBd) return perMonBd
+                                        // Fall back to global backdrop
+                                        const globalBd = bd.wallpaperPath || ""
+                                        if (globalBd) return globalBd
+                                    }
+                                    return wpPath
+                                }
+
+                                onWpPathChanged: if (isVideo) Wallpapers.ensureVideoFirstFrame(wpPath)
+                                onBackdropPathChanged: if (WallpaperListener.isVideoPath(backdropPath)) Wallpapers.ensureVideoFirstFrame(backdropPath)
+
+                                Layout.preferredWidth: (cardHeight * aspectRatio) + (multiMonitorPanel.backdropEnabled ? 26 : 8)
+                                Layout.preferredHeight: parent.height
+                                Layout.alignment: Qt.AlignVCenter
+
+                                // Backdrop card — peeks out to the RIGHT behind the main card
+                                Rectangle {
+                                    id: backdropPeekCard
+                                    visible: multiMonitorPanel.backdropEnabled
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: monitorCard.width
+                                    height: monitorCard.height
+                                    radius: Appearance.rounding.small
+                                    color: Appearance.angelEverywhere ? Appearance.angel.colGlassCard
+                                         : Appearance.alisEverywhere ? Appearance.alis.colLayer1
+                                         : Appearance.auroraEverywhere ? Appearance.aurora.colSubSurface
+                                         : Appearance.colors.colLayer1
+                                    border.width: Appearance.angelEverywhere ? Appearance.angel.cardBorderWidth
+                                        : Appearance.alisEverywhere ? 1 : (monitorStack.showingBackdrop ? 2 : 1)
+                                    border.color: monitorStack.showingBackdrop
+                                        ? (Appearance.angelEverywhere ? (Appearance.angel?.colPrimary ?? Appearance.colors.colPrimary) : Appearance.alisEverywhere ? (Appearance.alis?.colAccent ?? Appearance.colors.colPrimary) : Appearance.colors.colPrimary)
+                                        : (Appearance.angelEverywhere ? (Appearance.angel?.colCardBorder ?? Appearance.colors.colLayer0Border) : Appearance.alisEverywhere ? (Appearance.alis?.colBorder ?? Appearance.colors.colLayer0Border) : Appearance.colors.colLayer0Border)
+                                    clip: true
+                                    z: monitorStack.showingBackdrop ? 2 : 0
+                                    opacity: monitorStack.showingBackdrop ? 1.0 : 0.6
+
+                                    layer.enabled: true
+                                    layer.smooth: true
+                                    layer.effect: OpacityMask {
+                                        maskSource: Rectangle {
+                                            width: backdropPeekCard.width
+                                            height: backdropPeekCard.height
+                                            radius: backdropPeekCard.radius
+                                        }
+                                    }
+
+                                    Behavior on opacity {
+                                        enabled: Appearance.animationsEnabled
+                                        animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+                                    }
+                                    Behavior on z {
+                                        enabled: Appearance.animationsEnabled
+                                        animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+                                    }
+
+                                    StyledImage {
+                                        visible: !WallpaperListener.isVideoPath(monitorStack.backdropPath) && !WallpaperListener.isGifPath(monitorStack.backdropPath)
+                                        anchors.fill: parent
+                                        fillMode: Image.PreserveAspectCrop
+                                        source: (!WallpaperListener.isVideoPath(monitorStack.backdropPath) && !WallpaperListener.isGifPath(monitorStack.backdropPath)) ? (monitorStack.backdropPath || "") : ""
+                                        sourceSize.width: backdropPeekCard.width * 2
+                                        sourceSize.height: backdropPeekCard.height * 2
+                                        cache: true
+                                    }
+                                    AnimatedImage {
+                                        visible: WallpaperListener.isGifPath(monitorStack.backdropPath)
+                                        anchors.fill: parent
+                                        fillMode: Image.PreserveAspectCrop
+                                        source: WallpaperListener.isGifPath(monitorStack.backdropPath) ? monitorStack.backdropUrl : ""
+                                        asynchronous: true
+                                        cache: true
+                                        playing: false
+                                    }
+                                    StyledImage {
+                                        visible: WallpaperListener.isVideoPath(monitorStack.backdropPath)
+                                        anchors.fill: parent
+                                        fillMode: Image.PreserveAspectCrop
+                                        source: {
+                                            const ff = Wallpapers.videoFirstFrames[monitorStack.backdropPath]
+                                            return ff ? (ff.startsWith("file://") ? ff : "file://" + ff) : ""
+                                        }
+                                        cache: true
+                                        Component.onCompleted: Wallpapers.ensureVideoFirstFrame(monitorStack.backdropPath)
+                                    }
+
+                                    // Backdrop label
+                                    Rectangle {
+                                        visible: monitorStack.showingBackdrop
+                                        anchors.top: parent.top
+                                        anchors.left: parent.left
+                                        anchors.margins: Appearance.sizes.spacingSmall
+                                        width: bdLabelRow.implicitWidth + Appearance.sizes.spacingSmall * 2
+                                        height: bdLabelRow.implicitHeight + 4
+                                        radius: height / 2
+                                        color: Qt.rgba(0, 0, 0, 0.65)
+                                        Row {
+                                            id: bdLabelRow
+                                            anchors.centerIn: parent
+                                            spacing: 3
+                                            MaterialSymbol {
+                                                text: "blur_on"
+                                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                                color: Appearance.colors.colOnLayer0
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
+                                            StyledText {
+                                                text: Translation.tr("Backdrop")
+                                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                                color: Appearance.colors.colOnLayer0
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                        onClicked: {
+                                            multiMonitorPanel.selectedMonitor = monitorStack.monName
+                                            monitorStack.showingBackdrop = !monitorStack.showingBackdrop
+                                            multiMonitorPanel.backdropViewActive = monitorStack.showingBackdrop
+                                        }
+                                    }
+
+                                    // Selection border overlay
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: parent.radius
+                                        color: "transparent"
+                                        visible: monitorStack.showingBackdrop && monitorStack.isSelected
+                                        border.width: 2
+                                        border.color: Appearance.alisEverywhere ? Appearance.alis.colAccent : Appearance.colors.colPrimary
+                                    }
+                                }
+
+                                // Main wallpaper card
+                                Rectangle {
+                                    id: monitorCard
+                                    anchors.left: parent.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: monitorStack.cardHeight * monitorStack.aspectRatio
+                                    height: monitorStack.cardHeight
+                                    z: monitorStack.showingBackdrop ? 0 : 1
+
+                                    radius: Appearance.rounding.small
+                                    color: Appearance.angelEverywhere ? Appearance.angel.colGlassCard
+                                         : Appearance.alisEverywhere ? Appearance.alis.colLayer1
+                                         : Appearance.auroraEverywhere ? Appearance.aurora.colSubSurface
+                                         : Appearance.colors.colLayer1
+                                    border.width: monitorStack.isSelected && !monitorStack.showingBackdrop
+                                        ? (Appearance.angelEverywhere ? Appearance.angel.cardBorderWidth : Appearance.alisEverywhere ? 1 : 2) : (Appearance.angelEverywhere ? Appearance.angel.cardBorderWidth : Appearance.alisEverywhere ? 1 : 0)
+                                    border.color: monitorStack.isSelected && !monitorStack.showingBackdrop
+                                        ? (Appearance.angelEverywhere ? Appearance.angel.colPrimary : Appearance.alisEverywhere ? Appearance.alis.colAccent : Appearance.colors.colPrimary)
+                                        : (Appearance.angelEverywhere ? Appearance.angel.colCardBorder : Appearance.alisEverywhere ? Appearance.alis.colBorder : "transparent")
+                                    clip: true
+
+                                    layer.enabled: true
+                                    layer.smooth: true
+                                    layer.effect: OpacityMask {
+                                        maskSource: Rectangle {
+                                            width: monitorCard.width
+                                            height: monitorCard.height
+                                            radius: monitorCard.radius
+                                        }
+                                    }
+
+                                    scale: monitorStack.isSelected ? 1.0 : (monCardMa.containsMouse ? 0.97 : 0.93)
+                                    opacity: monitorStack.isSelected ? 1.0 : (monCardMa.containsMouse ? 0.95 : 0.8)
+                                    Behavior on scale {
+                                        enabled: Appearance.animationsEnabled
+                                        animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+                                    }
+                                    Behavior on opacity {
+                                        enabled: Appearance.animationsEnabled
+                                        animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+                                    }
+
+                                    MouseArea {
+                                        id: monCardMa
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        hoverEnabled: true
+                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                        onClicked: (mouse) => {
+                                            multiMonitorPanel.selectedMonitor = monitorStack.monName
+                                            if (mouse.button === Qt.RightButton) {
+                                                monitorStack.showingBackdrop = !monitorStack.showingBackdrop
+                                                multiMonitorPanel.backdropViewActive = monitorStack.showingBackdrop
+                                            } else {
+                                                monitorStack.showingBackdrop = false
+                                                multiMonitorPanel.backdropViewActive = false
+                                            }
+                                        }
+                                    }
+
+                                    // Static image
+                                    StyledImage {
+                                        visible: !monitorStack.isGif && !monitorStack.isVideo
+                                        anchors.fill: parent
+                                        fillMode: Image.PreserveAspectCrop
+                                        source: (!monitorStack.isGif && !monitorStack.isVideo) ? (monitorStack.wpPath || "") : ""
+                                        sourceSize.width: monitorCard.width * 2
+                                        sourceSize.height: monitorCard.height * 2
+                                        cache: true
+                                    }
+
+                                    // Video first-frame (frozen)
+                                    StyledImage {
+                                        visible: monitorStack.isVideo
+                                        anchors.fill: parent
+                                        fillMode: Image.PreserveAspectCrop
+                                        source: {
+                                            const ff = Wallpapers.videoFirstFrames[monitorStack.wpPath]
+                                            return ff ? (ff.startsWith("file://") ? ff : "file://" + ff) : ""
+                                        }
+                                        cache: true
+                                        Component.onCompleted: Wallpapers.ensureVideoFirstFrame(monitorStack.wpPath)
+                                    }
+
+                                    // GIF
+                                    AnimatedImage {
+                                        visible: monitorStack.isGif
+                                        anchors.fill: parent
+                                        fillMode: Image.PreserveAspectCrop
+                                        source: {
+                                            if (!monitorStack.isGif || !monitorStack.wpPath) return ""
+                                            const p = monitorStack.wpPath
+                                            return p.startsWith("file://") ? p : "file://" + p
+                                        }
+                                        asynchronous: true
+                                        cache: true
+                                        playing: false
+                                    }
+
+                                    // Media type badge
+                                    Rectangle {
+                                        visible: monitorStack.isVideo || monitorStack.isGif
+                                        anchors.top: parent.top
+                                        anchors.left: parent.left
+                                        anchors.margins: Appearance.sizes.spacingSmall
+                                        width: mediaBadgeRow.implicitWidth + Appearance.sizes.spacingSmall * 2
+                                        height: mediaBadgeRow.implicitHeight + 4
+                                        radius: height / 2
+                                        color: Qt.rgba(0, 0, 0, 0.65)
+                                        Row {
+                                            id: mediaBadgeRow
+                                            anchors.centerIn: parent
+                                            spacing: 3
+                                            MaterialSymbol {
+                                                text: monitorStack.isVideo ? "movie" : "gif"
+                                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                                color: "white"
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
+                                            StyledText {
+                                                text: WallpaperListener.mediaTypeLabel(monitorStack.wpPath)
+                                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                                color: "white"
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
+                                        }
+                                    }
+
+                                    // Bottom gradient with monitor name
+                                    Rectangle {
+                                        anchors.bottom: parent.bottom
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        height: Math.max(monitorLabelCol.implicitHeight + 14, parent.height * 0.45)
+                                        gradient: Gradient {
+                                            GradientStop { position: 0.0; color: "transparent" }
+                                            GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0, 0.35) }
+                                            GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.8) }
+                                        }
+                                        ColumnLayout {
+                                            id: monitorLabelCol
+                                            anchors.bottom: parent.bottom
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            anchors.bottomMargin: Appearance.sizes.spacingSmall
+                                            spacing: 0
+                                            StyledText {
+                                                Layout.alignment: Qt.AlignHCenter
+                                                text: monitorStack.monName || ("Monitor " + (monitorStack.index + 1))
+                                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                                font.weight: Font.Medium
+                                                color: "white"
+                                            }
+                                            StyledText {
+                                                Layout.alignment: Qt.AlignHCenter
+                                                text: monitorStack.modelData.width + "\u00d7" + monitorStack.modelData.height
+                                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                                color: Qt.rgba(1, 1, 1, 0.6)
+                                            }
+                                        }
+                                    }
+
+                                    // Selected check badge
+                                    Rectangle {
+                                        visible: monitorStack.isSelected && !monitorStack.showingBackdrop
+                                        anchors.top: parent.top
+                                        anchors.right: parent.right
+                                        anchors.margins: Appearance.sizes.spacingSmall
+                                        width: Appearance.font.pixelSize.normal + 2
+                                        height: width
+                                        radius: width / 2
+                                        color: Appearance.alisEverywhere ? Appearance.alis.colAccent : Appearance.colors.colPrimary
+                                        MaterialSymbol {
+                                            anchors.centerIn: parent
+                                            text: "check"
+                                            font.pixelSize: Appearance.font.pixelSize.small
+                                            color: Appearance.alisEverywhere ? Appearance.alis.colOnPrimary : Appearance.colors.colOnPrimary
+                                        }
+                                    }
+
+                                    // Custom wallpaper dot
+                                    Rectangle {
+                                        visible: (monitorStack.wpData.hasCustomWallpaper ?? false) && !monitorStack.isSelected
+                                        anchors.top: parent.top
+                                        anchors.right: parent.right
+                                        anchors.margins: 6
+                                        width: 8; height: 8
+                                        radius: 4
+                                        color: Appearance.colors.colTertiary
+                                    }
+
+                                    // Selection border overlay (on top of image)
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: parent.radius
+                                        color: "transparent"
+                                        border.width: monitorStack.isSelected ? 2 : 0
+                                        border.color: Appearance.colors.colPrimary
+                                        Behavior on border.width {
+                                            enabled: Appearance.animationsEnabled
+                                            animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Split preview showing all monitors
+                Rectangle {
+                    id: splitPreviewCard
+                    Layout.fillWidth: true
+                    implicitHeight: splitPreviewCol.implicitHeight
+                    radius: Appearance.rounding.normal
+                    color: Appearance.angelEverywhere ? Appearance.angel.colGlassCard
+                         : Appearance.alisEverywhere ? Appearance.alis.colLayer1
+                         : Appearance.auroraEverywhere ? Appearance.aurora.colSubSurface
+                         : Appearance.colors.colLayer1
+                    border.width: Appearance.angelEverywhere ? Appearance.angel.cardBorderWidth
+                        : Appearance.alisEverywhere ? 1 : (Appearance.auroraEverywhere ? 0 : 1)
+                    border.color: Appearance.angelEverywhere ? (Appearance.angel?.colCardBorder ?? Appearance.colors.colLayer0Border)
+                               : Appearance.alisEverywhere ? (Appearance.alis?.colBorder ?? Appearance.colors.colLayer0Border)
+                               : Appearance.colors.colLayer0Border
+                    clip: true
+
+                    ColumnLayout {
+                        id: splitPreviewCol
+                        anchors { left: parent.left; right: parent.right }
+                        spacing: 0
+
+                        // Split preview row — all monitors side by side
+                        Item {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 190
+                            clip: true
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.margins: Appearance.sizes.spacingSmall
+                                spacing: Appearance.sizes.spacingSmall
+
+                                Repeater {
+                                    model: Quickshell.screens
+
+                                    Rectangle {
+                                        id: splitMonCard
+                                        required property var modelData
+                                        required property int index
+
+                                        readonly property string monName: WallpaperListener.getMonitorName(modelData) ?? ""
+                                        readonly property var wpData: WallpaperListener.effectivePerMonitor[monName] ?? { path: "" }
+                                        readonly property string wpPath: wpData.path || (Config.options?.background?.wallpaperPath ?? "")
+                                        readonly property bool isSelected: monName === multiMonitorPanel.selectedMonitor
+                                        readonly property bool isGif: WallpaperListener.isGifPath(wpPath)
+                                        readonly property bool isVideo: WallpaperListener.isVideoPath(wpPath)
+                                        readonly property real aspectRatio: modelData.width / Math.max(1, modelData.height)
+
+                                        onWpPathChanged: if (isVideo) Wallpapers.ensureVideoFirstFrame(wpPath)
+
+                                        Layout.fillHeight: true
+                                        Layout.preferredWidth: height * aspectRatio
+                                        Layout.fillWidth: true
+
+                                        radius: Appearance.rounding.small
+                                        color: Appearance.angelEverywhere ? Appearance.angel.colGlassCard
+                                             : Appearance.alisEverywhere ? Appearance.alis.colLayer1
+                                             : Appearance.auroraEverywhere ? Appearance.aurora.colSubSurface
+                                             : Appearance.colors.colLayer1
+                                        border.width: splitMonCard.isSelected
+                                            ? (Appearance.angelEverywhere ? Appearance.angel.cardBorderWidth : Appearance.alisEverywhere ? 1 : 2) : (Appearance.angelEverywhere ? Appearance.angel.cardBorderWidth : Appearance.alisEverywhere ? 1 : 0)
+                                        border.color: splitMonCard.isSelected
+                                            ? (Appearance.angelEverywhere ? Appearance.angel.colPrimary : Appearance.alisEverywhere ? Appearance.alis.colAccent : Appearance.colors.colPrimary)
+                                            : (Appearance.angelEverywhere ? Appearance.angel.colCardBorder : Appearance.alisEverywhere ? Appearance.alis.colBorder : "transparent")
+                                        clip: true
+
+                                        scale: splitMonCard.isSelected ? 1.0 : 0.95
+                                        opacity: splitMonCard.isSelected ? 1.0 : 0.75
+                                        Behavior on scale {
+                                            enabled: Appearance.animationsEnabled
+                                            animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+                                        }
+                                        Behavior on opacity {
+                                            enabled: Appearance.animationsEnabled
+                                            animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+                                        }
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            hoverEnabled: true
+                                            onClicked: multiMonitorPanel.selectedMonitor = splitMonCard.monName
+                                        }
+
+                                        // Static image
+                                        StyledImage {
+                                            visible: !splitMonCard.isGif && !splitMonCard.isVideo
+                                            anchors.fill: parent
+                                            fillMode: Image.PreserveAspectCrop
+                                            source: (!splitMonCard.isGif && !splitMonCard.isVideo) ? (splitMonCard.wpPath || "") : ""
+                                            sourceSize.width: splitMonCard.width * 2
+                                            sourceSize.height: splitMonCard.height * 2
+                                            cache: true
+                                            layer.enabled: true
+                                            layer.smooth: true
+                                            layer.effect: OpacityMask {
+                                                maskSource: Rectangle {
+                                                    width: splitMonCard.width
+                                                    height: splitMonCard.height
+                                                    radius: splitMonCard.radius
+                                                }
+                                            }
+                                        }
+
+                                        // GIF
+                                        AnimatedImage {
+                                            visible: splitMonCard.isGif
+                                            anchors.fill: parent
+                                            fillMode: Image.PreserveAspectCrop
+                                            source: {
+                                                if (!splitMonCard.isGif || !splitMonCard.wpPath) return ""
+                                                const p = splitMonCard.wpPath
+                                                return p.startsWith("file://") ? p : "file://" + p
+                                            }
+                                            asynchronous: true
+                                            cache: true
+                                            playing: false
+                                            layer.enabled: true
+                                            layer.smooth: true
+                                            layer.effect: OpacityMask {
+                                                maskSource: Rectangle {
+                                                    width: splitMonCard.width
+                                                    height: splitMonCard.height
+                                                    radius: splitMonCard.radius
+                                                }
+                                            }
+                                        }
+
+                                        // Video first-frame (frozen)
+                                        StyledImage {
+                                            visible: splitMonCard.isVideo
+                                            anchors.fill: parent
+                                            fillMode: Image.PreserveAspectCrop
+                                            source: {
+                                                const ff = Wallpapers.videoFirstFrames[splitMonCard.wpPath]
+                                                return ff ? (ff.startsWith("file://") ? ff : "file://" + ff) : ""
+                                            }
+                                            cache: true
+                                            layer.enabled: true
+                                            layer.smooth: true
+                                            layer.effect: OpacityMask {
+                                                maskSource: Rectangle {
+                                                    width: splitMonCard.width
+                                                    height: splitMonCard.height
+                                                    radius: splitMonCard.radius
+                                                }
+                                            }
+                                            Component.onCompleted: Wallpapers.ensureVideoFirstFrame(splitMonCard.wpPath)
+                                        }
+
+                                        // Bottom gradient overlay with monitor name
+                                        Rectangle {
+                                            anchors.bottom: parent.bottom
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            height: Math.max(splitMonLabel.implicitHeight + 12, parent.height * 0.4)
+                                            gradient: Gradient {
+                                                GradientStop { position: 0.0; color: "transparent" }
+                                                GradientStop { position: 0.5; color: Qt.rgba(0, 0, 0, 0.35) }
+                                                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.75) }
+                                            }
+
+                                            ColumnLayout {
+                                                id: splitMonLabel
+                                                anchors.bottom: parent.bottom
+                                                anchors.horizontalCenter: parent.horizontalCenter
+                                                anchors.bottomMargin: Appearance.sizes.spacingSmall
+                                                spacing: 0
+                                                StyledText {
+                                                    Layout.alignment: Qt.AlignHCenter
+                                                    text: splitMonCard.monName || ("Monitor " + (splitMonCard.index + 1))
+                                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                                    font.weight: Font.Medium
+                                                    color: "white"
+                                                }
+                                                StyledText {
+                                                    Layout.alignment: Qt.AlignHCenter
+                                                    text: {
+                                                        const custom = splitMonCard.wpData.hasCustomWallpaper ?? false
+                                                        return custom ? Translation.tr("Custom") : Translation.tr("Global")
+                                                    }
+                                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                                    color: Qt.rgba(1, 1, 1, 0.6)
+                                                }
+                                            }
+                                        }
+
+                                        // Selected indicator
+                                        Rectangle {
+                                            visible: splitMonCard.isSelected
+                                            anchors.top: parent.top
+                                            anchors.right: parent.right
+                                            anchors.margins: Appearance.sizes.spacingSmall
+                                            width: Appearance.font.pixelSize.normal + 2
+                                            height: width
+                                            radius: width / 2
+                                            color: Appearance.alisEverywhere ? Appearance.alis.colAccent : Appearance.colors.colPrimary
+                                            MaterialSymbol {
+                                                anchors.centerIn: parent
+                                                text: "check"
+                                                font.pixelSize: Appearance.font.pixelSize.small
+                                                color: Appearance.alisEverywhere ? Appearance.alis.colOnPrimary : Appearance.colors.colOnPrimary
+                                            }
+                                        }
+
+                                        // Media badge
+                                        Rectangle {
+                                            visible: splitMonCard.isVideo || splitMonCard.isGif
+                                            anchors.top: parent.top
+                                            anchors.left: parent.left
+                                            anchors.margins: Appearance.sizes.spacingSmall
+                                            width: splitBadgeRow.implicitWidth + Appearance.sizes.spacingSmall * 2
+                                            height: splitBadgeRow.implicitHeight + 4
+                                            radius: height / 2
+                                            color: Qt.rgba(0, 0, 0, 0.65)
+                                            Row {
+                                                id: splitBadgeRow
+                                                anchors.centerIn: parent
+                                                spacing: 3
+                                                MaterialSymbol {
+                                                    text: splitMonCard.isVideo ? "movie" : "gif"
+                                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                                    color: "white"
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                }
+                                                StyledText {
+                                                    text: WallpaperListener.mediaTypeLabel(splitMonCard.wpPath)
+                                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                                    color: "white"
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                }
+                                            }
+                                        }
+
+                                        // Selection border overlay (on top of image)
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: parent.radius
+                                            color: "transparent"
+                                            border.width: splitMonCard.isSelected ? 2 : 0
+                                            border.color: Appearance.colors.colPrimary
+                                            Behavior on border.width {
+                                                enabled: Appearance.animationsEnabled
+                                                animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Controls section for selected monitor
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.margins: 12
+                            Layout.topMargin: 10
+                            Layout.bottomMargin: 12
+                            spacing: Appearance.sizes.spacingSmall
+
+                            // Wallpaper path
+                            StyledText {
+                                Layout.fillWidth: true
+                                elide: Text.ElideMiddle
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                color: Appearance.colors.colSubtext
+                                opacity: 0.7
+                                text: multiMonitorPanel.selMonPath ? FileUtils.trimFileProtocol(multiMonitorPanel.selMonPath) : Translation.tr("No wallpaper set")
+                            }
+
+                            // Primary action row: Change (wide) + Random + Reset
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Appearance.sizes.spacingSmall
+
+                                RippleButtonWithIcon {
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 3
+                                    buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.small
+                                    materialIcon: "wallpaper"
+                                    mainText: Translation.tr("Change")
+                                    colBackground: Appearance.zzzEverywhere ? Appearance.zzz.sticker : Appearance.colors.colPrimaryContainer
+                                    colBackgroundHover: Appearance.zzzEverywhere ? Appearance.colors.colPrimaryHover : Appearance.colors.colPrimaryContainerHover
+                                    colRipple: Appearance.zzzEverywhere ? Appearance.colors.colPrimaryActive : Appearance.colors.colPrimaryContainerActive
+                                    mainContentComponent: Component {
+                                        StyledText {
+                                            text: Translation.tr("Change")
+                                            font.pixelSize: Appearance.font.pixelSize.small
+                                            color: Appearance.zzzEverywhere ? Appearance.zzz.onSticker : Appearance.colors.colOnPrimaryContainer
+                                            Behavior on color {
+                                                enabled: Appearance.animationsEnabled
+                                                ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
+                                            }
+                                        }
+                                    }
+                                    onClicked: {
+                                        const mon = multiMonitorPanel.selectedMonitor
+                                        if (mon) {
+                                            Config.setNestedValue("wallpaperSelector.selectionTarget", "main")
+                                            Config.setNestedValue("wallpaperSelector.targetMonitor", mon)
+                                            Quickshell.execDetached([Quickshell.shellPath("scripts/alis"), "wallpaperSelector", "toggle"])
+                                        }
+                                    }
+                                }
+                                RippleButtonWithIcon {
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 2
+                                    buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.small
+                                    materialIcon: "shuffle"
+                                    mainText: Translation.tr("Random")
+                                    onClicked: {
+                                        const mon = multiMonitorPanel.selectedMonitor
+                                        if (mon) {
+                                            Wallpapers.randomFromCurrentFolder(Appearance.m3colors.darkmode, mon)
+                                        }
+                                    }
+                                    StyledToolTip {
+                                        text: Translation.tr("Set a random wallpaper from the current folder for this monitor")
+                                    }
+                                }
+                                RippleButtonWithIcon {
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 2
+                                    buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.small
+                                    materialIcon: "restart_alt"
+                                    mainText: Translation.tr("Reset")
+                                    onClicked: {
+                                        const mon = multiMonitorPanel.selectedMonitor
+                                        if (!mon) return
+                                        const globalPath = Config.options?.background?.wallpaperPath ?? ""
+                                        if (globalPath) {
+                                            Wallpapers.select(globalPath, Appearance.m3colors.darkmode, mon)
+                                        }
+                                    }
+                                    StyledToolTip {
+                                        text: Translation.tr("Reset this monitor to use the global wallpaper")
+                                    }
+                                }
+                            }
+
+                            // Secondary row: Apply all + Change backdrop
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Appearance.sizes.spacingSmall
+
+                                RippleButtonWithIcon {
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 1
+                                    buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.small
+                                    materialIcon: "select_all"
+                                    mainText: Translation.tr("Apply to all")
+                                    onClicked: {
+                                        const globalPath = Config.options?.background?.wallpaperPath ?? ""
+                                        if (globalPath) {
+                                            Wallpapers.apply(globalPath, Appearance.m3colors.darkmode)
+                                        }
+                                    }
+                                    StyledToolTip {
+                                        text: Translation.tr("Apply the global wallpaper to all monitors")
+                                    }
+                                }
+                                RippleButtonWithIcon {
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 1
+                                    buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.small
+                                    materialIcon: "blur_on"
+                                    mainText: Translation.tr("Change backdrop")
+                                    visible: multiMonitorPanel.backdropEnabled
+                                    onClicked: {
+                                        Config.setNestedValue("wallpaperSelector.selectionTarget", "backdrop")
+                                        Quickshell.execDetached([Quickshell.shellPath("scripts/alis"), "wallpaperSelector", "toggle"])
+                                    }
+                                    StyledToolTip {
+                                        text: Translation.tr("Change the backdrop wallpaper (used for overview/blur)")
+                                    }
+                                }
+                            }
+
+                            // Derive theme colors from backdrop
+                        }
+                    }
+                }
+
+                // Info bar
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 2
+                    spacing: 4
+
+                    MaterialSymbol {
+                        text: "info"
+                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        color: Appearance.colors.colSubtext
+                        opacity: 0.5
+                    }
+                    StyledText {
+                        Layout.fillWidth: true
+                        font.pixelSize: Appearance.font.pixelSize.smaller - 1
+                        color: Appearance.colors.colSubtext
+                        opacity: 0.5
+                        text: Translation.tr("%1 monitors detected").arg(WallpaperListener.screenCount) + "  ·  " + Translation.tr("Ctrl+Alt+T targets focused output")
+                        wrapMode: Text.WordWrap
+                    }
+                }
+        }
+    }
+
+    // Bar position and wallpaper/backdrop appearance have one owner each:
+    // Bar -> Appearance and Wallpaper -> Screens/Effects. Quick only provides
+    // fast interactions; it must not recreate those configuration forms.
+
+    GridLayout {
+        id: quickTwoColumnGrid
+        Layout.fillWidth: true
+        columns: 1
+        uniformCellWidths: false
+        columnSpacing: 14
+        rowSpacing: 14
+
+SettingsCardSection {
+    Layout.preferredWidth: 1
+    Layout.alignment: Qt.AlignTop
+    Layout.fillWidth: true
+    settingsTaskSection: "game"
+    visible: true
+    expanded: true
+    icon: "sports_esports"
+    title: Translation.tr("Game Mode")
+
+    SettingsGroup {
+        SettingsSwitch {
+            buttonIcon: "fullscreen"
+            text: Translation.tr("Auto-detect fullscreen")
+            checked: Config.options?.gameMode?.autoDetect ?? true
+            onCheckedChanged: {
+                Config.setNestedValue("gameMode.autoDetect", checked)
+            }
+            StyledToolTip {
+                text: Translation.tr("Automatically enable Game Mode when apps go fullscreen")
+            }
+        }
+
+        SettingsSwitch {
+            buttonIcon: "animation"
+            text: Translation.tr("Disable animations")
+            checked: Config.options?.gameMode?.disableAnimations ?? true
+            onCheckedChanged: {
+                Config.setNestedValue("gameMode.disableAnimations", checked)
+            }
+            StyledToolTip {
+                text: Translation.tr("Turn off UI animations when Game Mode is active")
+            }
+        }
+
+        SettingsSwitch {
+            buttonIcon: "blur_on"
+            text: Translation.tr("Disable effects")
+            checked: Config.options?.gameMode?.disableEffects ?? true
+            onCheckedChanged: {
+                Config.setNestedValue("gameMode.disableEffects", checked)
+            }
+            StyledToolTip {
+                text: Translation.tr("Turn off blur and shadows when Game Mode is active")
+            }
+        }
+
+        SettingsSwitch {
+            buttonIcon: "desktop_windows"
+            text: Translation.tr("Disable Niri animations")
+            checked: Config.options?.gameMode?.disableNiriAnimations ?? true
+            onCheckedChanged: {
+                Config.setNestedValue("gameMode.disableNiriAnimations", checked)
+            }
+            StyledToolTip {
+                text: Translation.tr("Turn off compositor animations when Game Mode is active")
+            }
+        }
+
+        SettingsSwitch {
+            buttonIcon: "visibility_off"
+            text: Translation.tr("Disable Discover overlay")
+            checked: Config.options?.gameMode?.disableDiscoverOverlay ?? true
+            onCheckedChanged: {
+                Config.setNestedValue("gameMode.disableDiscoverOverlay", checked)
+            }
+            StyledToolTip {
+                text: Translation.tr("Stop discover-overlay while Game Mode is active")
+            }
+        }
+
+        SettingsSwitch {
+            buttonIcon: "visibility_off"
+            text: Translation.tr("Minimal mode")
+            checked: Config.options?.gameMode?.minimalMode ?? true
+            onCheckedChanged: {
+                Config.setNestedValue("gameMode.minimalMode", checked)
+            }
+            StyledToolTip {
+                text: Translation.tr("Make panels transparent and hide backgrounds for maximum performance")
+            }
+        }
+
+        SettingsSwitch {
+            buttonIcon: "notifications_off"
+            text: Translation.tr("Suppress notifications")
+            checked: Config.options?.gameMode?.suppressNotifications ?? true
+            onCheckedChanged: {
+                Config.setNestedValue("gameMode.suppressNotifications", checked)
+            }
+            StyledToolTip {
+                text: Translation.tr("Hide notification popups while Game Mode is active")
+            }
+        }
+    }
+}
+
+SettingsCardSection {
+    Layout.preferredWidth: 1
+    Layout.alignment: Qt.AlignTop
+    Layout.fillWidth: true
+    settingsTaskSection: "capture"
+    visible: true
+    expanded: true
+    icon: "photo_camera"
+    title: Translation.tr("Capture locations")
+
+    SettingsGroup {
+        NoticeBox {
+            Layout.fillWidth: true
+            materialIcon: "folder"
+            text: Translation.tr("Choose separate capture folders; detailed paths in Tools.")
+        }
+
+        ContentSubsection {
+            title: Translation.tr("Recordings")
+
+            StyledText {
+                Layout.fillWidth: true
+                text: Directories.shortHomePath(root.effectiveRecordingPath)
+                color: Appearance.colors.colOnLayer1
+                elide: Text.ElideMiddle
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Appearance.sizes.spacingSmall
+
+                RippleButtonWithIcon {
+                    Layout.fillWidth: true
+                    materialIcon: "folder_open"
+                    mainText: Translation.tr("Open folder")
+                    onClicked: ShellExec.openDirectory(root.effectiveRecordingPath, Translation.tr("Open recordings folder"))
+                }
+
+                RippleButtonWithIcon {
+                    Layout.fillWidth: true
+                    materialIcon: "drive_file_move"
+                    mainText: Translation.tr("Change folder")
+                    onClicked: root.openCaptureFolderDialog("recordings")
+                }
+            }
+        }
+
+        ContentSubsection {
+            title: Translation.tr("Screenshots")
+
+            StyledText {
+                Layout.fillWidth: true
+                text: Directories.shortHomePath(root.effectiveScreenshotPath)
+                color: Appearance.colors.colOnLayer1
+                elide: Text.ElideMiddle
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Appearance.sizes.spacingSmall
+
+                RippleButtonWithIcon {
+                    Layout.fillWidth: true
+                    materialIcon: "folder_open"
+                    mainText: Translation.tr("Open folder")
+                    onClicked: ShellExec.openDirectory(root.effectiveScreenshotPath, Translation.tr("Open screenshots folder"))
+                }
+
+                RippleButtonWithIcon {
+                    Layout.fillWidth: true
+                    materialIcon: "drive_file_move"
+                    mainText: Translation.tr("Change folder")
+                    onClicked: root.openCaptureFolderDialog("screenshots")
+                }
+            }
+        }
+    }
+}
+
+SettingsCardSection {
+    Layout.preferredWidth: 1
+    Layout.alignment: Qt.AlignTop
+    Layout.fillWidth: true
+    settingsTaskSection: "actions"
+    visible: true
+    expanded: true
+    icon: "bolt"
+    title: Translation.tr("Quick Actions")
+
+    SettingsGroup {
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Appearance.sizes.spacingSmall
+
+            RippleButtonWithIcon {
+                Layout.fillWidth: true
+                buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.small
+                materialIcon: "refresh"
+                mainText: Translation.tr("Reload shell")
+                onClicked: Quickshell.execDetached(["/usr/bin/bash", Quickshell.shellPath("scripts/restart-shell.sh")])
+            }
+
+            RippleButtonWithIcon {
+                Layout.fillWidth: true
+                buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.small
+                materialIcon: "terminal"
+                mainText: Translation.tr("Open config")
+                onClicked: Qt.openUrlExternally(`${Directories.config}/alis/config.json`)
+            }
+
+            RippleButtonWithIcon {
+                Layout.fillWidth: true
+                buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.small
+                materialIcon: "keyboard"
+                mainText: Translation.tr("Shortcuts")
+                onClicked: Quickshell.execDetached([Quickshell.shellPath("scripts/alis"), "cheatsheet", "toggle"])
+            }
+        }
+
+        SettingsSwitch {
+            buttonIcon: "notifications_active"
+            text: Translation.tr("Show reload toasts")
+            checked: Config.options?.reloadToasts?.enable ?? true
+            onCheckedChanged: Config.setNestedValue("reloadToasts.enable", checked)
+            StyledToolTip {
+                text: Translation.tr("Show reload notices; errors always appear.")
+            }
+        }
+
+        SettingsSwitch {
+            buttonIcon: "sports_esports"
+            text: Translation.tr("Hide reload toasts in Game Mode")
+            checked: Config.options?.gameMode?.disableReloadToasts ?? true
+            onCheckedChanged: {
+                Config.setNestedValue("gameMode.disableReloadToasts", checked)
+            }
+            StyledToolTip {
+                text: Translation.tr("Automatically suppress reload toasts when Game Mode is active")
+            }
+        }
+
+    }
+}
+    }
+
+    // Subtle footer
+    StyledText {
+        Layout.fillWidth: true
+        Layout.topMargin: Appearance.sizes.spacingSmall
+        horizontalAlignment: Text.AlignHCenter
+        font.pixelSize: Appearance.font.pixelSize.smaller
+        color: Appearance.colors.colSubtext
+        opacity: 0.6
+        text: Translation.tr("More options in other tabs • Config: %1").arg(FileUtils.trimFileProtocol(Directories.shellConfigPath))
+    }
+}

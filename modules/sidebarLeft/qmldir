@@ -1,0 +1,10 @@
+module qs.modules.sidebarLeft
+AiChat 1.0 AiChat.qml
+ApiCommandButton 1.0 ApiCommandButton.qml
+ApiInputBoxIndicator 1.0 ApiInputBoxIndicator.qml
+DescriptionBox 1.0 DescriptionBox.qml
+ScrollToBottomButton 1.0 ScrollToBottomButton.qml
+SidebarLeftContent 1.0 SidebarLeftContent.qml
+SidebarLeft 1.0 SidebarLeft.qml
+ToolsView 1.0 ToolsView.qml
+Translator 1.0 Translator.qml

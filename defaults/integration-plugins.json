@@ -1,0 +1,81 @@
+{
+  "integrations": [
+    "tlp",
+    "thinkfan",
+    "nexus",
+    "spaced_repetition"
+  ],
+  "settings": {
+    "tlp": "modules/settings/TlpPowerSettings.qml",
+    "nexus": "modules/settings/NexusThemeSettings.qml",
+    "nexusTodo": "modules/settings/NexusTodoSettings.qml",
+    "tlpRow": "modules/settings/TlpSettingRow.qml",
+    "tlpWaffle": "modules/waffle/settings/WTlpPowerSettings.qml",
+    "tlpWaffleRow": "modules/waffle/settings/WTlpSettingRow.qml",
+    "thinkfan": "modules/settings/ThinkfanSettings.qml",
+    "spacedRepetition": "modules/settings/DashboardSpacedRepetitionSettings.qml"
+  },
+  "plugins": [
+    {
+      "id": "tlp",
+      "name": "TLP",
+      "icon": "battery_saver",
+      "capabilities": [
+        {
+          "id": "power",
+          "name": "Power",
+          "settings": "tlp",
+          "waffleSettings": "tlpWaffle"
+        }
+      ]
+    },
+    {
+      "id": "thinkfan",
+      "name": "Thinkfan",
+      "icon": "mode_fan",
+      "capabilities": [
+        {
+          "id": "cooling",
+          "name": "Cooling",
+          "settings": "thinkfan"
+        }
+      ]
+    },
+    {
+      "id": "nexus",
+      "name": "Nexus",
+      "icon": "hub",
+      "capabilities": [
+        {
+          "id": "theming",
+          "name": "Theming",
+          "settings": "nexus"
+        },
+        {
+          "id": "quicknotes",
+          "name": "Quicknotes",
+          "settings": "nexusTodo",
+          "view": "quicknotes"
+        },
+        {
+          "id": "todo",
+          "name": "Todo",
+          "settings": "nexusTodo",
+          "view": "todo"
+        }
+      ]
+    },
+    {
+      "id": "spaced_repetition",
+      "name": "Spaced Repetition",
+      "icon": "school",
+      "capabilities": [
+        {
+          "id": "vocabulary",
+          "name": "Vocabulary & Cards",
+          "settings": "spacedRepetition"
+        }
+      ]
+    }
+  ]
+}

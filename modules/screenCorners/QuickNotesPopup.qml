@@ -1,0 +1,360 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import qs.modules.bar as Bar
+import qs.modules.common
+import qs.modules.common.widgets
+import qs.modules.sidebarRight.notepad
+import qs.modules.sidebarRight.pomodoro
+import qs.modules.dashboard
+import qs.services
+
+// Bottom-left hover surface for notes, tasks and timers.
+//
+// Hover reveals two groups: notes/tasks and the three timer modes. The popup
+// pre-arms OnDemand keyboard focus for the note and task editors, while timer
+// controls remain pointer interactive without taking keyboard focus on hover.
+Bar.StyledPopup {
+    id: root
+
+    required property Item anchorItem
+    property bool editorFocused: false
+    // Keep keyboard ownership after the first Escape until the second closes.
+    property bool escapeArmed: false
+    property bool entryBridgeHeld: false
+    // Popup ownership is local to this output. Do not reuse timer.pinnedToBar:
+    // that persistent state controls the independent Bar timer indicator.
+    property bool popupPinned: false
+    property int selectedMainTab: 0
+    property int selectedNotesTab: 0
+    // Notes/To-do is a transient child tray of the large Notes & To-do tab.
+    // Its animated height participates in ColumnLayout so it takes space from
+    // the editor instead of covering note content.
+    property bool notesTrayOpen: false
+    // One animated progress drives both reserved layout height and opacity.
+    // This avoids the 4px end-of-close snap from separate height/gap states and
+    // also makes hover reversals continue smoothly from the current frame.
+    property real notesTrayReveal:
+        root.selectedMainTab === 0 && root.notesTrayOpen ? 1.0 : 0.0
+
+    Behavior on notesTrayReveal {
+        enabled: Appearance.animationsEnabled
+        NumberAnimation {
+            duration: Appearance.animation.elementResize.duration
+            easing.type: Appearance.animation.elementResize.type
+            easing.bezierCurve:
+                Appearance.animation.elementResize.bezierCurve
+        }
+    }
+
+    readonly property bool todoDialogOpen: todoViewLoader.item?.showAddDialog ?? false
+    property string cornerAttachmentEdge: "bottom"
+    property real cornerAttachmentThickness: Math.max(1, Math.min(32,
+        Math.round(Config.options?.appearance?.screenEdge?.width ?? 10)))
+    readonly property real requestedPopupWidth: Math.max(280, Math.min(720,
+        Config.options?.quickNotes?.popupWidth ?? 420))
+    // All Notes/To-do/Timers faces share one configured popup envelope.
+    // Switching modes must never resize the corner surface underneath the user.
+    readonly property real requestedPopupHeight: Math.max(300,
+        Math.min(640, Config.options?.quickNotes?.popupHeight ?? 300))
+
+    // The corner's hover permission is revoked as soon as Settings chooses
+    // Module Icon, before the old ScreenCorners Loader finishes detaching.
+    // Module-hosted instances keep the default true and use their icon.
+    property bool hoverAllowed: true
+    hoverTarget: root.anchorItem
+    barAutoHideHoldEnabled: false
+    attachmentEdgeOverride: root.cornerAttachmentEdge
+    attachmentThicknessOverride: root.cornerAttachmentThickness
+    hoverActivates: root.hoverAllowed
+    alternativeVisibleCondition: root.editorFocused || root.todoDialogOpen
+        || root.entryBridgeHeld || root.popupPinned || root.escapeArmed
+    // Pre-arm click-to-focus before the first editor click. OnDemand does not
+    // steal focus merely because the hover popup is visible.
+    keyboardFocusOnDemand: true
+    keyboardFocus: root.editorFocused || root.todoDialogOpen || root.escapeArmed
+    exclusiveKeyboardFocus: true
+    // Keep the fullscreen catcher below this Overlay surface so it cannot cover
+    // the TextArea or replace its I-beam cursor after editor focus is acquired.
+    outsideClickBackdropBelowPopup: true
+    closeOnOutsideClick: root.editorFocused || root.todoDialogOpen || root.escapeArmed
+    popupBackgroundMargin: 0
+
+    function enterEditorMode(): void {
+        if (!root.presentationActive || !Notepad.ready || !notesViewLoader.item)
+            return
+        // editorActivated is emitted only after TextArea actually gains
+        // activeFocus through the pre-armed OnDemand layer-shell surface.
+        // From this point Exclusive focus simply preserves ownership while the
+        // user types; it is no longer responsible for making the first click work.
+        root.escapeArmed = false
+        root.editorFocused = true
+    }
+
+    function leaveEditorMode(): void {
+        entryBridgeTimer.stop()
+        notesTrayHideTimer.stop()
+        root.entryBridgeHeld = false
+        root.notesTrayOpen = false
+        if (notesViewLoader.item) {
+            notesViewLoader.item.flushPendingSave()
+            notesViewLoader.item.releaseEditorFocus()
+        }
+        root.editorFocused = false
+    }
+
+    function holdNotesTray(): void {
+        notesTrayHideTimer.stop()
+        if (root.selectedMainTab === 0)
+            root.notesTrayOpen = true
+    }
+
+    function releaseNotesTray(): void {
+        // A small grace period prevents the tray from blinking while the
+        // pointer crosses child controls or the 4px visual gap.
+        if (root.notesTrayOpen)
+            notesTrayHideTimer.restart()
+    }
+
+    onRequestClose: {
+        // An outside click releases keyboard editing, not the user's pin.
+        // Allocator/owner loss uses dismissPresentation() and revokes both.
+        if (root._liquidDismissed)
+            root.popupPinned = false
+        root.escapeArmed = false
+        root.leaveEditorMode()
+        if (todoViewLoader.item)
+            todoViewLoader.item.showAddDialog = false
+    }
+    onSelectedMainTabChanged: {
+        root.escapeArmed = false
+        root.leaveEditorMode()
+        if (root.selectedMainTab !== 0) {
+            notesTrayHideTimer.stop()
+            root.notesTrayOpen = false
+        }
+    }
+    onSelectedNotesTabChanged: {
+        root.escapeArmed = false
+        root.leaveEditorMode()
+    }
+    onPresentationActiveChanged: {
+        if (presentationActive) {
+            Qt.callLater(() => {
+                if (root.presentationActive && !root.editorFocused) {
+                    root.entryBridgeHeld = true
+                    entryBridgeTimer.restart()
+                }
+            })
+            return
+        }
+
+        entryBridgeTimer.stop()
+        root.entryBridgeHeld = false
+        root.escapeArmed = false
+        if (notesViewLoader.item) {
+            notesViewLoader.item.flushPendingSave()
+            notesViewLoader.item.releaseEditorFocus()
+        }
+        root.editorFocused = false
+    }
+
+    Component.onDestruction: {
+        if (notesViewLoader.item)
+            notesViewLoader.item.flushPendingSave()
+    }
+
+    // Give the pointer enough time to cross a bottom/left Bar owner before the
+    // shared popup hover hand-off takes over. This is only an entry bridge; once
+    // the body is reached, StyledPopup's normal full-body hover contract owns it.
+    property QtObject _entryBridgeTimer: Timer {
+        id: entryBridgeTimer
+        interval: Math.max(260, Math.min(700,
+            Math.round(root.cornerAttachmentThickness * 6)))
+        repeat: false
+        onTriggered: root.entryBridgeHeld = false
+    }
+
+    property QtObject _notesTrayHideTimer: Timer {
+        id: notesTrayHideTimer
+        interval: 220
+        repeat: false
+        onTriggered: root.notesTrayOpen = false
+    }
+
+    Item {
+        id: contentRoot
+
+        // Keep the release shortcut inside the reparented popup content so
+        // Qt.WindowShortcut resolves against the actual layer-shell window.
+        Shortcut {
+            sequences: [StandardKey.Cancel]
+            context: Qt.WindowShortcut
+            enabled: root.presentationActive
+            onActivated: {
+                if (root.editorFocused) {
+                    root.escapeArmed = true
+                    root.leaveEditorMode()
+                } else {
+                    root.escapeArmed = false
+                    root.retractPresentation()
+                }
+            }
+        }
+
+        // Settings describe the visible popup body, not just its inner
+        // content. Subtract StyledPopup's canonical padding so the configured
+        // width/height remain literal before output clamping.
+        implicitWidth: Math.max(1,
+            root.requestedPopupWidth - root._contentPadding * 2)
+        implicitHeight: Math.max(1,
+            root.requestedPopupHeight - root._contentPadding * 2)
+        width: parent ? parent.width : implicitWidth
+        height: parent ? parent.height : implicitHeight
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 6
+
+            Item {
+                id: tabDock
+                Layout.fillWidth: true
+                // Expanding the dock changes the layout allocation itself, so
+                // Quick Notes/To-do consumes editor height rather than drawing
+                // over the editor.
+                implicitHeight: mainTabs.height
+                    + 32 * root.notesTrayReveal
+                z: 20
+                clip: false
+
+                // One continuous hover owner covers the large tab, the visual
+                // gap and the revealed tray. This avoids the old hand-off
+                // flicker between two independent HoverHandlers.
+                HoverHandler {
+                    id: tabDockHover
+                    acceptedDevices:
+                        PointerDevice.Mouse | PointerDevice.TouchPad
+                    onHoveredChanged: {
+                        if (hovered)
+                            root.holdNotesTray()
+                        else
+                            root.releaseNotesTray()
+                    }
+                }
+
+                PillTabBar {
+                    id: mainTabs
+                    anchors.top: parent.top
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(276, Math.max(
+                        180, contentRoot.width - (popupPinButton.width + 8) * 2))
+                    pillHeight: 30
+                    currentIndex: root.selectedMainTab
+                    tabs: [
+                        { icon: "note_stack", label: Translation.tr("Notes & To-do") },
+                        { icon: "timer", label: Translation.tr("Timers") }
+                    ]
+                    onTabSelected: index => root.selectedMainTab = index
+                }
+
+                IconToolbarButton {
+                    id: popupPinButton
+                    objectName: "quickNotesPopupPin"
+                    width: 32
+                    height: 32
+                    anchors.right: parent.right
+                    anchors.verticalCenter: mainTabs.verticalCenter
+                    text: "push_pin"
+                    toggled: root.popupPinned
+                    onClicked: root.popupPinned = !root.popupPinned
+
+                    StyledToolTip {
+                        text: root.popupPinned
+                            ? Translation.tr("Unpin Quick Notes popup")
+                            : Translation.tr("Pin Quick Notes popup")
+                    }
+                }
+
+                Item {
+                    id: notesTraySlot
+                    anchors.top: mainTabs.bottom
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(248, Math.max(
+                        160, contentRoot.width - 24))
+                    // 32px = 4px visual separation + 28px pill. The entire
+                    // extent collapses continuously so the editor receives
+                    // space back without a final discrete jump.
+                    height: 32 * root.notesTrayReveal
+                    clip: true
+
+                    PillTabBar {
+                        id: notesTray
+                        anchors {
+                            left: parent.left
+                            right: parent.right
+                            bottom: parent.bottom
+                        }
+                        pillHeight: 28
+                        currentIndex: root.selectedNotesTab
+                        opacity: root.notesTrayReveal
+                        tabs: [
+                            { icon: "edit_note", label: Translation.tr("Quick Notes") },
+                            { icon: "checklist", label: Translation.tr("To-do") }
+                        ]
+                        onTabSelected: index => root.selectedNotesTab = index
+
+                    }
+                }
+            }
+
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+
+                Loader {
+                    id: notesViewLoader
+                    anchors.fill: parent
+                    active: root.presentationActive && root.selectedMainTab === 0
+                        && root.selectedNotesTab === 0
+                    sourceComponent: QuickNotesView {
+                        margin: 0
+                        surfaceLocalTabSelection: true
+                        showHeader: false
+                        showZettelkastenActions: false
+                        verticalDotNavigation: true
+                        autoMarkdownReading: true
+                        externalEscapeHandling: true
+                        onEditorActivated: root.enterEditorMode()
+                        onEditorDeactivated: root.editorFocused = false
+                    }
+                }
+
+                Loader {
+                    id: todoViewLoader
+                    anchors.fill: parent
+                    active: root.presentationActive && root.selectedMainTab === 0
+                        && root.selectedNotesTab === 1
+                    sourceComponent: DashTodo {
+                        color: "transparent"
+                    }
+                }
+
+                Loader {
+                    id: timerViewLoader
+                    anchors.fill: parent
+                    // Do not construct Pomodoro/Countdown/Stopwatch on a Notes hover.
+                    // Timer state is service-owned, so the UI can stay cold until selected.
+                    active: root.presentationActive
+                        && root.selectedMainTab === 1
+                    visible: root.selectedMainTab === 1
+                    sourceComponent: PomodoroWidget {
+                        compactMode: true
+                        showPinButton: false
+                    }
+                }
+            }
+        }
+    }
+}
