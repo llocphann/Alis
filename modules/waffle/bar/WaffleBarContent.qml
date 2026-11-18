@@ -49,6 +49,13 @@ Rectangle {
 
         model: [
             {
+                iconName: "apps",
+                text: Translation.tr("Dashboard"),
+                action: () => {
+                    WaffleNavigation.toggleDashboard()
+                }
+            },
+            {
                 iconName: "pulse",
                 text: Translation.tr("Task Manager"),
                 action: () => {
@@ -60,7 +67,7 @@ Rectangle {
                 iconName: "settings",
                 text: Translation.tr("Taskbar settings"),
                 action: () => {
-                    Quickshell.execDetached([Quickshell.shellPath("scripts/alis"), "settings"])
+                    WaffleNavigation.openSettings("waffle-style", "taskbar")
                 }
             }
         ]
@@ -112,6 +119,7 @@ Rectangle {
         StartButton {}
         SearchButton {}
         TaskViewButton {}
+        DashboardButton {}
         WTaskbarSeparator { }
         Tasks {}
     }
