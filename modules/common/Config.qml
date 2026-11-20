@@ -778,6 +778,12 @@ Singleton {
                     property string referenceVault: ""
                     property bool voiceAutoSend: true
                     property bool voiceTtsEnabled: false
+                    property bool ambientMascotEnabled: true
+                    property bool ambientVisualPeek: false
+                    property real temperature: 0.7
+                    property bool hasTemperatureOverride: false
+                    property bool ragUseNexus: true
+                    property bool plannerRemindersEnabled: false
                 }
                 property JsonObject companion: JsonObject {
                     property bool enabled: false
@@ -2414,16 +2420,16 @@ Singleton {
                     property bool autoAdjustSize: true
                     property string gridStyle: "dots"
                     property list<var> widgets: [
-                        { id: "welcome", x: 0.00, y: 0.00, w: 0.30, h: 0.18, visible: true },
-                        { id: "clock", x: 0.00, y: 0.19, w: 0.30, h: 0.14, visible: true },
-                        { id: "system", x: 0.00, y: 0.34, w: 0.30, h: 0.17, visible: true },
-                        { id: "github", x: 0.00, y: 0.52, w: 0.30, h: 0.12, visible: true },
-                        { id: "notifications", x: 0.31, y: 0.00, w: 0.35, h: 0.25, visible: true },
-                        { id: "agenda", x: 0.31, y: 0.26, w: 0.35, h: 0.13, visible: true },
-                        { id: "todo", x: 0.31, y: 0.40, w: 0.35, h: 0.24, visible: true },
-                        { id: "media", x: 0.67, y: 0.00, w: 0.33, h: 0.62, visible: true },
-                        { id: "weather", x: 0.67, y: 0.64, w: 0.33, h: 0.36, visible: true },
-                        { id: "calendar", x: 0.00, y: 0.65, w: 0.66, h: 0.35, visible: true },
+                        { id: "welcome", x: 0.00, y: 0.00, w: 0.295, h: 0.17, visible: true },
+                        { id: "clock", x: 0.00, y: 0.19, w: 0.295, h: 0.13, visible: true },
+                        { id: "system", x: 0.00, y: 0.34, w: 0.295, h: 0.16, visible: true },
+                        { id: "github", x: 0.00, y: 0.52, w: 0.295, h: 0.11, visible: true },
+                        { id: "notifications", x: 0.31, y: 0.00, w: 0.345, h: 0.24, visible: true },
+                        { id: "agenda", x: 0.31, y: 0.26, w: 0.345, h: 0.12, visible: true },
+                        { id: "todo", x: 0.31, y: 0.40, w: 0.345, h: 0.23, visible: true },
+                        { id: "media", x: 0.67, y: 0.00, w: 0.33, h: 0.63, visible: true },
+                        { id: "weather", x: 0.67, y: 0.65, w: 0.33, h: 0.35, visible: true },
+                        { id: "calendar", x: 0.00, y: 0.65, w: 0.655, h: 0.35, visible: true },
                         { id: "notes", x: 0.67, y: 0.77, w: 0.33, h: 0.23, visible: false }
                     ]
                 }
