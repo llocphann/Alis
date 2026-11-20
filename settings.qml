@@ -665,15 +665,24 @@ ApplicationWindow {
     }
 
     readonly property real waffleBarReserve: Config.options?.panelFamily === "waffle" ? 48 : 0
-    readonly property real targetWindowWidth: Math.round(Math.min(
-        1600,
-        Math.max(900, (Screen.width > 0 ? Screen.width : 1920) * 0.90),
-        Math.max(750, (Screen.width > 0 ? Screen.width : 1920) - 48)))
+    readonly property real _screenW: Screen.width > 0 ? Screen.width : 1920
+    readonly property real targetWindowWidth: Config.options?.panelFamily === "waffle"
+        ? Math.round(Math.min(
+            1600,
+            Math.max(900, root._screenW * 0.90),
+            Math.max(750, root._screenW - 48)))
+        : Math.round(Math.min(
+            Math.max(750, root._screenW - 48),
+            root._screenW * (Config.options?.dashboard?.widthRatio ?? 0.72) + 40))
     readonly property real _screenAvailHeight: Math.max(0, (Screen.height > 0 ? Screen.height : 1200) - root.waffleBarReserve)
-    readonly property real targetWindowHeight: Math.round(Math.max(560, Math.min(
-        Math.round(1280 * Math.max(1, Appearance.fontSizeScale)),
-        Math.round(root._screenAvailHeight * 0.92),
-        Math.max(500, root._screenAvailHeight - 40))))
+    readonly property real targetWindowHeight: Config.options?.panelFamily === "waffle"
+        ? Math.round(Math.max(560, Math.min(
+            Math.round(1280 * Math.max(1, Appearance.fontSizeScale)),
+            Math.round(root._screenAvailHeight * 0.92),
+            Math.max(500, root._screenAvailHeight - 40))))
+        : Math.round(Math.min(
+            Math.max(500, root._screenAvailHeight - 40),
+            root._screenAvailHeight * (Config.options?.dashboard?.heightRatio ?? 0.72) + 40))
 
     function handleEscape(): bool {
         if (SettingsLayoutManager.editMode)
@@ -791,7 +800,7 @@ ApplicationWindow {
                 leftMargin: 20
                 rightMargin: 20
             }
-            height: root.navEditMode ? 58 : 44
+            height: root.navEditMode ? 54 : 42
 
             Behavior on height {
                 enabled: Appearance.animationsEnabled
@@ -804,7 +813,7 @@ ApplicationWindow {
 
             readonly property real headerGap: root.navEditMode ? 8 : 12
             readonly property real identityWidth: root.navEditMode ? 176 : 190
-            readonly property real actionsWidth: Math.max(112, actionsRow.implicitWidth)
+            readonly property real actionsWidth: root.navEditMode ? 88 : 0
             readonly property bool defaultOrder: SettingsChromeLayout.headerOrder.join(",") === "identity,search,actions"
 
             function searchWidth(): real {
@@ -1153,91 +1162,13 @@ ApplicationWindow {
 
             Item {
                 id: headerActions
+                visible: root.navEditMode
                 parent: SettingsChromeLayout.columnFor("actions") === 0 ? settingsHeaderSlot0
                     : SettingsChromeLayout.columnFor("actions") === 1 ? settingsHeaderSlot1
                     : settingsHeaderSlot2
                 anchors.fill: parent
                 anchors.topMargin: root.navEditMode ? 8 : 6
                 anchors.bottomMargin: root.navEditMode ? 8 : 6
-
-                RowLayout {
-                    id: actionsRow
-                    anchors.fill: parent
-                    spacing: 4
-
-                    RippleButton {
-                        id: windowEditSettingsLayoutBtn
-                        objectName: SettingsMaterialPreset.waffle ? "" : "windowEditSettingsLayoutButton"
-                        buttonRadius: Appearance.rounding.full
-                        implicitWidth: 35
-                        implicitHeight: 35
-                        toggled: SettingsLayoutManager.editMode
-                        colBackground: "transparent"
-                        colBackgroundHover: Appearance.colors.colLayer1Hover
-                        colBackgroundToggled: Appearance.colors.colPrimaryContainer
-                        colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
-                        onClicked: {
-                            if (SettingsLayoutManager.editMode)
-                                SettingsLayoutManager.commitEditMode()
-                            else
-                                SettingsLayoutManager.beginEditMode()
-                        }
-                        contentItem: MaterialSymbol {
-                            anchors.centerIn: parent
-                            horizontalAlignment: Text.AlignHCenter
-                            text: SettingsLayoutManager.editMode ? "check" : "space_dashboard"
-                            iconSize: 20
-                            color: SettingsLayoutManager.editMode
-                                ? Appearance.colors.colOnPrimaryContainer
-                                : Appearance.colors.colOnSurfaceVariant
-                        }
-                        StyledToolTip {
-                            text: SettingsLayoutManager.editMode
-                                ? Translation.tr("Finish editing Settings layout")
-                                : Translation.tr("Edit Settings layout & cards")
-                        }
-                    }
-
-                    RippleButton {
-                        visible:Config.options?.panelFamily === "abyss"
-                        buttonRadius:Appearance.rounding.full;implicitWidth:35;implicitHeight:35
-                        onClicked:Quickshell.execDetached([Quickshell.shellPath("scripts/alis"),"ipc","call","abyss","editLayout"])
-                        contentItem:MaterialSymbol {anchors.centerIn:parent;text:"dashboard_customize";iconSize:20}
-                        StyledToolTip {text:Translation.tr("Edit Abyss Layout")}
-                    }
-
-                    RippleButton {
-                        buttonRadius: Appearance.rounding.full
-                        implicitWidth: 35
-                        implicitHeight: 35
-                        onClicked: Quickshell.execDetached([Quickshell.shellPath("scripts/alis"), "lock", "activate"])
-                        contentItem: MaterialSymbol {
-                            anchors.centerIn: parent
-                            horizontalAlignment: Text.AlignHCenter
-                            text: "lock"
-                            iconSize: 20
-                        }
-                        StyledToolTip {
-                            text: Translation.tr("Lock session")
-                        }
-                    }
-
-                    RippleButton {
-                        buttonRadius: Appearance.rounding.full
-                        implicitWidth: 35
-                        implicitHeight: 35
-                        onClicked: root.close()
-                        contentItem: MaterialSymbol {
-                            anchors.centerIn: parent
-                            horizontalAlignment: Text.AlignHCenter
-                            text: "close"
-                            iconSize: 20
-                        }
-                        StyledToolTip {
-                            text: Translation.tr("Close Settings")
-                        }
-                    }
-                }
 
                 SettingsChromeEditFrame {
                     anchors.fill: parent
@@ -1268,9 +1199,10 @@ ApplicationWindow {
                 id: navRailWrapper
                 objectName: "settingsWindowNavRail"
                 Layout.fillHeight: true
+                readonly property bool compact: SettingsMaterialPreset.useCompactNav(windowMainFrame.width, root.navEditMode || SettingsLayoutManager.editMode)
                 readonly property real targetRailWidth: SettingsMaterialPreset.waffle
                     ? Math.min(SettingsMaterialPreset.waffleRailWidth, Math.max(216, Math.round(windowMainFrame.width * 0.24)))
-                    : 204
+                    : (compact ? SettingsMaterialPreset.compactNavWidth : 204)
                 Layout.preferredWidth: targetRailWidth
                 implicitWidth: targetRailWidth
 
@@ -1337,6 +1269,7 @@ ApplicationWindow {
 
                             delegate: RippleButton {
                                 id: navHeadingGroup
+                                Accessible.name: navHeadingGroup.headingTitle
                                 required property int index
                                 required property var modelData
                                 readonly property string headingTitle: String(navHeadingGroup.modelData?.label ?? "")
@@ -1406,6 +1339,12 @@ ApplicationWindow {
                                     color: SettingsMaterialPreset.accentColor
                                 }
 
+                                StyledToolTip {
+                                    position: "right"
+                                    extraVisibleCondition: navRailWrapper.compact
+                                    text: navHeadingGroup.headingTitle
+                                }
+
                                 contentItem: RowLayout {
                                     anchors.fill: parent
                                     anchors.leftMargin: 10
@@ -1413,7 +1352,7 @@ ApplicationWindow {
                                     spacing: 9
 
                                     MaterialSymbol {
-                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.alignment: navRailWrapper.compact ? Qt.AlignCenter : Qt.AlignVCenter
                                         text: navHeadingGroup.groupPages.length > 0
                                             ? SettingsPageRegistry.iconForPage(navHeadingGroup.groupPages[0].realIndex)
                                             : "folder"
@@ -1425,6 +1364,7 @@ ApplicationWindow {
                                     }
 
                                     StyledText {
+                                        visible: !navRailWrapper.compact
                                         Layout.alignment: Qt.AlignVCenter
                                         Layout.fillWidth: true
                                         verticalAlignment: Text.AlignVCenter
@@ -1449,6 +1389,7 @@ ApplicationWindow {
 
                             delegate: RippleButton {
                                 id: windowCustomNavBtn
+                                Accessible.name: windowCustomNavBtn.tabLabel
                                 required property int index
                                 required property var modelData
                                 readonly property string tabId: String(modelData?.id ?? "")
@@ -1490,14 +1431,20 @@ ApplicationWindow {
                                     SettingsLayoutManager.activeCustomTabId = tabId
                                 }
 
+                                StyledToolTip {
+                                    position: "right"
+                                    extraVisibleCondition: navRailWrapper.compact
+                                    text: windowCustomNavBtn.tabLabel
+                                }
+
                                 contentItem: RowLayout {
                                     anchors.fill: parent
                                     anchors.leftMargin: 10
-                                    anchors.rightMargin: 6
+                                    anchors.rightMargin: navRailWrapper.compact ? 10 : 6
                                     spacing: 8
 
                                     MaterialSymbol {
-                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.alignment: navRailWrapper.compact ? Qt.AlignCenter : Qt.AlignVCenter
                                         text: String(windowCustomNavBtn.modelData?.icon || "dashboard_customize")
                                         iconSize: 18
                                         color: windowCustomNavBtn.isActiveCustomTab
@@ -1506,6 +1453,7 @@ ApplicationWindow {
                                     }
 
                                     StyledText {
+                                        visible: !navRailWrapper.compact
                                         Layout.alignment: Qt.AlignVCenter
                                         Layout.fillWidth: true
                                         verticalAlignment: Text.AlignVCenter
@@ -1651,7 +1599,8 @@ ApplicationWindow {
 
                     RippleButton {
                         id: windowLayoutEditToggle
-                        objectName: "windowLayoutEditToggle"
+                        Accessible.name: windowLayoutEditToggleLabel.text
+                        objectName: SettingsMaterialPreset.waffle ? "windowLayoutEditToggle" : "windowEditSettingsLayoutButton"
                         readonly property color editSurface: SettingsMaterialPreset.waffle ? SettingsMaterialPreset.navSelectedColor : Appearance.colors.colPrimaryContainer
                         readonly property color editSurfaceHover: SettingsMaterialPreset.waffle ? SettingsMaterialPreset.navSelectedHoverColor : Appearance.colors.colPrimaryContainerHover
                         readonly property color editForeground: SettingsMaterialPreset.waffle ? SettingsMaterialPreset.textColor : Appearance.colors.colOnPrimaryContainer
@@ -1673,11 +1622,11 @@ ApplicationWindow {
                         contentItem: RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: 10
-                            anchors.rightMargin: 8
+                            anchors.rightMargin: navRailWrapper.compact ? 10 : 8
                             spacing: 10
 
                             MaterialSymbol {
-                                Layout.alignment: Qt.AlignVCenter
+                                Layout.alignment: navRailWrapper.compact ? Qt.AlignCenter : Qt.AlignVCenter
                                 text: SettingsLayoutManager.editMode ? "done" : "space_dashboard"
                                 iconSize: 18
                                 color: SettingsLayoutManager.editMode
@@ -1686,6 +1635,8 @@ ApplicationWindow {
                             }
 
                             StyledText {
+                                id: windowLayoutEditToggleLabel
+                                visible: !navRailWrapper.compact
                                 Layout.alignment: Qt.AlignVCenter
                                 Layout.fillWidth: true
                                 verticalAlignment: Text.AlignVCenter
@@ -1713,6 +1664,7 @@ ApplicationWindow {
 
                     RippleButton {
                         id: navEditToggle
+                        Accessible.name: navEditToggleLabel.text
                         readonly property color editSurface: SettingsMaterialPreset.waffle ? SettingsMaterialPreset.navSelectedColor : Appearance.colors.colPrimaryContainer
                         readonly property color editSurfaceHover: SettingsMaterialPreset.waffle ? SettingsMaterialPreset.navSelectedHoverColor : Appearance.colors.colPrimaryContainerHover
                         readonly property color editForeground: SettingsMaterialPreset.waffle ? SettingsMaterialPreset.textColor : Appearance.colors.colOnPrimaryContainer
@@ -1730,11 +1682,11 @@ ApplicationWindow {
                         contentItem: RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: 10
-                            anchors.rightMargin: 8
+                            anchors.rightMargin: navRailWrapper.compact ? 10 : 8
                             spacing: 10
 
                             MaterialSymbol {
-                                Layout.alignment: Qt.AlignVCenter
+                                Layout.alignment: navRailWrapper.compact ? Qt.AlignCenter : Qt.AlignVCenter
                                 text: root.navEditMode ? "done" : "edit"
                                 iconSize: 18
                                 color: root.navEditMode
@@ -1743,6 +1695,8 @@ ApplicationWindow {
                             }
 
                             StyledText {
+                                id: navEditToggleLabel
+                                visible: !navRailWrapper.compact
                                 Layout.alignment: Qt.AlignVCenter
                                 Layout.fillWidth: true
                                 verticalAlignment: Text.AlignVCenter
@@ -1770,6 +1724,7 @@ ApplicationWindow {
 
                     RippleButton {
                         id: configFileBtn
+                        Accessible.name: configFileBtnLabel.text
                         property bool justCopied: false
                         Layout.fillWidth: true
                         implicitHeight: 36
@@ -1793,17 +1748,19 @@ ApplicationWindow {
                         contentItem: RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: 10
-                            anchors.rightMargin: 8
+                            anchors.rightMargin: navRailWrapper.compact ? 10 : 8
                             spacing: 10
 
                             MaterialSymbol {
-                                Layout.alignment: Qt.AlignVCenter
-                                text: configFileBtn.justCopied ? "check" : "edit"
+                                Layout.alignment: navRailWrapper.compact ? Qt.AlignCenter : Qt.AlignVCenter
+                                text: configFileBtn.justCopied ? "check" : (navRailWrapper.compact ? "description" : "edit")
                                 iconSize: 18
                                 color: SettingsMaterialPreset.secondaryTextColor
                             }
 
                             StyledText {
+                                id: configFileBtnLabel
+                                visible: !navRailWrapper.compact
                                 Layout.alignment: Qt.AlignVCenter
                                 Layout.fillWidth: true
                                 verticalAlignment: Text.AlignVCenter
@@ -1825,6 +1782,7 @@ ApplicationWindow {
 
                     RippleButton {
                         id: overlayToggleBtn
+                        Accessible.name: overlayToggleBtnLabel.text
                         Layout.fillWidth: true
                         implicitHeight: 36
                         buttonRadius: SettingsMaterialPreset.navItemRadius
@@ -1839,17 +1797,19 @@ ApplicationWindow {
                         contentItem: RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: 10
-                            anchors.rightMargin: 8
+                            anchors.rightMargin: navRailWrapper.compact ? 10 : 8
                             spacing: 10
 
                             MaterialSymbol {
-                                Layout.alignment: Qt.AlignVCenter
+                                Layout.alignment: navRailWrapper.compact ? Qt.AlignCenter : Qt.AlignVCenter
                                 text: "layers"
                                 iconSize: 18
                                 color: SettingsMaterialPreset.secondaryTextColor
                             }
 
                             StyledText {
+                                id: overlayToggleBtnLabel
+                                visible: !navRailWrapper.compact
                                 Layout.alignment: Qt.AlignVCenter
                                 Layout.fillWidth: true
                                 verticalAlignment: Text.AlignVCenter

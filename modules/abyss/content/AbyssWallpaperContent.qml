@@ -128,7 +128,7 @@ FocusScope {
         root.activeTab = nextMode
         GlobalStates.wallpaperLauncherSearchText = ""
         root.focusPrimarySurface()
-        Qt.callLater(carousel.syncCurrentIndexAndPreview)
+        syncIndexTimer.restart()
     }
 
     function toggleColorFilter(colorId: string): void {
@@ -290,14 +290,38 @@ FocusScope {
         }
     }
 
+    function _normWallpaperPath(rawPath: string): string {
+        let p = String(rawPath ?? "").trim()
+        if (!p)
+            return ""
+        if (p.startsWith("file://")) {
+            p = p.slice(7)
+            try {
+                p = decodeURIComponent(p)
+            } catch (_e) {}
+        }
+        return p.replace(/\/+$/, "")
+    }
+
     function _beginSession(): void {
+        const curPath = root._normWallpaperPath(root.currentWallpaperPath)
         root.initialWallpaperPath = String(root.currentWallpaperPath ?? "")
         root.undoStack = []
-        if (GlobalStates.wallpaperLauncherMode === "animated" && root.activeTab === "static")
+        if (curPath.length > 0) {
+            const curIsAnim = Wallpapers.isVideoFile(curPath) || /\.gif$/i.test(curPath)
+            const curTab = curIsAnim ? "animated" : "static"
+            if (GlobalStates.wallpaperLauncherMode !== curTab)
+                GlobalStates.wallpaperLauncherMode = curTab
+            if (root.activeTab !== curTab)
+                root.activeTab = curTab
+        } else if (GlobalStates.wallpaperLauncherMode === "animated" && root.activeTab === "static") {
             root.activeTab = "animated"
-        else if (GlobalStates.wallpaperLauncherMode === "static" && root.activeTab === "animated")
+        } else if (GlobalStates.wallpaperLauncherMode === "static" && root.activeTab === "animated") {
             root.activeTab = "static"
+        }
         root.refreshLibrary(true)
+        carousel._needsInitialCenter = true
+        carousel.syncCurrentIndex()
         focusDeferTimer.alsoSyncCarousel = true
         focusDeferTimer.restart()
     }
@@ -569,7 +593,7 @@ FocusScope {
                         void Wallpapers.favouritesRevision
                         favDb = Wallpapers.favouritesDb ?? {}
                     }
-                    const tagMap = carousel.colorTagsByPath ?? {}
+                    const tagMap = color ? (carousel.colorTagsByPath ?? {}) : null
                     const tokens = query ? query.split(/\s+/).filter(Boolean) : []
                     const matchesEntry = entry => {
                         if (favOnly) {
@@ -595,8 +619,9 @@ FocusScope {
                     const primary = src.filter(matchesEntry)
                     if ((!query && !favOnly) || !carousel.fallbackEntries || carousel.fallbackEntries.length === 0)
                         return primary
-                    const seen = new Set(primary.map(e => e.path))
-                    const secondary = carousel.fallbackEntries.filter(e => !seen.has(e.path) && matchesEntry(e))
+                    const seen = Object.create(null)
+                    for (const entry of primary) seen[entry.path] = true
+                    const secondary = carousel.fallbackEntries.filter(e => !seen[e.path] && matchesEntry(e))
                     return primary.concat(secondary)
                 }
 
@@ -609,7 +634,17 @@ FocusScope {
                 }
 
                 model: carousel.filteredEntries
+                property bool _needsInitialCenter: false
                 onFilteredEntriesChanged: carousel.syncCurrentIndexAndPreview()
+                onWidthChanged: if (_needsInitialCenter && width > 0 && count > 0) centerSettleTimer.restart()
+                onCountChanged: if (_needsInitialCenter && width > 0 && count > 0) centerSettleTimer.restart()
+
+                Timer {
+                    id: centerSettleTimer
+                    interval: 16
+                    repeat: false
+                    onTriggered: carousel.syncCurrentIndex()
+                }
 
                 function syncCurrentIndex(): void {
                     const list = carousel.filteredEntries ?? []
@@ -624,9 +659,16 @@ FocusScope {
                         return
                     }
                     carousel._lastFavouritesRevSeen = Wallpapers.favouritesRevision
-                    const idx = list.findIndex(entry => entry.path === carousel.currentWallpaperPath)
-                    carousel.currentIndex = Math.max(0, idx)
-                    carousel.positionViewAtIndex(carousel.currentIndex, ListView.Contain)
+                    const curNorm = root._normWallpaperPath(carousel.currentWallpaperPath)
+                    const idx = list.findIndex(entry => root._normWallpaperPath(entry?.path) === curNorm)
+                    const targetIdx = Math.max(0, idx)
+                    carousel.currentIndex = targetIdx
+                    if (carousel.width > 0 && carousel.count > targetIdx) {
+                        carousel.positionViewAtIndex(targetIdx, ListView.Center)
+                        carousel._needsInitialCenter = false
+                    } else {
+                        centerSettleTimer.restart()
+                    }
                 }
 
                 function syncCurrentIndexAndPreview(): void {
