@@ -192,7 +192,9 @@ Singleton {
         candidateScratch: [],
         decoratedByEntry: new Map(),
         queryMemo: new Map(),
-        iconGuesses: ({})
+        iconGuesses: ({}),
+        identityRules: [],
+        identityRulesKey: null
     })
     // Reverse-lookup maps for matching running windows to desktop entries
     // Key: lowercased startupClass/exec-basename/desktop-id-stem → DesktopEntry
@@ -538,6 +540,11 @@ Singleton {
         if (!entry) return false
 
         const rawEntry = entry.originalEntry ?? entry
+        if ((entry.isBuiltInShellApp === true || rawEntry?.isBuiltInShellApp === true)
+                && typeof entry.execute === "function") {
+            entry.execute()
+            return true
+        }
         const desktopId = String(entry.id ?? rawEntry?.id ?? "").trim()
         const displayName = String(entry.name ?? rawEntry?.name ?? desktopId).trim()
         const workingDirectory = String(entry.workingDirectory ?? rawEntry?.workingDirectory ?? "").trim()
@@ -629,6 +636,33 @@ Singleton {
     function lookupDesktopEntry(appId) {
         void root._cacheRevision;
         if (!appId || appId.length === 0) return null;
+
+        const trimmedLower = String(appId).trim().toLowerCase();
+        if (trimmedLower === "alis-nexus" || trimmedLower === "alis nexus") {
+            const exactNexus = _desktopIdStemMap["alis-nexus"]
+                ?? _startupClassMap["alis-nexus"]
+                ?? _execBasenameMap["alis-nexus"];
+            if (exactNexus) {
+                return exactNexus;
+            }
+            return {
+                id: "alis-nexus",
+                name: "Alis Nexus",
+                genericName: "Knowledge Workspace",
+                comment: "Alis Nexus Vault Workspace",
+                icon: Quickshell.shellPath("assets/icons/alis-nexus.svg"),
+                noDisplay: false,
+                isBuiltInShellApp: true,
+                execute: function() {
+                    if (typeof AlisIntergration !== "undefined") {
+                        if (AlisIntergration.nexus && typeof AlisIntergration.nexus.openWindow === "function")
+                            AlisIntergration.nexus.openWindow();
+                        else if (typeof AlisIntergration._dispatchNexusIpc === "function")
+                            AlisIntergration._dispatchNexusIpc("openWindow");
+                    }
+                }
+            };
+        }
 
         // 1. Quickshell's built-in heuristic (handles simple cases)
         const entry = DesktopEntries.heuristicLookup(appId);
@@ -740,14 +774,11 @@ Singleton {
     // leave every window's identity untouched. The configured desktopId is
     // intentionally not resolved during parsing: desktop entries can load
     // after the first window event.
-    property var _identityRules: []
-    property var _identityRulesKey: null
-
     function _parseIdentityRules(): var {
         const rules = Config.options?.windows?.appIdentityRules ?? []
         const key = JSON.stringify(rules)
-        if (root._identityRulesKey === key)
-            return root._identityRules
+        if (root._lazyPrepared.identityRulesKey === key)
+            return root._lazyPrepared.identityRules
         const parsed = []
         for (const rule of rules) {
             if (!rule || typeof rule !== "object") continue
@@ -770,24 +801,33 @@ Singleton {
             if (!valid) continue
             parsed.push({ appIdRe: appIdRe, titleRe: titleRe, desktopId: desktopId })
         }
-        root._identityRules = parsed
-        root._identityRulesKey = key
+        root._lazyPrepared.identityRules = parsed
+        root._lazyPrepared.identityRulesKey = key
         return parsed
     }
 
     // Resolve the display identity of a running window. Accepts foreign-toplevel
     // handles (appId) and Niri window objects (app_id) alike. Returns the
-    // window's reported app_id unless a configured rule remaps it.
+    // window's reported app_id unless a configured rule (or built-in Alis shell
+    // surface rule, such as Alis Nexus) remaps it.
     function resolveWindowIdentity(toplevel): string {
-        const appId = String(toplevel?.appId ?? toplevel?.app_id ?? "")
-        if (appId.length === 0) return appId
+        const appId = String(toplevel?.appId ?? toplevel?.app_id ?? toplevel?.class ?? "")
+        const title = String(toplevel?.title ?? "").trim()
+        if (appId.length === 0 && title.length === 0) return appId
         const rules = root._parseIdentityRules()
-        if (rules.length === 0) return appId
-        const title = String(toplevel?.title ?? "")
         for (const rule of rules) {
             if (rule.appIdRe && !rule.appIdRe.test(appId)) continue
             if (rule.titleRe && !rule.titleRe.test(title)) continue
             return rule.desktopId
+        }
+        const lowerId = appId.toLowerCase()
+        const isShellHostId = lowerId === ""
+            || lowerId === "quickshell"
+            || lowerId === "qs"
+            || lowerId === "alis"
+            || lowerId.includes("quickshell")
+        if (isShellHostId && /\balis\s+nexus\b/i.test(title)) {
+            return "alis-nexus"
         }
         return appId
     }
@@ -812,6 +852,10 @@ Singleton {
     }
 
     function _guessIconUncached(str) {
+        const lowerInput = String(str ?? "").trim().toLowerCase();
+        if (lowerInput === "alis-nexus" || lowerInput === "alis nexus") {
+            return Quickshell.shellPath("assets/icons/alis-nexus.svg");
+        }
 
         // Quickshell's desktop entry lookup
         const entry = DesktopEntries.heuristicLookup(str);
