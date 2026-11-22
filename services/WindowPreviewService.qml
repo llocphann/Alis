@@ -47,11 +47,11 @@ Singleton {
     property var observedWindowIds: []
 
     // Decoded CPU pixmaps outlive StyledPopup's lazy visual delegate, without
-    // holding the popup window or its FBO. At most 12 x 768 x 512 x 4 bytes
-    // (~18 MiB of pixel data) are resident in this independent cache.
+    // holding the popup window or its FBO. At most 12 x 512 x 320 x 4 bytes
+    // (~7.5 MiB of pixel data; >2x sharp for Overview tiles) are resident.
     readonly property int overviewWarmLimit: 12
-    readonly property int overviewWarmDecodeWidth: 768
-    readonly property int overviewWarmDecodeHeight: 512
+    readonly property int overviewWarmDecodeWidth: 512
+    readonly property int overviewWarmDecodeHeight: 320
     property var overviewWarmImages: ({})
     property var overviewWarmOrder: []
     property var overviewWarmRequestedIds: []
@@ -661,6 +661,14 @@ Singleton {
         onStarted: captureProcess.startObserved = true
 
         onExited: (exitCode, exitStatus) => root._completeCapture(exitCode, exitStatus)
+    }
+
+    Connections {
+        target: MemoryPressureService
+        function onPressureExceeded(): void {
+            if (!GlobalStates.overviewOpen)
+                root._clearOverviewWarmImages()
+        }
     }
 
     // Clean up when window closes
