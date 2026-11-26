@@ -219,10 +219,14 @@ ContentPage {
         radius: Appearance.rounding.full
         clip: true
         color: pillRoot.accent
-            ? ColorUtils.transparentize(Appearance.colors.colPrimary, 0.84)
+            ? SettingsMaterialPreset.accentTint
             : pillRoot.secondary
-                ? ColorUtils.transparentize(Appearance.colors.colSecondary, 0.84)
-                : Appearance.colors.colLayer2
+                ? SettingsMaterialPreset.accentTint
+                : SettingsMaterialPreset.controlSurface
+        border.width: 1
+        border.color: (pillRoot.accent || pillRoot.secondary)
+            ? SettingsMaterialPreset.accentBorder
+            : SettingsMaterialPreset.controlBorderColor
 
         HoverHandler {
             id: pillHover
@@ -244,7 +248,7 @@ ContentPage {
             maximumLineCount: 1
             color: pillRoot.accent
                 ? Appearance.colors.colPrimary
-                : Appearance.colors.colOnLayer2
+                : SettingsMaterialPreset.textColor
         }
 
         StyledToolTip {
@@ -268,20 +272,20 @@ ContentPage {
         buttonRadius: Appearance.rounding.full
         colBackground: btnRoot.danger
             ? ColorUtils.transparentize(Appearance.colors.colError, 0.88)
-            : Appearance.colors.colLayer2
+            : SettingsMaterialPreset.controlSurface
         colBackgroundHover: btnRoot.danger
             ? ColorUtils.transparentize(Appearance.colors.colError, 0.76)
-            : Appearance.colors.colLayer2Hover
+            : SettingsMaterialPreset.controlSurfaceHover
 
         contentItem: MaterialSymbol {
             anchors.centerIn: parent
             text: btnRoot.iconName
             iconSize: 18
             color: !btnRoot.enabled
-                ? Appearance.colors.colSubtext
+                ? SettingsMaterialPreset.secondaryTextColor
                 : btnRoot.danger
                     ? Appearance.colors.colError
-                    : Appearance.colors.colOnLayer2
+                    : SettingsMaterialPreset.textColor
         }
 
         StyledToolTip {
@@ -318,11 +322,13 @@ ContentPage {
         icon: "inventory_2"
         title: Translation.tr("Portable Applications")
 
-        RowLayout {
+        GridLayout {
             id: portableToolbarRow
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            spacing: 8
+            columns: (width <= 0 || width >= 540 * Appearance.fontSizeScale) ? 2 : 1
+            columnSpacing: 8
+            rowSpacing: 8
 
             MaterialTextField {
                 objectName: "applicationsSearchField"
@@ -336,88 +342,107 @@ ContentPage {
                 onTextChanged: root.searchQuery = text
             }
 
-            ActionIconButton {
-                objectName: "refreshApplicationsButton"
-                iconName: "refresh"
-                tooltipText: Translation.tr("Refresh list")
-                enabled: !root.busy
-                onClicked: root.refreshList(true)
-            }
+            RowLayout {
+                Layout.fillWidth: portableToolbarRow.columns === 1
+                Layout.minimumWidth: 0
+                spacing: 8
 
-            ActionIconButton {
-                objectName: "checkPortableUpdatesButton"
-                iconName: "sync"
-                tooltipText: Translation.tr("Check for updates (zsync / rsync / portable)")
-                enabled: !root.busy && (root.managedApps ?? []).length > 0
-                onClicked: root.checkForUpdates()
-            }
+                ActionIconButton {
+                    objectName: "refreshApplicationsButton"
+                    iconName: "refresh"
+                    tooltipText: Translation.tr("Refresh list")
+                    enabled: !root.busy
+                    onClicked: root.refreshList(true)
+                }
 
-            RippleButton {
-                id: updateAllBtn
-                objectName: "updateAllApplicationsButton"
-                visible: root.updatableAppsCount > 0
-                enabled: !root.busy
-                implicitHeight: 36
-                implicitWidth: updateAllBtnRow.implicitWidth + 20
-                buttonRadius: Appearance.rounding.small
-                colBackground: ColorUtils.transparentize(Appearance.colors.colPrimary, 0.82)
-                colBackgroundHover: ColorUtils.transparentize(Appearance.colors.colPrimary, 0.72)
-                onClicked: root.updateAllApplications()
+                ActionIconButton {
+                    objectName: "checkPortableUpdatesButton"
+                    iconName: "sync"
+                    tooltipText: Translation.tr("Check for updates (zsync / rsync / portable)")
+                    enabled: !root.busy && (root.managedApps ?? []).length > 0
+                    onClicked: root.checkForUpdates()
+                }
 
-                contentItem: Item {
-                    Row {
-                        id: updateAllBtnRow
-                        anchors.centerIn: parent
-                        spacing: 5
+                Item {
+                    visible: portableToolbarRow.columns === 1
+                    Layout.fillWidth: true
+                }
 
-                        MaterialSymbol {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "system_update_alt"
-                            iconSize: 17
-                            color: Appearance.colors.colPrimary
-                        }
+                RippleButton {
+                    id: updateAllBtn
+                    objectName: "updateAllApplicationsButton"
+                    visible: root.updatableAppsCount > 0
+                    enabled: !root.busy
+                    implicitHeight: 36
+                    implicitWidth: updateAllBtnRow.implicitWidth + 20
+                    buttonRadius: Appearance.rounding.full
+                    colBackground: SettingsMaterialPreset.accentTint
+                    colBackgroundHover: SettingsMaterialPreset.accentTintHover
+                    onClicked: root.updateAllApplications()
 
-                        StyledText {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: Translation.tr("Update (%1)").arg(root.updatableAppsCount)
-                            font.pixelSize: Appearance.font.pixelSize.small
-                            font.weight: Font.DemiBold
-                            color: Appearance.colors.colPrimary
+                    contentItem: Item {
+                        implicitWidth: updateAllBtnRow.implicitWidth
+                        implicitHeight: updateAllBtnRow.implicitHeight
+                        Row {
+                            id: updateAllBtnRow
+                            anchors.centerIn: parent
+                            spacing: 5
+
+                            MaterialSymbol {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "system_update_alt"
+                                iconSize: 17
+                                color: Appearance.colors.colPrimary
+                            }
+
+                            StyledText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                text: Translation.tr("Update (%1)").arg(root.updatableAppsCount)
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                font.weight: Font.DemiBold
+                                color: Appearance.colors.colPrimary
+                            }
                         }
                     }
                 }
-            }
 
-            RippleButton {
-                id: addBtn
-                objectName: "addApplicationsButton"
-                enabled: !root.busy
-                implicitHeight: 36
-                implicitWidth: addBtnRow.implicitWidth + 24
-                buttonRadius: Appearance.rounding.small
-                colBackground: Appearance.colors.colPrimary
-                colBackgroundHover: Appearance.colors.colPrimaryHover
-                onClicked: root.pickAndAddApplications()
+                RippleButton {
+                    id: addBtn
+                    objectName: "addApplicationsButton"
+                    enabled: !root.busy
+                    implicitHeight: 36
+                    implicitWidth: addBtnRow.implicitWidth + 24
+                    buttonRadius: Appearance.rounding.full
+                    colBackground: SettingsMaterialPreset.pillSelectedColor
+                    colBackgroundHover: SettingsMaterialPreset.pillSelectedHoverColor
+                    onClicked: root.pickAndAddApplications()
 
-                contentItem: Item {
-                    Row {
-                        id: addBtnRow
-                        anchors.centerIn: parent
-                        spacing: 6
+                    contentItem: Item {
+                        implicitWidth: addBtnRow.implicitWidth
+                        implicitHeight: addBtnRow.implicitHeight
+                        Row {
+                            id: addBtnRow
+                            anchors.centerIn: parent
+                            spacing: 6
 
-                        MaterialSymbol {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "add"
-                            iconSize: 18
-                            color: Appearance.colors.colOnPrimary
-                        }
+                            MaterialSymbol {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "add"
+                                iconSize: 18
+                                color: SettingsMaterialPreset.pillSelectedTextColor
+                            }
 
-                        StyledText {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: Translation.tr("Add Applications")
-                            font.pixelSize: Appearance.font.pixelSize.small
-                            font.weight: Font.DemiBold
-                            color: Appearance.colors.colOnPrimary
+                            StyledText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                text: Translation.tr("Add Applications")
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                font.weight: Font.DemiBold
+                                color: SettingsMaterialPreset.pillSelectedTextColor
+                            }
                         }
                     }
                 }
@@ -430,10 +455,10 @@ ContentPage {
             Layout.fillWidth: true
             visible: root.busy && (root.busyAction === "update" || root.busyAction === "check-updates" || root.progressStage === "installing")
             implicitHeight: progressCol.implicitHeight + 16
-            radius: Appearance.rounding.small
-            color: Appearance.colors.colLayer1
+            radius: Appearance.rounding.normal
+            color: SettingsMaterialPreset.controlSurface
             border.width: 1
-            border.color: ColorUtils.transparentize(Appearance.colors.colPrimary, 0.65)
+            border.color: SettingsMaterialPreset.accentBorder
 
             ColumnLayout {
                 id: progressCol
@@ -545,7 +570,7 @@ ContentPage {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumWidth: 0
-            implicitHeight: (root._effectiveCardTargetHeight > 0 && portableAppsCard._effectiveCustomHeight <= 0)
+            implicitHeight: (root._effectiveCardTargetHeight > 0 && !(portableAppsCard._effectiveCustomHeight > 0))
                 ? Math.max(120, Math.round(root._effectiveCardTargetHeight - portableAppsCard._fixedBodyOverhead))
                 : portableAppsScrollBody.implicitHeight
             Layout.preferredHeight: implicitHeight
@@ -567,10 +592,10 @@ ContentPage {
                     Layout.fillWidth: true
                     visible: (root.managedApps ?? []).length === 0
                     implicitHeight: 84
-                    radius: Appearance.rounding.small
-                    color: Appearance.colors.colLayer1
+                    radius: Appearance.rounding.normal
+                    color: SettingsMaterialPreset.controlSurface
                     border.width: 1
-                    border.color: Appearance.colors.colLayer0Border
+                    border.color: SettingsMaterialPreset.controlBorderColor
 
                     ColumnLayout {
                         anchors.centerIn: parent
@@ -912,104 +937,129 @@ ContentPage {
             objectName: "portableAppsFooterBar"
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            implicitHeight: 40
-            radius: Appearance.rounding.small
-            color: Appearance.colors.colLayer1
+            implicitHeight: footerGrid.implicitHeight + 14
+            radius: Appearance.rounding.normal
+            color: SettingsMaterialPreset.controlSurface
             border.width: 1
-            border.color: Appearance.colors.colLayer0Border
+            border.color: SettingsMaterialPreset.controlBorderColor
 
-            RowLayout {
+            GridLayout {
+                id: footerGrid
                 anchors {
-                    fill: parent
+                    left: parent.left
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
                     leftMargin: 10
-                    rightMargin: 8
+                    rightMargin: 10
                 }
-                spacing: 6
+                columns: (width <= 0 || width >= 620 * Appearance.fontSizeScale) ? 2 : 1
+                columnSpacing: 8
+                rowSpacing: 8
 
-                MaterialSymbol {
-                    text: "folder_special"
-                    iconSize: 16
-                    color: Appearance.colors.colPrimary
-                }
-
-                StyledText {
-                    objectName: "portableAppsDirLabel"
+                RowLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    text: Directories.shortHomePath(root.portableAppsDir)
-                    font.pixelSize: Appearance.font.pixelSize.smallest
-                    font.family: Appearance.font.family.monospace
-                    color: Appearance.colors.colSubtext
-                    elide: Text.ElideMiddle
-                    maximumLineCount: 1
-                }
+                    spacing: 6
 
-                RippleButton {
-                    objectName: "openPortableFolderButton"
-                    implicitHeight: 26
-                    implicitWidth: openDirBtnRow.implicitWidth + 14
-                    buttonRadius: Appearance.rounding.small
-                    colBackground: Appearance.colors.colLayer2
-                    colBackgroundHover: Appearance.colors.colLayer2Hover
-                    onClicked: ShellExec.openDirectory(root.portableAppsDir, Translation.tr("Open portable apps folder"))
+                    MaterialSymbol {
+                        text: "folder_special"
+                        iconSize: 16
+                        color: Appearance.colors.colPrimary
+                    }
 
-                    contentItem: Item {
-                        implicitWidth: openDirBtnRow.implicitWidth
-                        implicitHeight: openDirBtnRow.implicitHeight
-                        Row {
-                            id: openDirBtnRow
-                            anchors.centerIn: parent
-                            spacing: 4
-
-                            MaterialSymbol {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "folder_open"
-                                iconSize: 14
-                                color: Appearance.colors.colOnLayer2
-                            }
-
-                            StyledText {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: Translation.tr("Open folder")
-                                font.pixelSize: Appearance.font.pixelSize.smallest
-                                font.weight: Font.Medium
-                                color: Appearance.colors.colOnLayer2
-                            }
-                        }
+                    StyledText {
+                        objectName: "portableAppsDirLabel"
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: Directories.shortHomePath(root.portableAppsDir)
+                        font.pixelSize: Appearance.font.pixelSize.smallest
+                        font.family: Appearance.font.family.monospace
+                        color: SettingsMaterialPreset.secondaryTextColor
+                        wrapMode: Text.WrapAnywhere
                     }
                 }
 
-                RippleButton {
-                    objectName: "syncPortableShortcutsButton"
-                    enabled: !AppLauncher.discoveryLoading
-                    implicitHeight: 26
-                    implicitWidth: syncDeskBtnRow.implicitWidth + 14
-                    buttonRadius: Appearance.rounding.small
-                    colBackground: Appearance.colors.colLayer2
-                    colBackgroundHover: Appearance.colors.colLayer2Hover
-                    onClicked: AppLauncher.refreshDiscovery()
+                RowLayout {
+                    Layout.fillWidth: footerGrid.columns === 1
+                    Layout.minimumWidth: 0
+                    spacing: 6
 
-                    contentItem: Item {
-                        implicitWidth: syncDeskBtnRow.implicitWidth
-                        implicitHeight: syncDeskBtnRow.implicitHeight
-                        Row {
-                            id: syncDeskBtnRow
-                            anchors.centerIn: parent
-                            spacing: 4
+                    Item {
+                        visible: footerGrid.columns === 1
+                        Layout.fillWidth: true
+                    }
 
-                            MaterialSymbol {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "sync"
-                                iconSize: 14
-                                color: Appearance.colors.colOnLayer2
+                    RippleButton {
+                        objectName: "openPortableFolderButton"
+                        implicitHeight: 28
+                        implicitWidth: openDirBtnRow.implicitWidth + 16
+                        buttonRadius: Appearance.rounding.full
+                        colBackground: SettingsMaterialPreset.cardColor
+                        colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
+                        onClicked: ShellExec.openDirectory(root.portableAppsDir, Translation.tr("Open portable apps folder"))
+
+                        contentItem: Item {
+                            implicitWidth: openDirBtnRow.implicitWidth
+                            implicitHeight: openDirBtnRow.implicitHeight
+                            Row {
+                                id: openDirBtnRow
+                                anchors.centerIn: parent
+                                spacing: 4
+
+                                MaterialSymbol {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "folder_open"
+                                    iconSize: 14
+                                    color: SettingsMaterialPreset.textColor
+                                }
+
+                                StyledText {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: Translation.tr("Open folder")
+                                    font.pixelSize: Appearance.font.pixelSize.smallest
+                                    font.weight: Font.Medium
+                                    color: SettingsMaterialPreset.textColor
+                                }
                             }
+                        }
+                    }
 
-                            StyledText {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: Translation.tr("Sync shortcuts")
-                                font.pixelSize: Appearance.font.pixelSize.smallest
-                                font.weight: Font.Medium
-                                color: Appearance.colors.colOnLayer2
+                    RippleButton {
+                        objectName: "syncPortableShortcutsButton"
+                        enabled: !AppLauncher.discoveryLoading
+                        implicitHeight: 28
+                        implicitWidth: syncDeskBtnRow.implicitWidth + 16
+                        buttonRadius: Appearance.rounding.full
+                        colBackground: SettingsMaterialPreset.cardColor
+                        colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
+                        onClicked: AppLauncher.refreshDiscovery()
+
+                        contentItem: Item {
+                            implicitWidth: syncDeskBtnRow.implicitWidth
+                            implicitHeight: syncDeskBtnRow.implicitHeight
+                            Row {
+                                id: syncDeskBtnRow
+                                anchors.centerIn: parent
+                                spacing: 4
+
+                                MaterialSymbol {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "sync"
+                                    iconSize: 14
+                                    color: SettingsMaterialPreset.textColor
+                                }
+
+                                StyledText {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: Translation.tr("Sync shortcuts")
+                                    font.pixelSize: Appearance.font.pixelSize.smallest
+                                    font.weight: Font.Medium
+                                    color: SettingsMaterialPreset.textColor
+                                }
                             }
                         }
                     }

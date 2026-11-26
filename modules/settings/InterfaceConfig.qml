@@ -20,6 +20,7 @@ ContentPage {
     settingsPageName: Translation.tr("Panels")
 
     property bool isIiActive: Config.options?.panelFamily !== "waffle"
+    readonly property bool isAbyss: (Config.options?.panelFamily ?? "abyss") === "abyss"
     property bool showAllIiSections: false
     property real notificationsCardMinHeight: 0
     readonly property real notificationsCardImplicitHeight: notificationsCard.naturalCardImplicitHeight
@@ -56,60 +57,68 @@ ContentPage {
                     text: Translation.tr("Transient notifications")
                 }
 
+                SettingsPresetRow {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    icon: "av_timer"
+                    text: Translation.tr("Timeout (ms)")
+                    from: 1000
+                    to: 30000
+                    stepSize: 500
+                    value: Config.options?.notifications?.timeoutNormal ?? 7000
+                    displayValue: (liveValue / 1000).toFixed(1) + " s"
+                    presets: [
+                        { label: "3s", value: 3000 },
+                        { label: "5s", value: 5000 },
+                        { label: "8s", value: 8000 },
+                        { label: "15s", value: 15000 }
+                    ]
+                    onMoved: value => Config.setNestedValue("notifications.timeoutNormal", Math.round(value))
+                }
+
                 GridLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    columns: width >= (Config.options?.panelFamily === "abyss" ? 580 * Appearance.fontSizeScale : 360) ? 2 : 1
-                    uniformCellWidths: columns === 2
-                    columnSpacing: 10
-                    rowSpacing: 8
+                    columns: width >= 500 * Appearance.fontSizeScale ? 2 : 1
+                    uniformCellWidths: columns > 1
+                    columnSpacing: 12
+                    rowSpacing: 10
 
-                    ConfigSpinBox {
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        Layout.minimumWidth: 0
-                        icon: "av_timer"
-                        text: Translation.tr("Timeout (ms)")
-                        value: Config.options?.notifications?.timeoutNormal ?? 7000
-                        from: 1000
-                        to: 30000
-                        stepSize: 500
-                        onValueChanged: Config.setNestedValue("notifications.timeoutNormal", value)
-                        StyledToolTip {
-                            text: Translation.tr("Duration in milliseconds before a notification automatically closes")
-                        }
-                    }
-
-                    ConfigSpinBox {
+                    SettingsMetricControl {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         Layout.minimumWidth: 0
                         icon: "hourglass_bottom"
                         text: Translation.tr("Low timeout (ms)")
-                        value: Config.options?.notifications?.timeoutLow ?? 5000
                         from: 1000
                         to: 30000
                         stepSize: 500
-                        onValueChanged: Config.setNestedValue("notifications.timeoutLow", value)
+                        unit: " ms"
+                        currentValue: Config.options?.notifications?.timeoutLow ?? 5000
+                        onMoved: value => Config.setNestedValue("notifications.timeoutLow", Math.round(value))
                     }
-                }
 
-                ConfigSpinBox {
-                    icon: "schedule"
-                    text: Translation.tr("Max popup lifetime (ms)")
-                    value: Config.options?.notifications?.maxPopupLifetime ?? 30000
-                    from: 5000
-                    to: 120000
-                    stepSize: 1000
-                    onValueChanged: Config.setNestedValue("notifications.maxPopupLifetime", value)
+                    SettingsMetricControl {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        icon: "schedule"
+                        text: Translation.tr("Max popup lifetime (ms)")
+                        from: 5000
+                        to: 120000
+                        stepSize: 1000
+                        unit: " ms"
+                        currentValue: Config.options?.notifications?.maxPopupLifetime ?? 30000
+                        onMoved: value => Config.setNestedValue("notifications.maxPopupLifetime", Math.round(value))
+                    }
                 }
 
                 GridLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    columns: width >= 360 ? 2 : 1
-                    uniformCellWidths: columns === 2
-                    columnSpacing: 10
+                    columns: width >= 660 * Appearance.fontSizeScale ? 2 : 1
+                    uniformCellWidths: columns > 1
+                    columnSpacing: 12
                     rowSpacing: 8
 
                     ConfigSwitch {
@@ -142,19 +151,6 @@ ContentPage {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         Layout.minimumWidth: 0
-                        buttonIcon: "pinch"
-                        text: Translation.tr("Scale on hover")
-                        checked: Config.options?.notifications?.scaleOnHover ?? false
-                        onCheckedChanged: Config.setNestedValue("notifications.scaleOnHover", checked)
-                        StyledToolTip {
-                            text: Translation.tr("Slightly enlarge notifications when the mouse hovers over them")
-                        }
-                    }
-
-                    ConfigSwitch {
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        Layout.minimumWidth: 0
                         buttonIcon: "bedtime"
                         text: Translation.tr("Quiet hours")
                         checked: Config.options?.notifications?.quietHours?.enable ?? false
@@ -163,66 +159,91 @@ ContentPage {
                             text: Translation.tr("Silence daily popups; notifications remain in history.")
                         }
                     }
+
+                    ConfigSwitch {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        buttonIcon: "notifications_off"
+                        text: Translation.tr("Hide wallpaper upscale notification")
+                        checked: Config.options?.background?.hideUpscaleNotification ?? false
+                        onCheckedChanged: Config.setNestedValue("background.hideUpscaleNotification", checked)
+                        StyledToolTip {
+                            text: Translation.tr("Don't show notification when wallpaper resolution is lower than screen")
+                        }
+                    }
                 }
 
-                RowLayout {
-                    spacing: 8
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     visible: Config.options?.notifications?.quietHours?.enable ?? false
+                    implicitHeight: quietHoursFlow.implicitHeight + 16
+                    radius: 10
+                    color: SettingsMaterialPreset.controlSurface
+                    border.width: 1
+                    border.color: SettingsMaterialPreset.controlBorderColor
 
-                    StyledText {
-                        text: Translation.tr("From")
-                        color: Appearance.zzzEverywhere ? Appearance.zzz.ink
-                            : Appearance.alisEverywhere ? Appearance.alis.colText : Appearance.colors.colOnSurface
-                    }
-                    MaterialTextField {
-                        Layout.preferredWidth: 90
-                        text: Config.options?.notifications?.quietHours?.start ?? "22:00"
-                        onEditingFinished: {
-                            if (/^([01]?\d|2[0-3]):[0-5]\d$/.test(text))
-                                Config.setNestedValue("notifications.quietHours.start", text);
-                            else
-                                text = Config.options?.notifications?.quietHours?.start ?? "22:00";
+                    Flow {
+                        id: quietHoursFlow
+                        anchors {
+                            left: parent.left
+                            right: parent.right
+                            verticalCenter: parent.verticalCenter
+                            leftMargin: 12
+                            rightMargin: 12
+                        }
+                        spacing: 10
+
+                        StyledText {
+                            height: 36
+                            verticalAlignment: Text.AlignVCenter
+                            text: Translation.tr("From")
+                            color: SettingsMaterialPreset.textColor
+                        }
+                        MaterialTextField {
+                            width: 92
+                            text: Config.options?.notifications?.quietHours?.start ?? "22:00"
+                            onEditingFinished: {
+                                if (/^([01]?\d|2[0-3]):[0-5]\d$/.test(text))
+                                    Config.setNestedValue("notifications.quietHours.start", text);
+                                else
+                                    text = Config.options?.notifications?.quietHours?.start ?? "22:00";
+                            }
+                        }
+                        StyledText {
+                            height: 36
+                            verticalAlignment: Text.AlignVCenter
+                            text: Translation.tr("to")
+                            color: SettingsMaterialPreset.textColor
+                        }
+                        MaterialTextField {
+                            width: 92
+                            text: Config.options?.notifications?.quietHours?.end ?? "08:00"
+                            onEditingFinished: {
+                                if (/^([01]?\d|2[0-3]):[0-5]\d$/.test(text))
+                                    Config.setNestedValue("notifications.quietHours.end", text);
+                                else
+                                    text = Config.options?.notifications?.quietHours?.end ?? "08:00";
+                            }
                         }
                     }
-                    StyledText {
-                        text: Translation.tr("to")
-                        color: Appearance.zzzEverywhere ? Appearance.zzz.ink
-                            : Appearance.alisEverywhere ? Appearance.alis.colText : Appearance.colors.colOnSurface
-                    }
-                    MaterialTextField {
-                        Layout.preferredWidth: 90
-                        text: Config.options?.notifications?.quietHours?.end ?? "08:00"
-                        onEditingFinished: {
-                            if (/^([01]?\d|2[0-3]):[0-5]\d$/.test(text))
-                                Config.setNestedValue("notifications.quietHours.end", text);
-                            else
-                                text = Config.options?.notifications?.quietHours?.end ?? "08:00";
-                        }
-                    }
-                    Item { Layout.fillWidth: true }
                 }
 
-                ConfigSpinBox {
-                    icon: "vertical_align_top"
+                SettingsMetricControl {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     visible: Config.options?.panelFamily !== "abyss"
+                    icon: "vertical_align_top"
                     text: Translation.tr("Margin (px)")
-                    value: Config.options?.notifications?.edgeMargin ?? 4
                     from: 0
                     to: 100
                     stepSize: 1
-                    onValueChanged: Config.setNestedValue("notifications.edgeMargin", value)
+                    unit: " px"
+                    currentValue: Config.options?.notifications?.edgeMargin ?? 4
+                    onMoved: value => Config.setNestedValue("notifications.edgeMargin", Math.round(value))
                     StyledToolTip {
                         text: Translation.tr("Spacing between notifications and the screen edge/anchor")
-                    }
-                }
-
-                ConfigSwitch {
-                    buttonIcon: "notifications_off"
-                    text: Translation.tr("Hide wallpaper upscale notification")
-                    checked: Config.options?.background?.hideUpscaleNotification ?? false
-                    onCheckedChanged: Config.setNestedValue("background.hideUpscaleNotification", checked)
-                    StyledToolTip {
-                        text: Translation.tr("Don't show notification when wallpaper resolution is lower than screen")
                     }
                 }
 
@@ -231,6 +252,7 @@ ContentPage {
                     visible: Config.options?.panelFamily !== "abyss"
 
                     ConfigSelectionArray {
+                        fillWidthSegments: true
                         currentValue: Config.options?.notifications?.position ?? "topRight"
                         onSelected: newValue => Config.setNestedValue("notifications.position", newValue)
                         options: [
@@ -244,7 +266,7 @@ ContentPage {
 
                 ContentSubsection {
                     title: Translation.tr("Notification position")
-                    visible: false
+                    visible: !root.embedded && Config.options?.panelFamily === "abyss"
                     AbyssPositionSettings {
                         kind: "notifications"
                         allowedKinds: ["notifications"]
@@ -264,77 +286,93 @@ ContentPage {
                     text: Translation.tr("Hover bottom-right for history; assigned compositor hot corners take priority.")
                 }
 
-                ConfigSwitch {
+                GridLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     visible: Config.options?.panelFamily !== "abyss"
-                    buttonIcon: "notifications"
-                    text: Translation.tr("Enable notification center")
-                    checked: Config.options?.notificationCenter?.enable ?? true
-                    onCheckedChanged: Config.setNestedValue("notificationCenter.enable", checked)
-                }
+                    columns: width >= 480 * Appearance.fontSizeScale ? 2 : 1
+                    uniformCellWidths: columns > 1
+                    columnSpacing: 12
+                    rowSpacing: 8
 
-                ConfigSwitch {
-                    visible: Config.options?.panelFamily !== "abyss"
-                    buttonIcon: "south_east"
-                    text: Translation.tr("Open on bottom-right hover")
-                    checked: Config.options?.notificationCenter?.hoverEnable ?? true
-                    enabled: Config.options?.notificationCenter?.enable ?? true
-                    opacity: enabled ? 1 : 0.5
-                    onCheckedChanged: Config.setNestedValue("notificationCenter.hoverEnable", checked)
+                    ConfigSwitch {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        buttonIcon: "notifications"
+                        text: Translation.tr("Enable notification center")
+                        checked: Config.options?.notificationCenter?.enable ?? true
+                        onCheckedChanged: Config.setNestedValue("notificationCenter.enable", checked)
+                    }
+
+                    ConfigSwitch {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        buttonIcon: "south_east"
+                        text: Translation.tr("Open on bottom-right hover")
+                        checked: Config.options?.notificationCenter?.hoverEnable ?? true
+                        enabled: Config.options?.notificationCenter?.enable ?? true
+                        opacity: enabled ? 1 : 0.5
+                        onCheckedChanged: Config.setNestedValue("notificationCenter.hoverEnable", checked)
+                    }
                 }
 
                 GridLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    columns: width >= 360 ? 2 : 1
-                    uniformCellWidths: columns === 2
+                    columns: width >= 480 * Appearance.fontSizeScale ? 2 : 1
+                    uniformCellWidths: columns > 1
                     visible: Config.options?.panelFamily !== "abyss"
-                    columnSpacing: 10
-                    rowSpacing: 8
+                    columnSpacing: 12
+                    rowSpacing: 10
 
-                    ConfigSpinBox {
+                    SettingsMetricControl {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         Layout.minimumWidth: 0
                         icon: "hourglass"
                         text: Translation.tr("Hover delay (ms)")
-                        value: Config.options?.notificationCenter?.hoverDelayMs ?? 220
                         from: 0
                         to: 1200
                         stepSize: 20
+                        unit: " ms"
+                        currentValue: Config.options?.notificationCenter?.hoverDelayMs ?? 220
                         enabled: (Config.options?.notificationCenter?.enable ?? true)
                             && (Config.options?.notificationCenter?.hoverEnable ?? true)
-                        opacity: enabled ? 1 : 0.5
-                        onValueChanged: Config.setNestedValue("notificationCenter.hoverDelayMs", value)
+                        onMoved: value => Config.setNestedValue("notificationCenter.hoverDelayMs", value)
                     }
 
-                    ConfigSpinBox {
+                    SettingsMetricControl {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         Layout.minimumWidth: 0
                         icon: "select"
                         text: Translation.tr("Corner hit size (px)")
-                        value: Config.options?.notificationCenter?.cornerSize ?? 14
                         from: 4
                         to: 48
                         stepSize: 1
+                        unit: " px"
+                        currentValue: Config.options?.notificationCenter?.cornerSize ?? 14
                         enabled: (Config.options?.notificationCenter?.enable ?? true)
                             && (Config.options?.notificationCenter?.hoverEnable ?? true)
-                        opacity: enabled ? 1 : 0.5
-                        onValueChanged: Config.setNestedValue("notificationCenter.cornerSize", value)
+                        onMoved: value => Config.setNestedValue("notificationCenter.cornerSize", value)
                     }
                 }
 
-                ConfigSpinBox {
+                SettingsMetricControl {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     icon: "timer"
                     text: Translation.tr("Close grace (ms)")
-                    value: Config.options?.notificationCenter?.closeGraceMs ?? 280
                     from: 0
                     to: 1200
                     stepSize: 20
+                    unit: " ms"
+                    currentValue: Config.options?.notificationCenter?.closeGraceMs ?? 280
                     enabled: (Config.options?.notificationCenter?.enable ?? true)
                         && (Config.options?.notificationCenter?.hoverEnable ?? true)
-                    opacity: enabled ? 1 : 0.5
-                    onValueChanged: Config.setNestedValue("notificationCenter.closeGraceMs", value)
+                    onMoved: value => Config.setNestedValue("notificationCenter.closeGraceMs", value)
                     StyledToolTip {
                         text: Translation.tr("Keeps the center open briefly while the pointer moves between the corner and popup.")
                     }
@@ -343,49 +381,49 @@ ContentPage {
                 GridLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    columns: width >= 360 ? 2 : 1
-                    uniformCellWidths: columns === 2
+                    columns: width >= 480 * Appearance.fontSizeScale ? 2 : 1
+                    uniformCellWidths: columns > 1
                     visible: Config.options?.panelFamily !== "abyss"
-                    columnSpacing: 10
-                    rowSpacing: 8
+                    columnSpacing: 12
+                    rowSpacing: 10
 
-                    ConfigSpinBox {
+                    SettingsMetricControl {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         Layout.minimumWidth: 0
                         icon: "width"
                         text: Translation.tr("Popup width (px)")
-                        value: Config.options?.notificationCenter?.popupWidth ?? 420
                         from: 320
                         to: 760
                         stepSize: 20
+                        unit: " px"
+                        currentValue: Config.options?.notificationCenter?.popupWidth ?? 420
                         enabled: Config.options?.notificationCenter?.enable ?? true
-                        opacity: enabled ? 1 : 0.5
-                        onValueChanged: Config.setNestedValue("notificationCenter.popupWidth", value)
+                        onMoved: value => Config.setNestedValue("notificationCenter.popupWidth", value)
                     }
 
-                    ConfigSpinBox {
+                    SettingsMetricControl {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         Layout.minimumWidth: 0
                         icon: "height"
                         text: Translation.tr("Popup height (px)")
-                        value: Config.options?.notificationCenter?.popupHeight ?? 560
                         from: 260
                         to: 900
                         stepSize: 20
+                        unit: " px"
+                        currentValue: Config.options?.notificationCenter?.popupHeight ?? 560
                         enabled: Config.options?.notificationCenter?.enable ?? true
-                        opacity: enabled ? 1 : 0.5
-                        onValueChanged: Config.setNestedValue("notificationCenter.popupHeight", value)
+                        onMoved: value => Config.setNestedValue("notificationCenter.popupHeight", value)
                     }
                 }
 
                 GridLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    columns: width >= (Config.options?.panelFamily === "abyss" ? 580 * Appearance.fontSizeScale : 360) ? 2 : 1
-                    uniformCellWidths: columns === 2
-                    columnSpacing: 10
+                    columns: width >= 660 * Appearance.fontSizeScale ? 2 : 1
+                    uniformCellWidths: columns > 1
+                    columnSpacing: 12
                     rowSpacing: 8
 
                     ConfigSwitch {
@@ -432,28 +470,24 @@ ContentPage {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         Layout.minimumWidth: 0
-                        buttonIcon: "unfold_less"
-                        text: Translation.tr("Collapse empty history")
-                        checked: Config.options?.sidebar?.collapseEmptyNotifications ?? false
-                        onCheckedChanged: Config.setNestedValue("sidebar.collapseEmptyNotifications", checked)
+                        buttonIcon: "volume_up"
+                        text: Translation.tr("Notification chime")
+                        checked: Config.options?.sounds?.notifications ?? true
+                        onCheckedChanged: Config.setNestedValue("sounds.notifications", checked)
                     }
-                }
 
-                ConfigSwitch {
-                    buttonIcon: "sync"
-                    text: Translation.tr("Auto-sync badge with popup list")
-                    checked: !(Config.options?.notifications?.useLegacyCounter ?? true)
-                    onCheckedChanged: Config.setNestedValue("notifications.useLegacyCounter", !checked)
-                    StyledToolTip {
-                        text: Translation.tr("Sync badges with live popup count, including externally cleared alerts; off uses manual count.")
+                    ConfigSwitch {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        buttonIcon: "sync"
+                        text: Translation.tr("Auto-sync badge with popup list")
+                        checked: !(Config.options?.notifications?.useLegacyCounter ?? true)
+                        onCheckedChanged: Config.setNestedValue("notifications.useLegacyCounter", !checked)
+                        StyledToolTip {
+                            text: Translation.tr("Sync badges with live popup count, including externally cleared alerts; off uses manual count.")
+                        }
                     }
-                }
-
-                ConfigSwitch {
-                    buttonIcon: "volume_up"
-                    text: Translation.tr("Notification chime")
-                    checked: Config.options?.sounds?.notifications ?? true
-                    onCheckedChanged: Config.setNestedValue("sounds.notifications", checked)
                 }
 
                 ContentSubsection {
@@ -462,10 +496,11 @@ ContentPage {
 
                     GridLayout {
                         Layout.fillWidth: true
-                        columns: width >= 360 ? 2 : 1
-                        uniformCellWidths: columns === 2
-                        columnSpacing: 10
-                        rowSpacing: 8
+                        Layout.minimumWidth: 0
+                        columns: width >= 480 * Appearance.fontSizeScale ? 2 : 1
+                        uniformCellWidths: columns > 1
+                        columnSpacing: 12
+                        rowSpacing: 10
 
                         ConfigSwitch {
                             Layout.fillWidth: true
@@ -477,17 +512,18 @@ ContentPage {
                             onCheckedChanged: Config.setNestedValue("osd.mediaEnabled", checked)
                         }
 
-                        ConfigSpinBox {
+                        SettingsMetricControl {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
                             Layout.minimumWidth: 0
                             icon: "av_timer"
                             text: Translation.tr("Timeout (ms)")
-                            value: Config.options?.osd?.timeout ?? 1500
                             from: 500
                             to: 5000
                             stepSize: 100
-                            onValueChanged: Config.setNestedValue("osd.timeout", value)
+                            unit: " ms"
+                            currentValue: Config.options?.osd?.timeout ?? 1500
+                            onMoved: value => Config.setNestedValue("osd.timeout", Math.round(value))
                         }
                     }
                 }
@@ -519,7 +555,17 @@ ContentPage {
         title: Translation.tr("Alt-Tab Behavior & Animation")
 
             SettingsGroup {
+                StyledText {
+                    visible: root.isAbyss
+                    Layout.fillWidth: true
+                    text: Translation.tr("Abyss cycles windows directly without a visual overlay.")
+                    color: Appearance.colors.colSubtext
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    wrapMode: Text.WordWrap
+                }
+
                 SettingsSwitch {
+                    visible: !root.isAbyss
                     enabled: (Config.options?.altSwitcher?.preset ?? "default") !== "skew"
                     buttonIcon: "visibility_off"
                     text: Translation.tr("No visual UI (cycle windows only)")
@@ -537,6 +583,7 @@ ContentPage {
                 }
 
                 SettingsSwitch {
+                    visible: !root.isAbyss
                     buttonIcon: "overview_key"
                     text: Translation.tr("Show Niri overview while switching")
                     checked: Config.options?.altSwitcher?.showOverviewWhileSwitching ?? false
@@ -544,30 +591,36 @@ ContentPage {
                 }
 
                 SettingsSwitch {
+                    visible: !root.isAbyss
                     buttonIcon: "movie"
                     text: Translation.tr("Enable slide animation")
                     checked: Config.options?.altSwitcher?.enableAnimation ?? true
                     onCheckedChanged: Config.setNestedValue("altSwitcher.enableAnimation", checked)
                 }
 
-                ConfigSpinBox {
-                    icon: "speed"
-                    text: Translation.tr("Animation duration (ms)")
-                    value: Config.options?.altSwitcher?.animationDurationMs ?? 200
-                    from: 0
-                    to: 1000
-                    stepSize: 25
-                    onValueChanged: Config.setNestedValue("altSwitcher.animationDurationMs", value)
-                }
+                ConfigRow {
+                    visible: !root.isAbyss
+                    uniform: true
 
-                ConfigSpinBox {
-                    icon: "hourglass_top"
-                    text: Translation.tr("Auto-hide delay (ms)")
-                    value: Config.options?.altSwitcher?.autoHideDelayMs ?? 500
-                    from: 50
-                    to: 2000
-                    stepSize: 50
-                    onValueChanged: Config.setNestedValue("altSwitcher.autoHideDelayMs", value)
+                    ConfigSpinBox {
+                        icon: "speed"
+                        text: Translation.tr("Animation duration (ms)")
+                        value: Config.options?.altSwitcher?.animationDurationMs ?? 200
+                        from: 0
+                        to: 1000
+                        stepSize: 25
+                        onValueChanged: Config.setNestedValue("altSwitcher.animationDurationMs", value)
+                    }
+
+                    ConfigSpinBox {
+                        icon: "hourglass_top"
+                        text: Translation.tr("Auto-hide delay (ms)")
+                        value: Config.options?.altSwitcher?.autoHideDelayMs ?? 500
+                        from: 50
+                        to: 2000
+                        stepSize: 50
+                        onValueChanged: Config.setNestedValue("altSwitcher.autoHideDelayMs", value)
+                    }
                 }
             }
         }
@@ -575,13 +628,14 @@ ContentPage {
     SettingsCardSection {
         settingsTaskSection: "tools"
         Layout.fillWidth: true
-        visible: root.isIiActive && root.activeSection === "tools"
+        visible: root.isIiActive && !root.isAbyss && root.activeSection === "tools"
         expanded: true
         icon: "styler"
         title: Translation.tr("Alt-Tab Appearance & Layout")
 
             SettingsGroup {
                 ConfigSelectionArray {
+                    fillWidthSegments: true
                     options: [
                         { displayName: Translation.tr("Default (sidebar)"), icon: "side_navigation", value: "default" },
                         { displayName: Translation.tr("List (centered)"), icon: "list", value: "list" },
@@ -601,24 +655,28 @@ ContentPage {
                     onCheckedChanged: Config.setNestedValue("altSwitcher.monochromeIcons", checked)
                 }
 
-                ConfigSpinBox {
-                    icon: "opacity"
-                    text: Translation.tr("Background opacity (%)")
-                    value: Math.round((Config.options?.altSwitcher?.backgroundOpacity ?? 0.9) * 100)
-                    from: 10
-                    to: 100
-                    stepSize: 5
-                    onValueChanged: Config.setNestedValue("altSwitcher.backgroundOpacity", value / 100)
-                }
+                ConfigRow {
+                    uniform: true
 
-                ConfigSpinBox {
-                    icon: "blur_on"
-                    text: Translation.tr("Blur amount (%)")
-                    value: Math.round((Config.options?.altSwitcher?.blurAmount ?? 0.4) * 100)
-                    from: 0
-                    to: 100
-                    stepSize: 5
-                    onValueChanged: Config.setNestedValue("altSwitcher.blurAmount", value / 100)
+                    ConfigSpinBox {
+                        icon: "opacity"
+                        text: Translation.tr("Background opacity (%)")
+                        value: Math.round((Config.options?.altSwitcher?.backgroundOpacity ?? 0.9) * 100)
+                        from: 10
+                        to: 100
+                        stepSize: 5
+                        onValueChanged: Config.setNestedValue("altSwitcher.backgroundOpacity", value / 100)
+                    }
+
+                    ConfigSpinBox {
+                        icon: "blur_on"
+                        text: Translation.tr("Blur amount (%)")
+                        value: Math.round((Config.options?.altSwitcher?.blurAmount ?? 0.4) * 100)
+                        from: 0
+                        to: 100
+                        stepSize: 5
+                        onValueChanged: Config.setNestedValue("altSwitcher.blurAmount", value / 100)
+                    }
                 }
 
                 ContentSubsection {
@@ -634,6 +692,7 @@ ContentPage {
                     }
 
                     ConfigSelectionArray {
+                        fillWidthSegments: true
                         enabled: !(Config.options?.altSwitcher?.compactStyle ?? false)
                             && (Config.options?.altSwitcher?.preset ?? "default") !== "list"
                             && (Config.options?.altSwitcher?.preset ?? "default") !== "skew"

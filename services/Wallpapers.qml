@@ -53,6 +53,26 @@ Singleton {
     property string internalPreviewPath: ""
     property string internalPreviewMonitor: ""
     readonly property bool internalPreviewActive: internalPreviewPath.length > 0
+    property var activeTransitionMeta: ({
+        source: "",
+        type: "",
+        direction: "right",
+        originX: 0.5,
+        originY: 0.5,
+        angleRad: 0.0,
+        wallfxActive: false,
+        wallfxMode: 0,
+        durationMs: 800,
+        seq: 0
+    })
+
+    function publishTransitionMeta(meta): void {
+        if (!meta || typeof meta !== "object")
+            return
+        root.activeTransitionMeta = Object.assign({}, root.activeTransitionMeta, meta, {
+            seq: (root.activeTransitionMeta?.seq ?? 0) + 1
+        })
+    }
 
     function previewWallpaper(path: string, monitorName = ""): void {
         const normalizedPath = FileUtils.trimFileProtocol(String(path ?? ""))
@@ -403,7 +423,7 @@ Singleton {
     property bool _knownThumbnailsPreloaded: false
     readonly property var _libraryScanCache: ({ order: [], entries: {} })
 
-    function getCachedLibraryScan(signature: string) {
+    function getCachedLibraryScan(signature: string): var {
         const sig = String(signature ?? "")
         if (!sig)
             return null
@@ -423,6 +443,30 @@ Singleton {
             }
         }
         cache.entries[sig] = payload
+    }
+
+    readonly property var _colorTagsCache: ({ order: [], entries: {} })
+
+    function getCachedColorTags(signature: string): var {
+        const sig = String(signature ?? "")
+        if (!sig)
+            return null
+        return root._colorTagsCache.entries[sig] ?? null
+    }
+
+    function setCachedColorTags(signature: string, tags): void {
+        const sig = String(signature ?? "")
+        if (!sig || !tags || typeof tags !== "object")
+            return
+        const cache = root._colorTagsCache
+        if (!cache.entries[sig]) {
+            cache.order.push(sig)
+            while (cache.order.length > 4) {
+                const oldest = cache.order.shift()
+                delete cache.entries[oldest]
+            }
+        }
+        cache.entries[sig] = tags
     }
 
     signal changed()
@@ -773,7 +817,7 @@ Singleton {
 
     function applySelectionTarget(path, target = "main", darkMode = Appearance.m3colors.darkmode, monitorName = "") {
         const normalizedPath = FileUtils.trimFileProtocol(String(path ?? ""))
-        if (!normalizedPath || normalizedPath.length === 0) return
+        if (!normalizedPath || normalizedPath.length === 0 || normalizedPath.endsWith("/")) return
 
         const normalizedTarget = target && target.length > 0 ? target : "main"
         const lowerPath = normalizedPath.toLowerCase()
@@ -834,7 +878,7 @@ Singleton {
 
     function apply(path, darkMode = Appearance.m3colors.darkmode, monitorName = "") {
         const normalizedPath = FileUtils.trimFileProtocol(String(path ?? ""))
-        if (!normalizedPath || normalizedPath.length === 0) return
+        if (!normalizedPath || normalizedPath.length === 0 || normalizedPath.endsWith("/")) return
 
         if (monitorName === "")
             MaterialThemeLoader.themeProfileStage("qml_wallpaper_request", 0)
@@ -1011,14 +1055,43 @@ Singleton {
         return "main"
     }
 
+    function _isSupportedMediaFilePath(path: string): bool {
+        const normalized = FileUtils.trimFileProtocol(String(path ?? "")).trim()
+        if (!normalized || normalized.endsWith("/"))
+            return false
+        const dot = normalized.lastIndexOf(".")
+        if (dot < 0 || dot >= normalized.length - 1)
+            return false
+        const ext = normalized.slice(dot + 1).toLowerCase()
+        return root.extensions.includes(ext)
+    }
+
+    function _collectMediaFilesFromFolderModel(): var {
+        const files = []
+        for (let i = 0; i < folderModel.count; i++) {
+            if (folderModel.isFolder(i) || Boolean(folderModel.get(i, "fileIsDir")))
+                continue
+            const fp = folderModel.get(i, "filePath")
+            if (root._isSupportedMediaFilePath(fp))
+                files.push(fp)
+        }
+        return files
+    }
+
     function select(filePath, darkMode = Appearance.m3colors.darkmode, monitorName = "", target = "") {
         selectProc.select(filePath, darkMode, monitorName, target)
     }
 
     function randomFromCurrentFolder(darkMode = Appearance.m3colors.darkmode, monitorName = "", target = "") {
-        if (folderModel.count === 0) return
-        const randomIndex = Math.floor(Math.random() * folderModel.count)
-        const filePath = folderModel.get(randomIndex, "filePath")
+        const candidates = root._collectMediaFilesFromFolderModel()
+        if (candidates.length === 0) return
+        const currentPath = FileUtils.trimFileProtocol(String(Config.options?.background?.wallpaperPath ?? ""))
+        let filePath = candidates[Math.floor(Math.random() * candidates.length)]
+        if (candidates.length > 1 && filePath === currentPath) {
+            const alt = candidates.filter(p => p !== currentPath)
+            if (alt.length > 0)
+                filePath = alt[Math.floor(Math.random() * alt.length)]
+        }
         root.select(filePath, darkMode, monitorName, target)
     }
 
@@ -1324,22 +1397,34 @@ Singleton {
             _autoPickProc.running = true
             return
         }
-        // Use current folder
-        if (folderModel.count === 0) return
-        _pickRandomAndApply()
+        // Pick from current folder only when it contains actual supported media
+        // files (avoid picking directories if folderModel fell back to $HOME).
+        if (root._collectMediaFilesFromFolderModel().length > 0) {
+            _pickRandomAndApply()
+            return
+        }
+        const currentWp = FileUtils.trimFileProtocol(String(Config.options?.background?.wallpaperPath ?? ""))
+        if (root._isSupportedMediaFilePath(currentWp)) {
+            const parentDir = FileUtils.parentDirectory(currentWp)
+            if (parentDir && parentDir.length > 0) {
+                _autoPickProc._previousFolder = root.effectiveDirectory
+                _autoPickProc._targetFolder = parentDir
+                _autoPickProc.command = ["test", "-d", parentDir]
+                _autoPickProc.running = true
+            }
+        }
     }
 
     function _pickRandomAndApply() {
-        if (folderModel.count === 0) return
-        const currentPath = Config.options?.background?.wallpaperPath ?? ""
-        let attempts = 0
-        let randomIndex, filePath
-        // Try to pick a different wallpaper than the current one
-        do {
-            randomIndex = Math.floor(Math.random() * folderModel.count)
-            filePath = folderModel.get(randomIndex, "filePath")
-            attempts++
-        } while (filePath === currentPath && attempts < 5 && folderModel.count > 1)
+        const candidates = root._collectMediaFilesFromFolderModel()
+        if (candidates.length === 0) return
+        const currentPath = FileUtils.trimFileProtocol(String(Config.options?.background?.wallpaperPath ?? ""))
+        let filePath = candidates[Math.floor(Math.random() * candidates.length)]
+        if (candidates.length > 1 && filePath === currentPath) {
+            const alt = candidates.filter(p => p !== currentPath)
+            if (alt.length > 0)
+                filePath = alt[Math.floor(Math.random() * alt.length)]
+        }
 
         if (!filePath) return
 

@@ -17,7 +17,7 @@ ContentPage {
     readonly property real sharedModulesHeight: twoColumnGrid.columns === 2
         ? Math.max(controls.modulesCardImplicitHeight, moduleSettings.item?.modulesCardImplicitHeight ?? 0)
         : 0
-    readonly property real sharedPopupsHeight: twoColumnGrid.columns === 2 && root.twoColumnPopups
+    readonly property real sharedPopupsHeight: root.twoColumnPopups
         ? Math.max(controls.popupsCardImplicitHeight, rightPopupsColumn.implicitHeight)
         : 0
     property alias activeSection: controls.activeSection
@@ -103,11 +103,10 @@ ContentPage {
     GridLayout {
         id: twoColumnGrid
         Layout.fillWidth: true
-        columns: (root.twoColumnModulesBar && width >= 620)
-            || (root.twoColumnPopups && width >= 920 * Appearance.fontSizeScale) ? 2 : 1
+        columns: (root.twoColumnModulesBar && width >= 620) ? 2 : 1
         uniformCellWidths: columns === 2
         columnSpacing: 14
-        rowSpacing: 14
+        rowSpacing: SettingsMaterialPreset.pageSpacing
         onColumnsChanged: if (root.twoColumnModulesBar) barEqualizeTimer.restart()
 
         ColumnLayout {
@@ -123,7 +122,7 @@ ContentPage {
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignTop
                 modulesCardMinHeight: 0
-                popupsCardMinHeight: root.sharedPopupsHeight
+                popupsCardMinHeight: 0
                 hostPageHeight: root.height
                 hostSubTabCount: root._subTabItems.length
                 hostTargetBentoHeight: root.targetBentoHeight
@@ -209,61 +208,65 @@ ContentPage {
                     GridLayout {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        columns: width >= 720 * Appearance.fontSizeScale ? 2 : 1
-                        uniformCellWidths: columns === 2
-                        columnSpacing: 10
-                        rowSpacing: 8
+                        columns: width >= 500 * Appearance.fontSizeScale ? 2 : 1
+                        uniformCellWidths: columns > 1
+                        columnSpacing: 12
+                        rowSpacing: 10
 
-                        ConfigSpinBox {
+                        SettingsMetricControl {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
                             Layout.minimumWidth: 0
                             icon: "hourglass"
                             text: "Notifications delay (ms)"
-                            value: Config.options?.notificationCenter?.hoverDelayMs ?? 220
                             from: 0
                             to: 1200
                             stepSize: 20
-                            onValueChanged: Config.setNestedValue("notificationCenter.hoverDelayMs", value)
+                            unit: " ms"
+                            currentValue: Config.options?.notificationCenter?.hoverDelayMs ?? 220
+                            onMoved: nextValue => Config.setNestedValue("notificationCenter.hoverDelayMs", Math.round(nextValue))
                         }
 
-                        ConfigSpinBox {
+                        SettingsMetricControl {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
                             Layout.minimumWidth: 0
                             icon: "select"
                             text: "Notifications hit (px)"
-                            value: Config.options?.notificationCenter?.cornerSize ?? 14
                             from: 8
                             to: 48
                             stepSize: 1
-                            onValueChanged: Config.setNestedValue("notificationCenter.cornerSize", value)
+                            unit: " px"
+                            currentValue: Config.options?.notificationCenter?.cornerSize ?? 14
+                            onMoved: nextValue => Config.setNestedValue("notificationCenter.cornerSize", Math.round(nextValue))
                         }
 
-                        ConfigSpinBox {
+                        SettingsMetricControl {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
                             Layout.minimumWidth: 0
                             icon: "schedule"
                             text: "Quick Notes delay (ms)"
-                            value: Config.options?.quickNotes?.hoverDelayMs ?? 220
                             from: 0
                             to: 1200
                             stepSize: 20
-                            onValueChanged: Config.setNestedValue("quickNotes.hoverDelayMs", value)
+                            unit: " ms"
+                            currentValue: Config.options?.quickNotes?.hoverDelayMs ?? 220
+                            onMoved: nextValue => Config.setNestedValue("quickNotes.hoverDelayMs", Math.round(nextValue))
                         }
 
-                        ConfigSpinBox {
+                        SettingsMetricControl {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
                             Layout.minimumWidth: 0
                             icon: "crop_free"
                             text: "Quick Notes hit (px)"
-                            value: Config.options?.quickNotes?.cornerSize ?? 14
                             from: 8
                             to: 48
                             stepSize: 1
-                            onValueChanged: Config.setNestedValue("quickNotes.cornerSize", value)
+                            unit: " px"
+                            currentValue: Config.options?.quickNotes?.cornerSize ?? 14
+                            onMoved: nextValue => Config.setNestedValue("quickNotes.cornerSize", Math.round(nextValue))
                         }
                     }
                 }

@@ -306,6 +306,7 @@ remove_restore() {
 
 set_wallpaper_path() {
     local path="$1"
+    [[ -n "$path" && ! -d "$path" ]] || return 0
     if [ -f "$SHELL_CONFIG_FILE" ]; then
         _config_locked_set_string "background.wallpaperPath" "$path"
     fi
@@ -546,6 +547,66 @@ except Exception: pass' 2>/dev/null)"
         cursorposy_inverted=$((screensizey - cursorposy))
     fi
 
+    if [[ "$color_flag" != "1" ]]; then
+        if [[ -n "$noswitch_flag" ]]; then
+            # --noswitch without --image: read current wallpaper from config for color regeneration
+            if [[ -z "$imgpath" ]]; then
+                imgpath=$(resolve_effective_theming_wallpaper)
+            fi
+            if [[ -z "$imgpath" || ! -f "$imgpath" ]]; then
+                local meta_file="$STATE_DIR/user/generated/theme-meta.json"
+                local meta_source="" meta_seed=""
+                if [[ -s "$meta_file" ]]; then
+                    if command -v jq >/dev/null 2>&1; then
+                        meta_source="$(jq -r '.source_path // empty' "$meta_file" 2>/dev/null || true)"
+                        meta_seed="$(jq -r '.seed_color // empty' "$meta_file" 2>/dev/null || true)"
+                    else
+                        meta_source="$(alis_json_pick "$meta_file" "" source_path)"
+                        meta_seed="$(alis_json_pick "$meta_file" "" seed_color)"
+                    fi
+                fi
+                if [[ -n "$meta_source" && -f "$meta_source" ]]; then
+                    echo "[switchwall.sh] --noswitch: Wallpaper path '${imgpath:-<empty>}' invalid, falling back to theme-meta source_path: $meta_source" >&2
+                    if [[ -n "$imgpath" && -d "$imgpath" ]]; then
+                        set_wallpaper_path "$meta_source"
+                    fi
+                    imgpath="$meta_source"
+                elif [[ "$meta_seed" =~ ^#?[[:xdigit:]]{6}$ ]]; then
+                    echo "[switchwall.sh] --noswitch: Wallpaper path '${imgpath:-<empty>}' invalid, falling back to theme-meta seed_color: $meta_seed" >&2
+                    color_flag="1"
+                    color="$meta_seed"
+                    imgpath=""
+                elif [[ -f "$STATE_DIR/user/generated/color.txt" ]]; then
+                    local cached_color=""
+                    cached_color="$(head -n 1 "$STATE_DIR/user/generated/color.txt" 2>/dev/null | tr -d '[:space:]')"
+                    if [[ "$cached_color" =~ ^#?[[:xdigit:]]{6}$ ]]; then
+                        echo "[switchwall.sh] --noswitch: Wallpaper path '${imgpath:-<empty>}' invalid, falling back to cached color.txt: $cached_color" >&2
+                        color_flag="1"
+                        color="$cached_color"
+                        imgpath=""
+                    else
+                        echo "[switchwall.sh] --noswitch: No valid wallpaper path or cached seed color available" >&2
+                        exit 1
+                    fi
+                else
+                    echo "[switchwall.sh] --noswitch: No valid wallpaper path or cached seed color available" >&2
+                    exit 1
+                fi
+            else
+                echo "[switchwall.sh] --noswitch: Using current wallpaper for color regeneration: $imgpath"
+            fi
+        else
+            if [[ -z "$imgpath" ]]; then
+                echo 'Aborted'
+                exit 0
+            fi
+            if [[ ! -f "$imgpath" ]]; then
+                echo "[switchwall.sh] Invalid wallpaper path (not a regular file): $imgpath" >&2
+                exit 1
+            fi
+        fi
+    fi
+
     if [[ "$color_flag" == "1" ]]; then
         # Static/custom themes keep their palette, but an explicit wallpaper
         # selection must still update the wallpaper path. Previously this branch
@@ -558,21 +619,6 @@ except Exception: pass' 2>/dev/null)"
         fi
         generate_colors_material_args=(--color "$color")
     else
-        if [[ -z "$imgpath" ]]; then
-            if [[ -n "$noswitch_flag" ]]; then
-                # --noswitch without --image: read current wallpaper from config for color regeneration
-                imgpath=$(resolve_effective_theming_wallpaper)
-                if [[ -z "$imgpath" || ! -f "$imgpath" ]]; then
-                    echo "[switchwall.sh] --noswitch: No valid wallpaper path in config"
-                    exit 0
-                fi
-                echo "[switchwall.sh] --noswitch: Using current wallpaper for color regeneration: $imgpath"
-            else
-                echo 'Aborted'
-                exit 0
-            fi
-        fi
-
         check_and_prompt_upscale "$imgpath" &
         kill_existing_mpvpaper
 
@@ -936,6 +982,9 @@ except Exception: pass' 2>/dev/null)"
         theme_perf_stage switchwall generation_ready "$_theme_perf_total"
     fi
     theme_perf_stage switchwall total "$_theme_perf_total"
+    if [[ "$theme_generation_succeeded" != "true" ]]; then
+        return 1
+    fi
 }
 
 main() {

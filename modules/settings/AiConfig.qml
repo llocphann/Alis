@@ -18,6 +18,10 @@ ContentPage {
 
     function activateSettingsSearchSection(section: string): bool {
         root.activeSection = "setup";
+        const target = String(section ?? "").trim();
+        if (target.length > 0 && target !== "setup" && typeof root.scrollToIrisSection === "function") {
+            Qt.callLater(() => root.scrollToIrisSection(target));
+        }
         return true;
     }
 
@@ -83,44 +87,10 @@ ContentPage {
     readonly property bool activeModelUsesLocalNoKey: companionActive ? Boolean(companionAiSection.item?.companionActiveModelLocal ?? true) : Boolean(Ai.getModel()?.local || !Ai.getModel()?.requires_key)
     readonly property string defaultCompanionSystemPromptFallback: "You are Alis-Companion, a grounded Linux desktop assistant and agent running on {DISTRO} ({DE}) at {DATETIME} (active window: {WINDOWCLASS}).\n- Ground every file, directory, code, or system claim in real tool output; never fabricate paths, line numbers, or command results.\n- If an @file mention or path does not exist on disk, state clearly that it was not found instead of guessing its contents.\n- Lead with a concise, direct answer in clean Markdown and match the user's language (Vietnamese or English)."
     readonly property string defaultCompanionRulesFallback: "- Ground every file, directory, or code claim in real tool output; never fabricate paths, line numbers, or command results.\n- If an `@file` mention or target path does not exist on disk, state clearly that it was not found instead of guessing its contents.\n- Keep responses concise, structured in clean Markdown, and match the user's language (Vietnamese or English).\n- Never execute destructive or out-of-Home system actions without explicit confirmation."
-    readonly property bool twoColBento: root.width <= 0 || root.width >= 560
-    readonly property real getStartedNaturalHeight: getStartedSection.naturalCardImplicitHeight
-    readonly property real toolModeNaturalHeight: toolModeFallbackCard.visible
-        ? toolModeFallbackCard.naturalCardImplicitHeight
-        : 0
-    readonly property real companionTargetHeight: {
-        if (!companionAiHostCard.visible || Config.options?.panelFamily === "abyss")
-            return 0;
-        if (!root.twoColBento)
-            return Math.max(360, Math.round(root.targetBentoHeight * 0.52));
-        return Math.max(
-            260,
-            root.targetBentoHeight - root.getStartedNaturalHeight - SettingsMaterialPreset.pageSpacing
-        );
-    }
-    readonly property real promptRulesTargetHeight: {
-        if (!root.twoColBento)
-            return Math.max(240, Math.round(root.targetBentoHeight * 0.42));
-        return Math.max(
-            220,
-            Math.round((root.targetBentoHeight - SettingsMaterialPreset.pageSpacing) * 0.60)
-        );
-    }
-    readonly property real providersTargetHeight: {
-        if (Config.options?.panelFamily === "abyss")
-            return Math.max(320, Math.round(320 * Appearance.fontSizeScale));
-        if (!root.twoColBento)
-            return 280;
-        return Math.max(
-            180,
-            root.targetBentoHeight - root.promptRulesTargetHeight - SettingsMaterialPreset.pageSpacing
-        );
-    }
-
-    // ── 1. Companion AI Card (Primary Top-Left Bento) ────────────────────────
+    // ── 1. Companion AI Card ─────────────────────────────────────────────────
     SettingsCardSection {
         id: companionAiHostCard
-        bentoColumn: "left"
+        readonly property bool _preventBentoReparent: true
         Layout.fillWidth: true
         Layout.preferredWidth: 1
         Layout.alignment: Qt.AlignTop
@@ -129,9 +99,6 @@ ContentPage {
         expanded: true
         icon: "chat"
         title: Translation.tr("Companion")
-        readonly property real _effectiveChromeH: chromeImplicitHeight > 0
-            ? chromeImplicitHeight
-            : (SettingsMaterialPreset.cardPadding * 2 + SettingsMaterialPreset.groupSpacing + Math.round(27 * Appearance.fontSizeScale))
 
         SettingsGroup {
             spacing: 4
@@ -189,9 +156,7 @@ ContentPage {
                 Binding {
                     target: companionAiSection.item
                     property: "targetEmbeddedHeight"
-                    value: root.companionTargetHeight > 0
-                        ? Math.max(160, root.companionTargetHeight - companionAiHostCard._effectiveChromeH - SettingsMaterialPreset.groupPadding * 2)
-                        : 0
+                    value: 0
                     when: !!companionAiSection.item
                 }
             }
@@ -200,7 +165,7 @@ ContentPage {
 
     SettingsCardSection {
         id: toolModeFallbackCard
-        bentoColumn: "left"
+        readonly property bool _preventBentoReparent: true
         Layout.preferredWidth: 1
         Layout.alignment: Qt.AlignTop
         Layout.fillWidth: true
@@ -220,6 +185,7 @@ ContentPage {
 
                 ConfigSelectionArray {
                     enableSettingsSearch: false
+                    fillWidthSegments: true
                     currentValue: Config.options?.ai?.tool ?? "search"
                     onSelected: newValue => {
                         Config.setNestedValue("ai.tool", newValue);
@@ -256,13 +222,12 @@ ContentPage {
         }
     }
 
-    // ── 2. Get started (Ultra-Compact Secondary Bottom-Left Bento) ───────────
+    // ── 2. Get started ───────────────────────────────────────────────────────
     SettingsCardSection {
         id: getStartedSection
         objectName: "aiGetStartedSection"
-        bentoColumn: "left"
-        _consumesBentoExtraHeight: false
-        spacing: 4
+        readonly property bool _preventBentoReparent: true
+        spacing: 6
         Layout.alignment: Qt.AlignTop
         Layout.fillWidth: true
         Layout.preferredWidth: 1
@@ -275,10 +240,10 @@ ContentPage {
         GridLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            columns: (getStartedSection.width > 0 ? getStartedSection.width >= 380 : root.twoColBento) ? 2 : 1
+            columns: (getStartedSection.width <= 0 || getStartedSection.width >= 380 * Appearance.fontSizeScale) ? 2 : 1
             uniformCellWidths: columns > 1
-            columnSpacing: 6
-            rowSpacing: 3
+            columnSpacing: 8
+            rowSpacing: 6
 
             StatusTile {
                 objectName: "activeModelStatus"
@@ -315,113 +280,143 @@ ContentPage {
             }
         }
 
-        RowLayout {
+        StyledText {
+            objectName: "localCheckpointStatus"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            visible: LocalModels.checkpoints.length > 0
+            textFormat: Text.PlainText
+            font.pixelSize: Appearance.font.pixelSize.smallest
+            color: SettingsMaterialPreset.secondaryTextColor
+            elide: Text.ElideRight
+            text: {
+                const cp = LocalModels.checkpoints[0];
+                const name = typeof cp === "string"
+                    ? cp.split("/").pop()
+                    : String(cp?.name ?? cp?.fileName ?? cp?.id ?? "");
+                return name.length > 0 ? `${name} · Safetensors` : "Safetensors";
+            }
+        }
+
+        GridLayout {
             id: voiceCompactBar
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            spacing: 6
+            columns: (getStartedSection.width <= 0 || getStartedSection.width >= 560 * Appearance.fontSizeScale) ? 2 : 1
+            uniformCellWidths: columns > 1
+            columnSpacing: 10
+            rowSpacing: 8
 
-            MouseArea {
-                id: voiceInfoHover
-                implicitWidth: 18
-                implicitHeight: 26
-                hoverEnabled: true
-                acceptedButtons: Qt.NoButton
-                Layout.alignment: Qt.AlignVCenter
-
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "mic"
-                    iconSize: 15
-                    color: Appearance.colors.colPrimary
-                }
-
-                StyledToolTip {
-                    extraVisibleCondition: voiceInfoHover.containsMouse
-                    text: Translation.tr("Voice dictation backend") + " — " + Translation.tr("The same backend is used for chat dictation and voice web search. Keys are passed through the process environment and never written to commands or config files.")
-                }
-            }
-
-            RowLayout {
-                id: voiceBackendStrip
+            Rectangle {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                spacing: 3
+                Layout.fillHeight: true
+                implicitHeight: voiceProviderContainerRow.implicitHeight + 12
+                radius: Appearance.rounding.normal
+                color: SettingsMaterialPreset.controlSurface
+                border.width: 1
+                border.color: SettingsMaterialPreset.controlBorderColor
 
-                Repeater {
-                    model: [
-                        { displayName: Translation.tr("Auto"), value: "auto" },
-                        { displayName: "Whisper", value: "local" },
-                        { displayName: "Groq", value: "groq" },
-                        { displayName: "Gemini", value: "gemini" },
-                        { displayName: "OpenAI", value: "openai" }
-                    ]
+                RowLayout {
+                    id: voiceProviderContainerRow
+                    anchors.fill: parent
+                    anchors.margins: 6
+                    spacing: 6
 
-                    delegate: RippleButton {
-                        required property var modelData
-                        readonly property bool active: (Config.options?.voiceSearch?.provider ?? "auto") === modelData.value
+                    MouseArea {
+                        id: voiceInfoHover
+                        implicitWidth: 22
+                        implicitHeight: 28
+                        hoverEnabled: true
+                        acceptedButtons: Qt.NoButton
+                        Layout.alignment: Qt.AlignVCenter
+
+                        MaterialSymbol {
+                            anchors.centerIn: parent
+                            text: "mic"
+                            iconSize: 16
+                            color: Appearance.colors.colPrimary
+                        }
+
+                        StyledToolTip {
+                            extraVisibleCondition: voiceInfoHover.containsMouse
+                            text: Translation.tr("Voice dictation backend") + " — " + Translation.tr("The same backend is used for chat dictation and voice web search. Keys are passed through the process environment and never written to commands or config files.")
+                        }
+                    }
+
+                    GridLayout {
+                        id: voiceBackendStrip
                         Layout.fillWidth: true
-                        Layout.preferredWidth: 1
                         Layout.minimumWidth: 0
-                        implicitHeight: 26
-                        buttonRadius: Appearance.rounding.full
-                        colBackground: active ? Appearance.colors.colPrimary : Appearance.colors.colLayer2
-                        colBackgroundHover: active ? Appearance.colors.colPrimaryHover : Appearance.colors.colLayer2Hover
-                        onClicked: Config.setNestedValue("voiceSearch.provider", modelData.value)
+                        columns: (width <= 0 || width >= 290 * Appearance.fontSizeScale) ? 5 : (width >= 180 * Appearance.fontSizeScale ? 3 : 2)
+                        uniformCellWidths: true
+                        columnSpacing: 4
+                        rowSpacing: 4
 
-                        contentItem: Item {
-                            StyledText {
-                                anchors.centerIn: parent
-                                width: Math.max(0, parent.width - 8)
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                                text: modelData.displayName
-                                font.pixelSize: Appearance.font.pixelSize.smallest
-                                font.weight: active ? Font.DemiBold : Font.Medium
-                                color: active ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer2
-                                maximumLineCount: 1
-                                elide: Text.ElideRight
+                        Repeater {
+                            model: [
+                                { displayName: Translation.tr("Auto"), value: "auto" },
+                                { displayName: "Whisper", value: "local" },
+                                { displayName: "Groq", value: "groq" },
+                                { displayName: "Gemini", value: "gemini" },
+                                { displayName: "OpenAI", value: "openai" }
+                            ]
+
+                            delegate: RippleButton {
+                                required property var modelData
+                                readonly property bool active: (Config.options?.voiceSearch?.provider ?? "auto") === modelData.value
+                                toggled: active
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                Layout.minimumWidth: 0
+                                implicitHeight: 28
+                                buttonRadius: Appearance.rounding.full
+                                colBackground: SettingsMaterialPreset.controlSurface
+                                colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
+                                colBackgroundToggled: SettingsMaterialPreset.pillSelectedColor
+                                colBackgroundToggledHover: SettingsMaterialPreset.pillSelectedHoverColor
+                                onClicked: Config.setNestedValue("voiceSearch.provider", modelData.value)
+
+                                contentItem: Item {
+                                    StyledText {
+                                        anchors.centerIn: parent
+                                        width: Math.max(0, parent.width - 8)
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: modelData.displayName
+                                        font.pixelSize: Appearance.font.pixelSize.smallest
+                                        font.weight: active ? Font.DemiBold : Font.Medium
+                                        color: active ? SettingsMaterialPreset.pillSelectedTextColor : SettingsMaterialPreset.textColor
+                                        maximumLineCount: 1
+                                        elide: Text.ElideRight
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            RowLayout {
-                Layout.fillWidth: false
-                Layout.alignment: Qt.AlignVCenter
-                spacing: 4
+            SettingsMetricControl {
+                id: voiceDurationSpin
+                objectName: "voiceDurationSpin"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                compactTile: true
+                icon: "timer"
+                text: "Max duration"
+                from: 3
+                to: 60
+                stepSize: 1
+                decimals: 0
+                unit: " s"
+                currentValue: Config.options?.voiceSearch?.duration ?? 5
+                onMoved: newValue => Config.setNestedValue("voiceSearch.duration", newValue)
+                onCommitted: newValue => Config.setNestedValue("voiceSearch.duration", newValue)
 
-                StyledText {
-                    text: "Max (s)"
-                    font.pixelSize: Appearance.font.pixelSize.smallest
-                    color: Appearance.colors.colSubtext
-                    Layout.alignment: Qt.AlignVCenter
-                }
-
-                StyledSpinBox {
-                    id: voiceDurationSpin
-                    objectName: "voiceDurationSpin"
-                    baseHeight: 26
-                    implicitHeight: 26
-                    Layout.preferredHeight: 26
-                    Layout.alignment: Qt.AlignVCenter
-                    property bool _ready: false
-                    Component.onCompleted: _ready = true
-
-                    value: Config.options?.voiceSearch?.duration ?? 5
-                    from: 3
-                    to: 60
-                    stepSize: 1
-                    onValueChanged: {
-                        if (voiceDurationSpin._ready)
-                            Config.setNestedValue("voiceSearch.duration", value);
-                    }
-
-                    StyledToolTip {
-                        extraVisibleCondition: voiceDurationSpin.hovered
-                        text: Translation.tr("Max recording length (s)")
-                    }
+                StyledToolTip {
+                    extraVisibleCondition: voiceDurationSpin.hovered
+                    text: Translation.tr("Max recording length (s)")
                 }
             }
         }
@@ -437,9 +432,11 @@ ContentPage {
         Layout.fillWidth: true
         Layout.preferredWidth: 1
         Layout.minimumWidth: 0
-        implicitHeight: 25
-        radius: Appearance.rounding.full
-        color: Appearance.colors.colLayer2
+        implicitHeight: 28
+        radius: Appearance.rounding.normal
+        color: ok ? SettingsMaterialPreset.accentTint : SettingsMaterialPreset.controlSurface
+        border.width: 1
+        border.color: ok ? SettingsMaterialPreset.accentBorder : SettingsMaterialPreset.controlBorderColor
 
         MouseArea {
             id: statusTileHover
@@ -450,14 +447,14 @@ ContentPage {
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 8
-            anchors.rightMargin: statusTile.showRefreshAction ? 3 : 8
-            spacing: 5
+            anchors.leftMargin: 10
+            anchors.rightMargin: statusTile.showRefreshAction ? 4 : 10
+            spacing: 6
 
             MaterialSymbol {
                 text: statusTile.statusIcon
-                iconSize: 14
-                color: statusTile.ok ? Appearance.colors.colPrimary : Appearance.colors.colSubtext
+                iconSize: 15
+                color: statusTile.ok ? Appearance.colors.colPrimary : SettingsMaterialPreset.secondaryTextColor
                 Layout.alignment: Qt.AlignVCenter
             }
 
@@ -468,7 +465,7 @@ ContentPage {
                 text: statusTile.label
                 font.pixelSize: Appearance.font.pixelSize.smallest
                 font.weight: Font.Medium
-                color: Appearance.colors.colOnLayer1
+                color: SettingsMaterialPreset.textColor
                 maximumLineCount: 1
                 elide: Text.ElideRight
             }
@@ -476,13 +473,13 @@ ContentPage {
             RippleButton {
                 objectName: statusTile.showRefreshAction ? "aiRefreshModelCatalogsButton" : ""
                 visible: statusTile.showRefreshAction
-                implicitWidth: 20
-                implicitHeight: 20
+                implicitWidth: 22
+                implicitHeight: 22
                 Layout.alignment: Qt.AlignVCenter
                 enabled: !AiProviderCatalog.refreshing && !(companionAiSection.item?.companionRefreshingModels ?? false)
                 buttonRadius: Appearance.rounding.full
                 colBackground: "transparent"
-                colBackgroundHover: Appearance.colors.colLayer2Hover
+                colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
                 onClicked: {
                     AiProviderCatalog.refreshAll();
                     LocalModels.refresh();
@@ -494,8 +491,8 @@ ContentPage {
                 contentItem: MaterialSymbol {
                     anchors.centerIn: parent
                     text: "refresh"
-                    iconSize: 13
-                    color: Appearance.colors.colOnLayer2
+                    iconSize: 14
+                    color: SettingsMaterialPreset.textColor
                 }
                 StyledToolTip {
                     text: Translation.tr("Refresh model catalogs & auto-detect available models") + " · " + Translation.tr("Choose local, free online or connected models; availability is discovered automatically.")
@@ -505,8 +502,8 @@ ContentPage {
             MaterialSymbol {
                 visible: !statusTile.showRefreshAction
                 text: statusTile.ok ? "check_circle" : "radio_button_unchecked"
-                iconSize: 13
-                color: statusTile.ok ? Appearance.colors.colPrimary : Appearance.colors.colSubtext
+                iconSize: 14
+                color: statusTile.ok ? Appearance.colors.colPrimary : SettingsMaterialPreset.secondaryTextColor
                 Layout.alignment: Qt.AlignVCenter
             }
         }
@@ -517,11 +514,10 @@ ContentPage {
         }
     }
 
-    // ── 3. Prompt & Rules Card (Primary Top-Right Bento) ──────────────────────
+    // ── 3. Prompt & Rules Card ───────────────────────────────────────────────
     SettingsCardSection {
         id: promptRulesContainerCard
-        bentoColumn: "right"
-        _consumesBentoExtraHeight: false
+        readonly property bool _preventBentoReparent: true
         Layout.fillWidth: true
         Layout.preferredWidth: 1
         Layout.alignment: Qt.AlignTop
@@ -531,29 +527,17 @@ ContentPage {
         icon: "psychology"
         title: Translation.tr("Prompt & Rules")
 
-        readonly property real _effectiveChromeH: promptRulesContainerCard.chromeImplicitHeight > 0
-            ? promptRulesContainerCard.chromeImplicitHeight
-            : (SettingsMaterialPreset.cardPadding * 2 + SettingsMaterialPreset.groupSpacing + Math.round(27 * Appearance.fontSizeScale))
-        readonly property real promptTextBoxHeight: {
-            if (Config.options?.panelFamily === "abyss")
-                return Math.round(185 * Appearance.fontSizeScale);
-            const avail = root.promptRulesTargetHeight
-                - promptRulesContainerCard._effectiveChromeH
-                - SettingsMaterialPreset.groupPadding * 2
-                - promptHeaderRow.implicitHeight
-                - promptFooterHint.implicitHeight
-                - 8;
-            return Math.max(96, promptAndRulesGrid.columns > 1 ? avail : Math.floor((avail - 8) / 2));
-        }
+        readonly property real promptTextBoxHeight: Math.round(185 * Appearance.fontSizeScale)
 
         SettingsGroup {
-            spacing: 6
+            spacing: 8
 
             GridLayout {
                 id: promptAndRulesGrid
                 objectName: "aiPromptAndRulesGrid"
                 Layout.fillWidth: true
-                columns: (width > 0 ? width > 360 : root.twoColBento) ? 2 : 1
+                Layout.minimumWidth: 0
+                columns: (width <= 0 || width >= 560 * Appearance.fontSizeScale) ? 2 : 1
                 uniformCellWidths: columns > 1
                 columnSpacing: 10
                 rowSpacing: 8
@@ -588,11 +572,11 @@ ContentPage {
                         }
                         RippleButton {
                             objectName: "aiSystemPromptResetButton"
-                            implicitWidth: resetSysPromptRow.implicitWidth + 12
-                            implicitHeight: 24
-                            buttonRadius: Appearance.rounding.small
-                            colBackground: Appearance.colors.colLayer2
-                            colBackgroundHover: Appearance.colors.colLayer2Hover
+                            implicitWidth: resetSysPromptRow.implicitWidth + 14
+                            implicitHeight: 26
+                            buttonRadius: Appearance.rounding.full
+                            colBackground: SettingsMaterialPreset.controlSurface
+                            colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
                             onClicked: {
                                 systemPromptSaveTimer.stop();
                                 systemPromptTextArea._suppressNextTextChange = true;
@@ -627,15 +611,16 @@ ContentPage {
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: "restart_alt"
                                         iconSize: 13
-                                        color: Appearance.colors.colPrimary
+                                        color: SettingsMaterialPreset.textColor
                                     }
                                     StyledText {
                                         anchors.verticalCenter: parent.verticalCenter
+                                        horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
                                         text: "Reset"
                                         font.pixelSize: Appearance.font.pixelSize.smallest
                                         font.weight: Font.Medium
-                                        color: Appearance.colors.colPrimary
+                                        color: SettingsMaterialPreset.textColor
                                     }
                                 }
                             }
@@ -649,10 +634,10 @@ ContentPage {
                         Layout.fillWidth: true
                         Layout.preferredHeight: promptRulesContainerCard.promptTextBoxHeight
                         implicitHeight: promptRulesContainerCard.promptTextBoxHeight
-                        radius: Appearance.rounding.small
-                        color: Appearance.colors.colLayer2
-                        border.width: 1
-                        border.color: systemPromptTextArea.activeFocus ? Appearance.colors.colPrimary : Appearance.colors.colLayer0Border
+                        radius: Appearance.rounding.normal
+                        color: SettingsMaterialPreset.controlSurface
+                        border.width: systemPromptTextArea.activeFocus ? 2 : 1
+                        border.color: systemPromptTextArea.activeFocus ? Appearance.colors.colPrimary : SettingsMaterialPreset.controlBorderColor
                         clip: true
 
                         Flickable {
@@ -783,11 +768,11 @@ ContentPage {
                         }
                         RippleButton {
                             objectName: "aiCompanionRulesResetButton"
-                            implicitWidth: resetRulesRow.implicitWidth + 12
-                            implicitHeight: 24
-                            buttonRadius: Appearance.rounding.small
-                            colBackground: Appearance.colors.colLayer2
-                            colBackgroundHover: Appearance.colors.colLayer2Hover
+                            implicitWidth: resetRulesRow.implicitWidth + 14
+                            implicitHeight: 26
+                            buttonRadius: Appearance.rounding.full
+                            colBackground: SettingsMaterialPreset.controlSurface
+                            colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
                             onClicked: {
                                 companionRulesSaveTimer.stop();
                                 companionRulesTextArea._suppressNextTextChange = true;
@@ -820,15 +805,16 @@ ContentPage {
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: "restart_alt"
                                         iconSize: 13
-                                        color: Appearance.colors.colPrimary
+                                        color: SettingsMaterialPreset.textColor
                                     }
                                     StyledText {
                                         anchors.verticalCenter: parent.verticalCenter
+                                        horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
                                         text: "Reset"
                                         font.pixelSize: Appearance.font.pixelSize.smallest
                                         font.weight: Font.Medium
-                                        color: Appearance.colors.colPrimary
+                                        color: SettingsMaterialPreset.textColor
                                     }
                                 }
                             }
@@ -842,10 +828,10 @@ ContentPage {
                         Layout.fillWidth: true
                         Layout.preferredHeight: promptRulesContainerCard.promptTextBoxHeight
                         implicitHeight: promptRulesContainerCard.promptTextBoxHeight
-                        radius: Appearance.rounding.small
-                        color: Appearance.colors.colLayer2
-                        border.width: 1
-                        border.color: companionRulesTextArea.activeFocus ? Appearance.colors.colPrimary : Appearance.colors.colLayer0Border
+                        radius: Appearance.rounding.normal
+                        color: SettingsMaterialPreset.controlSurface
+                        border.width: companionRulesTextArea.activeFocus ? 2 : 1
+                        border.color: companionRulesTextArea.activeFocus ? Appearance.colors.colPrimary : SettingsMaterialPreset.controlBorderColor
                         clip: true
 
                         Flickable {
@@ -947,12 +933,11 @@ ContentPage {
         }
     }
 
-    // ── 4. Providers & models (Compact Secondary Bottom-Right Bento) ──────────
+    // ── 4. Providers & models ────────────────────────────────────────────────
     SettingsCardSection {
         id: providersAndModelsCard
         objectName: "aiProvidersAndModelsSection"
-        bentoColumn: "right"
-        _consumesBentoExtraHeight: false
+        readonly property bool _preventBentoReparent: true
         Layout.preferredWidth: 1
         Layout.alignment: Qt.AlignTop
         Layout.fillWidth: true
@@ -962,40 +947,34 @@ ContentPage {
         icon: "cloud"
         title: Translation.tr("Providers & models")
 
-        readonly property real _effectiveChromeH: providersAndModelsCard.chromeImplicitHeight > 0
-            ? providersAndModelsCard.chromeImplicitHeight
-            : (SettingsMaterialPreset.cardPadding * 2 + SettingsMaterialPreset.groupSpacing + Math.round(27 * Appearance.fontSizeScale))
-        readonly property real providersListHeight: Math.max(110,
-            root.providersTargetHeight
-            - providersAndModelsCard._effectiveChromeH
-            - SettingsMaterialPreset.groupPadding * 2
-            - providersHeaderRow.implicitHeight
-            - providersDescText.implicitHeight
-            - 12)
-
         SettingsGroup {
-            spacing: 6
+            spacing: 8
 
-            RowLayout {
+            Flow {
                 id: providersHeaderRow
                 Layout.fillWidth: true
-                Layout.leftMargin: 4
-                Layout.rightMargin: 4
+                Layout.minimumWidth: 0
+                spacing: 8
 
                 StyledText {
-                    Layout.fillWidth: true
+                    width: Math.max(0, providersHeaderRow.width - addProviderBtn.implicitWidth - providersHeaderRow.spacing)
+                    height: Math.max(implicitHeight, addProviderBtn.implicitHeight)
+                    verticalAlignment: Text.AlignVCenter
                     text: Translation.tr("AI Providers")
                     font.pixelSize: Appearance.font.pixelSize.normal
                     font.weight: Font.Medium
-                    color: Appearance.colors.colOnLayer1
+                    color: SettingsMaterialPreset.textColor
+                    elide: Text.ElideRight
+                    visible: width >= 90
                 }
 
                 RippleButton {
-                    implicitWidth: addProviderBtnRow.implicitWidth + 16
-                    implicitHeight: 28
-                    buttonRadius: Appearance.rounding.small
-                    colBackground: ColorUtils.transparentize(Appearance.colors.colPrimary, 0.88)
-                    colBackgroundHover: ColorUtils.transparentize(Appearance.colors.colPrimary, 0.80)
+                    id: addProviderBtn
+                    implicitWidth: addProviderBtnRow.implicitWidth + 18
+                    implicitHeight: 30
+                    buttonRadius: Appearance.rounding.full
+                    colBackground: SettingsMaterialPreset.pillSelectedColor
+                    colBackgroundHover: SettingsMaterialPreset.pillSelectedHoverColor
                     onClicked: {
                         providerForm.editingIndex = -1;
                         providerForm.titleText = Translation.tr("Add custom endpoint");
@@ -1009,10 +988,6 @@ ContentPage {
                         providerModelInput.text = "";
                         providerApiKeyInput.text = "";
                         providerForm.expanded = true;
-                        Qt.callLater(() => {
-                            if (providersFlickable)
-                                providersFlickable.contentY = Math.max(0, providersFlickable.contentHeight - providersFlickable.height);
-                        });
                     }
 
                     contentItem: Item {
@@ -1021,21 +996,22 @@ ContentPage {
                         Row {
                             id: addProviderBtnRow
                             anchors.centerIn: parent
-                            spacing: 4
+                            spacing: 5
 
                             MaterialSymbol {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: "add"
                                 iconSize: 16
-                                color: Appearance.colors.colPrimary
+                                color: SettingsMaterialPreset.pillSelectedTextColor
                             }
                             StyledText {
                                 anchors.verticalCenter: parent.verticalCenter
+                                horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                                 text: Translation.tr("Custom endpoint")
                                 font.pixelSize: Appearance.font.pixelSize.small
                                 font.weight: Font.Medium
-                                color: Appearance.colors.colPrimary
+                                color: SettingsMaterialPreset.pillSelectedTextColor
                             }
                         }
                     }
@@ -1045,40 +1021,26 @@ ContentPage {
             StyledText {
                 id: providersDescText
                 Layout.fillWidth: true
-                Layout.leftMargin: 4
+                Layout.minimumWidth: 0
                 text: Translation.tr("Models and API protocol are discovered from the selected provider.")
                 font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
-                elide: Text.ElideRight
+                color: SettingsMaterialPreset.secondaryTextColor
+                wrapMode: Text.WordWrap
             }
 
-            Flickable {
-                id: providersFlickable
+            ColumnLayout {
+                id: providersScrollCol
                 Layout.fillWidth: true
-                Layout.preferredHeight: providersAndModelsCard.providersListHeight
-                implicitHeight: providersAndModelsCard.providersListHeight
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                flickableDirection: Flickable.VerticalFlick
-                contentWidth: width
-                contentHeight: providersScrollCol.implicitHeight
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AlwaysOff; visible: false; width: 0 }
-                ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AlwaysOff; visible: false; height: 0 }
+                Layout.minimumWidth: 0
+                spacing: 8
 
-                ColumnLayout {
-                    id: providersScrollCol
-                    width: providersFlickable.width
-                    spacing: 8
-
-                    GridLayout {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        Layout.leftMargin: 4
-                        Layout.rightMargin: 4
-                        columns: width >= 440 ? 2 : 1
-                        uniformCellWidths: columns > 1
-                        columnSpacing: 8
-                        rowSpacing: 6
+                GridLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    columns: width >= 440 ? 2 : 1
+                    uniformCellWidths: columns > 1
+                    columnSpacing: 8
+                    rowSpacing: 8
 
                         Repeater {
                             model: AiProviderPresets.presets
@@ -1108,11 +1070,11 @@ ContentPage {
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1
                                 Layout.minimumWidth: 0
-                                Layout.preferredHeight: 54
+                                Layout.preferredHeight: 56
                                 clip: true
                                 buttonRadius: Appearance.rounding.normal
-                                colBackground: connected ? ColorUtils.transparentize(Appearance.colors.colPrimary, 0.91) : Appearance.colors.colLayer2
-                        colBackgroundHover: connected ? ColorUtils.transparentize(Appearance.colors.colPrimary, 0.84) : Appearance.colors.colLayer2Hover
+                                colBackground: connected ? SettingsMaterialPreset.accentTint : SettingsMaterialPreset.controlSurface
+                        colBackgroundHover: connected ? SettingsMaterialPreset.accentTintHover : SettingsMaterialPreset.controlSurfaceHover
 
                         onClicked: {
                             providerForm.editingIndex = -1;
@@ -1217,8 +1179,10 @@ ContentPage {
                     Rectangle {
                         anchors.fill: parent
                         clip: true
-                        radius: Appearance.rounding.small
-                        color: providerMA.containsMouse ? Appearance.colors.colLayer1Hover : "transparent"
+                        radius: Appearance.rounding.normal
+                        color: providerMA.containsMouse ? SettingsMaterialPreset.controlSurfaceHover : SettingsMaterialPreset.controlSurface
+                        border.width: 1
+                        border.color: SettingsMaterialPreset.controlBorderColor
                         Behavior on color {
                             ColorAnimation {
                                 duration: Appearance.animation.elementMoveFast.duration
@@ -1409,14 +1373,6 @@ ContentPage {
                 Layout.topMargin: 4
 
                 property bool expanded: false
-                onExpandedChanged: {
-                    if (expanded) {
-                        Qt.callLater(() => {
-                            if (providersFlickable)
-                                providersFlickable.contentY = Math.max(0, providersFlickable.contentHeight - providersFlickable.height);
-                        });
-                    }
-                }
                 property int editingIndex: -1
                 property string titleText: Translation.tr("Add AI Provider")
                 property string saveLabelText: Translation.tr("Add")
@@ -1434,10 +1390,10 @@ ContentPage {
                 implicitHeight: expanded ? aiAddFormCol.implicitHeight + 24 : 0
                 visible: expanded
                 clip: true
-                radius: Appearance.rounding.small
-                color: Appearance.colors.colSurfaceContainerLow
+                radius: Appearance.rounding.normal
+                color: SettingsMaterialPreset.controlSurface
                 border.width: 1
-                border.color: Appearance.colors.colLayer0Border
+                border.color: SettingsMaterialPreset.controlBorderColor
 
                 Behavior on implicitHeight {
                     NumberAnimation {
@@ -1480,15 +1436,16 @@ ContentPage {
                         MaterialTextField {
                             id: providerNameInput
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             placeholderText: Translation.tr("e.g. My Claude Proxy")
                             font.pixelSize: Appearance.font.pixelSize.small
-                            color: Appearance.colors.colOnSurface
-                            placeholderTextColor: Appearance.colors.colSubtext
+                            color: SettingsMaterialPreset.textColor
+                            placeholderTextColor: SettingsMaterialPreset.secondaryTextColor
                             background: Rectangle {
-                                color: Appearance.colors.colLayer1
+                                color: SettingsMaterialPreset.cardColor
                                 radius: Appearance.rounding.small
                                 border.width: providerNameInput.activeFocus ? 2 : 1
-                                border.color: providerNameInput.activeFocus ? Appearance.colors.colPrimary : Appearance.colors.colLayer0Border
+                                border.color: providerNameInput.activeFocus ? Appearance.colors.colPrimary : SettingsMaterialPreset.controlBorderColor
                             }
                         }
                     }
@@ -1507,15 +1464,16 @@ ContentPage {
                         MaterialTextField {
                             id: providerEndpointInput
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             placeholderText: "https://api.openai.com/v1/chat/completions"
                             font.pixelSize: Appearance.font.pixelSize.small
-                            color: Appearance.colors.colOnSurface
-                            placeholderTextColor: Appearance.colors.colSubtext
+                            color: SettingsMaterialPreset.textColor
+                            placeholderTextColor: SettingsMaterialPreset.secondaryTextColor
                             background: Rectangle {
-                                color: Appearance.colors.colLayer1
+                                color: SettingsMaterialPreset.cardColor
                                 radius: Appearance.rounding.small
                                 border.width: providerEndpointInput.activeFocus ? 2 : 1
-                                border.color: providerEndpointInput.activeFocus ? Appearance.colors.colPrimary : Appearance.colors.colLayer0Border
+                                border.color: providerEndpointInput.activeFocus ? Appearance.colors.colPrimary : SettingsMaterialPreset.controlBorderColor
                             }
 
                             onTextChanged: {
@@ -1539,6 +1497,7 @@ ContentPage {
 
                         ConfigSelectionArray {
                             enableSettingsSearch: false
+                            fillWidthSegments: true
                             options: [
                                 {
                                     displayName: "OpenAI",
@@ -1592,15 +1551,16 @@ ContentPage {
                         MaterialTextField {
                             id: providerModelInput
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             placeholderText: "gpt-4.1"
                             font.pixelSize: Appearance.font.pixelSize.small
-                            color: Appearance.colors.colOnSurface
-                            placeholderTextColor: Appearance.colors.colSubtext
+                            color: SettingsMaterialPreset.textColor
+                            placeholderTextColor: SettingsMaterialPreset.secondaryTextColor
                             background: Rectangle {
-                                color: Appearance.colors.colLayer1
+                                color: SettingsMaterialPreset.cardColor
                                 radius: Appearance.rounding.small
                                 border.width: providerModelInput.activeFocus ? 2 : 1
-                                border.color: providerModelInput.activeFocus ? Appearance.colors.colPrimary : Appearance.colors.colLayer0Border
+                                border.color: providerModelInput.activeFocus ? Appearance.colors.colPrimary : SettingsMaterialPreset.controlBorderColor
                             }
                         }
                     }
@@ -1612,22 +1572,23 @@ ContentPage {
                         StyledText {
                             text: providerForm._preset?.requiresKey ? Translation.tr("API key") : Translation.tr("API key (optional)")
                             font.pixelSize: Appearance.font.pixelSize.small
-                            color: Appearance.colors.colSubtext
+                            color: SettingsMaterialPreset.secondaryTextColor
                         }
 
                         MaterialTextField {
                             id: providerApiKeyInput
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             placeholderText: providerForm._hasStoredPresetKey ? Translation.tr("A key is already stored — leave blank to keep it") : "sk-..."
                             font.pixelSize: Appearance.font.pixelSize.small
-                            color: Appearance.colors.colOnSurface
-                            placeholderTextColor: Appearance.colors.colSubtext
+                            color: SettingsMaterialPreset.textColor
+                            placeholderTextColor: SettingsMaterialPreset.secondaryTextColor
                             echoMode: TextInput.Password
                             background: Rectangle {
-                                color: Appearance.colors.colLayer1
+                                color: SettingsMaterialPreset.cardColor
                                 radius: Appearance.rounding.small
                                 border.width: providerApiKeyInput.activeFocus ? 2 : 1
-                                border.color: providerApiKeyInput.activeFocus ? Appearance.colors.colPrimary : Appearance.colors.colLayer0Border
+                                border.color: providerApiKeyInput.activeFocus ? Appearance.colors.colPrimary : SettingsMaterialPreset.controlBorderColor
                             }
                         }
                     }
@@ -1643,9 +1604,9 @@ ContentPage {
                         RippleButton {
                             implicitWidth: cancelProviderLabel.implicitWidth + 24
                             implicitHeight: 32
-                            buttonRadius: Appearance.rounding.small
-                            colBackground: "transparent"
-                            colBackgroundHover: Appearance.colors.colLayer1Hover
+                            buttonRadius: Appearance.rounding.full
+                            colBackground: SettingsMaterialPreset.controlSurface
+                            colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
                             onClicked: {
                                 providerForm.expanded = false;
                                 providerForm.editingIndex = -1;
@@ -1666,16 +1627,16 @@ ContentPage {
                                 verticalAlignment: Text.AlignVCenter
                                 text: Translation.tr("Cancel")
                                 font.pixelSize: Appearance.font.pixelSize.small
-                                color: Appearance.colors.colOnLayer1
+                                color: SettingsMaterialPreset.textColor
                             }
                         }
 
                         RippleButton {
                             implicitWidth: saveProviderLabel.implicitWidth + 24
                             implicitHeight: 32
-                            buttonRadius: Appearance.rounding.small
-                            colBackground: Appearance.colors.colPrimary
-                            colBackgroundHover: Appearance.colors.colPrimaryHover
+                            buttonRadius: Appearance.rounding.full
+                            colBackground: SettingsMaterialPreset.pillSelectedColor
+                            colBackgroundHover: SettingsMaterialPreset.pillSelectedHoverColor
                             enabled: providerEndpointInput.text.trim() !== "" && providerModelInput.text.trim() !== "" && (!(providerForm._preset?.requiresKey ?? false) || providerApiKeyInput.text.trim().length > 0 || providerForm._hasStoredPresetKey)
                             opacity: enabled ? 1 : 0.5
                             onClicked: {
@@ -1747,13 +1708,12 @@ ContentPage {
                                 text: providerForm.saveLabelText
                                 font.pixelSize: Appearance.font.pixelSize.small
                                 font.weight: Font.Medium
-                                color: Appearance.colors.colOnPrimary
+                                color: SettingsMaterialPreset.pillSelectedTextColor
                             }
                         }
                     }
                 }
             }
-                }
             }
         }
     }

@@ -461,14 +461,16 @@ ContentPage {
 
                         Rectangle {
                             radius: Appearance.rounding.full
-                            color: Appearance.colors.colSecondaryContainer
+                            color: SettingsMaterialPreset.accentTint
+                            border.width: 1
+                            border.color: SettingsMaterialPreset.accentBorder
                             implicitHeight: 24
                             implicitWidth: activeAppsLabel.implicitWidth + 16
                             StyledText {
                                 id: activeAppsLabel
                                 anchors.centerIn: parent
                                 font.pixelSize: Appearance.font.pixelSize.smaller
-                                color: Appearance.colors.colOnSecondaryContainer
+                                color: Appearance.colors.colPrimary
                                 text: Translation.tr("%1 active").arg(
                                     Autostart.entries.filter(e => e.type === "app" && e.enabled).length
                                 )
@@ -480,7 +482,7 @@ ContentPage {
                 Rectangle {
                     id: appsListContainer
                     Layout.fillWidth: true
-                    implicitHeight: (root._targetGridHeight > 0 && appsCard._effectiveCustomHeight <= 0)
+                    implicitHeight: (root._targetGridHeight > 0 && !(appsCard._effectiveCustomHeight > 0))
                         ? Math.max(
                             180,
                             Math.round(
@@ -494,9 +496,9 @@ ContentPage {
                         : 320
                     Layout.preferredHeight: implicitHeight
                     radius: Appearance.rounding.normal
-                    color: Appearance.colors.colLayer1
+                    color: SettingsMaterialPreset.controlSurface
                     border.width: 1
-                    border.color: Appearance.colors.colOutlineVariant
+                    border.color: SettingsMaterialPreset.controlBorderColor
                     clip: true
 
                     ListView {
@@ -781,13 +783,14 @@ ContentPage {
                         }
 
                         RippleButton {
+                            toggled: root.showAllServices
                             implicitHeight: 28
-                            implicitWidth: filterModeRow.implicitWidth + 16
+                            implicitWidth: filterModeRow.implicitWidth + 18
                             buttonRadius: Appearance.rounding.full
-                            colBackground: root.showAllServices
-                                ? Appearance.colors.colSecondaryContainer
-                                : Appearance.colors.colLayer2
-                            colBackgroundHover: Appearance.colors.colLayer2Hover
+                            colBackground: SettingsMaterialPreset.controlSurface
+                            colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
+                            colBackgroundToggled: SettingsMaterialPreset.pillSelectedColor
+                            colBackgroundToggledHover: SettingsMaterialPreset.pillSelectedHoverColor
                             onClicked: root.showAllServices = !root.showAllServices
 
                             contentItem: Item {
@@ -802,16 +805,17 @@ ContentPage {
                                         text: root.showAllServices ? "visibility" : "filter_list"
                                         iconSize: Appearance.font.pixelSize.small
                                         color: root.showAllServices
-                                            ? Appearance.colors.colOnSecondaryContainer
-                                            : Appearance.colors.colOnLayer2
+                                            ? SettingsMaterialPreset.pillSelectedTextColor
+                                            : SettingsMaterialPreset.textColor
                                     }
                                     StyledText {
                                         Layout.alignment: Qt.AlignVCenter
+                                        horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
                                         font.pixelSize: Appearance.font.pixelSize.smaller
                                         color: root.showAllServices
-                                            ? Appearance.colors.colOnSecondaryContainer
-                                            : Appearance.colors.colOnLayer2
+                                            ? SettingsMaterialPreset.pillSelectedTextColor
+                                            : SettingsMaterialPreset.textColor
                                         text: root.showAllServices ? Translation.tr("All units") : Translation.tr("Manageable")
                                     }
                                 }
@@ -827,8 +831,8 @@ ContentPage {
                             implicitHeight: 28
                             buttonRadius: Appearance.rounding.full
                             enabled: !root.loadingServices
-                            colBackground: Appearance.colors.colLayer2
-                            colBackgroundHover: Appearance.colors.colLayer2Hover
+                            colBackground: SettingsMaterialPreset.controlSurface
+                            colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
                             onClicked: {
                                 Autostart.reload()
                                 root.refreshServices()
@@ -837,7 +841,7 @@ ContentPage {
                                 anchors.centerIn: parent
                                 text: "refresh"
                                 iconSize: Appearance.font.pixelSize.normal
-                                color: Appearance.colors.colOnLayer2
+                                color: SettingsMaterialPreset.textColor
                             }
                             StyledToolTip {
                                 text: Translation.tr("Refresh service states")
@@ -867,10 +871,10 @@ ContentPage {
                             id: addSvcBtn
                             implicitHeight: 34
                             implicitWidth: addSvcRow.implicitWidth + 20
-                            buttonRadius: Appearance.rounding.small
+                            buttonRadius: Appearance.rounding.full
                             enabled: root.newServiceInput.trim().length > 0 && !servicesActionProc.running
-                            colBackground: enabled ? Appearance.colors.colPrimary : Appearance.colors.colLayer2
-                            colBackgroundHover: Appearance.colors.colPrimaryHover
+                            colBackground: enabled ? SettingsMaterialPreset.pillSelectedColor : SettingsMaterialPreset.controlSurface
+                            colBackgroundHover: SettingsMaterialPreset.pillSelectedHoverColor
                             onClicked: root.addAutostartServiceOrDaemon()
 
                             contentItem: Item {
@@ -884,12 +888,13 @@ ContentPage {
                                         Layout.alignment: Qt.AlignVCenter
                                         text: "add"
                                         iconSize: Appearance.font.pixelSize.normal
-                                        color: addSvcBtn.enabled ? Appearance.colors.colOnPrimary : Appearance.colors.colSubtext
+                                        color: addSvcBtn.enabled ? SettingsMaterialPreset.pillSelectedTextColor : SettingsMaterialPreset.secondaryTextColor
                                     }
                                     StyledText {
                                         Layout.alignment: Qt.AlignVCenter
+                                        horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
-                                        color: addSvcBtn.enabled ? Appearance.colors.colOnPrimary : Appearance.colors.colSubtext
+                                        color: addSvcBtn.enabled ? SettingsMaterialPreset.pillSelectedTextColor : SettingsMaterialPreset.secondaryTextColor
                                         font.weight: Font.Medium
                                         text: Translation.tr("Add")
                                     }
@@ -915,7 +920,7 @@ ContentPage {
                 Rectangle {
                     id: servicesListContainer
                     Layout.fillWidth: true
-                    implicitHeight: (root._targetGridHeight > 0 && servicesCard._effectiveCustomHeight <= 0)
+                    implicitHeight: (root._targetGridHeight > 0 && !(servicesCard._effectiveCustomHeight > 0))
                         ? Math.max(
                             180,
                             Math.round(
@@ -1249,9 +1254,9 @@ ContentPage {
                     RippleButton {
                         implicitHeight: 32
                         implicitWidth: openFileRow.implicitWidth + 20
-                        buttonRadius: Appearance.rounding.small
-                        colBackground: Appearance.colors.colLayer2
-                        colBackgroundHover: Appearance.colors.colLayer2Hover
+                        buttonRadius: Appearance.rounding.full
+                        colBackground: SettingsMaterialPreset.controlSurface
+                        colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
                         onClicked: if (Autostart.startupFilePath.length > 0) Qt.openUrlExternally("file://" + Autostart.startupFilePath)
 
                         contentItem: Item {
@@ -1265,11 +1270,13 @@ ContentPage {
                                     Layout.alignment: Qt.AlignVCenter
                                     text: "open_in_new"
                                     iconSize: Appearance.font.pixelSize.normal
-                                    color: Appearance.colors.colOnLayer2
+                                    color: SettingsMaterialPreset.textColor
                                 }
                                 StyledText {
                                     Layout.alignment: Qt.AlignVCenter
+                                    horizontalAlignment: Text.AlignHCenter
                                     verticalAlignment: Text.AlignVCenter
+                                    color: SettingsMaterialPreset.textColor
                                     text: Translation.tr("Open file")
                                 }
                             }

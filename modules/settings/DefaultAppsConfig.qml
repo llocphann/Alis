@@ -183,11 +183,15 @@ ContentPage {
         radius: Appearance.rounding.full
         color: !badgeRoot.available
             ? ColorUtils.transparentize(Appearance.colors.colError, 0.84)
-            : badgeRoot.isFlathub
-                ? ColorUtils.transparentize(Appearance.colors.colPrimary, 0.84)
-                : badgeRoot.isFlatpak
-                    ? ColorUtils.transparentize(Appearance.colors.colSecondary, 0.84)
-                    : Appearance.colors.colLayer2
+            : (badgeRoot.isFlathub || badgeRoot.isFlatpak)
+                ? SettingsMaterialPreset.accentTint
+                : SettingsMaterialPreset.controlSurface
+        border.width: 1
+        border.color: !badgeRoot.available
+            ? Appearance.colors.colError
+            : (badgeRoot.isFlathub || badgeRoot.isFlatpak)
+                ? SettingsMaterialPreset.accentBorder
+                : SettingsMaterialPreset.controlBorderColor
 
         StyledText {
             id: badgeLabel
@@ -206,9 +210,9 @@ ContentPage {
             maximumLineCount: 1
             color: !badgeRoot.available
                 ? Appearance.colors.colError
-                : badgeRoot.isFlathub
+                : (badgeRoot.isFlathub || badgeRoot.isFlatpak)
                     ? Appearance.colors.colPrimary
-                    : Appearance.colors.colOnLayer2
+                    : SettingsMaterialPreset.textColor
         }
     }
 
@@ -217,6 +221,7 @@ ContentPage {
         property string iconName: "apps"
         property string tooltipText: ""
         property bool activeState: false
+        toggled: activeState
         implicitWidth: 30
         implicitHeight: 30
         Layout.fillWidth: false
@@ -224,20 +229,20 @@ ContentPage {
         Layout.preferredWidth: implicitWidth
         Layout.maximumWidth: implicitWidth
         buttonRadius: Appearance.rounding.full
-        colBackground: btnRoot.activeState
-            ? ColorUtils.transparentize(Appearance.colors.colPrimary, 0.84)
-            : Appearance.colors.colLayer2
-        colBackgroundHover: Appearance.colors.colLayer2Hover
+        colBackground: SettingsMaterialPreset.controlSurface
+        colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
+        colBackgroundToggled: SettingsMaterialPreset.pillSelectedColor
+        colBackgroundToggledHover: SettingsMaterialPreset.pillSelectedHoverColor
 
         contentItem: MaterialSymbol {
             anchors.centerIn: parent
             text: btnRoot.iconName
             iconSize: 17
             color: !btnRoot.enabled
-                ? Appearance.colors.colSubtext
+                ? SettingsMaterialPreset.secondaryTextColor
                 : btnRoot.activeState
-                    ? Appearance.colors.colPrimary
-                    : Appearance.colors.colOnLayer2
+                    ? SettingsMaterialPreset.pillSelectedTextColor
+                    : SettingsMaterialPreset.textColor
         }
 
         StyledToolTip {
@@ -349,11 +354,11 @@ ContentPage {
             Layout.minimumWidth: 0
             implicitHeight: currentRow.implicitHeight + 14
             clip: true
-            radius: Appearance.rounding.small
-            color: Appearance.colors.colLayer1
+            radius: Appearance.rounding.normal
+            color: SettingsMaterialPreset.controlSurface
             border.width: 1
             border.color: (slotCard.summary?.installed ?? true)
-                ? Appearance.colors.colLayer0Border
+                ? SettingsMaterialPreset.controlBorderColor
                 : Appearance.colors.colError
 
             RowLayout {
@@ -825,7 +830,7 @@ ContentPage {
 
     SettingsTaskNavigator {
         objectName: "defaultAppsTaskTabs"
-        showTabBar: true
+        showTabBar: false
         showIntro: false
         icon: "apps"
         title: Translation.tr("Applications")
@@ -833,11 +838,7 @@ ContentPage {
         summary: Translation.tr("Core Applications · Portable · System Utilities · Autostart")
         currentValue: root.activeSection
         onSelected: value => root.activeSection = value
-        options: [
-            { displayName: Translation.tr("Default Apps"), icon: "apps", value: "primary" },
-            { displayName: Translation.tr("System Utilities"), icon: "tune", value: "utilities" },
-            { displayName: Translation.tr("Autostart"), icon: "rocket_launch", value: "autostart" }
-        ]
+        options: []
     }
 
     Item {

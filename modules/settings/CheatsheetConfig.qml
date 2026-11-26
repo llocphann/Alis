@@ -33,18 +33,24 @@ ContentPage {
     property string _statusType: ""   // "saved" | "removed" | "error"
     property bool _statusVisible: false
     property bool addKeybindExpanded: false
-    property var expandedRows: ({})
 
-    readonly property var defaultRoleShortcuts: [
-        { slotId: "terminal", title: Translation.tr("Default Terminal"), icon: "terminal" },
-        { slotId: "browser", title: Translation.tr("Default Web Browser"), icon: "language" },
-        { slotId: "fileManager", title: Translation.tr("Default File Manager"), icon: "folder_open" },
-        { slotId: "editor", title: Translation.tr("Default Code / Text Editor"), icon: "code" }
-    ]
+    function detectPickerModeForAction(rawAction: string): string {
+        const trimmed = String(rawAction ?? "").trim()
+        if (!trimmed)
+            return "app"
+        if (AppLauncher.resolveShortcutAppInfo(trimmed) !== null)
+            return "app"
+        for (let i = 0; i < root.quickSystemActions.length; i++) {
+            if (root.quickSystemActions[i].action === trimmed)
+                return "quick"
+        }
+        return "manual"
+    }
 
     readonly property var quickSystemActions: [
         { label: Translation.tr("App Launcher (Spotlight)"), icon: "apps", action: 'spawn "qs" "-c" "alis" "ipc" "call" "search" "toggle"' },
         { label: Translation.tr("Alis Nexus"), icon: "hub", action: 'spawn "alis" "nexus" "toggle"' },
+        { label: Translation.tr("Alis Nexus (Window)"), icon: "open_in_new", action: 'spawn "alis" "nexus" "openWindow"' },
         { label: Translation.tr("Open Settings"), icon: "settings", action: 'spawn "qs" "-c" "alis" "ipc" "call" "settings" "open"' },
         { label: Translation.tr("Region Screenshot"), icon: "screenshot_region", action: 'spawn "qs" "-c" "alis" "ipc" "call" "region" "screenshot"' },
         { label: Translation.tr("Full Screen Screenshot"), icon: "photo_camera", action: "screenshot-screen" },
@@ -88,14 +94,6 @@ ContentPage {
         function onPendingShortcutActionChanged() {
             root._consumePendingShortcut()
         }
-    }
-
-    function toggleRowExpanded(rowIndex: int, nextExpanded: bool): void {
-        if ((root.expandedRows[rowIndex] === true) === nextExpanded)
-            return
-        const next = Object.assign({}, root.expandedRows)
-        next[rowIndex] = nextExpanded
-        root.expandedRows = next
     }
 
     readonly property var balancedEnrichedCategories: {
@@ -405,7 +403,9 @@ ContentPage {
         title: Translation.tr("Search & Add Keybind")
 
         RowLayout {
+            id: addKeybindRow
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             spacing: 10
 
             MaterialSymbol {
@@ -445,10 +445,13 @@ ContentPage {
             }
 
             Rectangle {
+                visible: addKeybindRow.width >= 420 * Appearance.fontSizeScale
                 implicitHeight: 26
                 implicitWidth: bindCountText.implicitWidth + 16
                 radius: Appearance.rounding.full
-                color: Appearance.colors.colLayer2
+                color: SettingsMaterialPreset.controlSurface
+                border.width: 1
+                border.color: SettingsMaterialPreset.controlBorderColor
 
                 StyledText {
                     id: bindCountText
@@ -456,7 +459,7 @@ ContentPage {
                     text: Translation.tr("%1 shortcuts").arg(root.visibleKeybindCount)
                     font.pixelSize: Appearance.font.pixelSize.smallest
                     font.family: Appearance.font.family.monospace
-                    color: Appearance.colors.colSubtext
+                    color: SettingsMaterialPreset.secondaryTextColor
                 }
             }
 
@@ -467,12 +470,11 @@ ContentPage {
                 implicitHeight: 34
                 implicitWidth: addToggleContentRow.implicitWidth + 22
                 buttonRadius: Appearance.rounding.small
-                colBackground: root.addKeybindExpanded
-                    ? Appearance.colors.colSecondaryContainer
-                    : Appearance.colors.colPrimary
-                colBackgroundHover: root.addKeybindExpanded
-                    ? Appearance.colors.colLayer2Hover
-                    : Appearance.colors.colPrimaryHover
+                toggled: root.addKeybindExpanded
+                colBackground: Appearance.colors.colPrimary
+                colBackgroundHover: Appearance.colors.colPrimaryHover
+                colBackgroundToggled: SettingsMaterialPreset.pillSelectedColor
+                colBackgroundToggledHover: SettingsMaterialPreset.pillSelectedHoverColor
                 onClicked: {
                     const next = !root.addKeybindExpanded
                     root.addKeybindExpanded = next
@@ -491,7 +493,7 @@ ContentPage {
                             text: root.addKeybindExpanded ? "expand_less" : "add"
                             iconSize: Appearance.font.pixelSize.normal
                             color: root.addKeybindExpanded
-                                ? Appearance.colors.colOnSecondaryContainer
+                                ? SettingsMaterialPreset.pillSelectedTextColor
                                 : Appearance.colors.colOnPrimary
                         }
 
@@ -503,7 +505,7 @@ ContentPage {
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             font.weight: Font.DemiBold
                             color: root.addKeybindExpanded
-                                ? Appearance.colors.colOnSecondaryContainer
+                                ? SettingsMaterialPreset.pillSelectedTextColor
                                 : Appearance.colors.colOnPrimary
                         }
                     }
@@ -537,10 +539,12 @@ ContentPage {
 
             RowLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 spacing: 8
 
                 ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     spacing: 4
 
                     StyledText {
@@ -552,6 +556,7 @@ ContentPage {
                     MaterialTextField {
                         id: addKeyComboField
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         placeholderText: "Mod+Tab"
                         enableSettingsSearch: false
 
@@ -566,12 +571,12 @@ ContentPage {
 
                 RippleButton {
                     Layout.alignment: Qt.AlignBottom
-                    implicitWidth: 92
+                    implicitWidth: Math.max(92, addKeybindBtnRow.implicitWidth + 24)
                     implicitHeight: 36
                     buttonRadius: Appearance.rounding.small
                     enabled: addKeyComboField.text.trim().length > 0 && addActionBuilder.actionText.trim().length > 0
-                    colBackground: enabled ? Appearance.colors.colPrimary : Appearance.colors.colLayer2
-                    colBackgroundHover: enabled ? Appearance.colors.colPrimaryHover : Appearance.colors.colLayer2Hover
+                    colBackground: enabled ? Appearance.colors.colPrimary : SettingsMaterialPreset.controlSurface
+                    colBackgroundHover: enabled ? Appearance.colors.colPrimaryHover : SettingsMaterialPreset.controlSurfaceHover
                     onClicked: {
                         const combo = addKeyComboField.text.trim()
                         const action = AppLauncher.normalizeNiriBindAction(addActionBuilder.actionText.trim())
@@ -594,7 +599,7 @@ ContentPage {
                                 Layout.alignment: Qt.AlignVCenter
                                 text: "add"
                                 iconSize: 18
-                                color: parent.parent.parent.enabled ? Appearance.colors.colOnPrimary : Appearance.colors.colSubtext
+                                color: parent.parent.parent.enabled ? Appearance.colors.colOnPrimary : SettingsMaterialPreset.secondaryTextColor
                             }
                             StyledText {
                                 Layout.alignment: Qt.AlignVCenter
@@ -602,7 +607,7 @@ ContentPage {
                                 text: Translation.tr("Add")
                                 font.pixelSize: Appearance.font.pixelSize.smaller
                                 font.weight: Font.DemiBold
-                                color: parent.parent.parent.enabled ? Appearance.colors.colOnPrimary : Appearance.colors.colSubtext
+                                color: parent.parent.parent.enabled ? Appearance.colors.colOnPrimary : SettingsMaterialPreset.secondaryTextColor
                             }
                         }
                     }
@@ -861,185 +866,107 @@ ContentPage {
             return out
         }
 
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
-            spacing: 8
+            Layout.minimumWidth: 0
+            columns: width >= 540 * Appearance.fontSizeScale ? 2 : 1
+            columnSpacing: 10
+            rowSpacing: 8
 
-            StyledText {
-                text: Translation.tr("Action")
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
-            }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 8
 
-            // Selected App pill (shows only App icon + App name)
-            Rectangle {
-                visible: builder.resolvedInfo !== null
-                implicitHeight: 24
-                implicitWidth: resolvedBadgeRow.implicitWidth + 14
-                radius: Appearance.rounding.full
-                color: ColorUtils.transparentize(Appearance.colors.colPrimary, 0.86)
+                StyledText {
+                    text: Translation.tr("Action")
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    color: SettingsMaterialPreset.secondaryTextColor
+                }
 
-                RowLayout {
-                    id: resolvedBadgeRow
-                    anchors.centerIn: parent
-                    spacing: 5
+                // Selected App pill (shows only App icon + App name)
+                Rectangle {
+                    visible: builder.resolvedInfo !== null
+                    implicitHeight: 26
+                    implicitWidth: Math.min(220, resolvedBadgeRow.implicitWidth + 14)
+                    radius: Appearance.rounding.full
+                    color: SettingsMaterialPreset.accentTint
+                    border.width: 1
+                    border.color: SettingsMaterialPreset.accentBorder
 
-                    ShortcutAppIcon {
-                        boxSize: 16
-                        iconName: builder.resolvedInfo?.iconName ?? ""
-                        fallbackSymbol: builder.resolvedInfo?.fallbackSymbol ?? "apps"
-                    }
+                    RowLayout {
+                        id: resolvedBadgeRow
+                        anchors.centerIn: parent
+                        spacing: 5
 
-                    StyledText {
-                        text: builder.resolvedInfo?.displayLabel ?? builder.resolvedInfo?.name ?? ""
-                        font.pixelSize: Appearance.font.pixelSize.smallest
-                        font.weight: Font.DemiBold
-                        color: Appearance.colors.colPrimary
+                        ShortcutAppIcon {
+                            boxSize: 16
+                            iconName: builder.resolvedInfo?.iconName ?? ""
+                            fallbackSymbol: builder.resolvedInfo?.fallbackSymbol ?? "apps"
+                        }
+
+                        StyledText {
+                            Layout.maximumWidth: 168
+                            text: builder.resolvedInfo?.displayLabel ?? builder.resolvedInfo?.name ?? ""
+                            font.pixelSize: Appearance.font.pixelSize.smallest
+                            font.weight: Font.DemiBold
+                            color: SettingsMaterialPreset.textColor
+                            elide: Text.ElideRight
+                        }
                     }
                 }
+
+                Item { Layout.fillWidth: true }
             }
 
-            Item { Layout.fillWidth: true }
-
-            // Mode buttons: Choose App (default) | Quick Action | Manual command
-            RippleButton {
-                implicitHeight: 28
-                implicitWidth: chooseAppBtnRow.implicitWidth + 16
-                buttonRadius: Appearance.rounding.small
-                colBackground: builder.pickerMode === "app"
-                    ? Appearance.colors.colPrimary
-                    : Appearance.colors.colLayer2
-                colBackgroundHover: builder.pickerMode === "app"
-                    ? Appearance.colors.colPrimaryHover
-                    : Appearance.colors.colLayer2Hover
-                onClicked: {
-                    if (!AppLauncher.discoveryLoaded && !AppLauncher.discoveryLoading)
+            ConfigSelectionArray {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                fillWidthSegments: true
+                wrapFullLabels: true
+                enableSettingsSearch: false
+                currentValue: builder.pickerMode
+                onSelected: newValue => {
+                    if (newValue === "app" && !AppLauncher.discoveryLoaded && !AppLauncher.discoveryLoading)
                         AppLauncher.refreshDiscovery()
-                    builder.pickerMode = "app"
+                    builder.pickerMode = newValue
+                    if (newValue === "manual")
+                        Qt.callLater(() => rawActionInput.forceActiveFocus())
                 }
-                contentItem: Item {
-                    implicitWidth: chooseAppBtnRow.implicitWidth
-                    implicitHeight: chooseAppBtnRow.implicitHeight
-                    RowLayout {
-                        id: chooseAppBtnRow
-                        anchors.centerIn: parent
-                        spacing: 5
-                        MaterialSymbol {
-                            Layout.alignment: Qt.AlignVCenter
-                            text: "apps"
-                            iconSize: 15
-                            color: builder.pickerMode === "app" ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
-                        }
-                        StyledText {
-                            Layout.alignment: Qt.AlignVCenter
-                            verticalAlignment: Text.AlignVCenter
-                            text: Translation.tr("Choose App")
-                            font.pixelSize: Appearance.font.pixelSize.smaller
-                            font.weight: Font.Medium
-                            color: builder.pickerMode === "app" ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
-                        }
-                    }
-                }
-            }
-
-            RippleButton {
-                implicitHeight: 28
-                implicitWidth: quickActBtnRow.implicitWidth + 16
-                buttonRadius: Appearance.rounding.small
-                colBackground: builder.pickerMode === "quick"
-                    ? Appearance.colors.colPrimary
-                    : Appearance.colors.colLayer2
-                colBackgroundHover: builder.pickerMode === "quick"
-                    ? Appearance.colors.colPrimaryHover
-                    : Appearance.colors.colLayer2Hover
-                onClicked: {
-                    builder.pickerMode = "quick"
-                }
-                contentItem: Item {
-                    implicitWidth: quickActBtnRow.implicitWidth
-                    implicitHeight: quickActBtnRow.implicitHeight
-                    RowLayout {
-                        id: quickActBtnRow
-                        anchors.centerIn: parent
-                        spacing: 5
-                        MaterialSymbol {
-                            Layout.alignment: Qt.AlignVCenter
-                            text: "bolt"
-                            iconSize: 15
-                            color: builder.pickerMode === "quick" ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
-                        }
-                        StyledText {
-                            Layout.alignment: Qt.AlignVCenter
-                            verticalAlignment: Text.AlignVCenter
-                            text: Translation.tr("Quick Action")
-                            font.pixelSize: Appearance.font.pixelSize.smaller
-                            font.weight: Font.Medium
-                            color: builder.pickerMode === "quick" ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
-                        }
-                    }
-                }
-            }
-
-            RippleButton {
-                implicitHeight: 28
-                implicitWidth: manualCmdBtnRow.implicitWidth + 16
-                buttonRadius: Appearance.rounding.small
-                colBackground: builder.pickerMode === "manual"
-                    ? Appearance.colors.colPrimary
-                    : Appearance.colors.colLayer2
-                colBackgroundHover: builder.pickerMode === "manual"
-                    ? Appearance.colors.colPrimaryHover
-                    : Appearance.colors.colLayer2Hover
-                onClicked: {
-                    builder.pickerMode = "manual"
-                    rawActionInput.forceActiveFocus()
-                }
-                contentItem: Item {
-                    implicitWidth: manualCmdBtnRow.implicitWidth
-                    implicitHeight: manualCmdBtnRow.implicitHeight
-                    RowLayout {
-                        id: manualCmdBtnRow
-                        anchors.centerIn: parent
-                        spacing: 5
-                        MaterialSymbol {
-                            Layout.alignment: Qt.AlignVCenter
-                            text: "terminal"
-                            iconSize: 15
-                            color: builder.pickerMode === "manual" ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
-                        }
-                        StyledText {
-                            Layout.alignment: Qt.AlignVCenter
-                            verticalAlignment: Text.AlignVCenter
-                            text: Translation.tr("Manual command")
-                            font.pixelSize: Appearance.font.pixelSize.smaller
-                            font.weight: Font.Medium
-                            color: builder.pickerMode === "manual" ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
-                        }
-                    }
-                }
+                options: [
+                    { displayName: Translation.tr("Choose App"), icon: "apps", value: "app" },
+                    { displayName: Translation.tr("Quick Action"), icon: "bolt", value: "quick" },
+                    { displayName: Translation.tr("Manual command"), icon: "terminal", value: "manual" }
+                ]
             }
         }
 
         // ── Manual Command + Options Panel (only visible when Manual command is selected) ──
-        RowLayout {
+        GridLayout {
             visible: builder.pickerMode === "manual"
             Layout.fillWidth: true
-            spacing: 8
+            Layout.minimumWidth: 0
+            columns: width >= 480 * Appearance.fontSizeScale ? 2 : 1
+            uniformCellWidths: columns > 1
+            columnSpacing: 10
+            rowSpacing: 8
 
             ColumnLayout {
                 Layout.fillWidth: true
-                Layout.preferredWidth: 3
+                Layout.preferredWidth: 1
+                Layout.minimumWidth: 0
                 spacing: 4
 
                 StyledText {
                     text: Translation.tr("Command / Action")
                     font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: Appearance.colors.colSubtext
+                    color: SettingsMaterialPreset.secondaryTextColor
                 }
 
                 MaterialTextField {
                     id: rawActionInput
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     placeholderText: Translation.tr("e.g. spawn \"kitty\" or toggle-overview")
                     enableSettingsSearch: false
                 }
@@ -1047,18 +974,20 @@ ContentPage {
 
             ColumnLayout {
                 Layout.fillWidth: true
-                Layout.preferredWidth: 2
+                Layout.preferredWidth: 1
+                Layout.minimumWidth: 0
                 spacing: 4
 
                 StyledText {
                     text: Translation.tr("Options (optional)")
                     font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: Appearance.colors.colSubtext
+                    color: SettingsMaterialPreset.secondaryTextColor
                 }
 
                 MaterialTextField {
                     id: rawOptionsInput
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     placeholderText: Translation.tr("e.g. repeat=false")
                     enableSettingsSearch: false
                 }
@@ -1069,11 +998,12 @@ ContentPage {
         Rectangle {
             visible: builder.pickerMode === "app"
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             implicitHeight: appPickerCol.implicitHeight + 20
             radius: Appearance.rounding.normal
-            color: Appearance.colors.colLayer1
+            color: SettingsMaterialPreset.controlSurface
             border.width: 1
-            border.color: Appearance.colors.colOutlineVariant
+            border.color: SettingsMaterialPreset.controlBorderColor
 
             ColumnLayout {
                 id: appPickerCol
@@ -1087,6 +1017,7 @@ ContentPage {
 
                 MaterialTextField {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     placeholderText: Translation.tr("Search applications...")
                     text: builder.appSearchQuery
                     enableSettingsSearch: false
@@ -1112,10 +1043,11 @@ ContentPage {
                         readonly property bool isSelected: rawActionInput.text.trim() === candidateAction
                             || (builder.resolvedInfo?.kind === "app" && Boolean(modelData?.desktopId) && builder.resolvedInfo?.desktopId === modelData.desktopId)
 
-                        colBackground: isSelected
-                            ? ColorUtils.transparentize(Appearance.colors.colPrimary, 0.84)
-                            : Appearance.colors.colLayer2
-                        colBackgroundHover: Appearance.colors.colLayer2Hover
+                        toggled: isSelected
+                        colBackground: SettingsMaterialPreset.cardColor
+                        colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
+                        colBackgroundToggled: SettingsMaterialPreset.pillSelectedColor
+                        colBackgroundToggledHover: SettingsMaterialPreset.pillSelectedHoverColor
                         onClicked: {
                             rawActionInput.text = candidateAction
                         }
@@ -1134,10 +1066,11 @@ ContentPage {
 
                             StyledText {
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                                 text: modelData?.name ?? modelData?.id ?? ""
                                 font.pixelSize: Appearance.font.pixelSize.small
                                 font.weight: isSelected ? Font.DemiBold : Font.Normal
-                                color: isSelected ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer1
+                                color: isSelected ? SettingsMaterialPreset.pillSelectedTextColor : SettingsMaterialPreset.textColor
                                 elide: Text.ElideRight
                             }
 
@@ -1145,7 +1078,7 @@ ContentPage {
                                 visible: isSelected
                                 text: "check_circle"
                                 iconSize: 16
-                                color: Appearance.colors.colPrimary
+                                color: SettingsMaterialPreset.pillSelectedTextColor
                             }
                         }
                     }
@@ -1157,11 +1090,12 @@ ContentPage {
         Rectangle {
             visible: builder.pickerMode === "quick"
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             implicitHeight: quickPickerFlow.implicitHeight + 20
             radius: Appearance.rounding.normal
-            color: Appearance.colors.colLayer1
+            color: SettingsMaterialPreset.controlSurface
             border.width: 1
-            border.color: Appearance.colors.colOutlineVariant
+            border.color: SettingsMaterialPreset.controlBorderColor
 
             Flow {
                 id: quickPickerFlow
@@ -1179,12 +1113,13 @@ ContentPage {
                         required property var modelData
                         readonly property bool isCurrent: rawActionInput.text.trim() === modelData.action
                         implicitHeight: 30
-                        implicitWidth: quickChipRow.implicitWidth + 16
+                        implicitWidth: Math.min(quickPickerFlow.width, quickChipRow.implicitWidth + 16)
                         buttonRadius: Appearance.rounding.small
-                        colBackground: isCurrent
-                            ? ColorUtils.transparentize(Appearance.colors.colPrimary, 0.82)
-                            : Appearance.colors.colLayer2
-                        colBackgroundHover: Appearance.colors.colLayer2Hover
+                        toggled: isCurrent
+                        colBackground: SettingsMaterialPreset.cardColor
+                        colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
+                        colBackgroundToggled: SettingsMaterialPreset.pillSelectedColor
+                        colBackgroundToggledHover: SettingsMaterialPreset.pillSelectedHoverColor
                         onClicked: {
                             rawActionInput.text = modelData.action
                         }
@@ -1201,7 +1136,7 @@ ContentPage {
                                     Layout.alignment: Qt.AlignVCenter
                                     text: modelData.icon
                                     iconSize: 15
-                                    color: isCurrent ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer1
+                                    color: isCurrent ? SettingsMaterialPreset.pillSelectedTextColor : SettingsMaterialPreset.textColor
                                 }
 
                                 StyledText {
@@ -1209,7 +1144,8 @@ ContentPage {
                                     verticalAlignment: Text.AlignVCenter
                                     text: modelData.label
                                     font.pixelSize: Appearance.font.pixelSize.smallest
-                                    color: isCurrent ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer1
+                                    font.weight: isCurrent ? Font.DemiBold : Font.Normal
+                                    color: isCurrent ? SettingsMaterialPreset.pillSelectedTextColor : SettingsMaterialPreset.textColor
                                 }
                             }
                         }
@@ -1226,9 +1162,9 @@ ContentPage {
         implicitWidth: Math.max(keyLabel.implicitWidth + 10, 26)
         implicitHeight: 22
         radius: Appearance.rounding.small
-        color: Appearance.colors.colSurfaceContainerHigh ?? Appearance.colors.colLayer1
+        color: SettingsMaterialPreset.controlSurface
         border.width: 1
-        border.color: Appearance.colors.colOutlineVariant ?? ColorUtils.transparentize(Appearance.colors.colOnLayer1, 0.85)
+        border.color: SettingsMaterialPreset.controlBorderColor
 
         StyledText {
             id: keyLabel
@@ -1236,7 +1172,7 @@ ContentPage {
             text: keyText
             font.pixelSize: Appearance.font.pixelSize.smaller
             font.family: Appearance.font.family.monospace
-            color: Appearance.colors.colOnLayer1
+            color: SettingsMaterialPreset.textColor
         }
     }
 
@@ -1317,8 +1253,9 @@ ContentPage {
 
                 // Key badges
                 Row {
-                    Layout.preferredWidth: 200
-                    Layout.minimumWidth: 140
+                    Layout.preferredWidth: Math.min(200, Math.max(104, Math.round(kbDisplayRow.width * 0.30)))
+                    Layout.minimumWidth: 0
+                    clip: true
                     spacing: 4
                     opacity: kbRow.isCommented ? 0.4 : 1.0
 
@@ -1466,17 +1403,19 @@ ContentPage {
                                 // Key combo field
                                 ColumnLayout {
                                     Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
                                     spacing: 4
 
                                     StyledText {
                                         text: Translation.tr("Key combination")
                                         font.pixelSize: Appearance.font.pixelSize.smaller
-                                        color: Appearance.colors.colSubtext
+                                        color: SettingsMaterialPreset.secondaryTextColor
                                     }
 
                                     MaterialTextField {
                                         id: editKeyField
                                         Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
                                         text: kbRow.keyCombo
                                         placeholderText: "Mod+Tab"
                                         enableSettingsSearch: false
@@ -1501,14 +1440,14 @@ ContentPage {
                                     }
                                 }
 
-                                // Action builder (Choose App by default; Manual command hides/shows Command & Options)
+                                // Action builder (defaults to the current bind type)
                                 ShortcutActionBuilder {
                                     id: editActionBuilder
                                     Layout.fillWidth: true
                                     Component.onCompleted: {
                                         actionText = kbRow.actionRaw
                                         optionsText = kbRow.optionsStr
-                                        pickerMode = "app"
+                                        pickerMode = root.detectPickerModeForAction(kbRow.actionRaw)
                                     }
                                 }
 

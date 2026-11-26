@@ -57,6 +57,28 @@ Item {
             shaderFrameSwapCount: root._shaderFrameSwapCount}
     }
 
+    function activeTransitionDescriptor(): var {
+        const shader = String(root._activeShader ?? "")
+        const geom = String(root._effectiveGeometricType ?? "")
+        const resolved = shader === "wallfx" ? "wallfx"
+            : shader === "alisMelt" ? "alisMelt"
+            : shader === "alisTransitions" ? geom
+            : String(root._effectiveType ?? "crossfade")
+        return {
+            source: FileUtils.trimFileProtocol(String(internal.pendingSource || root.source)),
+            type: resolved,
+            direction: root._resolvedTransitionDirection(),
+            originX: Number(root._shaderOrigin.x),
+            originY: Number(root._shaderOrigin.y),
+            angleRad: root._geometricTransitionAngleRad(),
+            wallfxActive: shader === "wallfx",
+            wallfxMode: Number(root._wallfxMode),
+            durationMs: shader === "wallfx"
+                ? Math.max(root.transitionDuration, Appearance.calcEffectiveDuration(root._wallfxMode > 0.5 ? 1850 : 1650))
+                : root.transitionDuration
+        }
+    }
+
     // ── Internal state ─────────────────────────────────────────────────
     property bool _transitioning: false
     // Liquid is a real shader transition by default, not a disguised fade.
@@ -342,6 +364,35 @@ Item {
         }
     }
 
+    function _shaderBackendSupported(): bool {
+        return root.GraphicsInfo.api !== GraphicsInfo.Software
+            && root.GraphicsInfo.api !== GraphicsInfo.Null
+    }
+
+    function _shaderStatusAcceptable(): bool {
+        if (shaderTransition.fragmentShader === "" || !root._shaderBackendSupported())
+            return false
+        // Qt's QSB reflection cache can keep secondary or recreated ShaderEffect
+        // instances in ShaderEffect.Uncompiled (1) while rendering normally; only
+        // malformed or missing QSBs emit ShaderEffect.Error (2).
+        return shaderTransition.status === ShaderEffect.Compiled
+            || shaderTransition.status !== ShaderEffect.Error
+    }
+
+    function _handleShaderCompileError(): void {
+        console.warn("[WallpaperCrossfader] Shader failed:", shaderTransition.log)
+        root._noteShaderFallback("shader_compile_error")
+        shaderTransition.shaderReady = false
+        shaderTransition.shaderPresented = false
+        root._activeShader = ""
+        if (root._shaderTexturePrimePending) {
+            root._cancelShaderTexturePrime()
+            internal.performSwitch(true)
+        }
+        if (root._transitioning && !transitionAnim.running)
+            transitionAnim.restart()
+    }
+
     function _startShaderTransitionIfReady(): void {
         if (!root._shaderRequestedActive || !shaderTransition.shaderReady
                 || !shaderTransition.shaderPresented || transitionAnim.running)
@@ -363,6 +414,10 @@ Item {
         const window = root.Window.window
         if (!root._shaderTexturePrimePending || !root.visible || !window?.visible)
             return
+        if (shaderTransition.status === ShaderEffect.Error) {
+            root._handleShaderCompileError()
+            return
+        }
         // When the QSB is already compiled (for example from an earlier
         // transition), its status may not emit another statusChanged after
         // the texture-prime lease begins. Reconcile it on each bounded pulse.
@@ -383,7 +438,11 @@ Item {
         if (!root._shaderRequestedActive || shaderTransition.shaderPresented
                 || !root.visible || !window?.visible)
             return
-        if (shaderTransition.status === ShaderEffect.Compiled)
+        if (shaderTransition.status === ShaderEffect.Error) {
+            root._handleShaderCompileError()
+            return
+        }
+        if (shaderTransition.status === ShaderEffect.Compiled || root._shaderStatusAcceptable())
             shaderTransition.shaderReady = true
         if (shaderTransition.shaderReady)
             window.update()
@@ -428,9 +487,9 @@ Item {
         // ShaderEffect is unsupported by the software renderer and an unshown
         // window cannot present texture frames. Applying the image must still
         // finish; the existing image-slot crossfade works in both cases.
-        if (root.GraphicsInfo.api === GraphicsInfo.Software || !root.visible
+        if (!root._shaderBackendSupported() || !root.visible
                 || !root.Window.window?.visible) {
-            root._noteShaderFallback(root.GraphicsInfo.api === GraphicsInfo.Software
+            root._noteShaderFallback(!root._shaderBackendSupported()
                 ? "software_renderer" : "window_not_presented")
             root._cancelShaderTexturePrime()
             internal.performSwitch(true)
@@ -470,6 +529,10 @@ Item {
         root._shaderTexturePrimeSource = pending
         root._shaderTexturePrimeSwaps = 0
         root._shaderTexturePrimePending = true
+        if (shaderTransition.status === ShaderEffect.Error) {
+            root._handleShaderCompileError()
+            return
+        }
         Qt.callLater(root._requestShaderPrimeFrame)
     }
 
@@ -758,8 +821,10 @@ Item {
             transitionDeadline.restart()
             if (root._activeShader === "")
                 transitionAnim.restart()
+            else if (shaderTransition.status === ShaderEffect.Error)
+                root._handleShaderCompileError()
             else {
-                if (shaderTransition.status === ShaderEffect.Compiled)
+                if (shaderTransition.status === ShaderEffect.Compiled || root._shaderStatusAcceptable())
                     shaderTransition.shaderReady = true
                 // Compilation is NOT proof of a presented shader frame.
                 // Keep the old Ready image visible until frameSwapped.
@@ -864,12 +929,17 @@ Item {
 
         function onFrameSwapped(): void {
             root._shaderFrameSwapCount++
+            if ((root._shaderRequestedActive || root._shaderTexturePrimePending)
+                    && shaderTransition.status === ShaderEffect.Error) {
+                root._handleShaderCompileError()
+                return
+            }
             // First render with the shader at near-zero opacity; only then
             // reveal it and start progress. A compiler callback alone can
             // precede a usable texture on Qt/Wayland.
             if (root._shaderRequestedActive && shaderTransition.shaderReady
                     && !shaderTransition.shaderPresented
-                    && shaderTransition.status === ShaderEffect.Compiled) {
+                    && root._shaderStatusAcceptable()) {
                 shaderTransition.shaderPresented = true
                 Qt.callLater(root._startShaderTransitionIfReady)
             }
@@ -885,7 +955,7 @@ Item {
                 return
             }
 
-            if (shaderTransition.status !== ShaderEffect.Compiled) {
+            if (!root._shaderStatusAcceptable()) {
                 Qt.callLater(root._requestShaderPrimeFrame)
                 return
             }
@@ -898,10 +968,12 @@ Item {
                 return
             }
 
-            root._shaderTexturePrimePending = false
             root._shaderTexturePrimeSource = ""
             root._shaderTexturePrimeSwaps = 0
+            // Enter transitioning state before clearing the prime flag so
+            // shaderTransition.visible does not drop between prime and present.
             internal.performSwitch()
+            root._shaderTexturePrimePending = false
         }
     }
 
@@ -1429,7 +1501,10 @@ Item {
             if (fragmentShader === "")
                 return
             Qt.callLater(() => {
-                if (status === ShaderEffect.Compiled) {
+                if (status === ShaderEffect.Error) {
+                    if (root._shaderRequestedActive || root._shaderTexturePrimePending)
+                        root._handleShaderCompileError()
+                } else if (status === ShaderEffect.Compiled || root._shaderStatusAcceptable()) {
                     shaderReady = true
                     if (root._shaderRequestedActive)
                         root._requestShaderPresentationFrame()
@@ -1444,17 +1519,7 @@ Item {
                 if (root._shaderRequestedActive)
                     Qt.callLater(root._requestShaderPresentationFrame)
             } else if (status === ShaderEffect.Error) {
-                console.warn("[WallpaperCrossfader] Shader failed:", log)
-                root._noteShaderFallback("shader_compile_error")
-                shaderReady = false
-                shaderPresented = false
-                root._activeShader = ""
-                if (root._shaderTexturePrimePending) {
-                    root._cancelShaderTexturePrime()
-                    internal.performSwitch(true)
-                }
-                if (root._transitioning && !transitionAnim.running)
-                    transitionAnim.restart()
+                root._handleShaderCompileError()
             }
         }
         onVisibleChanged: {
@@ -1467,7 +1532,7 @@ Item {
             // already-compiled QSB can therefore present immediately without a
             // second render handoff.
             if (root._shaderRequestedActive && fragmentShader !== ""
-                    && status === ShaderEffect.Compiled) {
+                    && (status === ShaderEffect.Compiled || root._shaderStatusAcceptable())) {
                 shaderReady = true
                 Qt.callLater(root._requestShaderPresentationFrame)
             }

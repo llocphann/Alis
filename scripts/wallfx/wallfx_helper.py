@@ -18,9 +18,11 @@ import math
 import os
 import random
 import re
+import struct
 import subprocess
 import sys
 import time
+import zlib
 from pathlib import Path
 
 HOME = os.path.expanduser("~")
@@ -48,9 +50,15 @@ def _ai_available() -> bool:
 
 
 def _reexec_in_venv_if_needed() -> None:
-    if os.environ.get("ALIS_WALLFX_MOCK_MASK"):
+    if os.path.abspath(sys.executable) == os.path.abspath(VENV_PY):
         return
-    if os.path.abspath(sys.executable) != os.path.abspath(VENV_PY) and _ai_available():
+    if os.environ.get("ALIS_WALLFX_MOCK_MASK"):
+        try:
+            import PIL  # noqa: F401
+            return
+        except ImportError:
+            pass
+    if os.path.isfile(VENV_PY) and os.access(VENV_PY, os.X_OK):
         os.execv(VENV_PY, [VENV_PY, os.path.abspath(__file__), *sys.argv[1:]])
 
 
@@ -153,8 +161,59 @@ def _dijkstra_arrival(cost: list[float], seeds: list[tuple[int, float]], w: int,
     return arrival
 
 
+def _write_rgb_png_stdlib(dest: str, w: int, h: int, rgb_bytes: bytes | bytearray) -> None:
+    """Write an 8-bit RGB PNG without Pillow using Python stdlib zlib/struct."""
+    stride = w * 3
+    raw = bytearray((stride + 1) * h)
+    src_mv = memoryview(rgb_bytes)
+    for y in range(h):
+        out_off = y * (stride + 1)
+        raw[out_off] = 0
+        raw[out_off + 1 : out_off + 1 + stride] = src_mv[y * stride : (y + 1) * stride]
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b"")
+    with open(dest, "wb") as fh:
+        fh.write(png)
+
+
+def _box_blur_l_stdlib(src: bytes | bytearray, w: int, h: int, radius: int = 2) -> bytearray:
+    """Separable 2-pass box blur over an 8-bit grayscale buffer without Pillow."""
+    r = max(1, radius)
+    tmp = bytearray(w * h)
+    for y in range(h):
+        row = y * w
+        for x in range(w):
+            x0 = max(0, x - r)
+            x1 = min(w - 1, x + r)
+            acc = 0
+            for xx in range(x0, x1 + 1):
+                acc += src[row + xx]
+            tmp[row + x] = acc // (x1 - x0 + 1)
+
+    dst = bytearray(w * h)
+    for y in range(h):
+        y0 = max(0, y - r)
+        y1 = min(h - 1, y + r)
+        cnt = y1 - y0 + 1
+        row = y * w
+        for x in range(w):
+            acc = 0
+            for yy in range(y0, y1 + 1):
+                acc += tmp[yy * w + x]
+            dst[row + x] = acc // cnt
+    return dst
+
+
 def _write_contagion_pair(path: str, liso: str, seed: int) -> None:
-    from PIL import Image, ImageFilter
+    try:
+        from PIL import Image, ImageFilter
+    except ImportError:
+        Image = None
+        ImageFilter = None
 
     w, h = GW * 2, GH * 2  # 480 x 270
     rng = random.Random(seed)
@@ -200,11 +259,14 @@ def _write_contagion_pair(path: str, liso: str, seed: int) -> None:
         p += 3
 
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    field_img = Image.frombytes("RGB", (w, h), bytes(field_bytes))
+    if Image is not None and ImageFilter is not None:
+        # Upscale 16-bit scalar via two blurred 8-bit planes to preserve smooth 16-bit gradient
+        hi_blur = Image.frombytes("L", (w, h), bytes(hi_bytes)).filter(ImageFilter.GaussianBlur(radius=2.5)).tobytes()
+        lo_blur = Image.frombytes("L", (w, h), bytes(lo_bytes)).filter(ImageFilter.GaussianBlur(radius=2.5)).tobytes()
+    else:
+        hi_blur = _box_blur_l_stdlib(_box_blur_l_stdlib(hi_bytes, w, h, 2), w, h, 2)
+        lo_blur = _box_blur_l_stdlib(_box_blur_l_stdlib(lo_bytes, w, h, 2), w, h, 2)
 
-    # Upscale 16-bit scalar via two blurred 8-bit planes to preserve smooth 16-bit gradient
-    hi_blur = Image.frombytes("L", (w, h), bytes(hi_bytes)).filter(ImageFilter.GaussianBlur(radius=2.5)).tobytes()
-    lo_blur = Image.frombytes("L", (w, h), bytes(lo_bytes)).filter(ImageFilter.GaussianBlur(radius=2.5)).tobytes()
     liso_bytes = bytearray(total * 3)
     lp = 0
     for idx in range(total):
@@ -212,12 +274,14 @@ def _write_contagion_pair(path: str, liso: str, seed: int) -> None:
         liso_bytes[lp + 1] = (val >> 8) & 255
         liso_bytes[lp + 2] = val & 255
         lp += 3
-    liso_img = Image.frombytes("RGB", (w, h), bytes(liso_bytes))
 
     pid = os.getpid()
-    for dest, im in ((path, field_img), (liso, liso_img)):
+    for dest, raw_bytes in ((path, field_bytes), (liso, liso_bytes)):
         tmp = f"{dest}.{pid}.tmp.png"
-        im.save(tmp, format="PNG")
+        if Image is not None:
+            Image.frombytes("RGB", (w, h), bytes(raw_bytes)).save(tmp, format="PNG")
+        else:
+            _write_rgb_png_stdlib(tmp, w, h, raw_bytes)
         os.replace(tmp, dest)
 
 

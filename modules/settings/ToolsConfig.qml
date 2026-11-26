@@ -54,6 +54,26 @@ ContentPage {
         { value: "both", displayName: Translation.tr("System + microphone") }
     ]
 
+    readonly property string activeClipboardPanelId: (Config.options?.panelFamily ?? "abyss") === "abyss"
+        ? "abyssClipboard"
+        : "iiClipboard"
+
+    function isPanelEnabled(panelId: string): bool {
+        return (Config.options?.enabledPanels ?? []).includes(panelId)
+    }
+
+    function setPanelEnabled(panelId: string, enabled: bool): void {
+        let panels = [...(Config.options?.enabledPanels ?? [])]
+        const idx = panels.indexOf(panelId)
+        if (enabled && idx === -1) {
+            panels.push(panelId)
+            Config.setNestedValue("enabledPanels", panels)
+        } else if (!enabled && idx !== -1) {
+            panels.splice(idx, 1)
+            Config.setNestedValue("enabledPanels", panels)
+        }
+    }
+
     function openCaptureFolderDialog(target: string): void {
         root.captureFolderTarget = target
         captureFolderDialog.open()
@@ -388,6 +408,7 @@ ContentPage {
 
     SettingsCardSection {
         id: screenRecordSection
+        _preventBentoReparent: true
         Layout.alignment: Qt.AlignTop
         Layout.fillWidth: true
         visible: true
@@ -395,537 +416,388 @@ ContentPage {
         icon: "screen_record"
         title: Translation.tr("Screen recording")
 
-    readonly property bool isCustomPreset: (Config.options?.screenRecord?.qualityPreset ?? "balanced") === "custom"
+        readonly property bool isCustomPreset: (Config.options?.screenRecord?.qualityPreset ?? "balanced") === "custom"
 
-    SettingsGroup {
-        ConfigRow {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            uniform: width >= 500
-
-            SettingsSwitch {
+        SettingsGroup {
+            GridLayout {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                buttonIcon: "pip"
-                text: Translation.tr("Show recording overlay")
-                checked: Config.options?.screenRecord?.showOsd ?? false
-                onCheckedChanged: {
-                    Config.setNestedValue("screenRecord.showOsd", checked)
-                    let panels = [...(Config.options?.enabledPanels ?? [])]
-                    const idx = panels.indexOf("iiRecordingOsd")
-                    if (checked && idx === -1) {
-                        panels.push("iiRecordingOsd")
-                        Config.setNestedValue("enabledPanels", panels)
-                    } else if (!checked && idx !== -1) {
-                        panels.splice(idx, 1)
-                        Config.setNestedValue("enabledPanels", panels)
+                columns: width >= 740 * Appearance.fontSizeScale ? 2 : 1
+                uniformCellWidths: columns > 1
+                columnSpacing: 12
+                rowSpacing: 8
+
+                SettingsSwitch {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    buttonIcon: "pip"
+                    text: Translation.tr("Show recording overlay")
+                    autoToggle: false
+                    checked: root.isPanelEnabled("iiRecordingOsd")
+                    onToggledByUser: nextChecked => {
+                        Config.setNestedValue("screenRecord.showOsd", nextChecked)
+                        root.setPanelEnabled("iiRecordingOsd", nextChecked)
+                    }
+                }
+
+                SettingsSwitch {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    buttonIcon: "mouse"
+                    text: Translation.tr("Auto-hide recording OSD")
+                    checked: Config.options?.screenRecord?.recordingOsd?.autoHide ?? false
+                    onCheckedChanged: Config.setNestedValue("screenRecord.recordingOsd.autoHide", checked)
+                }
+
+                SettingsSwitch {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    buttonIcon: "notifications"
+                    text: Translation.tr("Recording notifications")
+                    checked: Config.options?.screenRecord?.showNotifications ?? true
+                    onCheckedChanged: Config.setNestedValue("screenRecord.showNotifications", checked)
+                }
+
+                SettingsSwitch {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    buttonIcon: "swap_horiz"
+                    text: Translation.tr("Fallback if preferred encoder fails")
+                    checked: Config.options?.screenRecord?.enableFallback ?? true
+                    onCheckedChanged: {
+                        if (checked !== (Config.options?.screenRecord?.enableFallback ?? true))
+                            root.setRecordingConfig("screenRecord.enableFallback", checked);
                     }
                 }
             }
 
-            SettingsSwitch {
+            LoadingText {
                 Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                buttonIcon: "mouse"
-                text: Translation.tr("Auto-hide recording OSD")
-                checked: Config.options?.screenRecord?.recordingOsd?.autoHide ?? false
-                onCheckedChanged: Config.setNestedValue("screenRecord.recordingOsd.autoHide", checked)
+                visible: false
             }
-        }
 
-        SettingsSwitch {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            buttonIcon: "notifications"
-            text: Translation.tr("Recording notifications")
-            checked: Config.options?.screenRecord?.showNotifications ?? true
-            onCheckedChanged: Config.setNestedValue("screenRecord.showNotifications", checked)
-        }
-
-        LoadingText {
-            Layout.fillWidth: true
-            visible: false
-        }
-
-        ContentSubsection {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            title: Translation.tr("Recording folder")
-
-            RowLayout {
+            ContentSubsection {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                spacing: Appearance.sizes.spacingSmall
+                title: Translation.tr("Recording folder")
 
-                StyledText {
+                Rectangle {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    text: Directories.shortHomePath(root.effectiveRecordingPath)
-                    color: Appearance.colors.colOnLayer1
-                    elide: Text.ElideMiddle
-                }
+                    implicitHeight: recFolderGrid.implicitHeight + 16
+                    radius: 10
+                    color: SettingsMaterialPreset.controlSurface
+                    border.width: 1
+                    border.color: SettingsMaterialPreset.controlBorderColor
 
-                RippleButtonWithIcon {
-                    materialIcon: "folder_open"
-                    mainText: Translation.tr("Open folder")
-                    onClicked: ShellExec.openDirectory(root.effectiveRecordingPath, Translation.tr("Open recordings folder"))
-                }
+                    GridLayout {
+                        id: recFolderGrid
+                        anchors {
+                            left: parent.left
+                            right: parent.right
+                            verticalCenter: parent.verticalCenter
+                            leftMargin: 12
+                            rightMargin: 10
+                        }
+                        columns: width >= 460 * Appearance.fontSizeScale ? 2 : 1
+                        columnSpacing: 10
+                        rowSpacing: 8
 
-                RippleButtonWithIcon {
-                    materialIcon: "drive_file_move"
-                    mainText: Translation.tr("Change folder")
-                    onClicked: root.openCaptureFolderDialog("recordings")
+                        StyledText {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            Layout.alignment: Qt.AlignVCenter
+                            text: Directories.shortHomePath(root.effectiveRecordingPath)
+                            color: SettingsMaterialPreset.textColor
+                            elide: Text.ElideMiddle
+                        }
+
+                        RowLayout {
+                            Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
+                            spacing: 8
+
+                            RippleButtonWithIcon {
+                                materialIcon: "folder_open"
+                                mainText: Translation.tr("Open folder")
+                                onClicked: ShellExec.openDirectory(root.effectiveRecordingPath, Translation.tr("Open recordings folder"))
+                            }
+
+                            RippleButtonWithIcon {
+                                materialIcon: "drive_file_move"
+                                mainText: Translation.tr("Change folder")
+                                onClicked: root.openCaptureFolderDialog("recordings")
+                            }
+                        }
+                    }
                 }
             }
-        }
 
-        ConfigRow {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            uniform: true
-
-            RecordingDropdownField {
-                Layout.preferredWidth: 1
+            ContentSubsection {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 title: Translation.tr("Quality preset")
-                description: Translation.tr("Tradeoff between file size and quality.")
-                options: root.recordingQualityPresetOptions
-                currentValue: Config.options?.screenRecord?.qualityPreset ?? "balanced"
-                onSelected: newValue => {
-                    if (newValue === "custom")
-                        Config.setNestedValue("screenRecord.qualityPreset", "custom")
-                    else
-                        root.applyRecordingPreset(newValue)
+                tooltip: Translation.tr("Tradeoff between file size and quality.")
+
+                ConfigSelectionArray {
+                    fillWidthSegments: true
+                    wrapFullLabels: true
+                    currentValue: Config.options?.screenRecord?.qualityPreset ?? "balanced"
+                    onSelected: newValue => {
+                        if (newValue === "custom")
+                            Config.setNestedValue("screenRecord.qualityPreset", "custom")
+                        else
+                            root.applyRecordingPreset(newValue)
+                    }
+                    options: root.recordingQualityPresetOptions
                 }
             }
 
-            RecordingDropdownField {
-                Layout.preferredWidth: 1
-                title: Translation.tr("Acceleration")
-                description: Translation.tr("Auto picks the best path for your hardware.")
-                options: root.recordingAccelerationOptions
-                currentValue: Config.options?.screenRecord?.accelerationMode ?? "auto"
-                onSelected: newValue => root.setRecordingConfig("screenRecord.accelerationMode", newValue)
-            }
-        }
-
-        ConfigRow {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            uniform: true
-
-            RecordingDropdownField {
-                Layout.preferredWidth: 1
-                title: Translation.tr("Codec")
-                description: ""
-                options: root.availableVideoCodecOptions()
-                currentValue: Config.options?.screenRecord?.videoCodec ?? "libx264"
-                onSelected: newValue => root.setRecordingConfig("screenRecord.videoCodec", newValue)
-            }
-
-            RecordingDropdownField {
-                Layout.preferredWidth: 1
-                title: Translation.tr("Frame rate")
-                description: ""
-                options: root.recordingFpsOptions
-                currentValue: Config.options?.screenRecord?.fps ?? 60
-                onSelected: newValue => root.setRecordingConfig("screenRecord.fps", newValue)
-            }
-        }
-
-        SettingsSwitch {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            buttonIcon: "swap_horiz"
-            text: Translation.tr("Fallback if preferred encoder fails")
-            checked: Config.options?.screenRecord?.enableFallback ?? true
-            onCheckedChanged: {
-                if (checked !== (Config.options?.screenRecord?.enableFallback ?? true))
-                    root.setRecordingConfig("screenRecord.enableFallback", checked);
-            }
-        }
-
-        ContentSubsection {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            title: Translation.tr("Audio capture")
-
-            RecordingDropdownField {
-                title: Translation.tr("Recording audio")
-                description: Translation.tr("Choose whether recordings include system audio, microphone, both, or no audio.")
-                options: root.recordingAudioModeOptions
-                currentValue: root.recordingAudioMode
-                onSelected: newValue => RecorderStatus.setConfiguredAudioMode(newValue)
-            }
-
-            NoticeBox {
+            SettingsPresetRow {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                visible: root.recordingAudioMode === "both"
-                materialIcon: root.audioMixAvailable ? "instant_mix" : "warning"
-                text: root.audioMixAvailable
-                    ? Translation.tr("Alis combines system audio and microphone automatically. The temporary audio route is removed when recording ends.")
-                    : Translation.tr("System and microphone audio cannot be combined on this setup. Recording will continue with whichever source is available.")
+                icon: "speed"
+                text: Translation.tr("Frame rate")
+                from: 15
+                to: 144
+                stepSize: 1
+                value: Config.options?.screenRecord?.fps ?? 60
+                displayValue: Math.round(liveValue) + " FPS"
+                presets: [
+                    { label: "24 FPS", value: 24 },
+                    { label: "30 FPS", value: 30 },
+                    { label: "60 FPS", value: 60 },
+                    { label: "120 FPS", value: 120 }
+                ]
+                onMoved: nextValue => root.setRecordingConfig("screenRecord.fps", Math.round(nextValue))
             }
-
-            RecordingDropdownField {
-                visible: root.recordingAudioMode === "system" || root.recordingAudioMode === "both"
-                title: Translation.tr("System audio source")
-                description: Translation.tr("Auto follows the current default output device.")
-                options: root.availableSystemAudioSourceOptions()
-                currentValue: RecorderStatus.configuredSystemAudioSource
-                onSelected: newValue => RecorderStatus.setConfiguredSystemAudioSource(newValue)
-            }
-
-            RecordingDropdownField {
-                visible: root.recordingAudioMode === "microphone" || root.recordingAudioMode === "both"
-                title: Translation.tr("Microphone source")
-                description: Translation.tr("Auto follows the current default microphone.")
-                options: root.availableMicrophoneSourceOptions()
-                currentValue: RecorderStatus.configuredMicrophoneSource
-                onSelected: newValue => RecorderStatus.setConfiguredMicrophoneSource(newValue)
-            }
-        }
-
-        ContentSubsection {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            visible: screenRecordSection.isCustomPreset
-            title: Translation.tr("Video")
-
-            ConfigRow {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                uniform: true
-
-                RecordingDropdownField {
-                    Layout.preferredWidth: 1
-                    title: Translation.tr("Bitrate")
-                    description: Translation.tr("Higher = better quality, bigger file.")
-                    options: root.recordingVideoBitrateOptions
-                    currentValue: Config.options?.screenRecord?.videoBitrateKbps ?? 12000
-                    onSelected: newValue => root.setRecordingConfig("screenRecord.videoBitrateKbps", newValue)
-                }
-
-                RecordingDropdownField {
-                    Layout.preferredWidth: 1
-                    title: Translation.tr("CRF")
-                    description: Translation.tr("Lower = better quality. Software mode only.")
-                    options: root.recordingCrfOptions
-                    currentValue: Config.options?.screenRecord?.crf ?? 21
-                    onSelected: newValue => root.setRecordingConfig("screenRecord.crf", newValue)
-                }
-            }
-
-            ConfigRow {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                uniform: true
-
-                RecordingDropdownField {
-                    Layout.preferredWidth: 1
-                    title: Translation.tr("Encoder speed")
-                    description: Translation.tr("Software mode only.")
-                    options: root.recordingSoftwarePresetOptions
-                    currentValue: Config.options?.screenRecord?.preset ?? "veryfast"
-                    onSelected: newValue => root.setRecordingConfig("screenRecord.preset", newValue)
-                }
-
-                RecordingDropdownField {
-                    Layout.preferredWidth: 1
-                    title: Translation.tr("Pixel format")
-                    description: ""
-                    options: root.recordingPixelFormatOptions
-                    currentValue: Config.options?.screenRecord?.pixelFormat ?? "yuv420p"
-                    onSelected: newValue => root.setRecordingConfig("screenRecord.pixelFormat", newValue)
-                }
-            }
-        }
-
-        ContentSubsection {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            visible: screenRecordSection.isCustomPreset
-            title: Translation.tr("Audio encoding")
-
-            ConfigRow {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                uniform: true
-
-                RecordingDropdownField {
-                    Layout.preferredWidth: 1
-                    title: Translation.tr("Bitrate")
-                    description: ""
-                    options: root.recordingAudioBitrateOptions
-                    currentValue: Config.options?.screenRecord?.audioBitrateKbps ?? 192
-                    onSelected: newValue => root.setRecordingConfig("screenRecord.audioBitrateKbps", newValue)
-                }
-
-                RecordingDropdownField {
-                    Layout.preferredWidth: 1
-                    title: Translation.tr("Backend")
-                    description: ""
-                    options: root.recordingAudioBackendOptions
-                    currentValue: Config.options?.screenRecord?.audioBackend ?? ""
-                    onSelected: newValue => root.setRecordingConfig("screenRecord.audioBackend", newValue)
-                }
-            }
-        }
-
-        ContentSubsection {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            visible: screenRecordSection.isCustomPreset && root.vaapiRecordingAvailable
-            title: Translation.tr("VAAPI hardware")
-
-            ConfigRow {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                uniform: true
-
-                RecordingDropdownField {
-                    Layout.preferredWidth: 1
-                    title: Translation.tr("Render device")
-                    description: ""
-                    options: root.availableHardwareDeviceOptions()
-                    currentValue: Config.options?.screenRecord?.hardwareDevice ?? "/dev/dri/renderD128"
-                    onSelected: newValue => root.setRecordingConfig("screenRecord.hardwareDevice", newValue)
-                }
-
-                RecordingDropdownField {
-                    Layout.preferredWidth: 1
-                    title: Translation.tr("VAAPI filter")
-                    description: ""
-                    options: root.ensureOption(root.recordingVaapiFilterOptions, Config.options?.screenRecord?.vaapiFilter ?? "scale_vaapi=format=nv12:out_range=full", `${Translation.tr("Configured filter")}: ${Config.options?.screenRecord?.vaapiFilter ?? "scale_vaapi=format=nv12:out_range=full"}`)
-                    currentValue: Config.options?.screenRecord?.vaapiFilter ?? "scale_vaapi=format=nv12:out_range=full"
-                    onSelected: newValue => root.setRecordingConfig("screenRecord.vaapiFilter", newValue)
-                }
-            }
-        }
-
-    }
-}
-
-    SettingsCardSection {
-        Layout.alignment: Qt.AlignTop
-        Layout.fillWidth: true
-        visible: true
-        expanded: true
-        icon: "screenshot_frame_2"
-        title: Translation.tr("Screen Snipping, OCR & Lens")
-
-    SettingsGroup {
-        ConfigRow {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            uniform: width >= 500
-
-            SettingsSwitch {
-                buttonIcon: "history"
-                text: Translation.tr("Remember last snip choice")
-                checked: Config.options?.regionSelector?.rememberSnipChoice ?? true
-                onCheckedChanged: Config.setNestedValue("regionSelector.rememberSnipChoice", checked)
-            }
-
-            SettingsSwitch {
-                buttonIcon: "point_scan"
-                text: Translation.tr("Show aim lines")
-                checked: Config.options?.regionSelector?.rect?.showAimLines ?? true
-                onCheckedChanged: {
-                    Config.setNestedValue("regionSelector.rect.showAimLines", checked);
-                }
-            }
-        }
-
-        ContentSubsection {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            title: Translation.tr("Screenshots folder")
-
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                spacing: Appearance.sizes.spacingSmall
-
-                StyledText {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: Directories.shortHomePath(root.effectiveScreenshotPath)
-                    color: Appearance.colors.colOnLayer1
-                    elide: Text.ElideMiddle
-                }
-
-                RippleButtonWithIcon {
-                    materialIcon: "folder_open"
-                    mainText: Translation.tr("Open folder")
-                    onClicked: ShellExec.openDirectory(root.effectiveScreenshotPath, Translation.tr("Open screenshots folder"))
-                }
-
-                RippleButtonWithIcon {
-                    materialIcon: "drive_file_move"
-                    mainText: Translation.tr("Change folder")
-                    onClicked: root.openCaptureFolderDialog("screenshots")
-                }
-            }
-        }
-
-        ContentSubsection {
-            title: Translation.tr("Hint target regions")
 
             GridLayout {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                columns: width >= 370 ? 3 : 1
-                uniformCellWidths: columns === 3
-                columnSpacing: Appearance.sizes.spacingSmall
-                rowSpacing: Appearance.sizes.spacingSmall
+                columns: width >= 520 * Appearance.fontSizeScale ? 2 : 1
+                uniformCellWidths: columns > 1
+                columnSpacing: 14
+                rowSpacing: 10
 
-                SettingsSwitch {
+                ContentSubsection {
                     Layout.fillWidth: true
-                    Layout.minimumWidth: 0
                     Layout.preferredWidth: 1
-                    buttonIcon: "select_window"
-                    text: Translation.tr('Windows')
-                    checked: Config.options?.regionSelector?.targetRegions?.windows ?? true
-                    onCheckedChanged: {
-                        Config.setNestedValue("regionSelector.targetRegions.windows", checked);
+                    Layout.minimumWidth: 0
+                    title: Translation.tr("Acceleration")
+
+                    ConfigSelectionArray {
+                        fillWidthSegments: true
+                        wrapFullLabels: true
+                        currentValue: Config.options?.screenRecord?.accelerationMode ?? "auto"
+                        onSelected: newValue => root.setRecordingConfig("screenRecord.accelerationMode", newValue)
+                        options: root.recordingAccelerationOptions
                     }
                 }
-                SettingsSwitch {
+
+                RecordingDropdownField {
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    title: Translation.tr("Codec")
+                    description: ""
+                    options: root.availableVideoCodecOptions()
+                    currentValue: Config.options?.screenRecord?.videoCodec ?? "libx264"
+                    onSelected: newValue => root.setRecordingConfig("screenRecord.videoCodec", newValue)
+                }
+            }
+
+            ContentSubsection {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                title: Translation.tr("Recording audio")
+
+                ConfigSelectionArray {
+                    fillWidthSegments: true
+                    wrapFullLabels: true
+                    currentValue: root.recordingAudioMode
+                    onSelected: newValue => RecorderStatus.setConfiguredAudioMode(newValue)
+                    options: root.recordingAudioModeOptions
+                }
+
+                NoticeBox {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    Layout.preferredWidth: 1
-                    buttonIcon: "right_panel_open"
-                    text: Translation.tr('Layers')
-                    checked: Config.options?.regionSelector?.targetRegions?.layers ?? true
-                    onCheckedChanged: {
-                        Config.setNestedValue("regionSelector.targetRegions.layers", checked);
-                    }
+                    visible: root.recordingAudioMode === "both"
+                    materialIcon: root.audioMixAvailable ? "instant_mix" : "warning"
+                    text: root.audioMixAvailable
+                        ? Translation.tr("Alis combines system audio and microphone automatically. The temporary audio route is removed when recording ends.")
+                        : Translation.tr("System and microphone audio cannot be combined on this setup. Recording will continue with whichever source is available.")
                 }
-                SettingsSwitch {
+
+                GridLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    Layout.preferredWidth: 1
-                    buttonIcon: "nearby"
-                    text: Translation.tr('Content')
-                    checked: Config.options?.regionSelector?.targetRegions?.content ?? false
-                    onCheckedChanged: {
-                        Config.setNestedValue("regionSelector.targetRegions.content", checked);
+                    visible: root.recordingAudioMode === "system" || root.recordingAudioMode === "microphone" || root.recordingAudioMode === "both"
+                    columns: (root.recordingAudioMode === "both" && width >= 520 * Appearance.fontSizeScale) ? 2 : 1
+                    uniformCellWidths: columns > 1
+                    columnSpacing: 14
+                    rowSpacing: 8
+
+                    RecordingDropdownField {
+                        visible: root.recordingAudioMode === "system" || root.recordingAudioMode === "both"
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        title: Translation.tr("System audio source")
+                        description: Translation.tr("Auto follows the current default output device.")
+                        options: root.availableSystemAudioSourceOptions()
+                        currentValue: RecorderStatus.configuredSystemAudioSource
+                        onSelected: newValue => RecorderStatus.setConfiguredSystemAudioSource(newValue)
+                    }
+
+                    RecordingDropdownField {
+                        visible: root.recordingAudioMode === "microphone" || root.recordingAudioMode === "both"
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        title: Translation.tr("Microphone source")
+                        description: Translation.tr("Auto follows the current default microphone.")
+                        options: root.availableMicrophoneSourceOptions()
+                        currentValue: RecorderStatus.configuredMicrophoneSource
+                        onSelected: newValue => RecorderStatus.setConfiguredMicrophoneSource(newValue)
                     }
                 }
             }
-        }
 
-        ContentSubsection {
-            title: Translation.tr("Google Lens")
+            ContentSubsection {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                visible: screenRecordSection.isCustomPreset
+                title: Translation.tr("Video")
 
-            ConfigSelectionArray {
-                currentValue: (Config.options?.search?.imageSearch?.useCircleSelection ?? false) ? "circle" : "rectangles"
-                onSelected: newValue => {
-                    Config.setNestedValue("search.imageSearch.useCircleSelection", newValue === "circle");
+                GridLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    columns: width >= 520 * Appearance.fontSizeScale ? 2 : 1
+                    uniformCellWidths: columns > 1
+                    columnSpacing: 14
+                    rowSpacing: 8
+
+                    RecordingDropdownField {
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        title: Translation.tr("Bitrate")
+                        description: Translation.tr("Higher = better quality, bigger file.")
+                        options: root.recordingVideoBitrateOptions
+                        currentValue: Config.options?.screenRecord?.videoBitrateKbps ?? 12000
+                        onSelected: newValue => root.setRecordingConfig("screenRecord.videoBitrateKbps", newValue)
+                    }
+
+                    RecordingDropdownField {
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        title: Translation.tr("CRF")
+                        description: Translation.tr("Lower = better quality. Software mode only.")
+                        options: root.recordingCrfOptions
+                        currentValue: Config.options?.screenRecord?.crf ?? 21
+                        onSelected: newValue => root.setRecordingConfig("screenRecord.crf", newValue)
+                    }
+
+                    RecordingDropdownField {
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        title: Translation.tr("Encoder speed")
+                        description: Translation.tr("Software mode only.")
+                        options: root.recordingSoftwarePresetOptions
+                        currentValue: Config.options?.screenRecord?.preset ?? "veryfast"
+                        onSelected: newValue => root.setRecordingConfig("screenRecord.preset", newValue)
+                    }
+
+                    RecordingDropdownField {
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        title: Translation.tr("Pixel format")
+                        description: ""
+                        options: root.recordingPixelFormatOptions
+                        currentValue: Config.options?.screenRecord?.pixelFormat ?? "yuv420p"
+                        onSelected: newValue => root.setRecordingConfig("screenRecord.pixelFormat", newValue)
+                    }
                 }
-                options: [
-                    { icon: "activity_zone", value: "rectangles", displayName: Translation.tr("Rectangular") },
-                    { icon: "gesture", value: "circle", displayName: Translation.tr("Circle to Search") }
-                ]
             }
-        }
 
-        ConfigRow {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            uniform: width >= 500
-
-            SettingsSwitch {
+            ContentSubsection {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                buttonIcon: "draw"
-                text: Translation.tr("Native screenshot editor")
-                checked: Config.options?.regionSelector?.annotation?.useNativeEditor ?? true
-                onCheckedChanged: Config.setNestedValue("regionSelector.annotation.useNativeEditor", checked)
+                visible: screenRecordSection.isCustomPreset
+                title: Translation.tr("Audio encoding")
+
+                GridLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    columns: width >= 520 * Appearance.fontSizeScale ? 2 : 1
+                    uniformCellWidths: columns > 1
+                    columnSpacing: 14
+                    rowSpacing: 8
+
+                    RecordingDropdownField {
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        title: Translation.tr("Bitrate")
+                        description: ""
+                        options: root.recordingAudioBitrateOptions
+                        currentValue: Config.options?.screenRecord?.audioBitrateKbps ?? 192
+                        onSelected: newValue => root.setRecordingConfig("screenRecord.audioBitrateKbps", newValue)
+                    }
+
+                    RecordingDropdownField {
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        title: Translation.tr("Backend")
+                        description: ""
+                        options: root.recordingAudioBackendOptions
+                        currentValue: Config.options?.screenRecord?.audioBackend ?? ""
+                        onSelected: newValue => root.setRecordingConfig("screenRecord.audioBackend", newValue)
+                    }
+                }
             }
 
-            SettingsSwitch {
+            ContentSubsection {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                buttonIcon: "label"
-                text: Translation.tr("Region labels")
-                checked: Config.options?.regionSelector?.targetRegions?.showLabel ?? false
-                onCheckedChanged: Config.setNestedValue("regionSelector.targetRegions.showLabel", checked)
-            }
-        }
+                visible: screenRecordSection.isCustomPreset && root.vaapiRecordingAvailable
+                title: Translation.tr("VAAPI hardware")
 
-        ConfigRow {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            uniform: width >= 500
+                GridLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    columns: width >= 520 * Appearance.fontSizeScale ? 2 : 1
+                    uniformCellWidths: columns > 1
+                    columnSpacing: 14
+                    rowSpacing: 8
 
-            SettingsSwitch {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                buttonIcon: "open_in_new"
-                text: Translation.tr("External Satty editor")
-                checked: Config.options?.regionSelector?.annotation?.useSatty ?? false
-                onCheckedChanged: Config.setNestedValue("regionSelector.annotation.useSatty", checked)
-            }
+                    RecordingDropdownField {
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        title: Translation.tr("Render device")
+                        description: ""
+                        options: root.availableHardwareDeviceOptions()
+                        currentValue: Config.options?.screenRecord?.hardwareDevice ?? "/dev/dri/renderD128"
+                        onSelected: newValue => root.setRecordingConfig("screenRecord.hardwareDevice", newValue)
+                    }
 
-            ConfigSpinBox {
-                icon: "border_outer"
-                text: Translation.tr("Region border (px)")
-                value: Config.options?.regionSelector?.borderSize ?? 4
-                from: 1
-                to: 12
-                stepSize: 1
-                onValueChanged: Config.setNestedValue("regionSelector.borderSize", value)
-            }
-        }
-
-        ConfigRow {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            uniform: width >= 500
-
-            ConfigSpinBox {
-                icon: "padding"
-                text: Translation.tr("Target padding (px)")
-                value: Config.options?.regionSelector?.targetRegions?.selectionPadding ?? 5
-                from: 0
-                to: 24
-                stepSize: 1
-                onValueChanged: Config.setNestedValue("regionSelector.targetRegions.selectionPadding", value)
-            }
-
-            ConfigSpinBox {
-                icon: "gesture"
-                text: Translation.tr("Circle stroke (px)")
-                value: Config.options?.regionSelector?.circle?.strokeWidth ?? 6
-                from: 2
-                to: 16
-                stepSize: 1
-                onValueChanged: Config.setNestedValue("regionSelector.circle.strokeWidth", value)
-            }
-        }
-
-        ContentSubsection {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            title: Translation.tr("Screenshot filename format")
-
-            MaterialTextField {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                Layout.maximumHeight: 44
-                wrapMode: TextEdit.NoWrap
-                placeholderText: "ss-%Y%m%d-%H%M%S"
-                text: Config.options?.regionSelector?.screenshotNameFormat ?? "ss-%Y%m%d-%H%M%S"
-                onEditingFinished: Config.setNestedValue("regionSelector.screenshotNameFormat", text)
+                    RecordingDropdownField {
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        title: Translation.tr("VAAPI filter")
+                        description: ""
+                        options: root.ensureOption(root.recordingVaapiFilterOptions, Config.options?.screenRecord?.vaapiFilter ?? "scale_vaapi=format=nv12:out_range=full", `${Translation.tr("Configured filter")}: ${Config.options?.screenRecord?.vaapiFilter ?? "scale_vaapi=format=nv12:out_range=full"}`)
+                        currentValue: Config.options?.screenRecord?.vaapiFilter ?? "scale_vaapi=format=nv12:out_range=full"
+                        onSelected: newValue => root.setRecordingConfig("screenRecord.vaapiFilter", newValue)
+                    }
+                }
             }
         }
     }
-}
 
     SettingsCardSection {
         id: recordingFileAndCompressSection
+        _preventBentoReparent: true
         Layout.alignment: Qt.AlignTop
         Layout.fillWidth: true
         visible: true
@@ -933,132 +805,418 @@ ContentPage {
         icon: "video_file"
         title: Translation.tr("Recording File & Compression")
 
-    SettingsGroup {
-        ConfigRow {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            uniform: true
-
-            RecordingDropdownField {
-                Layout.preferredWidth: 1
-                title: Translation.tr("Audio codec")
-                description: ""
-                options: root.availableAudioCodecOptions()
-                currentValue: Config.options?.screenRecord?.audioCodec ?? "aac"
-                onSelected: newValue => root.setRecordingConfig("screenRecord.audioCodec", newValue)
-            }
-
-            RecordingDropdownField {
-                Layout.preferredWidth: 1
-                title: Translation.tr("Sample rate")
-                description: ""
-                options: root.recordingSampleRateOptions
-                currentValue: Config.options?.screenRecord?.audioSampleRate ?? 48000
-                onSelected: newValue => root.setRecordingConfig("screenRecord.audioSampleRate", newValue)
-            }
-        }
-
-        ContentSubsection {
-            title: Translation.tr("Discord compression")
-
-            SettingsSwitch {
-                buttonIcon: "compress"
-                text: Translation.tr("Compress recordings for Discord")
-                checked: Config.options?.screenRecord?.discordCompress?.enabled ?? false
-                onCheckedChanged: Config.setNestedValue("screenRecord.discordCompress.enabled", checked)
-                StyledToolTip {
-                    text: Translation.tr("Creates a separate Discord-ready copy after recording")
-                }
-            }
-
-            NoticeBox {
-                visible: Config.options?.screenRecord?.discordCompress?.enabled ?? false
+        SettingsGroup {
+            GridLayout {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                materialIcon: "info"
-                text: Translation.tr("Two-pass H.264 makes a smaller copy; original stays intact. Higher CPU load.")
-            }
-
-            ConfigRow {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                visible: Config.options?.screenRecord?.discordCompress?.enabled ?? false
-                uniform: true
+                columns: width >= 520 * Appearance.fontSizeScale ? 2 : 1
+                uniformCellWidths: columns > 1
+                columnSpacing: 14
+                rowSpacing: 8
 
                 RecordingDropdownField {
                     Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    title: Translation.tr("Audio codec")
+                    description: ""
+                    options: root.availableAudioCodecOptions()
+                    currentValue: Config.options?.screenRecord?.audioCodec ?? "aac"
+                    onSelected: newValue => root.setRecordingConfig("screenRecord.audioCodec", newValue)
+                }
+
+                RecordingDropdownField {
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    title: Translation.tr("Sample rate")
+                    description: ""
+                    options: root.recordingSampleRateOptions
+                    currentValue: Config.options?.screenRecord?.audioSampleRate ?? 48000
+                    onSelected: newValue => root.setRecordingConfig("screenRecord.audioSampleRate", newValue)
+                }
+            }
+
+            ContentSubsection {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                title: Translation.tr("Discord compression")
+
+                GridLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    columns: width >= 740 * Appearance.fontSizeScale ? 2 : 1
+                    uniformCellWidths: columns > 1
+                    columnSpacing: 12
+                    rowSpacing: 8
+
+                    SettingsSwitch {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        buttonIcon: "compress"
+                        text: Translation.tr("Compress recordings for Discord")
+                        checked: Config.options?.screenRecord?.discordCompress?.enabled ?? false
+                        onCheckedChanged: Config.setNestedValue("screenRecord.discordCompress.enabled", checked)
+                        StyledToolTip {
+                            text: Translation.tr("Creates a separate Discord-ready copy after recording")
+                        }
+                    }
+
+                    SettingsSwitch {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        enabled: Config.options?.screenRecord?.discordCompress?.enabled ?? false
+                        buttonIcon: "done_all"
+                        text: Translation.tr("Skip compression when already under target")
+                        checked: Config.options?.screenRecord?.discordCompress?.onlyIfNeeded ?? true
+                        onCheckedChanged: Config.setNestedValue("screenRecord.discordCompress.onlyIfNeeded", checked)
+                    }
+                }
+
+                NoticeBox {
+                    visible: Config.options?.screenRecord?.discordCompress?.enabled ?? false
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    materialIcon: "info"
+                    text: Translation.tr("Two-pass H.264 makes a smaller copy; original stays intact. Higher CPU load.")
+                }
+
+                ContentSubsection {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    visible: Config.options?.screenRecord?.discordCompress?.enabled ?? false
                     title: Translation.tr("Target size")
-                    description: Translation.tr("10 MB fits Discord Free. A safety margin is applied automatically.")
-                    options: root.recordingDiscordTargetSizeOptions
-                    currentValue: Config.options?.screenRecord?.discordCompress?.targetSizeMb ?? 10
-                    onSelected: newValue => Config.setNestedValue("screenRecord.discordCompress.targetSizeMb", newValue)
+                    tooltip: Translation.tr("10 MB fits Discord Free. A safety margin is applied automatically.")
+
+                    ConfigSelectionArray {
+                        fillWidthSegments: true
+                        wrapFullLabels: true
+                        currentValue: Config.options?.screenRecord?.discordCompress?.targetSizeMb ?? 10
+                        onSelected: newValue => Config.setNestedValue("screenRecord.discordCompress.targetSizeMb", newValue)
+                        options: root.recordingDiscordTargetSizeOptions
+                    }
                 }
 
-                RecordingDropdownField {
-                    Layout.preferredWidth: 1
-                    title: Translation.tr("Max dimension")
-                    description: Translation.tr("Lower values help long clips fit without turning into soup.")
-                    options: root.recordingDiscordDimensionOptions
-                    currentValue: Config.options?.screenRecord?.discordCompress?.maxDimension ?? 1280
-                    onSelected: newValue => Config.setNestedValue("screenRecord.discordCompress.maxDimension", newValue)
+                GridLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    visible: Config.options?.screenRecord?.discordCompress?.enabled ?? false
+                    columns: width >= 660 * Appearance.fontSizeScale ? 3 : (width >= 440 * Appearance.fontSizeScale ? 2 : 1)
+                    uniformCellWidths: columns > 1
+                    columnSpacing: 14
+                    rowSpacing: 8
+
+                    RecordingDropdownField {
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        title: Translation.tr("Max dimension")
+                        description: "Caps resolution to preserve bitrate on longer clips."
+                        options: root.recordingDiscordDimensionOptions
+                        currentValue: Config.options?.screenRecord?.discordCompress?.maxDimension ?? 1280
+                        onSelected: newValue => Config.setNestedValue("screenRecord.discordCompress.maxDimension", newValue)
+                    }
+
+                    RecordingDropdownField {
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        title: Translation.tr("Encoder speed")
+                        description: "Slower presets yield smaller files at equal sharpness."
+                        options: root.recordingSoftwarePresetOptions
+                        currentValue: Config.options?.screenRecord?.discordCompress?.preset ?? "slow"
+                        onSelected: newValue => Config.setNestedValue("screenRecord.discordCompress.preset", newValue)
+                    }
+
+                    RecordingDropdownField {
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        title: Translation.tr("Audio bitrate")
+                        description: Translation.tr("Automatically reduced if the clip needs more video budget.")
+                        options: root.recordingAudioBitrateOptions
+                        currentValue: Config.options?.screenRecord?.discordCompress?.audioBitrateKbps ?? 96
+                        onSelected: newValue => Config.setNestedValue("screenRecord.discordCompress.audioBitrateKbps", newValue)
+                    }
                 }
             }
 
-            ConfigRow {
+            ContentSubsection {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                visible: Config.options?.screenRecord?.discordCompress?.enabled ?? false
-                uniform: true
+                title: Translation.tr("Recording filename format (date tokens)")
 
-                RecordingDropdownField {
-                    Layout.preferredWidth: 1
-                    title: Translation.tr("Encoder speed")
-                    description: Translation.tr("Slower is smaller and cleaner, because physics remains annoying.")
-                    options: root.recordingSoftwarePresetOptions
-                    currentValue: Config.options?.screenRecord?.discordCompress?.preset ?? "slow"
-                    onSelected: newValue => Config.setNestedValue("screenRecord.discordCompress.preset", newValue)
+                MaterialTextField {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.maximumHeight: 44
+                    wrapMode: TextEdit.NoWrap
+                    placeholderText: "recording_%Y-%m-%d_%H.%M.%S"
+                    text: Config.options?.screenRecord?.recordingNameFormat ?? "recording_%Y-%m-%d_%H.%M.%S"
+                    onEditingFinished: Config.setNestedValue("screenRecord.recordingNameFormat", text)
                 }
-
-                RecordingDropdownField {
-                    Layout.preferredWidth: 1
-                    title: Translation.tr("Audio bitrate")
-                    description: Translation.tr("Automatically reduced if the clip needs more video budget.")
-                    options: root.recordingAudioBitrateOptions
-                    currentValue: Config.options?.screenRecord?.discordCompress?.audioBitrateKbps ?? 96
-                    onSelected: newValue => Config.setNestedValue("screenRecord.discordCompress.audioBitrateKbps", newValue)
-                }
-            }
-
-            SettingsSwitch {
-                enabled: Config.options?.screenRecord?.discordCompress?.enabled ?? false
-                buttonIcon: "done_all"
-                text: Translation.tr("Skip compression when already under target")
-                checked: Config.options?.screenRecord?.discordCompress?.onlyIfNeeded ?? true
-                onCheckedChanged: Config.setNestedValue("screenRecord.discordCompress.onlyIfNeeded", checked)
-            }
-        }
-
-        ContentSubsection {
-            title: Translation.tr("File naming")
-
-            ContentSubsectionLabel {
-                text: Translation.tr("Recording filename format (date tokens)")
-            }
-            MaterialTextField {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                Layout.maximumHeight: 44
-                wrapMode: TextEdit.NoWrap
-                placeholderText: "recording_%Y-%m-%d_%H.%M.%S"
-                text: Config.options?.screenRecord?.recordingNameFormat ?? "recording_%Y-%m-%d_%H.%M.%S"
-                onEditingFinished: Config.setNestedValue("screenRecord.recordingNameFormat", text)
             }
         }
     }
-}
+
+    SettingsCardSection {
+        _preventBentoReparent: true
+        Layout.alignment: Qt.AlignTop
+        Layout.fillWidth: true
+        visible: true
+        expanded: true
+        icon: "screenshot_frame_2"
+        title: Translation.tr("Screen Snipping, OCR & Lens")
+
+        SettingsGroup {
+            GridLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                columns: width >= 500 * Appearance.fontSizeScale ? 2 : 1
+                uniformCellWidths: columns > 1
+                columnSpacing: 12
+                rowSpacing: 8
+
+                SettingsSwitch {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    buttonIcon: "history"
+                    text: Translation.tr("Remember last snip choice")
+                    checked: Config.options?.regionSelector?.rememberSnipChoice ?? true
+                    onCheckedChanged: Config.setNestedValue("regionSelector.rememberSnipChoice", checked)
+                }
+
+                SettingsSwitch {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    buttonIcon: "point_scan"
+                    text: Translation.tr("Show aim lines")
+                    checked: Config.options?.regionSelector?.rect?.showAimLines ?? true
+                    onCheckedChanged: {
+                        Config.setNestedValue("regionSelector.rect.showAimLines", checked);
+                    }
+                }
+            }
+
+            ContentSubsection {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                title: Translation.tr("Screenshots folder")
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    implicitHeight: shotFolderGrid.implicitHeight + 16
+                    radius: 10
+                    color: SettingsMaterialPreset.controlSurface
+                    border.width: 1
+                    border.color: SettingsMaterialPreset.controlBorderColor
+
+                    GridLayout {
+                        id: shotFolderGrid
+                        anchors {
+                            left: parent.left
+                            right: parent.right
+                            verticalCenter: parent.verticalCenter
+                            leftMargin: 12
+                            rightMargin: 10
+                        }
+                        columns: width >= 460 * Appearance.fontSizeScale ? 2 : 1
+                        columnSpacing: 10
+                        rowSpacing: 8
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            Layout.alignment: Qt.AlignVCenter
+                            text: Directories.shortHomePath(root.effectiveScreenshotPath)
+                            color: SettingsMaterialPreset.textColor
+                            elide: Text.ElideMiddle
+                        }
+
+                        RowLayout {
+                            Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
+                            spacing: 8
+
+                            RippleButtonWithIcon {
+                                materialIcon: "folder_open"
+                                mainText: Translation.tr("Open folder")
+                                onClicked: ShellExec.openDirectory(root.effectiveScreenshotPath, Translation.tr("Open screenshots folder"))
+                            }
+
+                            RippleButtonWithIcon {
+                                materialIcon: "drive_file_move"
+                                mainText: Translation.tr("Change folder")
+                                onClicked: root.openCaptureFolderDialog("screenshots")
+                            }
+                        }
+                    }
+                }
+            }
+
+            ContentSubsection {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                title: Translation.tr("Hint target regions")
+
+                GridLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    columns: width >= 370 ? 3 : 1
+                    uniformCellWidths: columns === 3
+                    columnSpacing: Appearance.sizes.spacingSmall
+                    rowSpacing: Appearance.sizes.spacingSmall
+
+                    SettingsSwitch {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Layout.preferredWidth: 1
+                        buttonIcon: "select_window"
+                        text: Translation.tr('Windows')
+                        checked: Config.options?.regionSelector?.targetRegions?.windows ?? true
+                        onCheckedChanged: {
+                            Config.setNestedValue("regionSelector.targetRegions.windows", checked);
+                        }
+                    }
+                    SettingsSwitch {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Layout.preferredWidth: 1
+                        buttonIcon: "right_panel_open"
+                        text: Translation.tr('Layers')
+                        checked: Config.options?.regionSelector?.targetRegions?.layers ?? true
+                        onCheckedChanged: {
+                            Config.setNestedValue("regionSelector.targetRegions.layers", checked);
+                        }
+                    }
+                    SettingsSwitch {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Layout.preferredWidth: 1
+                        buttonIcon: "nearby"
+                        text: Translation.tr('Content')
+                        checked: Config.options?.regionSelector?.targetRegions?.content ?? false
+                        onCheckedChanged: {
+                            Config.setNestedValue("regionSelector.targetRegions.content", checked);
+                        }
+                    }
+                }
+            }
+
+            ContentSubsection {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                title: Translation.tr("Google Lens")
+
+                ConfigSelectionArray {
+                    fillWidthSegments: true
+                    currentValue: (Config.options?.search?.imageSearch?.useCircleSelection ?? false) ? "circle" : "rectangles"
+                    onSelected: newValue => {
+                        Config.setNestedValue("search.imageSearch.useCircleSelection", newValue === "circle");
+                    }
+                    options: [
+                        { icon: "activity_zone", value: "rectangles", displayName: Translation.tr("Rectangular") },
+                        { icon: "gesture", value: "circle", displayName: Translation.tr("Circle to Search") }
+                    ]
+                }
+            }
+
+            GridLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                columns: width >= 680 * Appearance.fontSizeScale ? 3 : 1
+                uniformCellWidths: columns > 1
+                columnSpacing: 14
+                rowSpacing: 8
+
+                SettingsSwitch {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    buttonIcon: "draw"
+                    text: Translation.tr("Native screenshot editor")
+                    checked: Config.options?.regionSelector?.annotation?.useNativeEditor ?? true
+                    onCheckedChanged: Config.setNestedValue("regionSelector.annotation.useNativeEditor", checked)
+                }
+
+                SettingsSwitch {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    buttonIcon: "label"
+                    text: Translation.tr("Region labels")
+                    checked: Config.options?.regionSelector?.targetRegions?.showLabel ?? false
+                    onCheckedChanged: Config.setNestedValue("regionSelector.targetRegions.showLabel", checked)
+                }
+
+                SettingsSwitch {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    buttonIcon: "open_in_new"
+                    text: Translation.tr("External Satty editor")
+                    checked: Config.options?.regionSelector?.annotation?.useSatty ?? false
+                    onCheckedChanged: Config.setNestedValue("regionSelector.annotation.useSatty", checked)
+                }
+            }
+
+            GridLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                columns: width >= 480 * Appearance.fontSizeScale ? 2 : 1
+                uniformCellWidths: columns > 1
+                columnSpacing: 12
+                rowSpacing: 10
+
+                SettingsMetricControl {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    icon: "padding"
+                    text: Translation.tr("Target padding (px)")
+                    from: 0
+                    to: 24
+                    stepSize: 1
+                    unit: " px"
+                    currentValue: Config.options?.regionSelector?.targetRegions?.selectionPadding ?? 5
+                    onMoved: nextValue => Config.setNestedValue("regionSelector.targetRegions.selectionPadding", Math.round(nextValue))
+                }
+
+                SettingsMetricControl {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    icon: "gesture"
+                    text: Translation.tr("Circle stroke (px)")
+                    from: 2
+                    to: 16
+                    stepSize: 1
+                    unit: " px"
+                    currentValue: Config.options?.regionSelector?.circle?.strokeWidth ?? 6
+                    onMoved: nextValue => Config.setNestedValue("regionSelector.circle.strokeWidth", Math.round(nextValue))
+                }
+            }
+
+            ContentSubsection {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                title: Translation.tr("Screenshot filename format")
+
+                MaterialTextField {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.maximumHeight: 44
+                    wrapMode: TextEdit.NoWrap
+                    placeholderText: "ss-%Y%m%d-%H%M%S"
+                    text: Config.options?.regionSelector?.screenshotNameFormat ?? "ss-%Y%m%d-%H%M%S"
+                    onEditingFinished: Config.setNestedValue("regionSelector.screenshotNameFormat", text)
+                }
+            }
+        }
+    }
 
     SettingsCardSection {
         id: captureToolsQuickSection
+        _preventBentoReparent: true
         Layout.alignment: Qt.AlignTop
         Layout.fillWidth: true
         visible: true
@@ -1066,155 +1224,161 @@ ContentPage {
         icon: "keyboard_onscreen"
         title: Translation.tr("Clipboard, Keyboard & Quick Tools")
 
-    SettingsGroup {
-        ConfigRow {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            uniform: width >= 500
-
-            SettingsSwitch {
+        SettingsGroup {
+            GridLayout {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                buttonIcon: "content_paste"
-                text: Translation.tr("Clipboard history")
-                checked: Config.options?.modules?.clipboard ?? true
-                onCheckedChanged: Config.setNestedValue("modules.clipboard", checked)
-            }
-
-            SettingsSwitch {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                buttonIcon: "keyboard"
-                text: Translation.tr("On-screen keyboard")
-                checked: Config.options?.modules?.onScreenKeyboard ?? true
-                onCheckedChanged: Config.setNestedValue("modules.onScreenKeyboard", checked)
-            }
-        }
-
-        ConfigRow {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            uniform: width >= 500
-
-            SettingsSwitch {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                enabled: Config.options?.modules?.onScreenKeyboard ?? true
-                buttonIcon: "push_pin"
-                text: Translation.tr("Pin OSK on startup")
-                checked: Config.options?.osk?.pinnedOnStartup ?? false
-                onCheckedChanged: Config.setNestedValue("osk.pinnedOnStartup", checked)
-            }
-
-            SettingsSwitch {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                enabled: Config.options?.modules?.onScreenKeyboard ?? true
-                buttonIcon: "flip_to_front"
-                text: Translation.tr("Keep OSK on top")
-                checked: Config.options?.osk?.keepOnTop ?? false
-                onCheckedChanged: Config.setNestedValue("osk.keepOnTop", checked)
-            }
-        }
-
-        ContentSubsection {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            title: Translation.tr("OSK layout")
-
-            StyledComboBox {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                enabled: Config.options?.modules?.onScreenKeyboard ?? true
-                model: root.availableOskLayoutOptions()
-                textRole: "displayName"
-                currentIndex: root.choiceIndex(model, Config.options?.osk?.layout ?? "English (US)")
-                onActivated: index => {
-                    if (index >= 0 && index < model.length)
-                        Config.setNestedValue("osk.layout", model[index].value)
-                }
-            }
-        }
-
-        SettingsDivider {}
-
-        ContentSubsection {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            title: Translation.tr("Bar capture shortcuts")
-
-            ConfigRow {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                uniform: width >= 500
+                columns: width >= 500 * Appearance.fontSizeScale ? 2 : 1
+                uniformCellWidths: columns > 1
+                columnSpacing: 12
+                rowSpacing: 8
 
                 SettingsSwitch {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 1
                     Layout.minimumWidth: 0
-                    buttonIcon: "screenshot_region"
-                    text: Translation.tr("Screen snip button")
-                    checked: Config.options?.bar?.utilButtons?.showScreenSnip ?? true
-                    onCheckedChanged: Config.setNestedValue("bar.utilButtons.showScreenSnip", checked)
+                    buttonIcon: "content_paste"
+                    text: Translation.tr("Clipboard history")
+                    autoToggle: false
+                    checked: root.isPanelEnabled(root.activeClipboardPanelId)
+                    onToggledByUser: nextChecked => {
+                        Config.setNestedValue("modules.clipboard", nextChecked)
+                        root.setPanelEnabled(root.activeClipboardPanelId, nextChecked)
+                    }
                 }
 
                 SettingsSwitch {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 1
                     Layout.minimumWidth: 0
-                    buttonIcon: "screen_record"
-                    text: Translation.tr("Screen record button")
-                    checked: Config.options?.bar?.utilButtons?.showScreenRecord ?? true
-                    onCheckedChanged: Config.setNestedValue("bar.utilButtons.showScreenRecord", checked)
+                    buttonIcon: "keyboard"
+                    text: Translation.tr("On-screen keyboard")
+                    autoToggle: false
+                    checked: root.isPanelEnabled("iiOnScreenKeyboard")
+                    onToggledByUser: nextChecked => {
+                        Config.setNestedValue("modules.onScreenKeyboard", nextChecked)
+                        root.setPanelEnabled("iiOnScreenKeyboard", nextChecked)
+                    }
+                }
+
+                SettingsSwitch {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    enabled: root.isPanelEnabled("iiOnScreenKeyboard")
+                    buttonIcon: "push_pin"
+                    text: Translation.tr("Pin OSK on startup")
+                    checked: Config.options?.osk?.pinnedOnStartup ?? false
+                    onCheckedChanged: Config.setNestedValue("osk.pinnedOnStartup", checked)
+                }
+
+                SettingsSwitch {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    enabled: root.isPanelEnabled("iiOnScreenKeyboard")
+                    buttonIcon: "flip_to_front"
+                    text: Translation.tr("Keep OSK on top")
+                    checked: Config.options?.osk?.keepOnTop ?? false
+                    onCheckedChanged: Config.setNestedValue("osk.keepOnTop", checked)
                 }
             }
 
-            ConfigRow {
+            ContentSubsection {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                uniform: width >= 500
+                title: Translation.tr("OSK layout")
 
-                SettingsSwitch {
+                StyledComboBox {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    buttonIcon: "colorize"
-                    text: Translation.tr("Color picker button")
-                    checked: Config.options?.bar?.utilButtons?.showColorPicker ?? false
-                    onCheckedChanged: Config.setNestedValue("bar.utilButtons.showColorPicker", checked)
-                }
-
-                SettingsSwitch {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    buttonIcon: "edit_note"
-                    text: Translation.tr("Quick notepad button")
-                    checked: Config.options?.bar?.utilButtons?.showNotepad ?? true
-                    onCheckedChanged: Config.setNestedValue("bar.utilButtons.showNotepad", checked)
+                    enabled: root.isPanelEnabled("iiOnScreenKeyboard")
+                    model: root.availableOskLayoutOptions()
+                    textRole: "displayName"
+                    currentIndex: root.choiceIndex(model, Config.options?.osk?.layout ?? "English (US)")
+                    onActivated: index => {
+                        if (index >= 0 && index < model.length)
+                            Config.setNestedValue("osk.layout", model[index].value)
+                    }
                 }
             }
 
-            ConfigRow {
+            SettingsDivider {}
+
+            ContentSubsection {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                uniform: width >= 500
+                title: Translation.tr("Bar capture shortcuts")
 
-                SettingsSwitch {
+                GridLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    buttonIcon: "keyboard_alt"
-                    text: Translation.tr("Keyboard toggle button")
-                    checked: Config.options?.bar?.utilButtons?.showKeyboardToggle ?? true
-                    onCheckedChanged: Config.setNestedValue("bar.utilButtons.showKeyboardToggle", checked)
-                }
+                    columns: width >= 660 * Appearance.fontSizeScale ? 3 : (width >= 440 * Appearance.fontSizeScale ? 2 : 1)
+                    uniformCellWidths: columns > 1
+                    columnSpacing: 12
+                    rowSpacing: 8
 
-                SettingsSwitch {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    buttonIcon: "widgets"
-                    text: Translation.tr("Utilities button")
-                    checked: Config.options?.bar?.utilButtons?.showUtilitiesLauncher ?? true
-                    onCheckedChanged: Config.setNestedValue("bar.utilButtons.showUtilitiesLauncher", checked)
+                    SettingsSwitch {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        buttonIcon: "screenshot_region"
+                        text: Translation.tr("Screen snip button")
+                        checked: Config.options?.bar?.utilButtons?.showScreenSnip ?? true
+                        onCheckedChanged: Config.setNestedValue("bar.utilButtons.showScreenSnip", checked)
+                    }
+
+                    SettingsSwitch {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        buttonIcon: "screen_record"
+                        text: Translation.tr("Screen record button")
+                        checked: Config.options?.bar?.utilButtons?.showScreenRecord ?? true
+                        onCheckedChanged: Config.setNestedValue("bar.utilButtons.showScreenRecord", checked)
+                    }
+
+                    SettingsSwitch {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        buttonIcon: "colorize"
+                        text: Translation.tr("Color picker button")
+                        checked: Config.options?.bar?.utilButtons?.showColorPicker ?? false
+                        onCheckedChanged: Config.setNestedValue("bar.utilButtons.showColorPicker", checked)
+                    }
+
+                    SettingsSwitch {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        buttonIcon: "edit_note"
+                        text: Translation.tr("Quick notepad button")
+                        checked: Config.options?.bar?.utilButtons?.showNotepad ?? true
+                        onCheckedChanged: Config.setNestedValue("bar.utilButtons.showNotepad", checked)
+                    }
+
+                    SettingsSwitch {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        buttonIcon: "keyboard_alt"
+                        text: Translation.tr("Keyboard toggle button")
+                        checked: Config.options?.bar?.utilButtons?.showKeyboardToggle ?? true
+                        onCheckedChanged: Config.setNestedValue("bar.utilButtons.showKeyboardToggle", checked)
+                    }
+
+                    SettingsSwitch {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        buttonIcon: "widgets"
+                        text: Translation.tr("Utilities button")
+                        checked: Config.options?.bar?.utilButtons?.showUtilitiesLauncher ?? true
+                        onCheckedChanged: Config.setNestedValue("bar.utilButtons.showUtilitiesLauncher", checked)
+                    }
                 }
             }
         }
     }
-}
 }
