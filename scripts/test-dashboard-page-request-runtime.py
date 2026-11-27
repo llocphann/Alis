@@ -4,18 +4,51 @@
 Frame samples qualify readiness and continued animation, not physical-display
 smoothness. All configuration and service data belong to the temporary session.
 """
+import hashlib
 import json
 import tempfile
 from pathlib import Path
 from native_test_session import private_wayland, run_qs
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _install_local_music_stub(data_home: Path) -> None:
+    base = data_home / "alis-intergration"
+    rel = base / "releases" / ("f" * 40)
+    rel.mkdir(parents=True, exist_ok=True)
+    session_bytes = (ROOT / "assets/alis-intergration-base/AlisSession.qml").read_bytes()
+    license_bytes = (ROOT / "assets/alis-intergration-base/LICENSE").read_bytes()
+    (rel / "AlisSession.qml").write_bytes(session_bytes)
+    (rel / "LICENSE").write_bytes(license_bytes)
+    manifest = json.loads((ROOT / "assets/alis-intergration-base/manifest.json").read_text(encoding="utf-8"))
+    manifest.update(layout="base-v2", sourceSha="f" * 40, files={
+        "AlisSession.qml": hashlib.sha256(session_bytes).hexdigest(),
+        "LICENSE": hashlib.sha256(license_bytes).hexdigest(),
+    })
+    (rel / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (base / "current").symlink_to("releases/" + ("f" * 40))
+    plugin_dir = base / "plugins/local_music"
+    dash_file = plugin_dir / "modules/dashboard/DashboardMusic.qml"
+    dash_file.parent.mkdir(parents=True, exist_ok=True)
+    dash_bytes = b'import QtQuick\nItem { objectName: "dashboardMusic"; property var backend: null; property bool presentationActive: false; property bool embeddedSurface: false }\n'
+    dash_file.write_bytes(dash_bytes)
+    pman = {
+        "id": "local_music",
+        "hostApi": 1,
+        "layout": "plugin-v1",
+        "sourceSha": "f" * 40,
+        "files": {"modules/dashboard/DashboardMusic.qml": hashlib.sha256(dash_bytes).hexdigest()},
+    }
+    (plugin_dir / "plugin-manifest.json").write_text(json.dumps(pman), encoding="utf-8")
+    (base / "installed-plugins.json").write_text(json.dumps({"schemaVersion": 1, "plugins": ["local_music"]}), encoding="utf-8")
 QML = r'''
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
 import Quickshell
 import qs
+import qs.services
 import qs.modules.common
 import qs.modules.dashboard
 Window {
@@ -86,6 +119,7 @@ Window {
   }
   function run(){try{
    tryCompare(Config,"ready",true,6000)
+   tryCompare(AlisIntergration,"localMusicEnabled",true,6000)
    Config.setNestedValues({"dashboard.music.enable":true,"performance.reduceAnimations":false,
     "dashboard.customTabs":[{id:"custom-1",name:"Private request test"}],
     "dashboard.customTabLayouts":[]})
@@ -247,6 +281,7 @@ with tempfile.TemporaryDirectory(prefix="alis-dash-request-") as tmp:
         if env is None:
             print("SKIP: Dashboard page requests need private Niri")
             raise SystemExit(0)
+        _install_local_music_stub(folder / "data")
         file = folder / "config/alis/config.json"
         file.parent.mkdir(parents=True, exist_ok=True)
         sample = json.loads((ROOT / "defaults/config.json").read_text())

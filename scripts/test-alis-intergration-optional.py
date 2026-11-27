@@ -23,6 +23,28 @@ assert 'property string settingsTaskSection: ""' in nexus_wrapper, (
 spec = importlib.util.spec_from_file_location("discovery", ROOT / "scripts/alis-intergration-status.py")
 discovery = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(discovery)
+mgr_spec = importlib.util.spec_from_file_location("manager", ROOT / "scripts/alis-intergration-manager.py")
+manager = importlib.util.module_from_spec(mgr_spec)
+mgr_spec.loader.exec_module(manager)
+
+# Verify MprisController MPD probe checks actual alis-mpdd/mpd-mpris binaries rather than
+# unconditionally matching scripts/native-dispatch, and resets availability on hot-install.
+mpris_text = (ROOT / "services/MprisController.qml").read_text(encoding="utf-8")
+probe_idx = mpris_text.index("id: _mpdMprisProbeProc")
+probe_block = mpris_text[probe_idx:probe_idx + 400]
+assert "alis-mpdd" in probe_block and "native-dispatch" not in probe_block, (
+    "MprisController _mpdMprisProbeProc must check actual alis-mpdd/mpd-mpris availability, not native-dispatch"
+)
+assert "if (root._mpdBridgeAvailable === 0)" in mpris_text, (
+    "MprisController.ensureMpdMprisBridge must reset _mpdBridgeAvailable=0 so hot-installing local_music works"
+)
+# Verify isolated --data-home manager hook passes isolated --bin-dir/--cache-home instead of touching host ~/.local/bin.
+with tempfile.TemporaryDirectory(prefix="alis-hook-scope-") as hook_tmp:
+    isolated_home = Path(hook_tmp) / "share" / "alis-intergration"
+    inst_args = manager._plugin_hook_scope_args(isolated_home, include_cache=True)
+    rem_args = manager._plugin_hook_scope_args(isolated_home, include_cache=False)
+    assert "--bin-dir" in inst_args and "--cache-home" in inst_args, inst_args
+    assert "--bin-dir" in rem_args and "--cache-home" not in rem_args, rem_args
 
 
 def package_at(path):
@@ -184,6 +206,11 @@ ShellRoot {
     check(!AlisIntergration.available && !AlisIntergration.enabled && AlisIntergration.session===null,"missing package started")
     check(Config.options.integrations.alisIntergration.tlp,"missing package erased the saved selection")
     check(!TlpService.available && !ThinkFanService.available && !managed.ready && !daily.ready,"missing worker reported ready")
+    check(!LocalMusic.pluginInstalled && !LocalMusic.pluginReady && !LocalMusic.enabled && !LocalMusic.available,"absent local_music reported installed/ready/available")
+    check(LocalMusic.openExternalFiles(["/tmp/absent.flac"]).startsWith("error:"),"absent local_music accepted openExternalFiles")
+    Config.setNestedValue("apps.audioPlayer","alis local-music")
+    const absentAudioSummary=AppLauncher.selectedAppSummary("audioPlayer")
+    check(!absentAudioSummary.installed,"absent local_music plugin still reported installed in AppLauncher.selectedAppSummary: "+JSON.stringify(absentAudioSummary))
     check(!TlpSettingsService.apply() && !ThinkFanService.applyProfile("managed") && !managed.addTask("no write") && !Zettelkasten.capture("no write","no write"),"missing action reported success")
     check(TlpSettingsService.lastError.length>0 && managed.errorMessage.length>0,"missing action gave no reason")
     checkCoreBattery()
@@ -259,4 +286,132 @@ ShellRoot {
             raise SystemExit(1)
         if present:
             assert "ALIS_INTERGRATION_FIXTURE_DESTROYED" in result.stdout,"session retained engine-owned singleton work"
-print("ALIS_INTERGRATION_HOST_PASS bounded discovery/identity, absent fail-closed, installed default-off, sole-owner actions, reactive peers and unload")
+
+    # Gate 3 + Gate 4: External MPD preservation when local_music is uninstalled,
+    # and cold-async openExternalFiles queue flush when local_music loads later.
+    ext_shell = private / "local-music-proxy-gates"
+    ext_shell.mkdir()
+    def write_ext(rel, text):
+        target = ext_shell / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+    write_ext("qmldir", "module qs\nsingleton GlobalStates 1.0 GlobalStates.qml\nsingleton Translation 1.0 Translation.qml\n")
+    write_ext("GlobalStates.qml", "pragma Singleton\nimport QtQuick\nQtObject { property bool dashboardOpen: false; property string dashboardPageId: 'dashboard'; property bool screenLocked: false }\n")
+    write_ext("Translation.qml", "pragma Singleton\nimport QtQuick\nQtObject { function tr(s) { return String(s ?? '') } }\n")
+    write_ext("services/qmldir", "module qs.services\nsingleton AlisIntergration 1.0 AlisIntergration.qml\nsingleton LocalMusic 1.0 LocalMusic.qml\nsingleton MprisController 1.0 MprisController.qml\nsingleton Audio 1.0 Audio.qml\nsingleton CompositorService 1.0 CompositorService.qml\nsingleton NiriService 1.0 NiriService.qml\n")
+    write_ext("services/AlisIntergration.qml", '''pragma Singleton
+import QtQuick
+QtObject {
+    property var localMusic: null
+    property var session: null
+    property bool localMusicEnabled: false
+    property bool pluginInstalled: false
+    property int demandCalls: 0
+    function isPluginInstalled(id) { return pluginInstalled && id === "local_music" }
+    function demandLocalMusic() { demandCalls++ }
+}
+''')
+    write_ext("services/LocalMusic.qml", (ROOT / "services/LocalMusic.qml").read_text())
+    mpris_src = (ROOT / "services/MprisController.qml").read_text().replace("property MprisPlayer mpdPlayer: null", "property var mpdPlayer: null")
+    write_ext("services/MprisController.qml", mpris_src)
+    write_ext("services/Audio.qml", "pragma Singleton\nimport QtQuick\nQtObject { property var outputAppNodes: [] }\n")
+    write_ext("services/CompositorService.qml", "pragma Singleton\nimport QtQuick\nQtObject { property bool isNiri: false }\n")
+    write_ext("services/NiriService.qml", "pragma Singleton\nimport QtQuick\nQtObject { property var windows: []; property var activeWindow: null }\n")
+    write_ext("modules/common/qmldir", "module qs.modules.common\nsingleton Config 1.0 Config.qml\nsingleton Directories 1.0 Directories.qml\nsingleton AppSearch 1.0 AppSearch.qml\n")
+    write_ext("modules/common/Config.qml", "pragma Singleton\nimport QtQuick\nQtObject { signal configChanged(); property bool ready: true; property var options: ({ dashboard: { music: { enable: true } }, sidebar: { music: { mpdHost: '127.0.0.1', mpdPort: 6600, libraryFolder: '' } }, music: { mprisPriorities: [] } }) }\n")
+    write_ext("modules/common/Directories.qml", "pragma Singleton\nimport QtQuick\nQtObject { readonly property string scriptsPath: '/tmp'; readonly property string stateUserPath: '/tmp'; readonly property string music: '/tmp' }\n")
+    write_ext("modules/common/AppSearch.qml", "pragma Singleton\nimport QtQuick\nQtObject { function lookupDesktopEntry(_) { return null } function guessIcon(_) { return '' } function iconExists(_) { return false } }\n")
+    write_ext("modules/common/functions/qmldir", "module qs.modules.common.functions\nsingleton FileUtils 1.0 FileUtils.qml\nsingleton StringUtils 1.0 StringUtils.qml\n")
+    write_ext("modules/common/functions/FileUtils.qml", "pragma Singleton\nimport QtQuick\nQtObject { function trimFileProtocol(v) { return String(v ?? '').replace(/^file:\\/\\//, '') } }\n")
+    write_ext("modules/common/functions/StringUtils.qml", (ROOT / "modules/common/functions/StringUtils.qml").read_text())
+    write_ext("shell.qml", r'''import QtQuick
+import QtTest
+import Quickshell
+import qs.services
+ShellRoot {
+    id: root
+    QtObject {
+        id: extMpd
+        property string dbusName: "org.mpris.MediaPlayer2.mpd"
+        property string identity: "MPD (rmpc)"
+        property int uniqueId: 7
+        property string trackTitle: "External Track"
+        property string trackArtist: "External Artist"
+        property string trackAlbum: "External Album"
+        property string trackArtUrl: "file:///tmp/rmpc-cover.jpg"
+        property var metadata: ({"xesam:url": "file:///music/external.flac"})
+        property bool lengthSupported: true
+        property real length: 245.5
+        property real position: 61.2
+        property bool isPlaying: true
+        property bool canSeek: true
+        property bool canTogglePlaying: true
+        property bool canGoNext: true
+        property bool canGoPrevious: true
+        function togglePlaying() {}
+        function seek(_) {}
+    }
+    QtObject {
+        id: fakeBackend
+        property bool available: true
+        property bool enabled: true
+        property var receivedFiles: []
+        property real lastSeek: -1
+        function openExternalFiles(files) { receivedFiles = files.slice(); return "ok:flushed:" + files.length }
+        function seek(sec) { lastSeek = sec }
+    }
+    TestCase {
+        id: test
+        when: false
+        optional: true
+        function check(ok, msg) { if (!ok) throw new Error(msg) }
+        function runChecks() {
+            try {
+                // Gate 3: local_music plugin UNINSTALLED, external MPD active via MPRIS
+                check(!LocalMusic.pluginInstalled && !LocalMusic.pluginReady && !LocalMusic.available, "uninstalled local_music reported available")
+                MprisController.mpdPlayer = extMpd
+                check(Math.abs(MprisController.effectiveLengthForPlayer(extMpd) - 245.5) < 0.01, "external MPD length lost when local_music absent")
+                check(Math.abs(MprisController.effectivePositionForPlayer(extMpd) - 61.2) < 0.01, "external MPD position lost when local_music absent")
+                check(MprisController.effectiveArtUrl(extMpd) === "file:///tmp/rmpc-cover.jpg", "external MPD album art lost when local_music absent")
+                LocalMusic.seek(99.5)
+                check(Math.abs(extMpd.position - 99.5) < 0.01, "LocalMusic.seek() did not fall back to MprisController.mpdPlayer.position")
+                check(LocalMusic.openExternalFiles(["/tmp/blocked.flac"]).startsWith("error:"), "disabled plugin accepted openExternalFiles")
+
+                // Gate 4: local_music enabled, cold async worker not yet mounted -> queue & flush on backend load
+                AlisIntergration.pluginInstalled = true
+                AlisIntergration.localMusicEnabled = true
+                const queued = LocalMusic.openExternalFiles(["/tmp/A #.flac", "/tmp/B.wav"])
+                check(queued.startsWith("ok:"), "cold async openExternalFiles rejected launch: " + queued)
+                check(AlisIntergration.demandCalls >= 1, "cold async openExternalFiles did not call demandLocalMusic()")
+                check(fakeBackend.receivedFiles.length === 0, "files flushed before backend mounted")
+                AlisIntergration.localMusic = fakeBackend
+                tryVerify(() => fakeBackend.receivedFiles.length === 2, 1500)
+                check(fakeBackend.receivedFiles[0] === "/tmp/A #.flac" && fakeBackend.receivedFiles[1] === "/tmp/B.wav", "cold async queue corrupted paths: " + JSON.stringify(fakeBackend.receivedFiles))
+                LocalMusic.seek(123.0)
+                check(Math.abs(fakeBackend.lastSeek - 123.0) < 0.01, "LocalMusic.seek() did not delegate to mounted backend")
+                AlisIntergration.localMusic = null
+                MprisController.mpdPlayer = null
+                console.info("LOCAL_MUSIC_PROXY_GATES_PASS")
+            } catch (e) {
+                console.error("LOCAL_MUSIC_PROXY_GATES_FAIL", e.message, e.stack)
+            }
+            Qt.quit()
+        }
+    }
+    Timer { interval: 50; running: true; onTriggered: test.runChecks() }
+}
+''')
+    ext_runtime = ext_shell / "runtime"
+    ext_runtime.mkdir(mode=0o700)
+    ext_env = dict(os.environ, QT_QPA_PLATFORM="offscreen", XDG_RUNTIME_DIR=str(ext_runtime),
+                   XDG_CONFIG_HOME=str(ext_shell / "config"), XDG_STATE_HOME=str(ext_shell / "state"),
+                   XDG_CACHE_HOME=str(ext_shell / "cache"), XDG_DATA_HOME=str(ext_shell / "data"))
+    for k in ("NIRI_SOCKET", "WAYLAND_DISPLAY", "DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE"):
+        ext_env.pop(k, None)
+    ext_res = run_qs(ext_shell, ext_env, timeout=20)
+    if ext_res.returncode or "LOCAL_MUSIC_PROXY_GATES_PASS" not in ext_res.stdout or any(
+        t in ext_res.stdout for t in ("LOCAL_MUSIC_PROXY_GATES_FAIL", "TypeError:", "ReferenceError:", "Binding loop", "Unable to assign")
+    ):
+        print(ext_res.stdout)
+        raise SystemExit(1)
+print("ALIS_INTERGRATION_HOST_PASS bounded discovery/identity, absent fail-closed, external-MPD preservation, cold-async queue flush, installed default-off, sole-owner actions, reactive peers and unload")

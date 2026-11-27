@@ -102,7 +102,7 @@ def check_static_contracts() -> None:
     tonal_synced_files = (
         ROOT / "modules/dashboard/DashboardYearlyPlanner.qml",
         ROOT / "modules/dashboard/DashboardWeeklyPlanner.qml",
-        ROOT / "modules/dashboard/DashboardMusic.qml",
+        INTERGRATION_ROOT / "plugins/local_music/modules/dashboard/DashboardMusic.qml",
         ROOT / "modules/dashboard/DashboardHeader.qml",
         ROOT / "modules/dashboard/DashboardEditToolbar.qml",
         INTERGRATION_ROOT / "plugins/spaced_repetition/modules/dashboard/DashboardSpacedRepetition.qml",
@@ -335,7 +335,7 @@ ShellRoot {
             const modulesToCompile = [
                 "modules/dashboard/DashboardHeader.qml",
                 "modules/dashboard/DashboardEditToolbar.qml",
-                "modules/dashboard/DashboardMusic.qml",
+                "optional/alis-intergration/plugins/local_music/modules/dashboard/DashboardMusic.qml",
                 "modules/dashboard/DashboardYearlyPlanner.qml",
                 "modules/dashboard/DashboardWeeklyPlanner.qml",
                 "optional/alis-intergration/plugins/spaced_repetition/modules/dashboard/DashboardSpacedRepetition.qml",
@@ -357,7 +357,7 @@ ShellRoot {
             const instChecks = [
                 { rel: "modules/dashboard/DashboardHeader.qml", props: ["colCardBase", "colHoverTonal"], args: {} },
                 { rel: "modules/dashboard/DashboardEditToolbar.qml", props: ["colCardBase", "colHoverTonal"], args: { canvasController: canvasStub } },
-                { rel: "modules/dashboard/DashboardMusic.qml", props: ["colCardBase", "colSurface", "colSurfaceHover"], args: { backend: LocalMusic } }
+                { rel: "optional/alis-intergration/plugins/local_music/modules/dashboard/DashboardMusic.qml", props: ["colCardBase", "colSurface", "colSurfaceHover"], args: { backend: LocalMusic } }
             ]
             for (const spec of instChecks) {
                 const comp = compiled[spec.rel]

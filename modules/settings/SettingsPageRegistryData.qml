@@ -150,7 +150,7 @@ Singleton {
             key: "dashboard",
             name: Translation.tr("Dashboard & Overview"),
             icon: "space_dashboard",
-            desc: Translation.tr("Dashboard hub, local music and workspace overview"),
+            desc: Translation.tr("Dashboard hub and workspace overview"),
             essential: false,
             component: "modules/settings/DashboardConfig.qml"
         },
@@ -170,7 +170,7 @@ Singleton {
             key: "dock",
             name: Translation.tr("Dock & Dashboard"),
             icon: "call_to_action",
-            desc: Translation.tr("Dock, window indicators, dashboard hub and local music"),
+            desc: Translation.tr("Dock, window indicators and dashboard hub"),
             essential: false,
             component: "modules/settings/DockConfig.qml"
         },
@@ -1516,7 +1516,7 @@ Singleton {
         { pageIndex: 22, pageName: root.pages[22].name, section: Translation.tr("Dashboard"), label: Translation.tr("Panel height"), description: Translation.tr("Dashboard height as a percentage of the screen"), keywords: ["dashboard", "height", "size", "ratio", "screen", "scroll"] },
         { pageIndex: 22, pageName: root.pages[22].name, section: Translation.tr("Dashboard"), label: Translation.tr("GitHub username"), description: Translation.tr("GitHub user for the contributions heatmap widget"), keywords: ["dashboard", "github", "contributions", "heatmap", "username", "activity"] },
         { pageIndex: 22, pageName: root.pages[22].name, section: Translation.tr("Dashboard"), label: Translation.tr("Dashboard canvas"), description: Translation.tr("Move and resize Dashboard modules freely with grid snapping"), keywords: ["dashboard", "widgets", "modules", "canvas", "grid", "snap", "resize", "move", "weather", "media", "calendar"] },
-        { pageIndex: 22, pageName: root.pages[22].name, section: Translation.tr("Dashboard"), label: Translation.tr("Local Music"), description: Translation.tr("Dashboard music page, MPD connection and library folder"), keywords: ["dashboard", "music", "local", "mpd", "host", "port", "library", "folder", "lyrics", "genre"] },
+        { pageIndex: 38, pageName: root.pages[38].name, section: Translation.tr("Local Music"), label: Translation.tr("Local Music"), description: Translation.tr("Dashboard music page, MPD connection and library folder"), keywords: ["dashboard", "music", "local", "mpd", "host", "port", "library", "folder", "lyrics", "genre"] },
         { pageIndex: 38, pageName: root.pages[38].name, section: Translation.tr("Spaced Repetition"), label: Translation.tr("Spaced Repetition"), description: Translation.tr("Vocabulary flashcards, SM-2+ scheduling, daily limits, CEFR extraction and auto-syntax"), keywords: ["dashboard", "spaced", "repetition", "vocabulary", "flashcards", "anki", "nexus", "cefr", "sm2", "study", "language", "english", "german", "memory"] },
         { pageIndex: 38, pageName: root.pages[38].name, section: Translation.tr("Spaced Repetition"), label: Translation.tr("Daily limits & queue priority"), description: Translation.tr("Configure daily new cards, review limits and CEFR/due queue order"), keywords: ["spaced", "repetition", "daily", "limit", "new", "review", "queue", "priority", "cefr", "boost", "leech"] },
         {

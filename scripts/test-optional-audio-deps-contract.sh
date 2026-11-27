@@ -122,7 +122,7 @@ for pkg in distro/arch/alis-shell/PKGBUILD distro/arch/alis-shell-git/PKGBUILD d
   grep -Eq "'mpd-mpris: .*MPRIS" "$pkg" \
     || { printf 'FAIL: %s does not advertise optional mpd-mpris fallback\n' "$pkg" >&2; exit 1; }
   if grep -Eq '^[[:space:]]+mpd-mpris$' "$pkg"; then
-    printf 'FAIL: %s still hard-depends on external mpd-mpris (built-in MPRIS is in alis-mpdd)\n' "$pkg" >&2; exit 1
+    printf 'FAIL: %s still hard-depends on external mpd-mpris (optional local_music plugin provides built-in MPRIS)\n' "$pkg" >&2; exit 1
   fi
 done
 for srcinfo in distro/arch/alis-shell/.SRCINFO distro/arch/alis-shell-git/.SRCINFO distro/arch/alis-meta/.SRCINFO; do
@@ -133,8 +133,11 @@ for srcinfo in distro/arch/alis-shell/.SRCINFO distro/arch/alis-shell-git/.SRCIN
   fi
 done
 
-[[ -f "$repo_root/native/alis-mpdd/src/mpris.rs" ]] \
-  || { printf 'FAIL: native/alis-mpdd/src/mpris.rs built-in MPRIS server missing\n' >&2; exit 1; }
+# Built-in MPRIS daemon now lives in the optional Alis-Intergration local_music plugin.
+if [[ -d "$repo_root/../Alis-Intergration/plugins/local_music" ]]; then
+  [[ -f "$repo_root/../Alis-Intergration/plugins/local_music/native/alis-mpdd/src/mpris.rs" ]] \
+    || { printf 'FAIL: Alis-Intergration local_music mpris.rs missing\n' >&2; exit 1; }
+fi
 
 for marker in \
   'MIGRATION_ID="042-mpd-mpris-bridge"' \

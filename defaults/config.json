@@ -2333,7 +2333,8 @@
             "nexus": true,
             "spaced_repetition": true,
             "exercises_tracker": true,
-            "alis_files": true
+            "alis_files": true,
+            "local_music": true
         },
         "nexus": {
             "autoTheme": false,

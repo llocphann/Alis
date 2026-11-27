@@ -10,7 +10,7 @@ harness="$root/scripts/native-cutover-benchmark.sh"
 [[ -x "$dispatch" ]] || fail 'native-dispatch must be executable'
 [[ -x "$harness" ]] || fail 'native cutover harness must be executable'
 
-for token in     'input-lock)'     'input-keys)'     'niri)'     'clipboard-store)'     'mpd)'     'mpd-daemon)'     'mpd-subscribe)'     'lyrics)'     'theme)'     'theme-preview)'     'least-busy-region)'     'scan-plugins)'     'telemetry)'     'desktop-icons)'
+for token in     'input-lock)'     'input-keys)'     'niri)'     'clipboard-store)'     'mpd-mpris)'     'theme)'     'theme-preview)'     'least-busy-region)'     'scan-plugins)'     'telemetry)'     'desktop-icons)'
 do
     grep -Fq "$token" "$dispatch"         || fail "native-dispatch missing route: $token"
 done
@@ -18,10 +18,6 @@ done
 grep -Fq 'command: [root.nativeDispatchPath, "input-lock", "--once"]'     "$root/services/KeyboardIndicators.qml"     || fail 'KeyboardIndicators probe must route through native-dispatch'
 grep -Fq 'command: [root.nativeDispatchPath, "input-lock"]'     "$root/services/KeyboardIndicators.qml"     || fail 'KeyboardIndicators monitor must route through native-dispatch'
 grep -Fq 'command: [root.nativeDispatchPath, "input-keys"]'     "$root/modules/onScreenKeyboard/PhysicalKeyboardFeedback.qml"     || fail 'OSK physical keyboard feedback must route through native-dispatch'
-grep -Fq 'root.nativeDispatchPath, "mpd",'     "$root/services/LocalMusic.qml"     || fail 'LocalMusic MPD operations must route through native-dispatch'
-grep -Fq 'root.nativeDispatchPath, "mpd-daemon",'     "$root/services/LocalMusic.qml"     || fail 'LocalMusic persistent MPD daemon must route through native-dispatch'
-grep -Fq 'root.nativeDispatchPath, "mpd-subscribe"'     "$root/services/LocalMusic.qml"     || fail 'LocalMusic MPD idle subscription must route through native-dispatch'
-grep -Fq 'root.nativeDispatchPath, "lyrics", path'     "$root/services/LocalMusic.qml"     || fail 'LocalMusic lyrics must route through native-dispatch'
 grep -Fq 'root.nativeDispatchPath, "niri",'     "$root/modules/settings/NiriConfig.qml"     || fail 'Niri settings must route through native-dispatch'
 grep -Fq 'root.nativeDispatchPath, "niri", "get-binds"'     "$root/services/deferred/NiriKeybinds.qml"     || fail 'Niri enriched keybind loader must route through native-dispatch'
 grep -Fq '_applyLegacyFromEnriched'     "$root/services/deferred/NiriKeybinds.qml"     || fail 'Niri cheatsheet must derive from the selector-backed get-binds result before legacy fallback'
@@ -52,7 +48,7 @@ grep -Fq 'DEFAULT_BIN_DIR="$ROOT_DIR/native/bin"' "$dispatch"     || fail 'nativ
 grep -Fq -- '--restore' "$harness"     || fail 'cutover harness must expose --restore'
 
 # Python remains the explicit emergency fallback after production cutover.
-for fallback in     scripts/daemon/keyboard_lock_state_daemon.py     scripts/daemon/osk_physical_key_daemon.py     scripts/local_music_mpd.py     scripts/niri-config.py     scripts/clipboard-store.py     scripts/colors/generate_colors_material.py     scripts/colors/preview-palette.py     scripts/images/least_busy_region.py     scripts/scan-plugins.py
+for fallback in     scripts/daemon/keyboard_lock_state_daemon.py     scripts/daemon/osk_physical_key_daemon.py     scripts/niri-config.py     scripts/clipboard-store.py     scripts/colors/generate_colors_material.py     scripts/colors/preview-palette.py     scripts/images/least_busy_region.py     scripts/scan-plugins.py
 do
     [[ -f "$root/$fallback" ]] || fail "Python fallback missing: $fallback"
 done

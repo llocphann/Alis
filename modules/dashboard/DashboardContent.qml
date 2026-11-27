@@ -46,7 +46,9 @@ Item {
     onWarmContentChanged: if (warmContent) root._syncFirstSurfaceReady()
     readonly property bool contentReady: _firstSurfaceReady || _rawContentReady
 
-    readonly property bool musicEnabled: Config.options?.dashboard?.music?.enable ?? true
+    readonly property bool musicEnabled: AlisIntergration.localMusicEnabled
+        && (Config.options?.dashboard?.music?.enable ?? true)
+        && AlisIntergration.localMusicDashboardSource().length > 0
     readonly property bool spacedRepetitionEnabled: AlisIntergration.spacedRepetitionEnabled
         && (Config.options?.dashboard?.spacedRepetition?.enable ?? true)
         && AlisIntergration.spacedRepetitionDashboardSource().length > 0
@@ -239,7 +241,10 @@ Item {
             _pendingPageId = ""
         if (_pendingNewEditId.length && currentPageId !== _pendingNewEditId)
             _pendingNewEditId = ""
-        if (currentPageId === "music") musicVisited = true
+        if (currentPageId === "music") {
+            musicVisited = true
+            AlisIntergration.demandLocalMusic()
+        }
         if (currentPageId === "weeklyPlanner") plannerVisited = true
         if (currentPageId === "spacedRepetition") {
             spacedRepetitionVisited = true
@@ -374,17 +379,35 @@ Item {
     }
     function restoreLastPage(): void {
         if (!Config.ready || GlobalStates.dashboardSelectionRestored) return
-        GlobalStates.dashboardSelectionRestored = true
         const saved = String(Config.options?.dashboard?.lastPageId ?? "dashboard")
+        const isPluginPage = saved === "music" || saved === "spacedRepetition" || saved === "exercisesTracker"
+        if (isPluginPage && !AlisIntergration.initialProbeDone && !root.pageIds.includes(saved))
+            return
+        GlobalStates.dashboardSelectionRestored = true
         if (root.pageIds.includes(saved))
             GlobalStates.dashboardPageId = saved
+    }
+    Connections {
+        target: AlisIntergration
+        function onInitialProbeDoneChanged(): void {
+            if (!AlisIntergration.initialProbeDone || !Config.ready)
+                return
+            root.restoreLastPage()
+            if (root._sessionWasVisible) {
+                const configured = String(Config.options?.dashboard?.defaultTabId ?? "")
+                if (configured.length && !root.pageIds.includes(configured))
+                    Config.setNestedValue("dashboard.defaultTabId", "dashboard")
+            }
+        }
     }
     function sessionShown(): void {
         if (!Config.ready || root._sessionWasVisible) return
         root.restoreLastPage()
         root._sessionWasVisible = true
         const configured = String(Config.options?.dashboard?.defaultTabId ?? "")
-        if (configured.length && !root.pageIds.includes(configured))
+        const configuredIsPlugin = configured === "music" || configured === "spacedRepetition" || configured === "exercisesTracker"
+        if (configured.length && !root.pageIds.includes(configured)
+                && !(configuredIsPlugin && !AlisIntergration.initialProbeDone))
             Config.setNestedValue("dashboard.defaultTabId", "dashboard")
         const target = TabPolicy.selectAfterInactivity(Date.now(),
             Config.options?.dashboard?.lastHiddenAtMs ?? 0,
@@ -797,11 +820,17 @@ Item {
                         layer.enabled: visible && Math.abs(pages.pagePosition - root.currentPage) > 0.001
                         active: root.musicEnabled && (root.musicVisited || root._pendingPageId === "music")
                             && (root.presentationActive || root.warmContent)
+                        readonly property string musicSource: AlisIntergration.localMusicDashboardSource()
+                        function _normalizedSourcePath(value): string {
+                            return String(value ?? "").replace(/^(?:file:\/\/|qs:)/, "")
+                        }
                         function _syncMusicSource(): void {
-                            if (active) {
-                                if (!item) {
-                                    setSource(Qt.resolvedUrl("DashboardMusic.qml"), {
-                                        backend: root.musicBackend ?? LocalMusic,
+                            if (active && musicSource.length > 0) {
+                                AlisIntergration.demandLocalMusic()
+                                const currentPath = _normalizedSourcePath(source)
+                                if ((!item && status !== Loader.Loading) || (currentPath.length > 0 && currentPath !== _normalizedSourcePath(musicSource))) {
+                                    setSource(musicSource, {
+                                        backend: root.musicBackend ?? (AlisIntergration.localMusic ?? LocalMusic),
                                         presentationActive: root.presentationActive && root.currentPageId === "music"
                                     })
                                 }
@@ -811,11 +840,19 @@ Item {
                         }
                         Component.onCompleted: _syncMusicSource()
                         onActiveChanged: _syncMusicSource()
+                        onMusicSourceChanged: {
+                            if (!active || musicSource.length === 0)
+                                source = ""
+                            else if (_normalizedSourcePath(source) !== _normalizedSourcePath(musicSource)) {
+                                source = ""
+                                _syncMusicSource()
+                            }
+                        }
                         Binding {
                             target: musicPage.item
                             property: "backend"
                             when: musicPage.status === Loader.Ready && musicPage.item !== null
-                            value: root.musicBackend ?? LocalMusic
+                            value: root.musicBackend ?? (AlisIntergration.localMusic ?? LocalMusic)
                         }
                         Binding {
                             target: musicPage.item

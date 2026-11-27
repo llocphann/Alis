@@ -49,8 +49,8 @@ optdepends=(
   'kvantum: Qt style engine'
   'mission-center: graphical system monitor (default task manager)'
   'mpv: media playback'
-  'mpd: local Music library and queue backend'
-  'mpd-mpris: optional external MPD MPRIS bridge (built-in MPRIS provided by alis-mpdd)'
+  'mpd: optional local Music library and queue backend (used by Local Music plugin)'
+  'mpd-mpris: optional external MPD MPRIS bridge (Local Music plugin provides built-in MPRIS)'
   'gtk4: runtime library for built-in Alis Files manager'
   'nm-connection-editor: default network settings GUI'
   'pavucontrol: advanced audio mixer UI'
@@ -104,7 +104,7 @@ package() {
 
   python3 "$srcroot/sdata/lib/runtime-payload.py" copy --root "$srcroot" --target "$shellroot" || return
   mkdir -p "$shellroot/native/bin"
-  for binary in alis-inputd alis-mpdd alis-native alis-theme; do install -Dm0755 "$srcdir/alis-native-target/release/$binary" "$shellroot/native/bin/$binary"; done
+  for binary in alis-inputd alis-native alis-theme; do install -Dm0755 "$srcdir/alis-native-target/release/$binary" "$shellroot/native/bin/$binary"; done
   chmod +x "$shellroot/setup" "$shellroot/scripts/alis"
   find "$shellroot/scripts" -type f \( -name '*.sh' -o -name '*.fish' -o -name '*.py' \) -exec chmod +x {} +
   python3 -c 'from pathlib import Path; import sys; p=Path(sys.argv[1]); t=p.read_text(); m="sync_launcher_from_repo() {\n"; assert t.count(m) == 1, "expected one sync_launcher_from_repo definition"; g=m+"    if [[ \"$(get_installed_update_strategy 2>/dev/null || true)\" == \"package-manager\" ]]; then\n        return 0\n    fi\n"; p.write_text(t.replace(m, g, 1))' "$shellroot/setup"
@@ -219,7 +219,6 @@ PY
 
   install -Dm644 "$srcroot/assets/applications/alis.desktop" "$pkgdir/usr/share/applications/alis.desktop"
   install -Dm644 "$srcroot/assets/applications/alis-settings.desktop" "$pkgdir/usr/share/applications/alis-settings.desktop"
-  install -Dm644 "$srcroot/assets/applications/alis-local-music.desktop" "$pkgdir/usr/share/applications/alis-local-music.desktop"
   install -Dm644 "$srcroot/assets/icons/desktop-symbolic.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/alis.svg"
   if [[ -d "$srcroot/assets/fonts" ]]; then
     while IFS= read -r -d '' _font; do

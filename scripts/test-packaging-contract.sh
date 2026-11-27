@@ -157,9 +157,10 @@ done
 
 # Rust is now part of the shipped runtime. Direct shell packages therefore
 # need Cargo at build time, must be architecture-specific, and must install all
-# four baseline helpers under the selector-owned runtime directory. The optional
-# Companion is separately installed from its pinned package.
-arch_native_bins=(alis-inputd alis-mpdd alis-native alis-theme)
+# three core baseline helpers under the selector-owned runtime directory. The
+# optional Companion and Alis-Intergration plugins (including local_music / alis-mpdd)
+# are separately installed from their pinned packages.
+arch_native_bins=(alis-inputd alis-native alis-theme)
 for pair in \
   "$stable_pkg:$stable_srcinfo" \
   "$git_pkg:$git_srcinfo"; do

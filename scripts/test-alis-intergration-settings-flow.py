@@ -186,8 +186,9 @@ with tempfile.TemporaryDirectory(prefix="alis-plugin-flow-") as tmp:
     insp = status_mod.inspect(shell, data_home)
     assert insp["available"] and insp["installedPluginIds"] == ["nexus"]
     assert [p["id"] for p in insp["plugins"]] == ["nexus"]
-    assert len(insp["catalog"]) == 6
+    assert len(insp["catalog"]) == 7
     assert insp["dependencies"]["alis_files"]["userSpace"] is True
+    assert insp["dependencies"]["local_music"]["userSpace"] is True
     assert insp["dependencies"]["nexus"]["userSpace"] is True
     assert insp["dependencies"]["spaced_repetition"]["userSpace"] is True
     assert insp["dependencies"]["spaced_repetition"]["packages"] == ["python3"]
@@ -236,27 +237,28 @@ with tempfile.TemporaryDirectory(prefix="alis-plugin-flow-") as tmp:
     base_no_list = status_mod.inspect(shell, data_home)
     assert [p["id"] for p in base_no_list["plugins"]] == ["spaced_repetition", "exercises_tracker"]
 
-    # Monolithic install-all installs all 6 plugins cleanly.
+    # Monolithic install-all installs all 7 plugins cleanly.
     all_from_partial = manager_mod.operate(
         "install-all", home, shell,
         revision_fetch=lambda: rev,
         archive_fetch=lambda _u, _l: archive_bytes,
     )
-    assert all_from_partial["ok"] and all_from_partial["installedPluginIds"] == ["tlp", "thinkfan", "nexus", "spaced_repetition", "exercises_tracker", "alis_files"]
-    assert [p["id"] for p in status_mod.inspect(shell, data_home)["plugins"]] == ["tlp", "thinkfan", "nexus", "spaced_repetition", "exercises_tracker", "alis_files"]
+    all_ids = ["tlp", "thinkfan", "nexus", "spaced_repetition", "exercises_tracker", "alis_files", "local_music"]
+    assert all_from_partial["ok"] and all_from_partial["installedPluginIds"] == all_ids
+    assert [p["id"] for p in status_mod.inspect(shell, data_home)["plugins"]] == all_ids
 
-    # Legacy compatibility on split-v2/legacy monolithic install: deleting installed-plugins.json treats all 6 present.
+    # Legacy compatibility on split-v2/legacy monolithic install: deleting installed-plugins.json treats all 7 present.
     (home / "installed-plugins.json").unlink()
     legacy_insp = status_mod.inspect(shell, data_home)
-    assert [p["id"] for p in legacy_insp["plugins"]] == ["tlp", "thinkfan", "nexus", "spaced_repetition", "exercises_tracker", "alis_files"]
+    assert [p["id"] for p in legacy_insp["plugins"]] == all_ids
     assert legacy_insp["pluginSelectionExplicit"] is False
 
-    # Removing one plugin from legacy setup migrates remaining 5 into installed-plugins.json.
+    # Removing one plugin from legacy setup migrates remaining 6 into installed-plugins.json.
     rem_legacy = manager_mod.operate("remove-plugin", home, shell, plugin_id="tlp")
-    assert rem_legacy["installedPluginIds"] == ["thinkfan", "nexus", "spaced_repetition", "exercises_tracker", "alis_files"]
+    assert rem_legacy["installedPluginIds"] == all_ids[1:]
 
-    # Empty selection [] while current symlink exists -> install-all restores all 6 plugins.
-    for pid in ("tlp", "thinkfan", "nexus", "spaced_repetition", "exercises_tracker", "alis_files"):
+    # Empty selection [] while current symlink exists -> install-all restores all 7 plugins.
+    for pid in all_ids:
         manager_mod.operate("remove-plugin", home, shell, plugin_id=pid)
     assert status_mod.inspect(shell, data_home)["installedPluginIds"] == []
     all_from_empty = manager_mod.operate(
@@ -264,8 +266,8 @@ with tempfile.TemporaryDirectory(prefix="alis-plugin-flow-") as tmp:
         revision_fetch=lambda: rev,
         archive_fetch=lambda _u, _l: (_ for _ in ()).throw(AssertionError("should reuse already-current release")),
     )
-    assert all_from_empty["ok"] and all_from_empty["installedPluginIds"] == ["tlp", "thinkfan", "nexus", "spaced_repetition", "exercises_tracker", "alis_files"]
-    assert [p["id"] for p in status_mod.inspect(shell, data_home)["plugins"]] == ["tlp", "thinkfan", "nexus", "spaced_repetition", "exercises_tracker", "alis_files"]
+    assert all_from_empty["ok"] and all_from_empty["installedPluginIds"] == all_ids
+    assert [p["id"] for p in status_mod.inspect(shell, data_home)["plugins"]] == all_ids
 
     # Legacy /usr/libexec/<legacy>-thinkfan helper fallback:
     # satisfies thinkfan dependency when canonical alis-thinkfan is absent,

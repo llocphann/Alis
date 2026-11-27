@@ -60,7 +60,7 @@ check_dependencies() {
     # Commands to check (command:friendly_name)
     # These are distro-agnostic - we check for the command, not the package.
     # Feature-specific optional backends and capabilities handled natively by
-    # Alis's Rust runtime (alis-native, alis-theme, alis-inputd, alis-mpdd) are
+    # Alis's Rust runtime (alis-native, alis-theme, alis-inputd) are
     # intentionally excluded here so doctor stays minimal and portable.
     local cmds=(
         "qs:Quickshell"
@@ -216,7 +216,7 @@ check_critical_files() {
         [[ ! -f "$target/$file" ]] && { doctor_fail "Missing: $file"; ((missing++)) || true; }
     done
 
-    local native_bins=("alis-native" "alis-theme" "alis-inputd" "alis-mpdd")
+    local native_bins=("alis-native" "alis-theme" "alis-inputd")
     for bin in "${native_bins[@]}"; do
         if [[ ! -x "$target/native/bin/$bin" && ! -x "$target/native/target/release/$bin" ]]; then
             doctor_fail "Missing native helper binary: $bin"

@@ -53,7 +53,6 @@ jobs:
           python3 scripts/test-runtime-integration-dependencies.py
           bash scripts/test-doctor-dependency-routing.sh
           bash scripts/test-optional-audio-deps-contract.sh
-          bash scripts/test-local-music-mpd-source-contract.sh
           bash scripts/test-native-production-contract.sh
           bash scripts/test-native-selector-contract.sh
           bash scripts/test-native-selector-behavior.sh

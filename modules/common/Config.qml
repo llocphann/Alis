@@ -3240,6 +3240,7 @@ Singleton {
                     property bool spaced_repetition: true
                     property bool exercises_tracker: true
                     property bool alis_files: true
+                    property bool local_music: true
                 }
                 property JsonObject nexus: JsonObject {
                     property bool autoTheme: false

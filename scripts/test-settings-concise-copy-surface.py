@@ -401,7 +401,7 @@ for rel_page in (
     assert not SPACER_RE.search(page_src), f"{rel_page} must not inject Item {{ Layout.fillHeight: true }} stretch spacers"
 
 dock_src = (ROOT / "modules" / "settings" / "DockConfig.qml").read_text(encoding="utf-8")
-for dock_label in ("Dock & Indicators", "Local Music (MPD)", "Canvas & Media Popups"):
+for dock_label in ("Dock & Indicators", "Canvas & Media Popups"):
     assert f"Translation.tr({json.dumps(dock_label, ensure_ascii=False)})" in dock_src, dock_label
     assert EN_US.get(dock_label) == dock_label, dock_label
 

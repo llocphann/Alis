@@ -80,8 +80,8 @@ DEPS_WAYLAND_XWAYLANDSATELLITE="arch:xwayland-satellite fedora:COPR:alebastr/swa
 
 ###############################################################################
 # Audio stack
-# Note: audio FFT spectrum (cava) and MPD MPRIS (mpd-mpris) are built into
-# alis-native and alis-mpdd respectively.
+# Note: audio FFT spectrum (cava) is built into alis-native; Local Music (MPD)
+# is provided by the optional Alis-Intergration `local_music` plugin.
 ###############################################################################
 DEPS_AUDIO_PIPEWIRE="arch:pipewire fedora:pipewire debian:pipewire ubuntu:pipewire opensuse:pipewire void:pipewire"
 DEPS_AUDIO_PIPEWIRE_PULSE="arch:pipewire-pulse fedora:pipewire-pulseaudio debian:pipewire-pulse ubuntu:pipewire-pulse opensuse:pipewire-pulseaudio void:pipewire-pulse"
@@ -89,7 +89,6 @@ DEPS_AUDIO_WIREPLUMBER="arch:wireplumber fedora:wireplumber debian:wireplumber u
 DEPS_AUDIO_PLASMA_BROWSER_INTEGRATION="arch:plasma-browser-integration fedora:plasma-browser-integration debian:plasma-browser-integration ubuntu:plasma-browser-integration opensuse:plasma-browser-integration void:plasma-browser-integration"
 DEPS_AUDIO_PAVUCONTROL="arch:pavucontrol fedora:pavucontrol debian:pavucontrol ubuntu:pavucontrol opensuse:pavucontrol void:pavucontrol"
 DEPS_AUDIO_MPV="arch:mpv fedora:mpv debian:mpv ubuntu:mpv opensuse:mpv void:mpv"
-DEPS_AUDIO_MPD="arch:mpd fedora:mpd debian:mpd ubuntu:mpd opensuse:mpd void:mpd"
 
 ###############################################################################
 # Network

@@ -16,7 +16,6 @@ ROOT = Path(__file__).resolve().parents[2]
 NATIVE_BINARY_MARKERS = (
     "alis-inputd",
     "alis-native",
-    "alis-mpdd",
     "alis-theme",
     "alis-mega",
 )
@@ -87,7 +86,7 @@ def main() -> int:
                     continue
 
                 # The selector can expose binary readiness as metadata (for
-                # example `alis-mpdd=ready`). That is not a direct runtime
+                # example `alis-native=ready`). That is not a direct runtime
                 # binding. Reject executable/path contexts instead of any
                 # harmless mention of a binary name.
                 # Match a complete binary basename. Profiling/state paths

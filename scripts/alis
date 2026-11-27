@@ -4171,7 +4171,6 @@ EOF
                 modules/sidebarRight/weather/*) select_prefix "sidebar-right/weather" ;;
                 modules/sidebarRight/*) : ;;
                 modules/controlPanel/*) select_prefix "control-panel" ;;
-                modules/dashboard/DashboardMusic*) select_prefix "dashboard/music" ;;
                 modules/dashboard/*) select_prefix "dashboard" ;;
                 modules/mediaControls/*) select_prefix "media-controls" ;;
                 modules/clipboard/*) select_prefix "clipboard"; select_prefix "overview/clipboard" ;;

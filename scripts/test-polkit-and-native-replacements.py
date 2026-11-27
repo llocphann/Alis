@@ -486,11 +486,11 @@ def test_config_skew_dispatch_emoji_and_no_jq() -> None:
         assert f"bin_dir={ROOT / 'native/bin'}" in info, f"stale native-bin-dir was not upgraded: {info}"
         assert run_nd(["calc", "6 * 7"], env).stdout.decode().strip() == "42"
 
-        # Even if stale dir has newer mtime on all 4 stubs, clap exit-2 AND Round-1 exit-1
+        # Even if stale dir has newer mtime on all 3 stubs, clap exit-2 AND Round-1 exit-1
         # unknown-subcommand errors fall back cleanly to DEFAULT_BIN_DIR without leaking stderr.
         future_dir = tmp / "future-stale-bin"
         future_dir.mkdir()
-        for bname in ("alis-native", "alis-theme", "alis-inputd", "alis-mpdd"):
+        for bname in ("alis-native", "alis-theme", "alis-inputd"):
             stub = future_dir / bname
             if bname == "alis-theme":
                 stub.write_text(

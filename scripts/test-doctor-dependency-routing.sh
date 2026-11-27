@@ -54,8 +54,8 @@ if leaked_optional:
         + ", ".join(leaked_optional)
     )
 
-# Doctor must verify all four compiled Alis Rust native binaries directly.
-for native_bin in ("alis-native", "alis-theme", "alis-inputd", "alis-mpdd"):
+# Doctor must verify all three core Alis Rust native binaries directly.
+for native_bin in ("alis-native", "alis-theme", "alis-inputd"):
     if f'"{native_bin}"' not in doctor:
         raise SystemExit(f"FAIL: doctor no longer checks native helper binary: {native_bin}")
 

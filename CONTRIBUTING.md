@@ -60,7 +60,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) and [STRUCTURE.md](STRUCTURE.md) for the 
 | `modules/common/` | Shared configuration, appearance, and widget infrastructure |
 | `modules/abyss/` | Active Abyss connected liquid perimeter family |
 | `modules/waffle/` | Active Waffle/Windows-style presentation family |
-| `native/` | Production Rust backend daemons (`alis-native`, `alis-inputd`, `alis-mpdd`, `alis-theme`) |
+| `native/` | Production Rust backend daemons (`alis-native`, `alis-inputd`, `alis-theme`) |
 | `services/` | Runtime service singletons and optional package integrations (`AlisCompanion`, `AlisIntergration`) |
 | `scripts/` | Launcher, checks, generators, and runtime helpers |
 | `sdata/` | Install/update lifecycle, payload policy, and migrations |

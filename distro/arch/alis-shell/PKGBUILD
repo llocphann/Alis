@@ -57,8 +57,8 @@ optdepends=(
   'kvantum: Qt style engine'
   'mission-center: graphical system monitor (default task manager)'
   'mpv: media playback'
-  'mpd: local Music library and queue backend'
-  'mpd-mpris: optional external MPD MPRIS bridge (built-in MPRIS provided by alis-mpdd)'
+  'mpd: optional local Music library and queue backend (used by Local Music plugin)'
+  'mpd-mpris: optional external MPD MPRIS bridge (Local Music plugin provides built-in MPRIS)'
   'gtk4: runtime library for built-in Alis Files manager'
   'nm-connection-editor: default network settings GUI'
   'pavucontrol: advanced audio mixer UI'
@@ -102,7 +102,7 @@ package() {
 
   python3 "$srcroot/sdata/lib/runtime-payload.py" copy --root "$srcroot" --target "$shellroot" || return
   mkdir -p "$shellroot/native/bin"
-  for binary in alis-inputd alis-mpdd alis-native alis-theme; do install -Dm0755 "$srcdir/alis-native-target/release/$binary" "$shellroot/native/bin/$binary"; done
+  for binary in alis-inputd alis-native alis-theme; do install -Dm0755 "$srcdir/alis-native-target/release/$binary" "$shellroot/native/bin/$binary"; done
   # Keep the root namespace present for older source overrides as well.
   install -Dm644 "$srcroot/qmldir" "$shellroot/qmldir"
   chmod +x "$shellroot/setup" "$shellroot/scripts/alis"
@@ -219,7 +219,6 @@ PY
 
   install -Dm644 "$srcroot/assets/applications/alis.desktop" "$pkgdir/usr/share/applications/alis.desktop"
   install -Dm644 "$srcroot/assets/applications/alis-settings.desktop" "$pkgdir/usr/share/applications/alis-settings.desktop"
-  install -Dm644 "$srcroot/assets/applications/alis-local-music.desktop" "$pkgdir/usr/share/applications/alis-local-music.desktop"
   install -Dm644 "$srcroot/assets/icons/desktop-symbolic.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/alis.svg"
   if [[ -d "$srcroot/assets/fonts" ]]; then
     while IFS= read -r -d '' _font; do

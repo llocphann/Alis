@@ -53,8 +53,12 @@ EXECUTABLE = {
     "plugins/thinkfan/assets/helpers/alis-thinkfan",
     "plugins/nexus/assets/bin/alis-nexus",
     "plugins/alis_files/scripts/install_alis_files.py",
+    "plugins/local_music/scripts/mpd-dispatch",
+    "plugins/local_music/scripts/install_local_music.py",
+    "plugins/local_music/scripts/local_music_mpd.py",
+    "plugins/local_music/scripts/local_music_lyrics.py",
 }
-BUILTIN_PLUGIN_IDS = ("alis_files", "nexus", "spaced_repetition", "exercises_tracker")
+BUILTIN_PLUGIN_IDS = ("alis_files", "local_music", "nexus", "spaced_repetition", "exercises_tracker")
 _EXTERNAL_HELPER_PREFIX = f"assets/helpers/{_LEGACY_PREFIX}-"
 EXECUTABLE.update({_EXTERNAL_HELPER_PREFIX + "battery-charge-limit",
                    _EXTERNAL_HELPER_PREFIX + "thinkfan"})
@@ -362,7 +366,7 @@ def _known_plugin_ids(shell_root, package_dir=None):
             pass
     doc = _catalog_doc(shell_root)
     ids = [plugin["id"] for plugin in discovery.plugin_metadata(doc)]
-    return ids or ["tlp", "thinkfan", "nexus", "spaced_repetition", "exercises_tracker", "alis_files"]
+    return ids or ["tlp", "thinkfan", "nexus", "spaced_repetition", "exercises_tracker", "alis_files", "local_music"]
 
 
 def _local_base_files(shell_root):
@@ -741,10 +745,23 @@ def _find_plugin_installer(home, plugin_id, *, package_dir=None, require_cargo=F
     return None
 
 
+def _plugin_hook_scope_args(home, *, include_cache=False):
+    target_data_home = home.parent.resolve()
+    default_data_home = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share")).expanduser().resolve()
+    args = ["--data-home", str(home.parent)]
+    if target_data_home != default_data_home:
+        args.extend(["--bin-dir", str(home.parent.parent / "bin")])
+        if include_cache:
+            args.extend(["--cache-home", str(home.parent.parent / "cache")])
+    return args
+
+
 def _post_install_plugin_hook(home, plugin_id, *, no_build=False, package_dir=None):
     if no_build or os.environ.get("ALIS_INTERGRATION_SKIP_BUILD") == "1":
         return None
     if plugin_id == "alis_files" and os.environ.get("ALIS_FILES_SKIP_BUILD") == "1":
+        return None
+    if plugin_id == "local_music" and os.environ.get("ALIS_LOCAL_MUSIC_SKIP_BUILD") == "1":
         return None
     installer = _find_plugin_installer(
         home,
@@ -754,7 +771,7 @@ def _post_install_plugin_hook(home, plugin_id, *, no_build=False, package_dir=No
     )
     if installer is None:
         return None
-    cmd = ["/usr/bin/python3", str(installer), "--data-home", str(home.parent)]
+    cmd = ["/usr/bin/python3", str(installer), *_plugin_hook_scope_args(home, include_cache=True)]
     proc = subprocess.run(
         cmd,
         capture_output=True,
@@ -774,7 +791,7 @@ def _pre_remove_plugin_hook(home, plugin_id, *, package_dir=None):
     installer = _find_plugin_installer(home, plugin_id, package_dir=package_dir, require_cargo=False)
     if installer is None:
         return None
-    cmd = ["/usr/bin/python3", str(installer), "--uninstall", "--data-home", str(home.parent)]
+    cmd = ["/usr/bin/python3", str(installer), "--uninstall", *_plugin_hook_scope_args(home, include_cache=False)]
     try:
         proc = subprocess.run(
             cmd,
@@ -1037,6 +1054,7 @@ def operate(action, home, shell_root, revision_fetch=None, archive_fetch=None,
                         session_text = ""
                     if (
                         (plugin_id == "alis_files" and "alisFilesLoader" not in session_text)
+                        or (plugin_id == "local_music" and "localMusicLoader" not in session_text)
                         or (plugin_id == "exercises_tracker" and "exercisesTrackerLoader" not in session_text)
                         or (plugin_id == "spaced_repetition" and "spacedRepetitionLoader" not in session_text)
                     ):

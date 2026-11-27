@@ -55,6 +55,7 @@ Singleton {
     readonly property bool nexusEnabled: isPluginInstalled("nexus") && Config.ready && options?.nexus === true
     readonly property bool spacedRepetitionEnabled: isPluginInstalled("spaced_repetition") && Config.ready && options?.spaced_repetition === true
     readonly property bool alisFilesEnabled: isPluginInstalled("alis_files") && Config.ready && options?.alis_files === true
+    readonly property bool localMusicEnabled: isPluginInstalled("local_music") && Config.ready && options?.local_music === true
     property bool _pendingLegacyPrefsSync: false
     property bool _explicitExercisesTrackerEnabled: false
     readonly property string exercisesTrackerPrefsPath: `${Directories.stateUserPath}/exercises-tracker/prefs.json`
@@ -66,6 +67,8 @@ Singleton {
     )
     property bool spacedRepetitionDemanded: false
     property bool exercisesTrackerDemanded: false
+    property bool localMusicDemanded: false
+    onLocalMusicEnabledChanged: if (!localMusicEnabled) localMusicDemanded = false
     function demandSpacedRepetition(): void {
         if (!root.spacedRepetitionDemanded)
             root.spacedRepetitionDemanded = true
@@ -76,12 +79,17 @@ Singleton {
         if (!root.exercisesTrackerDemanded)
             root.exercisesTrackerDemanded = true
     }
-    readonly property bool enabled: tlpEnabled || thinkfanEnabled || nexusEnabled || spacedRepetitionEnabled || exercisesTrackerEnabled || alisFilesEnabled
+    function demandLocalMusic(): void {
+        if (!root.localMusicDemanded)
+            root.localMusicDemanded = true
+    }
+    readonly property bool enabled: tlpEnabled || thinkfanEnabled || nexusEnabled || spacedRepetitionEnabled || exercisesTrackerEnabled || alisFilesEnabled || localMusicEnabled
     readonly property var session: worker.status === Loader.Ready ? worker.item : null
     readonly property var nexus: session?.nexus ?? null
     readonly property var alisFiles: session?.alisFiles ?? null
     readonly property var spacedRepetition: session?.spacedRepetition ?? null
     readonly property var exercisesTracker: session?.exercisesTracker ?? null
+    readonly property var localMusic: session?.localMusic ?? null
     property string _pendingNexusIpcAction: ""
     property string _pendingNexusOpenPath: ""
     property string _pendingAlisFilesIpcAction: ""
@@ -247,7 +255,7 @@ Singleton {
         const entry = pluginDependenciesMap?.[pluginId]
         if (entry && typeof entry === "object")
             return entry
-        const userSpace = pluginId === "nexus" || pluginId === "spaced_repetition" || pluginId === "exercises_tracker" || pluginId === "alis_files"
+        const userSpace = pluginId === "nexus" || pluginId === "spaced_repetition" || pluginId === "exercises_tracker" || pluginId === "alis_files" || pluginId === "local_music"
         const pythonReady = root.runtimeTools?.python3 !== false
         return {
             userSpace: userSpace,
@@ -473,6 +481,13 @@ Singleton {
             return resolveEntryPath(explicit)
         return resolveEntryPath("plugins/alis_files/modules/files/AlisFilesOverlayWorkspace.qml")
     }
+    function localMusicDashboardSource(): string {
+        if (!localMusicEnabled || !available) return ""
+        const explicit = viewEntries?.localMusicDashboard
+        if (typeof explicit === "string" && explicit.length > 0)
+            return resolveEntryPath(explicit)
+        return resolveEntryPath("plugins/local_music/modules/dashboard/DashboardMusic.qml")
+    }
     function clearFeedback(): void {
         managerError = ""
         managerMessage = ""
@@ -498,8 +513,8 @@ Singleton {
             managerBusy, authorizationPending, managerError, updateAvailable, canRollback,
             systemProvisionerAvailable, systemHelpersInstalled, systemHelpersDiagnostic,
             systemHelpersByPlugin, gatewayPackageInstalled, installedPluginIds,
-            alisFilesReady: root.alisFiles !== null, nexusReady: root.nexus !== null,
-            integrations:{tlp:tlpEnabled,thinkfan:thinkfanEnabled,nexus:nexusEnabled,spaced_repetition:spacedRepetitionEnabled,exercises_tracker:exercisesTrackerEnabled,alis_files:alisFilesEnabled}})
+            alisFilesReady: root.alisFiles !== null, nexusReady: root.nexus !== null, localMusicReady: root.localMusic !== null,
+            integrations:{tlp:tlpEnabled,thinkfan:thinkfanEnabled,nexus:nexusEnabled,spaced_repetition:spacedRepetitionEnabled,exercises_tracker:exercisesTrackerEnabled,alis_files:alisFilesEnabled,local_music:localMusicEnabled}})
     }
     Loader {
         id: worker

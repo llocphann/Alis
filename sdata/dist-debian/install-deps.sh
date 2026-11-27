@@ -382,7 +382,7 @@ DEBIAN_QT6_PKGS=(
   breeze-gtk-theme
 )
 
-# Audio packages (FFT visualizer & MPD MPRIS handled natively by alis-native & alis-mpdd)
+# Audio packages (FFT visualizer handled natively by alis-native)
 DEBIAN_AUDIO_PKGS=(
   pipewire
   pipewire-pulse
@@ -392,7 +392,6 @@ DEBIAN_AUDIO_PKGS=(
   libdbusmenu-gtk3-4
   pavucontrol
   mpv
-  mpd
 )
 
 # Toolkit packages

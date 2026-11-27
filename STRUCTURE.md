@@ -24,7 +24,7 @@ alis/
 │   │   └── widgets/              # Reusable widgets + qmldir
 │   ├── bar/                      # Classic Bar runtime
 │   ├── background/               # Wallpaper + desktop widgets/items
-│   ├── dashboard/                # Dashboard, Sonora-inspired Local Music, Weekly Planner, Custom Tabs, optional Spaced Repetition & Exercises Tracker
+│   ├── dashboard/                # Dashboard, Weekly Planner, Custom Tabs, optional Local Music, Spaced Repetition & Exercises Tracker
 │   ├── regionSelector/           # Region selection (in-desktop auto-hiding compact toolbar + inline capture editor, Recording, OCR)
 │   ├── sidebarLeft/              # Intelligence (AI/Companion), Translator, Tools, News
 │   ├── sidebarRight/             # Toggles, calendar, notifications
@@ -44,7 +44,7 @@ alis/
 │   │   ├── notificationCenter/   # Notification list + calendar
 │   │   └── looks/Looks.qml       # Waffle visual tokens
 │   └── ...
-├── native/                       # Production Rust workspace (alis-native, alis-inputd, alis-mpdd, alis-theme + crates/alis-dbus, alis-protocol, alis-wayland)
+├── native/                       # Production Rust workspace (alis-native, alis-inputd, alis-theme + crates/alis-dbus, alis-protocol, alis-wayland)
 ├── services/                     # Runtime singletons (+ MicLevelService, PolkitService, AlisCompanion, AlisIntergration, SpacedRepetition, deferred)
 ├── scripts/                      # Shell/fish/python helpers and regression validators
 ├── sdata/                        # Install/update lifecycle and migrations
@@ -72,7 +72,7 @@ The live tree intentionally has no Orbit, Mascot, Workspace Strip, `barM3`, Pill
 
 **modules/abyss/:** independent perimeter-centric liquid family. `AbyssPerimeter.qml` owns one painter per output; `AbyssSurfaceController.qml` owns multi-slot popups, vacancy borrowing, and the global FIFO hover-order close sequencer; `AbyssPyramidCoordinator.qml` coordinates Pyramid Popup stacking and contour transitions (including `AbyssRecordingBody.qml`); `AbyssBodyHost.qml` owns lazy content and bounded input without painting; `looks/AbyssGeometry.js`, `looks/AbyssBodyPlacement.js`, and `looks/AbyssField.frag(.qsb)` own topology; `looks/AbyssStyle.qml` centralizes palette, motion and effects. Critical/specialist fallbacks share implementations rather than backend copies.
 
-**modules/dashboard/:** unified Dashboard surface hosting the main `Dashboard` widget grid, Sonora-inspired Local `Music` (merged Lyrics + EQ pane), `Weekly Planner`, user-managed `Custom Tabs` (`Create`, `Rename`, `Delete` via `DashboardEditToolbar.qml`), and optional `Spaced Repetition` / `Exercises Tracker` tabs loaded from `Alis-Intergration`.
+**modules/dashboard/:** unified Dashboard surface hosting the main `Dashboard` widget grid, `Weekly Planner`, user-managed `Custom Tabs` (`Create`, `Rename`, `Delete` via `DashboardEditToolbar.qml`), and optional `Local Music`, `Spaced Repetition`, and `Exercises Tracker` tabs loaded from `Alis-Intergration`.
 
 **modules/sidebarLeft/:** Left Sidebar hosting `Intelligence` (AI / `Alis-Companion` unified chat view + inline `Pocket` + Right Sidebar `/swarm`), `Translator`, `Tools`, and `News` on the shared `edgeSurfaceColor` Abyss surface palette.
 
@@ -82,7 +82,7 @@ The live tree intentionally has no Orbit, Mascot, Workspace Strip, `barM3`, Pill
 
 **modules/overview/:** normal workspace overview/app search/task-view implementation. Orbit is not part of the live overview path.
 
-**native/:** Rust workspace (`alis-native`, `alis-inputd`, `alis-mpdd`, `alis-theme`, plus shared crates `crates/alis-dbus`, `crates/alis-protocol`, `crates/alis-wayland`) serving as the default production backend via `scripts/native-dispatch`.
+**native/:** Rust workspace (`alis-native`, `alis-inputd`, `alis-theme`, plus shared crates `crates/alis-dbus`, `crates/alis-protocol`, `crates/alis-wayland`) serving as the default production backend via `scripts/native-dispatch`. The optional MPD IPC daemon (`alis-mpdd`) lives in `Alis-Intergration/plugins/local_music/native/`.
 
 **services/:** runtime singletons for audio, network, compositor IPC, theming, navigation, wallpaper, desktop layout, lyrics, optional `AlisCompanion` / `AlisIntergration` package discovery, and related backend behavior.
 

@@ -85,8 +85,8 @@ Each panel uses `PanelLoader` (`LazyLoader` wrapper), activating only when `Conf
   - `1`–`5`: pick one of the 5 live harmony swatches; `6`–`0`: recall up to 5 recent colors.
   - `Arrow Keys` (`Shift + Arrow` for `10px`): pixel-accurate reticle stepping.
 
-### Dashboard, Local Music, Planners, Launcher & Capture (`modules/dashboard/`, `modules/overview/`, `modules/regionSelector/`)
-- **Dashboard (`modules/dashboard/`)**: 4-column responsive widget grid, Sonora-inspired **Local Music** browser (embedded library sidebar, synced Lyrics stacked above a 10-band EQ with live electric-arc curve visualization in `EqualizerPanel.qml`), **Weekly & Yearly Planners**, user-managed **Custom Tabs**, and optional **Spaced Repetition** / **Exercises Tracker** tabs hosted from `Alis-Intergration`.
+### Dashboard, Planners, Launcher & Capture (`modules/dashboard/`, `modules/overview/`, `modules/regionSelector/`)
+- **Dashboard (`modules/dashboard/`)**: 4-column responsive widget grid, **Weekly & Yearly Planners**, user-managed **Custom Tabs**, and optional **Local Music** (Sonora-inspired browser + synced Lyrics & 10-band EQ), **Spaced Repetition**, and **Exercises Tracker** tabs hosted from `Alis-Intergration`.
 - **Overview & Search Launcher (`modules/overview/SearchWidget.qml`)**: Persists app launch frecency (`$XDG_STATE_HOME/quickshell/user/launcher_frecency.json`), evaluates arithmetic expressions instantly in JS (`evaluateMath()`, falling back to `native-dispatch calc` for units/functions), and surfaces a Quick Nexus Note action when `AlisIntergration.nexusEnabled` is true.
 - **Region Selection (`modules/regionSelector/`)**: Full-screen `Super+Shift+S` capture (`Screenshot` + `Rect` default, `Recording`, `OCR`) with auto-hiding compact toolbar, inline capture annotation editor, and compositor-isolated post-capture notifications.
 - **Left & Right Sidebars (`modules/sidebarLeft/`, `modules/sidebarRight/`)**: Left Sidebar hosts `Intelligence` (AI / `Alis-Companion`), `Translator` (with optional neural Listen/TTS playback via `en-US-AvaMultilingualNeural`), `Tools`, and `News`; Right Sidebar hosts Quick Settings, sliders, calendar, and notifications.
@@ -96,9 +96,9 @@ Each panel uses `PanelLoader` (`LazyLoader` wrapper), activating only when `Conf
 The `native/` Rust workspace provides the default production backend via `scripts/native-dispatch` (replacing external single-purpose Wayland/desktop CLI tools with unified native binaries):
 - **`alis-native`**: Wayland screencopy (`screencopy`), Wayland clipboard & SQLite clipboard history (`clipboard`, `clipboard-store`), backlight control (`backlight`), gamma/night-light (`gamma`), idle tracking (`idle`), audio spectrum & microphone meter (`audio-spectrum`, `mic-meter`), calculator & translation (`calc`, `translate`), image/thumbnail/region accelerators (`thumbgen`, `image`, `find-regions`, `cover-colors`), plugin scanning, and system telemetry (`telemetry`).
 - **`alis-theme`**: Wallpaper dominant color & K-means color-tag extraction, Material palette generation, and native editor/terminal/Cava/GTK/Qt theme syncing (`editors.rs`, `colortags.rs`).
-- **`alis-mpdd`**: Persistent MPD IPC daemon with lean library snapshots (`--lean`), MPRIS bridge (`mpd-mpris`), and automatic reconnect.
 - **`alis-inputd`**: Input/hotkey, virtual typing/paste (`input-type`, `input-key`, `input-paste`), and lock-key helper daemon.
 - **Shared Crates (`native/crates/`)**: `alis-dbus`, `alis-protocol`, and `alis-wayland`.
+- **Optional Plugin Daemons**: `alis-mpdd` (persistent MPD IPC daemon + built-in MPRIS bridge) is owned and compiled separately by the optional `local_music` plugin in `Alis-Intergration`.
 
 ---
 
@@ -132,7 +132,7 @@ modules/
 │   └── settings/             # URL-loaded Abyss Style & output configuration
 ├── bar/                      # Shared bar widgets (BarCavaEqualizerModule, BatteryPopup, StyledPopup, Clock, Tray)
 ├── background/               # Per-output desktop surface, wallpaper renderer, desktop items/widgets
-├── dashboard/                # Dashboard grid, Local Music, Weekly/Yearly Planners, Custom Tabs
+├── dashboard/                # Dashboard grid, Weekly/Yearly Planners, Custom Tabs (hosts optional Local Music / SR / Exercises)
 ├── mediaControls/            # BarMediaPopup, EqualizerPanel (10-band EQ DSP canvas)
 ├── regionSelector/           # Screenshot, Recording, OCR & inline capture editor
 ├── recordingOsd/             # Embedded Recording controls (hosted by AbyssRecordingBody)
@@ -144,7 +144,7 @@ modules/
 ├── wallpaperSelector/        # Wallpaper picker (Grid & Coverflow with Vim h/j/k/l + auto-baked favorites)
 └── waffle/                   # Windows 11 family (Taskbar, Start Menu Dashboard, Action Center, Settings)
 
-native/                       # Production Rust workspace (alis-native, alis-inputd, alis-mpdd, alis-theme)
+native/                       # Production Rust workspace (alis-native, alis-inputd, alis-theme)
 services/                     # Runtime singletons (+ AlisCompanion, AlisIntergration, deferred/)
 scripts/                      # CLI (`alis`), theming, setup recipes, silent regression validators
 sdata/                        # Install/update lifecycle and append-only migrations

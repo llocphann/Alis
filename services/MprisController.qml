@@ -160,6 +160,10 @@ Singleton {
 		root._mpdBridgeExplicitRequested = true
 		root._mpdBridgeHost = nextHost
 		root._mpdBridgePort = nextPort
+		if (root._mpdBridgeAvailable === 0) {
+			root._mpdBridgeAvailable = -1
+			root._mpdBridgeStartAttempted = false
+		}
 		if (endpointChanged) {
 			root.mpdPlayer = null
 			root._mpdBridgeStartAttempted = false
@@ -231,8 +235,8 @@ Singleton {
 		id: _mpdMprisProbeProc
 		running: false
 		command: ["/usr/bin/bash", "-c",
-			"([ -x \"$1\" ] || command -v mpd-mpris >/dev/null 2>&1) || exit 2; pgrep -x mpd >/dev/null 2>&1 || exit 1",
-			"alis-mpd-mpris-probe", Quickshell.shellPath("scripts/native-dispatch")]
+			"([ -x \"${XDG_BIN_HOME:-$HOME/.local/bin}/alis-mpdd\" ] || command -v alis-mpdd >/dev/null 2>&1 || command -v mpd-mpris >/dev/null 2>&1) || exit 2; pgrep -x mpd >/dev/null 2>&1 || exit 1",
+			"alis-mpd-mpris-probe"]
 		onExited: (exitCode, _exitStatus) => {
 			if (exitCode === 2) {
 				root._mpdBridgeAvailable = 0
@@ -709,7 +713,7 @@ Singleton {
 	function _rememberPlayerLength(player): void {
 		if (!player || !(player.lengthSupported ?? false))
 			return;
-		if (player === root.mpdPlayer && !LocalMusic.mprisMatchesCurrentTrack())
+		if (player === root.mpdPlayer && LocalMusic.available && !LocalMusic.mprisMatchesCurrentTrack())
 			return;
 		const valid = StringUtils.validMediaDuration(player.length);
 		if (valid <= 0)
@@ -848,7 +852,7 @@ Singleton {
 		if (!player) {
 			return 0;
 		}
-		if (player === root.mpdPlayer) {
+		if (player === root.mpdPlayer && LocalMusic.available) {
 			const mpdLen = StringUtils.validMediaDuration(LocalMusic.currentDuration);
 			if (mpdLen > 0)
 				return mpdLen;
@@ -875,7 +879,7 @@ Singleton {
 		if (!player) {
 			return 0;
 		}
-		const isMpd = player === root.mpdPlayer;
+		const isMpd = player === root.mpdPlayer && LocalMusic.available;
 		if (isMpd) {
 			const mpdPos = (LocalMusic.hasCurrentTrack || LocalMusic.currentDuration > 0 || !LocalMusic.mprisMatchesCurrentTrack())
 				? LocalMusic.lyricsPosition
@@ -2022,7 +2026,7 @@ Singleton {
 	function effectiveArtUrl(player): string {
 		const direct = player?.trackArtUrl ?? "";
 		if (direct.length > 0) return direct;
-		if (player && player === root.mpdPlayer && LocalMusic.mprisMatchesCurrentTrack()) {
+		if (player && player === root.mpdPlayer && LocalMusic.available && LocalMusic.mprisMatchesCurrentTrack()) {
 			const localArt = String(LocalMusic.currentArt ?? "").trim();
 			if (localArt.length > 0) return localArt;
 		}

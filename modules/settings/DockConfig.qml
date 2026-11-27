@@ -129,7 +129,7 @@ ContentPage {
             { displayName: Translation.tr("Dashboard"), icon: "dashboard", value: "dashboard" },
             { displayName: Translation.tr("Weekly Planner"), icon: "calendar_month", value: "weeklyPlanner" }
         ];
-        if (Config.options?.dashboard?.music?.enable ?? true)
+        if (AlisIntergration.localMusicEnabled && (Config.options?.dashboard?.music?.enable ?? true))
             choices.splice(1, 0, { displayName: Translation.tr("Music"), icon: "library_music", value: "music" });
         if (AlisIntergration.spacedRepetitionEnabled && (Config.options?.dashboard?.spacedRepetition?.enable ?? true))
             choices.push({ displayName: Translation.tr("Spaced Repetition"), icon: "school", value: "spacedRepetition" }); // contract: value:"spacedRepetition"
@@ -146,8 +146,8 @@ ContentPage {
         showIntro: false
         icon: "call_to_action"
         title: Translation.tr("Dock & Dashboard")
-        description: Translation.tr("Dock behavior, window indicators, dashboard hub and local music.")
-        summary: Translation.tr("Dock & Indicators · Pinned apps · Dashboard · Local Music")
+        description: Translation.tr("Dock behavior, window indicators, and dashboard hub.")
+        summary: Translation.tr("Dock & Indicators · Pinned apps · Dashboard")
     }
 
     SettingsCardSection {
@@ -990,71 +990,6 @@ ContentPage {
     }
 
     SettingsCardSection {
-        id: localMusicCard
-        Layout.alignment: Qt.AlignTop
-        Layout.fillWidth: true
-        visible: root.isIiActive
-        expanded: true
-        icon: "library_music"
-        title: Translation.tr("Local Music (MPD)")
-
-        DashboardMusicSettings {
-            Layout.fillWidth: true
-        }
-
-        SettingsGroup {
-            GridLayout {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                columns: width >= 340 ? 2 : 1
-                uniformCellWidths: columns === 2
-                columnSpacing: Appearance.sizes.spacingSmall
-                rowSpacing: Appearance.sizes.spacingSmall
-
-                SettingsSwitch {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.preferredWidth: 1
-                    buttonIcon: "library_music"
-                    text: Translation.tr("Dashboard music tab")
-                    checked: Config.options?.dashboard?.music?.enable ?? true
-                    onCheckedChanged: Config.setNestedValue("dashboard.music.enable", checked)
-                }
-
-                SettingsSwitch {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.preferredWidth: 1
-                    buttonIcon: "swap_vert"
-                    text: Translation.tr("Music scrollbars")
-                    checked: Config.options?.dashboard?.music?.showScrollbars ?? false
-                    onCheckedChanged: Config.setNestedValue("dashboard.music.showScrollbars", checked)
-                }
-
-                SettingsSwitch {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.preferredWidth: 1
-                    buttonIcon: "filter_alt"
-                    text: Translation.tr("Filter duplicate players")
-                    checked: Config.options?.media?.filterDuplicatePlayers ?? true
-                    onCheckedChanged: Config.setNestedValue("media.filterDuplicatePlayers", checked)
-                }
-
-                SettingsSwitch {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.preferredWidth: 1
-                    buttonIcon: "featured_play_list"
-                    text: Translation.tr("Desktop media widget")
-                    checked: Config.options?.background?.widgets?.mediaControls?.enable ?? false
-                    onCheckedChanged: Config.setNestedValue("background.widgets.mediaControls.enable", checked)
-                }
-            }
-        }
-    }
-
-    SettingsCardSection {
         id: dashboardCanvasCard
         Layout.alignment: Qt.AlignTop
         Layout.fillWidth: true
@@ -1144,6 +1079,26 @@ ContentPage {
                     text: Translation.tr("Media track OSD")
                     checked: Config.options?.osd?.mediaEnabled ?? true
                     onCheckedChanged: Config.setNestedValue("osd.mediaEnabled", checked)
+                }
+
+                SettingsSwitch {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.preferredWidth: 1
+                    buttonIcon: "filter_alt"
+                    text: Translation.tr("Filter duplicate players")
+                    checked: Config.options?.media?.filterDuplicatePlayers ?? true
+                    onCheckedChanged: Config.setNestedValue("media.filterDuplicatePlayers", checked)
+                }
+
+                SettingsSwitch {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.preferredWidth: 1
+                    buttonIcon: "featured_play_list"
+                    text: Translation.tr("Desktop media widget")
+                    checked: Config.options?.background?.widgets?.mediaControls?.enable ?? false
+                    onCheckedChanged: Config.setNestedValue("background.widgets.mediaControls.enable", checked)
                 }
 
                 ConfigSpinBox {

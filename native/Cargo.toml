@@ -5,7 +5,6 @@ members = [
     "crates/alis-protocol",
     "crates/alis-wayland",
     "alis-inputd",
-    "alis-mpdd",
     "alis-native",
     "alis-theme",
 ]

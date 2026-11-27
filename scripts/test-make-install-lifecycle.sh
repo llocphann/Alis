@@ -50,7 +50,6 @@ expected_files=(
   "$stage$prefix/share/quickshell/alis/qmldir"
   "$stage$prefix/share/quickshell/alis/version.json"
   "$stage$prefix/share/quickshell/alis/native/bin/alis-inputd"
-  "$stage$prefix/share/quickshell/alis/native/bin/alis-mpdd"
   "$stage$prefix/share/quickshell/alis/native/bin/alis-native"
   "$stage$prefix/share/quickshell/alis/native/bin/alis-theme"
   "$stage$systemd_user_dir/alis.service"

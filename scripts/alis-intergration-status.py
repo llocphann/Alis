@@ -269,6 +269,18 @@ _DEFAULT_DEPENDENCIES = {
         "removeHelpersCommand": "",
         "note": "Built-in user-space GTK4 file manager (compiled locally on install/update; no root helpers needed).",
     },
+    "local_music": {
+        "userSpace": True,
+        "builtIn": True,
+        "requiresSystemHelpers": False,
+        "packages": ["python3", "mpd"],
+        "binaries": ["python3"],
+        "helpers": [],
+        "setupCommand": "",
+        "helpersCommand": "",
+        "removeHelpersCommand": "",
+        "note": "Built-in user-space MPD local music player (optional mpd daemon; compiles alis-mpdd locally when Cargo is available, falls back to Python).",
+    },
     "nexus": {
         "userSpace": True,
         "builtIn": True,
@@ -414,6 +426,7 @@ def _helper_available(path_str):
 def inspect_runtime_tools():
     return {
         "python3": _binary_available("python3"),
+        "mpd": _binary_available("mpd"),
         "tlp": _binary_available("tlp"),
         "thinkfan": _binary_available("thinkfan"),
     }

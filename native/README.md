@@ -2,7 +2,7 @@
 
 Alis uses this Rust workspace as its production backend. Python implementations remain installed as an explicit rollback path, not the default selector.
 
-The workspace builds `alis-inputd`, `alis-mpdd`, `alis-native` and `alis-theme`. The optional Companion state/scheduling backend (`alis-companiond`) is now built and installed separately by [Alis-Companion](https://github.com/llocphann/Alis-Companion). A source checkout can also use `native/target/release/` for development validation.
+The workspace builds `alis-inputd`, `alis-native` and `alis-theme`. The optional Companion state/scheduling backend (`alis-companiond`) is built and installed separately by [Alis-Companion](https://github.com/llocphann/Alis-Companion), and the optional Local Music MPD daemon (`alis-mpdd`) is built and installed separately by the `local_music` plugin in [Alis-Intergration](https://github.com/llocphann/Alis-Intergration). A source checkout can also use `native/target/release/` for development validation.
 
 `scripts/native-dispatch` defaults to Rust. Explicit environment overrides have highest priority, then persisted selector state, then packaged binaries. Existing compatibility routes may use their retained Python fallback when strict mode is off. The external Alis-Companion package owns Companion dispatch and does not depend on this workspace or the generic backend selector.
 

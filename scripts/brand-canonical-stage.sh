@@ -84,7 +84,7 @@ if [[ -e "$target" ]]; then
        grep -Fxq '//@ pragma ShellId alis' "$target/shell.qml" &&
        [[ -f "$target/qmldir" && -f "$target/setup" && -f "$target/modules/common/Config.qml" ]]; then
         complete=true
-        for bin in alis-inputd alis-mpdd alis-native alis-theme; do
+        for bin in alis-inputd alis-native alis-theme; do
             [[ -x "$target/native/bin/$bin" ]] || complete=false
         done
         if [[ "$complete" == true ]]; then
@@ -164,7 +164,7 @@ if [[ "$runtime_complete" != true ]]; then
     CARGO_TARGET_DIR="$stage/.native-build" \
         bash "$repo/native/scripts/install-runtime.sh" --dest "$stage/native/bin"
     rm -rf -- "$stage/.native-build"
-    for bin in alis-inputd alis-mpdd alis-native alis-theme; do
+    for bin in alis-inputd alis-native alis-theme; do
         [[ -x "$stage/native/bin/$bin" ]] ||
             { echo "Missing staged binary: $bin" >&2; exit 1; }
     done

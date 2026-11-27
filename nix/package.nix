@@ -16,7 +16,7 @@ let
       native_bin="$(find target -type f -path '*/release/alis-native' -perm -0100 -print -quit)"
       test -n "$native_bin"
       release="$(dirname "$native_bin")"
-      for binary in alis-inputd alis-mpdd alis-native alis-theme; do
+      for binary in alis-inputd alis-native alis-theme; do
         test -x "$release/$binary"
         install -m0755 "$release/$binary" "$out/bin/$binary"
       done
@@ -150,7 +150,7 @@ pkgs.stdenvNoCC.mkDerivation {
     python3 sdata/lib/runtime-payload.py copy --root . --target "$runtime"
 
     mkdir -p "$runtime/native/bin"
-    for binary in alis-inputd alis-mpdd alis-native alis-theme; do
+    for binary in alis-inputd alis-native alis-theme; do
       install -m0755 "${nativeBackend}/bin/$binary" "$runtime/native/bin/$binary"
     done
 
@@ -291,12 +291,9 @@ EOF
       assets/applications/alis.desktop > "$out/share/applications/alis.desktop"
     sed "s|^Exec=alis|Exec=$out/bin/alis|" \
       assets/applications/alis-settings.desktop > "$out/share/applications/alis-settings.desktop"
-    sed "s|^Exec=alis|Exec=$out/bin/alis|" \
-      assets/applications/alis-local-music.desktop > "$out/share/applications/alis-local-music.desktop"
     chmod 0644 \
       "$out/share/applications/alis.desktop" \
-      "$out/share/applications/alis-settings.desktop" \
-      "$out/share/applications/alis-local-music.desktop"
+      "$out/share/applications/alis-settings.desktop"
     install -Dm644 assets/icons/desktop-symbolic.svg \
       "$out/share/icons/hicolor/scalable/apps/alis.svg"
 

@@ -4,7 +4,7 @@ Core Alis runtime features — including Material You palette extraction,
 thumbnail generation, image region detection, album cover color extraction,
 wallpaper effects, clipboard history, audio FFT spectrum, night light, idle
 management, and screencopy — run natively through Alis's compiled Rust helpers
-(`alis-native`, `alis-theme`, `alis-inputd`, `alis-mpdd`).
+(`alis-native`, `alis-theme`, `alis-inputd`).
 
 No `.venv` or `uv` installation is required for the core shell runtime.
 

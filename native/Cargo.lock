@@ -57,20 +57,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "alis-mpdd"
-version = "1.0.0"
-dependencies = [
- "alis-dbus",
- "anyhow",
- "clap",
- "libc",
- "oxixml-unicode",
- "serde",
- "serde_json",
- "sha2",
-]
-
-[[package]]
 name = "alis-native"
 version = "1.0.0"
 dependencies = [
@@ -1081,12 +1067,6 @@ name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
-
-[[package]]
-name = "oxixml-unicode"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "49b491c24139591940f4e6bfb2b2d761dae24ac63497d38ba619177cc8588c24"
 
 [[package]]
 name = "papaya"

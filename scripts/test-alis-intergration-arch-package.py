@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix="alis-intergration-arch-") as name:
         (source / dirname).symlink_to(ROOT, target_is_directory=True)
     binaries = source / "alis-native-target/release"
     binaries.mkdir(parents=True)
-    for binary in ("alis-inputd", "alis-mpdd", "alis-native", "alis-theme"):
+    for binary in ("alis-inputd", "alis-native", "alis-theme"):
         (binaries / binary).write_text("#!/bin/sh\nexit 0\n")
     for family in ("alis-shell", "alis-shell-git"):
         stage = base / family

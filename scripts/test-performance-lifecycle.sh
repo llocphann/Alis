@@ -389,9 +389,10 @@ require "$vertical_bar_resources" 'ResourceUsageMonitor {' 'vertical Bar resourc
 require "$vertical_bar_resources" 'active: !GameMode.active' 'vertical Bar resource polling must pause in GameMode'
 require "$recorder_status" '(Config.options?.performance?.lowPower ?? false) ? 30000 : 15000' 'idle recorder detection must not spawn pgrep every five seconds'
 require "$recorder_status" 'interval: root.idlePollIntervalMs' 'RecorderStatus idle polling must use its power-aware cadence'
-# Both Dashboard routes, hidden cadence and event refresh are exercised in
-# test-local-music-demand-runtime.py against the actual QML/status process.
-require "$local_music" 'running: root.enabled && !root._mpdSubscriptionActive' 'LocalMusic fallback polling must remain disabled while native MPD subscription is active'
+# LocalMusic worker moved to Alis-Intergration (plugins/local_music/services/LocalMusic.qml);
+# host keeps a thin fail-closed proxy with zero timers/processes.
+require "$local_music" 'readonly property var _backend: AlisIntergration.localMusic' 'Host LocalMusic proxy must delegate to optional AlisIntergration.localMusic'
+reject "$local_music" 'Timer {' 'Host LocalMusic proxy must not allocate background timers'
 
 require "$mpris_controller" 'property bool _browserCapabilitiesProbed: false' 'MPRIS browser capability probing must begin lazy'
 require "$mpris_controller" 'function _ensureBrowserCapabilities(player = null): void' 'MPRIS must expose demand-driven browser capability probing'

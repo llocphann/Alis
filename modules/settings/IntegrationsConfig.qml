@@ -56,7 +56,7 @@ ContentPage {
     })))
 
     readonly property var catalog: {
-        const order = ["alis_files", "nexus", "spaced_repetition", "exercises_tracker", "tlp", "thinkfan"]
+        const order = ["alis_files", "local_music", "nexus", "spaced_repetition", "exercises_tracker", "tlp", "thinkfan"]
         const merged = []
         const sources = AlisIntergration.pluginCatalog.concat(AlisIntergration.installedPlugins)
         for (const item of sources) {
@@ -118,6 +118,8 @@ ContentPage {
             AlisIntergration.demandSpacedRepetition()
         else if (root.selectedPluginId === "exercises_tracker" && AlisIntergration.exercisesTrackerEnabled)
             AlisIntergration.demandExercisesTracker()
+        else if (root.selectedPluginId === "local_music" && AlisIntergration.localMusicEnabled)
+            AlisIntergration.demandLocalMusic()
     }
 
     onSelectedPluginIdChanged: {
@@ -130,6 +132,7 @@ ContentPage {
         target: AlisIntergration
         function onSpacedRepetitionEnabledChanged(): void { root._demandActivePluginWorker() }
         function onExercisesTrackerEnabledChanged(): void { root._demandActivePluginWorker() }
+        function onLocalMusicEnabledChanged(): void { root._demandActivePluginWorker() }
     }
 
     Component.onCompleted: {
@@ -197,6 +200,7 @@ ContentPage {
     function activateSettingsSearchSection(section: string): bool {
         const label = String(section ?? "").toLowerCase()
         const wanted = /alis[\s_-]*files|file[\s_-]*manager|explorer/.test(label) ? "alis_files"
+            : /local[\s_-]*music|\bmpd\b|music[\s_-]*library/.test(label) ? "local_music"
             : /nexus|vault|outliner|graph|to-do|todo|quick note|zettelkasten/.test(label) ? "nexus"
             : /fan|cooling|thermal/.test(label) ? "thinkfan"
             : /spaced repetition|vocabulary|flashcard|cefr|sm-2/.test(label) ? "spaced_repetition"
@@ -238,6 +242,7 @@ ContentPage {
     function pluginSubtitle(plugin): string {
         if (!plugin) return ""
         if (plugin.id === "alis_files") return Translation.tr("Native GTK4 file manager synced with Alis themes and tools")
+        if (plugin.id === "local_music") return Translation.tr("MPD local audio player, synced lyrics and queue browser")
         if (plugin.id === "nexus") return Translation.tr("Vault workspace, To-do tasks, and Quick Notes")
         if (plugin.id === "spaced_repetition") return Translation.tr("Vocabulary flashcards, SM-2+ scheduling and CEFR study")
         if (plugin.id === "exercises_tracker") return Translation.tr("Workouts, set logs and body progress tracking")

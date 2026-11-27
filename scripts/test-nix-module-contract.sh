@@ -97,8 +97,8 @@ grep -Fq '++ optionalTop "util-linux"' "$package" \
 
 grep -Fq 'bundledFonts = pkgs.runCommand "alis-bundled-fonts"' "$package" \
   || fail 'Nix runtime no longer bundles local Alis fonts'
-grep -Fq 'for binary in alis-inputd alis-mpdd alis-native alis-theme; do' "$package" \
-  || fail 'Nix native backend no longer packages all four Rust helpers'
+grep -Fq 'for binary in alis-inputd alis-native alis-theme; do' "$package" \
+  || fail 'Nix native backend no longer packages all three core Rust helpers'
 grep -Fq 'elif command -v python3 >/dev/null 2>&1; then' "$native_dispatch" \
   || fail 'native selector no longer honors the Nix-wrapped Python PATH'
 if grep -Fq '_ii_python=' "$switchwall" || grep -Fq 'source "$_ii_venv/bin/activate"' "$switchwall"; then

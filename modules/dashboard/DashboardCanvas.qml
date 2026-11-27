@@ -2177,7 +2177,6 @@ Item {
                         y: (cardViewport.height - height * fittingScale) / 2
                         sourceComponent: root._widgetMap[String(cardWrap.modelData)] ?? null
                         asynchronous: (Quickshell.env("QT_QUICK_BACKEND") !== "software")
-                            && status !== Loader.Ready
                             && !root.editMode
                         active: cardWrap.visible || root.warmContent
                             && root.visibleIds.includes(String(cardWrap.modelData))

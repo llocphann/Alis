@@ -643,13 +643,12 @@ run_gate "native selector contract" 7 bash scripts/test-native-selector-contract
 run_gate "native selector behavior" 7 bash scripts/test-native-selector-behavior.sh
 run_gate "Niri parser regression" 8 python3 scripts/test-niri-config-structural-read.py
 run_gate "Niri customization fixture parity" 8 python3 native/scripts/check-niri-customizations.py "$BIN_DIR/alis-native"
-run_gate "Niri isolated write parity" 8 python3 native/scripts/check-niri-write-parity.py "$BIN_DIR/alis-native"
-run_gate "MPD isolated mutation parity" 8 python3 native/scripts/check-mpd-mutation-parity.py "$BIN_DIR/alis-mpdd"
+    run_gate "Niri isolated write parity" 8 python3 native/scripts/check-niri-write-parity.py "$BIN_DIR/alis-native"
 run_gate "Clipboard corpus parity" 8 python3 native/scripts/check-clipboard-parity.py "$BIN_DIR/alis-native"
 run_gate "Theme image/template + consumer parity" 25 python3 native/scripts/check-theme-parity.py "$BIN_DIR/alis-theme"
 run_gate "Desktop icon isolated parity" 8 python3 native/scripts/check-desktop-icon-parity.py "$BIN_DIR/alis-native"
 "$DISPATCH" backend-info
-for binary in alis-inputd alis-mpdd alis-native alis-theme; do
+for binary in alis-inputd alis-native alis-theme; do
     if [[ -x "$BIN_DIR/$binary" ]]; then
         kv "binary $binary" "$(du -h "$BIN_DIR/$binary" | awk '{print $1}') ($(stat -c %s "$BIN_DIR/$binary") bytes)"
     fi
@@ -884,134 +883,6 @@ proc_metrics "input python resident" python3 -u scripts/daemon/keyboard_lock_sta
 proc_metrics "input rust resident" "$BIN_DIR/alis-inputd" --mode locks || block_activation "Rust input daemon exited early"
 proc_metrics "osk keys python resident" python3 -u scripts/daemon/osk_physical_key_daemon.py || block_activation "Python OSK key listener exited early"
 proc_metrics "osk keys rust resident" "$BIN_DIR/alis-inputd" --mode keys || block_activation "Rust OSK key listener exited early"
-
-
-section "MPD READ-ONLY PARITY + BENCHMARK"
-MPD_HOST_TEST="${MPD_HOST:-127.0.0.1}"
-MPD_PORT_TEST="${MPD_PORT:-6600}"
-MUSIC_ROOT_TEST="${ALIS_MUSIC_ROOT:-}"
-python3 scripts/local_music_mpd.py status "$MPD_HOST_TEST" "$MPD_PORT_TEST" "$MUSIC_ROOT_TEST" >"$TMP_ROOT/mpd.py" 2>"$TMP_ROOT/mpd.py.err"
-py_mpd_rc=$?
-"$BIN_DIR/alis-mpdd" --compat status "$MPD_HOST_TEST" "$MPD_PORT_TEST" "$MUSIC_ROOT_TEST" >"$TMP_ROOT/mpd.rs" 2>"$TMP_ROOT/mpd.rs.err"
-rs_mpd_rc=$?
-kv "mpd status exit" "python=$py_mpd_rc rust=$rs_mpd_rc"
-if (( py_mpd_rc == 0 && rs_mpd_rc == 0 )); then
-    if python3 - "$TMP_ROOT/mpd.py" <<'PY'
-import json
-import sys
-with open(sys.argv[1]) as handle:
-    sys.exit(0 if json.load(handle).get("connected") else 1)
-PY
-    then
-        mpd_parity="$(json_compare "$TMP_ROOT/mpd.py" "$TMP_ROOT/mpd.rs" --mpd-status)"
-        kv "mpd status parity" "$mpd_parity"
-        [[ "$mpd_parity" == PASS* ]] || block_activation "MPD status parity failed"
-        bench "mpd status python" python3 scripts/local_music_mpd.py status "$MPD_HOST_TEST" "$MPD_PORT_TEST" "$MUSIC_ROOT_TEST"
-        bench "mpd status rust" "$BIN_DIR/alis-mpdd" --compat status "$MPD_HOST_TEST" "$MPD_PORT_TEST" "$MUSIC_ROOT_TEST"
-
-        if [[ "${ALIS_BENCH_MPD_SNAPSHOT:-0}" == 1 ]]; then
-            section "MPD FULL SNAPSHOT DEEP BENCHMARK"
-            snapshot_parity_cache="$TMP_ROOT/mpd-snapshot-parity-cache"
-            snapshot_python_cache="$TMP_ROOT/mpd-snapshot-python-cache"
-            snapshot_rust_cache="$TMP_ROOT/mpd-snapshot-rust-cache"
-            mkdir -p "$snapshot_parity_cache" "$snapshot_python_cache" "$snapshot_rust_cache"
-
-            env XDG_CACHE_HOME="$snapshot_parity_cache" \
-                python3 scripts/local_music_mpd.py snapshot \
-                "$MPD_HOST_TEST" "$MPD_PORT_TEST" "$MUSIC_ROOT_TEST" \
-                >"$TMP_ROOT/mpd.snapshot.py" 2>"$TMP_ROOT/mpd.snapshot.py.err"
-            py_snapshot_rc=$?
-            env XDG_CACHE_HOME="$snapshot_parity_cache" \
-                "$BIN_DIR/alis-mpdd" --compat snapshot \
-                "$MPD_HOST_TEST" "$MPD_PORT_TEST" "$MUSIC_ROOT_TEST" \
-                >"$TMP_ROOT/mpd.snapshot.rs" 2>"$TMP_ROOT/mpd.snapshot.rs.err"
-            rs_snapshot_rc=$?
-            kv "mpd snapshot exit" "python=$py_snapshot_rc rust=$rs_snapshot_rc"
-
-            if (( py_snapshot_rc == 0 && rs_snapshot_rc == 0 )); then
-                snapshot_parity="$(json_compare \
-                    "$TMP_ROOT/mpd.snapshot.py" "$TMP_ROOT/mpd.snapshot.rs" \
-                    --mpd-snapshot)"
-                kv "mpd snapshot stable parity" "$snapshot_parity"
-                [[ "$snapshot_parity" == PASS ]] \
-                    || block_activation "MPD full snapshot parity failed"
-
-                snapshot_runs="${MPD_SNAPSHOT_RUNS:-1}"
-                if [[ ! "$snapshot_runs" =~ ^[1-9][0-9]*$ ]]; then
-                    snapshot_runs=1
-                fi
-                rm -rf -- "$snapshot_python_cache" "$snapshot_rust_cache"
-                mkdir -p "$snapshot_python_cache" "$snapshot_rust_cache"
-                BENCH_RUNS="$snapshot_runs" bench "mpd snapshot python" \
-                    env XDG_CACHE_HOME="$snapshot_python_cache" \
-                    python3 scripts/local_music_mpd.py snapshot \
-                    "$MPD_HOST_TEST" "$MPD_PORT_TEST" "$MUSIC_ROOT_TEST"
-                BENCH_RUNS="$snapshot_runs" bench "mpd snapshot rust" \
-                    env XDG_CACHE_HOME="$snapshot_rust_cache" \
-                    "$BIN_DIR/alis-mpdd" --compat snapshot \
-                    "$MPD_HOST_TEST" "$MPD_PORT_TEST" "$MUSIC_ROOT_TEST"
-            else
-                kv "mpd snapshot stable parity" "ERROR (snapshot failed)"
-                kv "mpd snapshot python error" \
-                    "$(tr '\n' ' ' < "$TMP_ROOT/mpd.snapshot.py.err" | head -c 300)"
-                kv "mpd snapshot rust error" \
-                    "$(tr '\n' ' ' < "$TMP_ROOT/mpd.snapshot.rs.err" | head -c 300)"
-                block_activation "MPD full snapshot smoke failed"
-            fi
-        else
-            kv "mpd full snapshot benchmark" "SKIP (use benchmark wrapper --deep)"
-        fi
-
-        mpd_socket="$TMP_ROOT/mpd-daemon.sock"
-        mpd_daemon_command=(
-            "$BIN_DIR/alis-mpdd"
-            --host "$MPD_HOST_TEST"
-            --port "$MPD_PORT_TEST"
-            --socket "$mpd_socket"
-        )
-        if [[ -n "$MUSIC_ROOT_TEST" ]]; then
-            mpd_daemon_command+=(--music-root "$MUSIC_ROOT_TEST")
-        fi
-        "${mpd_daemon_command[@]}" >"$TMP_ROOT/mpd-daemon.out" 2>"$TMP_ROOT/mpd-daemon.err" &
-        MPD_DAEMON_PID=$!
-
-        for _ in {1..50}; do
-            [[ -S "$mpd_socket" ]] && break
-            kill -0 "$MPD_DAEMON_PID" 2>/dev/null || break
-            sleep 0.05
-        done
-
-        if [[ -S "$mpd_socket" ]]; then
-            "$BIN_DIR/alis-mpdd" --client-compat --socket "$mpd_socket"                 status "$MPD_HOST_TEST" "$MPD_PORT_TEST" "$MUSIC_ROOT_TEST"                 >"$TMP_ROOT/mpd.daemon.rs" 2>"$TMP_ROOT/mpd.daemon.rs.err"
-            daemon_mpd_rc=$?
-            if (( daemon_mpd_rc == 0 )); then
-                daemon_mpd_parity="$(json_compare "$TMP_ROOT/mpd.rs" "$TMP_ROOT/mpd.daemon.rs" --mpd-status)"
-                kv "mpd daemon parity" "$daemon_mpd_parity"
-                [[ "$daemon_mpd_parity" == PASS ]] || block_activation "MPD daemon parity failed"
-                bench "mpd status rust daemon" "$BIN_DIR/alis-mpdd"                     --client-compat --socket "$mpd_socket"                     status "$MPD_HOST_TEST" "$MPD_PORT_TEST" "$MUSIC_ROOT_TEST"
-                ALIS_NATIVE_BACKEND=rust ALIS_NATIVE_BIN_DIR="$BIN_DIR" ALIS_MPD_SOCKET="$mpd_socket"                     bench "mpd status rust dispatch" "$ROOT_DIR/scripts/native-dispatch"                     mpd status "$MPD_HOST_TEST" "$MPD_PORT_TEST" "$MUSIC_ROOT_TEST"
-            else
-                kv "mpd daemon parity" "ERROR exit=$daemon_mpd_rc"
-                block_activation "MPD daemon client smoke failed"
-            fi
-        else
-            kv "mpd daemon benchmark" "ERROR (socket did not become ready)"
-            block_activation "MPD persistent daemon failed to start"
-            tail -n 40 "$TMP_ROOT/mpd-daemon.err" || true
-        fi
-
-        kill "$MPD_DAEMON_PID" 2>/dev/null || true
-        wait "$MPD_DAEMON_PID" 2>/dev/null || true
-        MPD_DAEMON_PID=""
-    else
-        kv "mpd status parity" "SKIP (MPD service unavailable)"
-    fi
-else
-    kv "mpd status parity" "SKIP/ERROR"
-    kv "mpd python error" "$(tr '\n' ' ' < "$TMP_ROOT/mpd.py.err" | head -c 300)"
-    kv "mpd rust error" "$(tr '\n' ' ' < "$TMP_ROOT/mpd.rs.err" | head -c 300)"
-    block_activation "MPD status smoke failed"
-fi
 
 section "OPTIONAL PERF COUNTERS"
 if command_exists perf; then

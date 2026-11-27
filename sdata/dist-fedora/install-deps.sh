@@ -229,7 +229,7 @@ FEDORA_QT6_PKGS=(
   breeze-gtk
 )
 
-# Audio packages (spectrum FFT & MPD MPRIS handled natively by alis-native & alis-mpdd)
+# Audio packages (spectrum FFT handled natively by alis-native)
 FEDORA_AUDIO_PKGS=(
   pipewire
   pipewire-pulseaudio
@@ -239,7 +239,6 @@ FEDORA_AUDIO_PKGS=(
   libdbusmenu-gtk3
   pavucontrol
   mpv
-  mpd
 )
 
 # Toolkit packages

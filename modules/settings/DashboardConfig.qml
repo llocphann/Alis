@@ -18,7 +18,7 @@ ContentPage {
             {displayName:Translation.tr("Dashboard"),icon:TabPolicy.iconFor(customIcons, "dashboard"),value:"dashboard"},
             {displayName:Translation.tr("Weekly Planner"),icon:TabPolicy.iconFor(customIcons, "weeklyPlanner"),value:"weeklyPlanner"}
         ]
-        if (Config.options?.dashboard?.music?.enable ?? true)
+        if (AlisIntergration.localMusicEnabled && (Config.options?.dashboard?.music?.enable ?? true))
             choices.splice(1,0,{displayName:Translation.tr("Music"),icon:TabPolicy.iconFor(customIcons, "music"),value:"music"})
         if (AlisIntergration.spacedRepetitionEnabled && (Config.options?.dashboard?.spacedRepetition?.enable ?? true))
             choices.push({displayName:Translation.tr("Spaced Repetition"),icon:TabPolicy.iconFor(customIcons, "spacedRepetition"),value:"spacedRepetition"})
@@ -334,10 +334,6 @@ ContentPage {
                             }
                         }
                     }
-                }
-
-                DashboardMusicSettings {
-                    Layout.fillWidth: true
                 }
             }
         }

@@ -422,7 +422,7 @@ if $INSTALL_FONTS; then
 fi
 
 if $INSTALL_AUDIO; then
-  : # audio FFT spectrum & MPD MPRIS are handled natively by alis-native & alis-mpdd
+  : # audio FFT spectrum is handled natively by alis-native
 fi
 
 if $INSTALL_TOOLKIT; then

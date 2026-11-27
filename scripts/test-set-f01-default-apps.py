@@ -914,8 +914,20 @@ def test_local_music_desktop_launch() -> None:
         bins, apps = folder / "bin", folder / "applications"
         apps.mkdir()
         _make_executable(bins, "alis")
-        (apps / "alis-local-music.desktop").write_text(
-            (ROOT / "assets/applications/alis-local-music.desktop").read_text())
+        plugin_desktop = ROOT.parent / "Alis-Intergration/plugins/local_music/assets/alis-local-music.desktop"
+        desktop_text = (
+            plugin_desktop.read_text(encoding="utf-8")
+            if plugin_desktop.is_file()
+            else (
+                "[Desktop Entry]\n"
+                "Type=Application\n"
+                "Name=Alis Local Music\n"
+                "Exec=alis local-music -- %U\n"
+                "Categories=AudioVideo;Audio;Player;\n"
+                "MimeType=audio/mpeg;audio/flac;audio/wav;audio/ogg;\n"
+            )
+        )
+        (apps / "alis-local-music.desktop").write_text(desktop_text, encoding="utf-8")
         config = folder / "config.json"
         original = {"apps": {"audioPlayer": "alis local-music", "desktopIds": {
             "audioPlayer": "native:alis-local-music.desktop"}}, "owner": "preserve"}

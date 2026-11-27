@@ -34,9 +34,9 @@ While preserving upstream credits, GPL-3.0 licensing, core runtime structure, an
 | **Abyss Overlay Perimeter (`modules/abyss/`)** | Introduces the custom **Abyss** (`abyss`) family alongside `ii` and `waffle`: a single-SDF inverted Screen Edge frame where Top Bar groups, corner-snapped Edgebars (`notesTimers`, `notificationActivity`), popouts, sidebars, Dashboard, Settings, and the 3-Edge **Desktop Edit Stage** weld directly into one continuous surface. |
 | **Overlay vs. Window Presentation** | Supports both Screen-Edge-welded **Overlay Mode** (highlighted with Abyss) and standalone **Window Mode** across Dashboard and Settings. |
 | **Material-Only Surface System** | Clamps global styling to `material` (`Appearance.globalStyle`), prunes legacy non-Material style branching, and layers nested surfaces cleanly using stepped HSL tonal shifts (`ColorUtils.tonalStep`). |
-| **Rust Native Services (`native/`)** | Ships custom Rust binaries (`alis-native`, `alis-inputd`, `alis-mpdd`, `alis-theme`) for fast wallpaper color extraction, GTK/Qt/terminal/editor/browser theme syncing, MPD IPC, and telemetry. |
+| **Rust Native Services (`native/`)** | Ships custom Rust binaries (`alis-native`, `alis-inputd`, `alis-theme`) for fast wallpaper color extraction, GTK/Qt/terminal/editor/browser theme syncing, Wayland capture/clipboard, and telemetry. |
 | **Pinned Runtime & Local Patches** | Targets pinned Quickshell **`v0.3.2`** (`alis-deps`) with local stability patches under [patches/](patches) (including safe hot-reload teardown). |
-| **Media, Planners & Capture** | Adds a Sonora-inspired **Local Music** browser (synced Lyrics stacked above a 10-band EQ), **Weekly & Yearly Planners**, custom Dashboard tabs, **iRiS**-guided compact Settings, and an inline **Take Screenshot** annotation toolbar. |
+| **Media, Planners & Capture** | Adds **Weekly & Yearly Planners**, custom Dashboard tabs, **iRiS**-guided compact Settings, an inline **Take Screenshot** annotation toolbar, and seamless hosting for the optional Sonora-inspired **Local Music** (`local_music`) plugin. |
 | **Power & Resource Discipline** | Adapts idle animations to `power-saver` vs. balanced/performance profiles, evicts heavy idle overlay trees after 4 minutes (with an opt-in `Keep panels warm in RAM` toggle), uses VAAPI / bounded threads during recording compression, and cleans child cgroups cleanly via [scripts/alis](scripts/alis). |
 | **Modular Optional Add-ons** | Moves AI companions and personal productivity workflows into optional, default-off sibling repositories ([Alis-Companion](https://github.com/llocphann/Alis-Companion) and [Alis-Intergration](https://github.com/llocphann/Alis-Intergration)). |
 
@@ -84,9 +84,9 @@ Alis pairs **Overlay Mode** (surface welded directly into the Abyss Screen Edge 
 
 | Repository | Branch | Scope (Optional / Default-Off) |
 | :--- | :--- | :--- |
-| **[Alis](https://github.com/llocphann/Alis)** | `stable` / `dev` | Core desktop shell (`Abyss` & `Waffle` / `ii`), Dashboard, Local Music, Capture & Rust daemons |
+| **[Alis](https://github.com/llocphann/Alis)** | `stable` / `dev` | Core desktop shell (`Abyss` & `Waffle` / `ii`), Dashboard, Planners, Capture & Rust daemons |
 | **[Alis-Companion](https://github.com/llocphann/Alis-Companion)** | `main` | 3D Aqua & Octo companions, local-first AI agent, Voice, Nexus RAG & standalone `/swarm` |
-| **[Alis-Intergration](https://github.com/llocphann/Alis-Intergration)** | `main` | Obsidian Nexus Vault workspace, CEFR Spaced Repetition flashcards, Exercises Tracker, ThinkPad TLP & ThinkFan |
+| **[Alis-Intergration](https://github.com/llocphann/Alis-Intergration)** | `main` | Local Music (`local_music` + `alis-mpdd`), Alis Files, Obsidian Nexus Vault workspace, CEFR Spaced Repetition, Exercises Tracker, ThinkPad TLP & ThinkFan |
 
 ---
 

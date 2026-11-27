@@ -2394,7 +2394,7 @@ console.log('Onscreen keyboard palette and key shape: PASS (12 cases)');
 
     forbid(sidebar_left_content, 'case "library_music": return musicComp',
            "sidebarLeft/SidebarLeftContent.qml")
-    require(dashboard_content, "DashboardMusic {",
+    require(dashboard_content, "AlisIntergration.localMusicDashboardSource()",
             "dashboard/DashboardContent.qml")
 
     # VerticalBarContent owns the supported ii vertical Hug chrome. Keep its

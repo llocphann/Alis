@@ -87,7 +87,6 @@ depends=(
   libdbusmenu-gtk3
   pavucontrol
   mpv
-  mpd
 
   #--- Theming ---
   noto-fonts-emoji
@@ -138,7 +137,8 @@ optdepends=(
   'socat: optional EasyEffects control transport for equalizer'
   'polkit-gnome: optional standalone polkit agent (Alis ships a built-in Quickshell Polkit agent)'
   'swaylock: optional fallback screen locker (Alis ships a built-in Quickshell lockscreen)'
-  'mpd-mpris: optional external MPD MPRIS bridge (built-in MPRIS provided by alis-mpdd)'
+  'mpd: optional Music Player Daemon for Local Music plugin'
+  'mpd-mpris: optional external MPD MPRIS bridge (Local Music plugin provides built-in MPRIS)'
   'awww: optional external animated wallpaper daemon (Alis ships built-in GPU transitions)'
   'swappy: optional external screenshot annotation editor (Alis ships a built-in editor)'
   'libnotify: optional notify-send CLI for external scripts (internal notifications handled natively)'

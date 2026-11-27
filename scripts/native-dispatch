@@ -38,7 +38,7 @@ if [[ -z "$BIN_DIR" && -r "$BIN_DIR_FILE" ]]; then
     if [[ "$BIN_DIR" == */.debris/* || ! -x "$BIN_DIR/alis-native" ]]; then
         BIN_DIR=""
     elif [[ "$BIN_DIR" != "$DEFAULT_BIN_DIR" && -x "$DEFAULT_BIN_DIR/alis-native" ]]; then
-        for _check_bin in alis-native alis-theme alis-inputd alis-mpdd; do
+        for _check_bin in alis-native alis-theme alis-inputd; do
             if [[ -x "$DEFAULT_BIN_DIR/$_check_bin" ]] && {
                 [[ ! -x "$BIN_DIR/$_check_bin" ]] || [[ "$DEFAULT_BIN_DIR/$_check_bin" -nt "$BIN_DIR/$_check_bin" ]]
             }; then
@@ -50,7 +50,6 @@ if [[ -z "$BIN_DIR" && -r "$BIN_DIR_FILE" ]]; then
 fi
 BIN_DIR="${BIN_DIR:-$DEFAULT_BIN_DIR}"
 STRICT="${ALIS_NATIVE_STRICT:-0}"
-MPD_SOCKET="${ALIS_MPD_SOCKET:-${XDG_RUNTIME_DIR:-/tmp}/alis/mpd.sock}"
 
 python_bin() {
     local candidate=""
@@ -176,7 +175,7 @@ exec_rust_daemon_or_fallback() {
 
 cmd="${1:-}"
 [[ -n "$cmd" ]] || {
-    echo "usage: native-dispatch <backend-info|input-lock|input-keys|input-type|input-key|input-paste|input-session|input-pointer|niri|clipboard|clipboard-store|mpd|mpd-daemon|mpd-subscribe|mpd-mpris|lyrics|theme|theme-preview|least-busy-region|color-tags|find-regions|thumbgen|cover-colors|gowall|image|vscode-theme|opencode-theme|zed-theme|codex-theme|claude-theme|scan-plugins|telemetry|desktop-icons|desktop-fonts|desktop-kdeconfig|file-dialog|check-updates|audio-spectrum|mic-meter|gamma|idle|screencopy|backlight|calc|translate> [args...]" >&2
+    echo "usage: native-dispatch <backend-info|input-lock|input-keys|input-type|input-key|input-paste|input-session|input-pointer|niri|clipboard|clipboard-store|mpd-mpris|theme|theme-preview|least-busy-region|color-tags|find-regions|thumbgen|cover-colors|gowall|image|vscode-theme|opencode-theme|zed-theme|codex-theme|claude-theme|scan-plugins|telemetry|desktop-icons|desktop-fonts|desktop-kdeconfig|file-dialog|check-updates|audio-spectrum|mic-meter|gamma|idle|screencopy|backlight|calc|translate> [args...]" >&2
     exit 64
 }
 shift
@@ -186,7 +185,6 @@ if [[ "$MODE" == rust && "$STRICT" == 1 ]]; then
     case "$cmd" in
         input-lock|input-keys|input-type|input-key|input-paste|input-session|input-pointer) required_binary=alis-inputd ;;
         niri|clipboard|clipboard-store|audio-spectrum|mic-meter|gamma|idle|screencopy|desktop-icons|desktop-fonts|desktop-kdeconfig|file-dialog|check-updates|scan-plugins|telemetry|backlight|calc|translate) required_binary=alis-native ;;
-        mpd|mpd-daemon|mpd-subscribe|mpd-mpris|lyrics) required_binary=alis-mpdd ;;
         theme|theme-preview|least-busy-region|color-tags|find-regions|thumbgen|cover-colors|gowall|image|vscode-theme|opencode-theme|zed-theme|codex-theme|claude-theme) required_binary=alis-theme ;;
     esac
     if [[ -n "$required_binary" ]] && ! rust_ready "$required_binary"; then
@@ -199,7 +197,7 @@ case "$cmd" in
     backend-info)
         printf 'mode=%s\n' "$MODE"
         printf 'bin_dir=%s\n' "$BIN_DIR"
-        for binary in alis-inputd alis-native alis-mpdd alis-theme; do
+        for binary in alis-inputd alis-native alis-theme; do
             if rust_ready "$binary"; then
                 printf '%s=ready\n' "$binary"
             else
@@ -268,53 +266,6 @@ case "$cmd" in
             echo "[native-dispatch] Rust clipboard filter failed ($rc), falling back to Python" >&2
         fi
         exec /usr/bin/python3 "$ROOT_DIR/scripts/clipboard-store.py" "$@"
-        ;;
-
-    mpd)
-        if want_rust && rust_ready alis-mpdd; then
-            if [[ -S "$MPD_SOCKET" ]]; then
-                "$BIN_DIR/alis-mpdd" --client-compat --socket "$MPD_SOCKET" "$@"
-                rc=$?
-                if (( rc != 75 || STRICT == 1 )); then
-                    exit "$rc"
-                fi
-                echo "[native-dispatch] Rust MPD daemon transport unavailable, using direct compatibility mode" >&2
-            fi
-
-            "$BIN_DIR/alis-mpdd" --compat "$@"
-            rc=$?
-            if (( rc == 0 || STRICT == 1 )); then exit "$rc"; fi
-            echo "[native-dispatch] Rust MPD compatibility mode failed ($rc), falling back to Python" >&2
-        fi
-        exec /usr/bin/python3 "$ROOT_DIR/scripts/local_music_mpd.py" "$@"
-        ;;
-
-    mpd-daemon)
-        if want_rust && rust_ready alis-mpdd; then
-            exec "$BIN_DIR/alis-mpdd" --socket "$MPD_SOCKET" "$@"
-        fi
-        echo "[native-dispatch] persistent MPD daemon requires the Rust backend" >&2
-        exit 69
-        ;;
-
-    mpd-subscribe)
-        if want_rust && rust_ready alis-mpdd; then
-            exec "$BIN_DIR/alis-mpdd" --subscribe --socket "$MPD_SOCKET"
-        fi
-        echo "[native-dispatch] MPD event subscription requires the Rust backend" >&2
-        exit 69
-        ;;
-
-    lyrics)
-        track="${1:-}"
-        [[ -n "$track" ]] || { echo "lyrics requires a track path" >&2; exit 64; }
-        if want_rust && rust_ready alis-mpdd; then
-            "$BIN_DIR/alis-mpdd" --lyrics "$track"
-            rc=$?
-            if (( rc == 0 || STRICT == 1 )); then exit "$rc"; fi
-            echo "[native-dispatch] Rust lyrics parser failed ($rc), falling back to Python" >&2
-        fi
-        exec /usr/bin/python3 "$ROOT_DIR/scripts/local_music_lyrics.py" "$track"
         ;;
 
     theme)
@@ -609,7 +560,13 @@ case "$cmd" in
 
     mpd-mpris)
         if want_rust; then
-            exec_rust_daemon_or_fallback alis-mpdd "--mpris" -- --mpris "$@" || true
+            mpdd_bin="${XDG_BIN_HOME:-$HOME/.local/bin}/alis-mpdd"
+            if [[ ! -x "$mpdd_bin" ]]; then
+                mpdd_bin="$(command -v alis-mpdd 2>/dev/null || true)"
+            fi
+            if [[ -n "$mpdd_bin" && -x "$mpdd_bin" ]]; then
+                exec "$mpdd_bin" --mpris "$@"
+            fi
         fi
         if command -v mpd-mpris >/dev/null 2>&1; then
             mpd_mpris_args=()

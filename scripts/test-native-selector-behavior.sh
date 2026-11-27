@@ -63,7 +63,7 @@ SH
 chmod +x "$trial/rust-b/alis-native"
 assert_equal "$("${base_env[@]}" ALIS_NATIVE_BIN_DIR="$trial/rust-b" "$dispatch" niri get-hot-corners)" "$trial/runtime"
 
-for command in input-lock input-keys niri clipboard-store mpd mpd-daemon mpd-subscribe lyrics theme desktop-icons; do
+for command in input-lock input-keys niri clipboard-store theme desktop-icons; do
     assert_status 127 "${base_env[@]}" ALIS_NATIVE_BACKEND=rust ALIS_NATIVE_STRICT=1 \
         ALIS_NATIVE_BIN_DIR="$trial/missing" "$dispatch" "$command" fake
     [[ ! -s "$trial/stdout" ]] || { echo "strict $command fell back to Python" >&2; exit 1; }

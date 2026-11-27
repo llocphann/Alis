@@ -1,10 +1,40 @@
 #!/usr/bin/env python3
 """Actual edit-only pointer/keyboard page ordering and saved Config restart."""
-import json, os, tempfile
+import hashlib, json, os, tempfile
 from pathlib import Path
 from native_test_session import private_wayland, run_qs
 
 ROOT=Path(__file__).resolve().parents[1]
+
+def _install_local_music_stub(data_home: Path) -> None:
+    base = data_home / "alis-intergration"
+    rel = base / "releases" / ("f" * 40)
+    rel.mkdir(parents=True, exist_ok=True)
+    session_bytes = (ROOT / "assets/alis-intergration-base/AlisSession.qml").read_bytes()
+    license_bytes = (ROOT / "assets/alis-intergration-base/LICENSE").read_bytes()
+    (rel / "AlisSession.qml").write_bytes(session_bytes)
+    (rel / "LICENSE").write_bytes(license_bytes)
+    manifest = json.loads((ROOT / "assets/alis-intergration-base/manifest.json").read_text(encoding="utf-8"))
+    manifest.update(layout="base-v2", sourceSha="f" * 40, files={
+        "AlisSession.qml": hashlib.sha256(session_bytes).hexdigest(),
+        "LICENSE": hashlib.sha256(license_bytes).hexdigest(),
+    })
+    (rel / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (base / "current").symlink_to("releases/" + ("f" * 40))
+    plugin_dir = base / "plugins/local_music"
+    dash_file = plugin_dir / "modules/dashboard/DashboardMusic.qml"
+    dash_file.parent.mkdir(parents=True, exist_ok=True)
+    dash_bytes = b'import QtQuick\nItem { objectName: "dashboardMusic"; property var backend: null; property bool presentationActive: false; property bool embeddedSurface: false }\n'
+    dash_file.write_bytes(dash_bytes)
+    pman = {
+        "id": "local_music",
+        "hostApi": 1,
+        "layout": "plugin-v1",
+        "sourceSha": "f" * 40,
+        "files": {"modules/dashboard/DashboardMusic.qml": hashlib.sha256(dash_bytes).hexdigest()},
+    }
+    (plugin_dir / "plugin-manifest.json").write_text(json.dumps(pman), encoding="utf-8")
+    (base / "installed-plugins.json").write_text(json.dumps({"schemaVersion": 1, "plugins": ["local_music"]}), encoding="utf-8")
 QML=r'''
 pragma ComponentBehavior: Bound
 import QtQuick
@@ -12,6 +42,7 @@ import QtTest
 import Quickshell
 import Quickshell.Io
 import qs
+import qs.services
 import qs.modules.common
 import qs.modules.dashboard
 Window {
@@ -55,6 +86,7 @@ Window {
   }
   function run(){try{
    tryCompare(Config,"ready",true,4000)
+   tryCompare(AlisIntergration,"localMusicEnabled",true,4000)
    Config.setNestedValue("performance.reduceAnimations",true)
    check(Math.abs(Screen.devicePixelRatio-Number(Quickshell.env("QT_SCALE_FACTOR") || "1"))<.01,"private fractional DPR was not applied")
    console.info("DASHBOARD_TAB_REORDER_DPR",Screen.devicePixelRatio)
@@ -186,6 +218,7 @@ with tempfile.TemporaryDirectory(prefix='alis-dashboard-tab-reorder-') as name:
  (folder/'shell.qml').write_text(QML)
  with private_wayland(folder) as env:
   if not env:raise SystemExit('SKIP: Dashboard tab reorder needs private Niri')
+  _install_local_music_stub(folder/'data')
   config=folder/'config/alis';config.mkdir(parents=True,exist_ok=True)
   raw=json.loads((ROOT/'defaults/config.json').read_text());raw['panelFamily']='abyss';raw['dashboard']['pageOrderVersion']=0;raw['dashboard']['pageOrder']=['dashboard','music']
   ids=['welcome','clock','system','github','notifications','todo','media','weather','calendar','agenda','notes']

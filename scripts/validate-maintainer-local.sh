@@ -525,8 +525,6 @@ run_suite() {
     run_check_group unit 'Sidebar/Edgebar vacancy follows open order' python3 scripts/test-abyss-vacancy-open-order.py || return $?
     run_check_group unit 'Native Sidebar/Edgebar content expansion and close' python3 scripts/test-abyss-vacancy-open-order-runtime.py || return $?
     run_check_group unit 'Default apps including Local Music selection and desktop URI launch' python3 scripts/test-set-f01-default-apps.py || return $?
-    run_check_group unit 'Local Music real Process queue and external paths' python3 scripts/test-local-music-mutation-runtime.py || return $?
-    run_check_group unit 'Local Music actual CLI typed IPC JSON transport' python3 scripts/test-local-music-ipc-runtime.py || return $?
     run_check_group unit 'Abyss disabled Waves mass-update regression' node scripts/test-abyss-wave-idle-policy.mjs || return $?
     run_check_group unit 'Abyss hover scene geometry diagnostic regression' node scripts/test-abyss-hover-geometry-probe.mjs || return $?
     run_check_group unit 'Abyss frame activity diagnostic regression' node scripts/test-abyss-frame-activity-probe.mjs || return $?

@@ -662,10 +662,14 @@ Singleton {
 
         const preset = (def?.presets ?? []).find(p => p.command === cmd)
         if (preset?.builtin) {
+            const pluginAvailable = preset.id !== "alis-local-music"
+                || !AlisIntergration.initialProbeDone
+                || AlisIntergration.isPluginInstalled("local_music")
             return {
-                name: preset.label, icon: def.icon, sourceBadge: "Alis",
+                name: preset.label, icon: def.icon,
+                sourceBadge: pluginAvailable ? "Alis" : Translation.tr("Unavailable"),
                 desktopId: preset.desktopId, appId: "", identityKey: idKey,
-                command: cmd, installed: true, isCustom: false,
+                command: cmd, installed: pluginAvailable, isCustom: false,
                 isFlatpak: false, installation: "native", origin: ""
             }
         }
@@ -938,11 +942,23 @@ Singleton {
     }
 
     function openLocalMusic(files): string {
+        if (!AlisIntergration.localMusicEnabled) {
+            Quickshell.execDetached([
+                "/usr/bin/notify-send",
+                "Local Music is disabled",
+                AlisIntergration.isPluginInstalled("local_music")
+                    ? "Enable Local Music in Settings -> Integrations to play audio here."
+                    : "Install Local Music in Settings -> Integrations to play audio here.",
+                "-a", "Alis Local Music",
+                "-t", "3500"
+            ])
+            return "error: Local Music plugin is not installed or enabled"
+        }
         if (!(Config.options?.dashboard?.music?.enable ?? true))
             return "error: Local Music is disabled in Dashboard settings"
+        AlisIntergration.demandLocalMusic()
         GlobalStates.dashboardSelectionRestored = true
         GlobalStates.dashboardPageId = "music"
-        GlobalStates.dashboardPage = 1
         GlobalStates.dashboardOpen = true
         return LocalMusic.openExternalFiles(files)
     }
