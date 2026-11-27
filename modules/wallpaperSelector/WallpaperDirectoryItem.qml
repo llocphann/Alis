@@ -104,7 +104,7 @@ MouseArea {
                             return auto === "normal" ? "large" : auto
                         }
 
-                        cache: true
+                        cache: false
                         fillMode: Image.PreserveAspectCrop
                         clip: true
                         smooth: true

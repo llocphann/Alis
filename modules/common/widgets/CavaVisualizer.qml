@@ -23,15 +23,17 @@ Item {
     property real barMinHeight: 2
     property real barRadius: 3
 
+    readonly property var _emptyBars: new Array(Math.max(1, root.barCount)).fill(0)
+
     readonly property var _targetNormalized: {
-        const count = Math.max(1, root.barCount)
-        const out = new Array(count)
+        if (!root.visible || !root.live)
+            return root._emptyBars
         const pts = root.points
         const len = pts ? pts.length : 0
-        if (!root.visible || !root.live || len === 0) {
-            out.fill(0)
-            return out
-        }
+        if (len === 0)
+            return root._emptyBars
+        const count = Math.max(1, root.barCount)
+        const out = new Array(count)
         const maxVal = Math.max(1, root.maxVisualizerValue)
         for (let idx = 0; idx < count; ++idx) {
             const start = Math.floor(idx * len / count)

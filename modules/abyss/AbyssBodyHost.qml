@@ -60,10 +60,14 @@ Item {
     property bool backgroundPreload: false
     property bool idleUnloadEnabled: false
     property int idleUnloadMs: 240000
+    // Optional bounded dormancy eviction & memory-pressure reclamation for heavy
+    // surfaces even when keepPanelsWarm is enabled.
+    property bool evictOnMemoryPressure: false
+    property int warmIdleUnloadMs: 0
     property bool _idleEvicted: false
     onRetainAfterFirstOpenChanged: if (!retainAfterFirstOpen) openedOnce = false
     onIdleUnloadEnabledChanged: {
-        if (!idleUnloadEnabled) {
+        if (!idleUnloadEnabled && warmIdleUnloadMs <= 0) {
             _idleEvicted = false
             idleUnloadTimer.stop()
         }
@@ -85,9 +89,9 @@ Item {
     }
     Timer {
         id: idleUnloadTimer
-        interval: root.idleUnloadMs
+        interval: root.idleUnloadEnabled ? root.idleUnloadMs : Math.max(60000, root.warmIdleUnloadMs)
         repeat: false
-        running: root.idleUnloadEnabled && !root.visualResident && !root.residentContent && content.active
+        running: (root.idleUnloadEnabled || root.warmIdleUnloadMs > 0) && !root.visualResident && !root.residentContent && content.active
         onTriggered: {
             root._idleEvicted = true
             root.backgroundPreload = false
@@ -98,7 +102,7 @@ Item {
     Connections {
         target: MemoryPressureService
         function onPressureExceeded(): void {
-            if (root.idleUnloadEnabled && !root.visualResident && !root.residentContent && content.active) {
+            if ((root.idleUnloadEnabled || root.evictOnMemoryPressure) && !root.visualResident && !root.residentContent && content.active) {
                 root._idleEvicted = true
                 root.backgroundPreload = false
                 root.openedOnce = false

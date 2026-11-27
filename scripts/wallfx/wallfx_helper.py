@@ -321,6 +321,16 @@ def _cutout_mask(im):
     if _rembg_session is None:
         ov_cache = os.path.join(CACHE_DIR, "ov")
         os.makedirs(ov_cache, exist_ok=True)
+        sess_opts = None
+        try:
+            import onnxruntime as ort
+            sess_opts = ort.SessionOptions()
+            max_threads = max(1, min(4, (os.cpu_count() or 4) // 3))
+            sess_opts.intra_op_num_threads = max_threads
+            sess_opts.inter_op_num_threads = 1
+        except Exception:
+            sess_opts = None
+        session_kwargs = {"sess_opts": sess_opts} if sess_opts is not None else {}
         try:
             _rembg_session = new_session(
                 "birefnet-general-lite",
@@ -328,9 +338,14 @@ def _cutout_mask(im):
                     ("OpenVINOExecutionProvider", {"device_type": "GPU", "cache_dir": ov_cache}),
                     "CPUExecutionProvider",
                 ],
+                **session_kwargs,
             )
         except Exception:
-            _rembg_session = new_session("birefnet-general-lite", providers=["CPUExecutionProvider"])
+            _rembg_session = new_session(
+                "birefnet-general-lite",
+                providers=["CPUExecutionProvider"],
+                **session_kwargs,
+            )
     return remove(im, session=_rembg_session, only_mask=True)
 
 

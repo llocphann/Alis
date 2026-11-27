@@ -162,6 +162,27 @@ fn is_fresh(src: &Path, dst: &Path) -> bool {
 
 static TEMP_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
+fn low_priority_command(program: &str) -> Command {
+    let has_ionice = Path::new("/usr/bin/ionice").is_file();
+    let has_nice = Path::new("/usr/bin/nice").is_file();
+    if has_ionice {
+        let mut cmd = Command::new("/usr/bin/ionice");
+        cmd.args(["-t", "-c", "3"]);
+        if has_nice {
+            cmd.args(["/usr/bin/nice", "-n", "19", program]);
+        } else {
+            cmd.arg(program);
+        }
+        return cmd;
+    }
+    if has_nice {
+        let mut cmd = Command::new("/usr/bin/nice");
+        cmd.args(["-n", "19", program]);
+        return cmd;
+    }
+    Command::new(program)
+}
+
 pub fn generate_one(path: &Path, size_name: &str) -> Result<bool> {
     let abs = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let out = thumbnail_path(&abs, size_name);
@@ -179,17 +200,19 @@ pub fn generate_one(path: &Path, size_name: &str) -> Result<bool> {
         let filter = format!(
             "thumbnail,scale={max_dim}:{max_dim}:force_original_aspect_ratio=decrease"
         );
-        let status = Command::new("ffmpeg")
+        let status = low_priority_command("ffmpeg")
             .args([
                 "-v",
                 "error",
                 "-y",
+                "-threads",
+                "1",
                 "-ss",
                 "00:00:01",
                 "-i",
             ])
             .arg(&abs)
-            .args(["-frames:v", "1", "-vf", &filter])
+            .args(["-threads", "1", "-frames:v", "1", "-vf", &filter])
             .arg(&tmp)
             .status();
         if status.is_ok_and(|s| s.success()) && tmp.is_file() {

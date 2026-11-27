@@ -22,11 +22,18 @@ Singleton {
         return Number.isFinite(configured) && configured > 0
             ? Math.max(1, Math.round(configured)) : 300
     }
+    readonly property int pssAnonThresholdMb: 900
+    readonly property real vramRatioThreshold: 0.85
     readonly property int checkIntervalMs: 300000  // check every 5 min
 
     // ── State ─────────────────────────────────────────────────────────────
     property int currentDeletedMappings: 0
     property int currentTotalMappings: 0
+    property int currentPssAnonMb: 0
+    property int currentRssMb: 0
+    property int currentVramUsedMb: 0
+    property int currentVramTotalMb: 0
+    property real currentVramRatio: 0
     property bool notificationShown: false
     property bool userDismissed: false
 
@@ -69,6 +76,13 @@ Singleton {
             deletedMappings: root.currentDeletedMappings,
             totalMappings: root.currentTotalMappings,
             threshold: root.deletedMappingsThreshold,
+            pssAnonMb: root.currentPssAnonMb,
+            pssAnonThresholdMb: root.pssAnonThresholdMb,
+            rssMb: root.currentRssMb,
+            vramUsedMb: root.currentVramUsedMb,
+            vramTotalMb: root.currentVramTotalMb,
+            vramRatio: Number(root.currentVramRatio.toFixed(3)),
+            vramRatioThreshold: root.vramRatioThreshold,
             notificationShown: root.notificationShown,
             userDismissed: root.userDismissed,
             enabled: root.enabled,
@@ -148,16 +162,100 @@ Singleton {
         }
     }
 
+    function _reloadFileSync(fileView): string {
+        fileView.reload()
+        if (typeof fileView.waitForJob === "function")
+            fileView.waitForJob()
+        return String(fileView.text() ?? "")
+    }
+
+    function _applySmapsRollupText(rawText: string): void {
+        let pssAnonKb = 0
+        let rssKb = 0
+        const text = String(rawText ?? "")
+        for (const line of text.split("\n")) {
+            if (line.startsWith("Pss_Anon:")) {
+                const m = line.match(/(\d+)/)
+                if (m)
+                    pssAnonKb = Number(m[1]) || 0
+            } else if (line.startsWith("Rss:")) {
+                const m = line.match(/(\d+)/)
+                if (m)
+                    rssKb = Number(m[1]) || 0
+            }
+        }
+        root.currentPssAnonMb = Math.round(pssAnonKb / 1024)
+        root.currentRssMb = Math.round(rssKb / 1024)
+    }
+
+    property int _vramCardIndex: -1
+
+    function _readVramMetrics(): void {
+        let usedBytes = 0
+        let totalBytes = 0
+        const totalFiles = [vramCard1TotalFile, vramCard0TotalFile, vramCard2TotalFile]
+        const usedFiles = [vramCard1UsedFile, vramCard0UsedFile, vramCard2UsedFile]
+        try {
+            if (root._vramCardIndex >= 0 && root._vramCardIndex < totalFiles.length) {
+                totalBytes = Number(root._reloadFileSync(totalFiles[root._vramCardIndex]).trim()) || 0
+                if (totalBytes > 0) {
+                    usedBytes = Number(root._reloadFileSync(usedFiles[root._vramCardIndex]).trim()) || 0
+                } else {
+                    root._vramCardIndex = -1
+                }
+            }
+            if (root._vramCardIndex < 0) {
+                for (let i = 0; i < totalFiles.length; ++i) {
+                    const tot = Number(root._reloadFileSync(totalFiles[i]).trim()) || 0
+                    if (tot > 0) {
+                        root._vramCardIndex = i
+                        totalBytes = tot
+                        usedBytes = Number(root._reloadFileSync(usedFiles[i]).trim()) || 0
+                        break
+                    }
+                }
+            }
+        } catch (error) {
+            usedBytes = 0
+            totalBytes = 0
+            root._vramCardIndex = -1
+        }
+        root.currentVramTotalMb = totalBytes > 0 ? Math.round(totalBytes / (1024 * 1024)) : 0
+        root.currentVramUsedMb = totalBytes > 0 ? Math.round(usedBytes / (1024 * 1024)) : 0
+        root.currentVramRatio = totalBytes > 0 ? Math.max(0, Math.min(1, usedBytes / totalBytes)) : 0
+    }
+
     function _checkMemoryPressure(): void {
         if (!root.enabled)
             return
         try {
+            root._applySmapsRollupText(root._reloadFileSync(smapsRollupFile))
+        } catch (error) {
+            root.currentPssAnonMb = 0
+            root.currentRssMb = 0
+        }
+        root._readVramMetrics()
+        try {
             mapsFile.reload()
+            if (typeof mapsFile.waitForJob === "function")
+                mapsFile.waitForJob()
             root._applyMapsText(mapsFile.text())
         } catch (error) {
             root.currentDeletedMappings = 0
             root.currentTotalMappings = 0
             root._log("maps read failed", error)
+        }
+        const nowMs = Date.now()
+        const anonExceeded = root.currentPssAnonMb >= root.pssAnonThresholdMb
+        const vramExceeded = root.currentVramTotalMb > 0 && root.currentVramRatio >= root.vramRatioThreshold
+        if (anonExceeded || vramExceeded) {
+            _log("anon/vram pressure exceeded:", "pssAnonMb=", root.currentPssAnonMb, "vramRatio=", root.currentVramRatio.toFixed(2))
+            if (nowMs - root._lastPressureSignalMs >= 60000) {
+                root._lastPressureSignalMs = nowMs
+                root.pressureExceeded()
+            }
+            if (nowMs - root._lastIdleGcMs >= 60000 && !_idleGcTimer.running)
+                _idleGcTimer.restart()
         }
     }
 
@@ -221,6 +319,62 @@ Singleton {
     FileView {
         id: mapsFile
         path: "/proc/self/maps"
+        watchChanges: false
+        blockLoading: true
+        printErrors: false
+    }
+
+    FileView {
+        id: smapsRollupFile
+        path: "/proc/self/smaps_rollup"
+        watchChanges: false
+        blockLoading: true
+        printErrors: false
+    }
+
+    FileView {
+        id: vramCard1TotalFile
+        path: "/sys/class/drm/card1/device/mem_info_vram_total"
+        watchChanges: false
+        blockLoading: true
+        printErrors: false
+    }
+
+    FileView {
+        id: vramCard1UsedFile
+        path: "/sys/class/drm/card1/device/mem_info_vram_used"
+        watchChanges: false
+        blockLoading: true
+        printErrors: false
+    }
+
+    FileView {
+        id: vramCard0TotalFile
+        path: "/sys/class/drm/card0/device/mem_info_vram_total"
+        watchChanges: false
+        blockLoading: true
+        printErrors: false
+    }
+
+    FileView {
+        id: vramCard0UsedFile
+        path: "/sys/class/drm/card0/device/mem_info_vram_used"
+        watchChanges: false
+        blockLoading: true
+        printErrors: false
+    }
+
+    FileView {
+        id: vramCard2TotalFile
+        path: "/sys/class/drm/card2/device/mem_info_vram_total"
+        watchChanges: false
+        blockLoading: true
+        printErrors: false
+    }
+
+    FileView {
+        id: vramCard2UsedFile
+        path: "/sys/class/drm/card2/device/mem_info_vram_used"
         watchChanges: false
         blockLoading: true
         printErrors: false

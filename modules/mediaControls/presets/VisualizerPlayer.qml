@@ -68,7 +68,7 @@ Item {
         Behavior on border.color { enabled: Appearance.animationsEnabled; ColorAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve } }
         clip: true
 
-        layer.enabled: true
+        layer.enabled: root.visible
         layer.effect: GE.OpacityMask {
             maskSource: Rectangle { width: card.width; height: card.height; radius: card.radius }
         }
@@ -84,7 +84,7 @@ Item {
             anchors { left: parent.left; right: parent.right; margins: root.vizPosition === "fill" ? 8 : 0 }
             y: root.vizPosition === "top" ? 0 : (root.vizPosition === "fill" ? 8 : (parent.height - height))
             height: root.vizPosition === "fill" ? (parent.height - 16) : parent.height * 0.4
-            live: playerBase.effectiveIsPlaying
+            live: visible && playerBase.effectiveIsPlaying
             points: root.visualizerPoints
             maxVisualizerValue: 1000; smoothing: 2
             color: ColorUtils.transparentize(root.themeSourceColor, 0.2)
@@ -96,7 +96,7 @@ Item {
             anchors { left: parent.left; right: parent.right; margins: root.vizPosition === "fill" ? 8 : 0 }
             y: root.vizPosition === "top" ? 0 : (root.vizPosition === "fill" ? 8 : (parent.height - height))
             height: root.vizPosition === "fill" ? (parent.height - 16) : parent.height * 0.4
-            live: playerBase.effectiveIsPlaying
+            live: visible && playerBase.effectiveIsPlaying
             points: root.visualizerPoints
             maxVisualizerValue: 1000; smoothing: 2
             barCount: 32; barSpacing: 2; barRadius: 2; barMinHeight: 1

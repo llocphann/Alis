@@ -877,6 +877,7 @@ FocusScope {
                                 fillMode: Image.PreserveAspectCrop
                                 generateThumbnail: true
                                 mipmap: false
+                                cache: false
                             }
 
                             // Applied badge

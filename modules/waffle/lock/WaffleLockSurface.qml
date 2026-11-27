@@ -104,14 +104,14 @@ MouseArea {
     Image {
         id: backgroundWallpaper
         anchors.fill: parent
-        source: root._wallpaperPath && !root.wallpaperIsGif ? root._wallpaperPath : ""
+        source: root._wallpaperPath && !root.wallpaperIsGif && !root.wallpaperIsVideo ? root._wallpaperPath : ""
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         sourceSize: Qt.size(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)))
         cache: false // Don't retain in QPixmapCache after lock surface destroys (#163)
-        visible: !root.wallpaperIsGif
+        visible: !root.wallpaperIsGif && !root.wallpaperIsVideo
         
-        layer.enabled: root.blurEnabled && root.effectsSafe
+        layer.enabled: root.blurEnabled && root.effectsSafe && visible
         layer.effect: FastBlur {
             radius: root.blurRadius
         }
@@ -136,7 +136,7 @@ MouseArea {
         visible: root.wallpaperIsGif
         playing: visible && root.enableAnimation
         
-        layer.enabled: root.blurEnabled && root.effectsSafe
+        layer.enabled: root.blurEnabled && root.effectsSafe && visible
         layer.effect: FastBlur {
             radius: root.blurRadius
         }
@@ -195,7 +195,7 @@ MouseArea {
             }
         }
         
-        layer.enabled: root.blurEnabled && root.effectsSafe
+        layer.enabled: root.blurEnabled && root.effectsSafe && visible
         layer.effect: FastBlur {
             radius: root.blurRadius
         }
@@ -266,7 +266,7 @@ MouseArea {
 
             sourceComponent: Row {
                 spacing: 16
-                layer.enabled: root.effectsSafe
+                layer.enabled: root.effectsSafe && visible
                 layer.effect: DropShadow {
                     horizontalOffset: 0; verticalOffset: 1; radius: 4; samples: 9
                     color: root.textShadowColor
@@ -366,7 +366,7 @@ MouseArea {
             id: wClockContainer
             width: wClockContent.implicitWidth
             height: wClockContent.implicitHeight
-            layer.enabled: root.effectsSafe
+            layer.enabled: root.effectsSafe && visible
             layer.effect: DropShadow {
                 horizontalOffset: 0
                 verticalOffset: 2
@@ -473,7 +473,7 @@ MouseArea {
             anchors.bottomMargin: 48
             anchors.leftMargin: 48
             spacing: 24
-            layer.enabled: root.effectsSafe
+            layer.enabled: root.effectsSafe && visible
             layer.effect: DropShadow {
                 horizontalOffset: 0
                 verticalOffset: 3
@@ -682,7 +682,7 @@ MouseArea {
             sourceComponent: Column {
                 spacing: 6
                 clip: true
-                layer.enabled: root.effectsSafe
+                layer.enabled: root.effectsSafe && visible
                 layer.effect: DropShadow {
                     horizontalOffset: 0
                     verticalOffset: 2
@@ -1036,7 +1036,7 @@ MouseArea {
         ColumnLayout {
             anchors.centerIn: parent
             spacing: 16
-            layer.enabled: root.effectsSafe
+            layer.enabled: root.effectsSafe && visible
             layer.effect: DropShadow {
                 horizontalOffset: 0
                 verticalOffset: 3
@@ -1090,7 +1090,7 @@ MouseArea {
                         sourceSize.height: avatarCircle.height * 2
                         visible: status === Image.Ready
                         
-                        layer.enabled: root.effectsSafe
+                        layer.enabled: root.effectsSafe && visible
                         layer.effect: OpacityMask {
                             maskSource: Rectangle {
                                 width: avatarCircle.width
@@ -1402,7 +1402,7 @@ MouseArea {
             anchors.bottomMargin: 24
             anchors.leftMargin: 24
             spacing: 16
-            layer.enabled: root.effectsSafe
+            layer.enabled: root.effectsSafe && visible
             layer.effect: DropShadow {
                 horizontalOffset: 0
                 verticalOffset: 1

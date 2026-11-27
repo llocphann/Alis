@@ -52,7 +52,7 @@ Item {
             id: shapePath
             strokeWidth: 0
             fillColor: root.color
-            pathHints: ShapePath.PathSolid & ShapePath.PathNonIntersecting
+            pathHints: ShapePath.PathSolid | ShapePath.PathNonIntersecting
 
             PathPolyline {
                 property var pointsList: {

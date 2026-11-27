@@ -478,9 +478,12 @@ PanelWindow {
         const screenshotSaveDir = StringUtils.shellSingleQuoteEscape(Directories.screenshotsPath)
         const uploadAndGetUrl = (filePath) => {
             const escaped = StringUtils.shellSingleQuoteEscape(filePath)
-            const primary = `/usr/bin/curl -s --max-time 15 -F reqtype=fileupload -F time=1h -F fileToUpload=@'${escaped}' '${root.fileUploadApiEndpoint}'`
-            const fallback1 = `/usr/bin/curl -s --max-time 15 -F reqtype=fileupload -F fileToUpload=@'${escaped}' '${root.fileUploadApiFallback}'`
-            const fallback2 = `/usr/bin/curl -sf --max-time 10 -F file=@'${escaped}' '${root.fileUploadApiFallback2}'`
+            const ep1 = StringUtils.shellSingleQuoteEscape(root.fileUploadApiEndpoint)
+            const ep2 = StringUtils.shellSingleQuoteEscape(root.fileUploadApiFallback)
+            const ep3 = StringUtils.shellSingleQuoteEscape(root.fileUploadApiFallback2)
+            const primary = `/usr/bin/curl -s --max-time 15 -F reqtype=fileupload -F time=1h -F fileToUpload=@'${escaped}' -- '${ep1}'`
+            const fallback1 = `/usr/bin/curl -s --max-time 15 -F reqtype=fileupload -F fileToUpload=@'${escaped}' -- '${ep2}'`
+            const fallback2 = `/usr/bin/curl -sf --max-time 10 -F file=@'${escaped}' -- '${ep3}'`
             // Try primary, then fallback1, then fallback2 if all fail or return empty/non-URL response
             return `url=$(${primary} 2>/dev/null); if [[ -z "$url" || "$url" != http* ]]; then url=$(${fallback1}); fi; if [[ -z "$url" || "$url" != http* ]]; then url=$(${fallback2}); fi; echo "$url"`
         }
@@ -500,7 +503,12 @@ PanelWindow {
                 snipProc.command = ["/usr/bin/bash", "-c", `if command -v ${annotationBin} >/dev/null 2>&1; then ${cropToStdout} | ${annotationCommand} && ${cleanup}; else _edit='${StringUtils.shellSingleQuoteEscape(`${root.screenshotDir}/edit-${root.screen.name}.png`)}'; ${cropBase} "$_edit" && ${cleanup} && qs -p '${StringUtils.shellSingleQuoteEscape(Quickshell.shellDir)}' ipc call annotationEditor open "$_edit" >/dev/null 2>&1 || true; fi`]
                 break;
             case RegionSelection.SnipAction.Search:
-                snipProc.command = ["/usr/bin/bash", "-c", `${cropInPlace} && uploaded_url="$(${uploadAndGetUrl(root.screenshotPath)})"; if [[ -n "$uploaded_url" && "$uploaded_url" == http* ]]; then /usr/bin/xdg-open "${root.effectiveImageSearchEngineBaseUrl}$uploaded_url"; else /usr/bin/notify-send "Image search failed" "Could not upload the image for reverse search" -a "Image Search" -i image; fi; ${cleanup}`]
+                snipProc.command = [
+                    "/usr/bin/bash", "-c",
+                    `${cropInPlace} && uploaded_url="$(${uploadAndGetUrl(root.screenshotPath)})"; if [[ -n "$uploaded_url" && "$uploaded_url" == http* ]]; then /usr/bin/xdg-open "$1$uploaded_url"; else /usr/bin/notify-send "Image search failed" "Could not upload the image for reverse search" -a "Image Search" -i image; fi; ${cleanup}`,
+                    "--",
+                    root.effectiveImageSearchEngineBaseUrl
+                ]
                 break;
             case RegionSelection.SnipAction.CharRecognition:
                 snipProc.command = ["/usr/bin/bash", "-c", `${cropInPlace} && /usr/bin/tesseract '${StringUtils.shellSingleQuoteEscape(root.screenshotPath)}' stdout -l $(/usr/bin/tesseract --list-langs | /usr/bin/awk 'NR>1{print $1}' | /usr/bin/tr '\\n' '+' | /usr/bin/sed 's/\\+$/\\n/') | tee >('${nativeDispatch}' clipboard copy --primary) | '${nativeDispatch}' clipboard copy && ${cleanup} && /usr/bin/notify-send "Text recognized" "OCR text copied to clipboard" -a "OCR" -i edit-find -t 3000`]

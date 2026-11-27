@@ -420,7 +420,11 @@ Singleton {
     readonly property bool thumbnailGenerationRunning: thumbgenProc.running
     property real thumbnailGenerationProgress: 0
     property var _knownThumbnailOutputs: ({})
+    property int _knownThumbnailCount: 0
     property bool _knownThumbnailsPreloaded: false
+    property int _knownThumbnailsGeneration: 0
+    readonly property int _maxClosedKnownThumbnails: 512
+    readonly property bool _wallpaperPickerOpen: Boolean(GlobalStates.wallpaperLauncherOpen || GlobalStates.wallpaperSelectorOpen)
     readonly property var _libraryScanCache: ({ order: [], entries: {} })
 
     function getCachedLibraryScan(signature: string): var {
@@ -474,12 +478,23 @@ Singleton {
     signal thumbnailGenerated(directory: string)
     signal thumbnailGeneratedFile(filePath: string)
 
+    function clearKnownThumbnails(): void {
+        root._knownThumbnailsGeneration++
+        if (!root._knownThumbnailsPreloaded && root._knownThumbnailCount === 0)
+            return
+        root._knownThumbnailOutputs = ({})
+        root._knownThumbnailCount = 0
+        root._knownThumbnailsPreloaded = false
+        MemoryPressureService.requestIdleGc()
+    }
+
     function preloadKnownThumbnails(): void {
         if (root._knownThumbnailsPreloaded || _preloadThumbnailsProc.running)
             return
         const cacheRoot = FileUtils.trimFileProtocol(String(Directories.genericCache ?? "")) + "/thumbnails"
         if (!cacheRoot || cacheRoot === "/thumbnails")
             return
+        _preloadThumbnailsProc._generation = root._knownThumbnailsGeneration
         _preloadThumbnailsProc.command = ["/usr/bin/find", cacheRoot, "-type", "f", "-name", "*.png", "-print"]
         _preloadThumbnailsProc.running = true
     }
@@ -492,30 +507,68 @@ Singleton {
         onTriggered: root.preloadKnownThumbnails()
     }
 
+    Timer {
+        id: _knownThumbnailsEvictTimer
+        interval: 30000
+        running: false
+        repeat: false
+        onTriggered: {
+            if (!root._wallpaperPickerOpen)
+                root.clearKnownThumbnails()
+        }
+    }
+
     Connections {
         target: GlobalStates
         function onWallpaperLauncherOpenChanged(): void {
-            if (GlobalStates.wallpaperLauncherOpen && !root._knownThumbnailsPreloaded)
-                _preloadThumbnailsBootTimer.restart()
+            if (GlobalStates.wallpaperLauncherOpen) {
+                _knownThumbnailsEvictTimer.stop()
+                if (!root._knownThumbnailsPreloaded)
+                    _preloadThumbnailsBootTimer.restart()
+            } else if (!root._wallpaperPickerOpen && (root._knownThumbnailsPreloaded || root._knownThumbnailCount > root._maxClosedKnownThumbnails)) {
+                _knownThumbnailsEvictTimer.restart()
+            }
         }
         function onWallpaperSelectorOpenChanged(): void {
-            if (GlobalStates.wallpaperSelectorOpen && !root._knownThumbnailsPreloaded)
-                _preloadThumbnailsBootTimer.restart()
+            if (GlobalStates.wallpaperSelectorOpen) {
+                _knownThumbnailsEvictTimer.stop()
+                if (!root._knownThumbnailsPreloaded)
+                    _preloadThumbnailsBootTimer.restart()
+            } else if (!root._wallpaperPickerOpen && (root._knownThumbnailsPreloaded || root._knownThumbnailCount > root._maxClosedKnownThumbnails)) {
+                _knownThumbnailsEvictTimer.restart()
+            }
+        }
+    }
+
+    Connections {
+        target: MemoryPressureService
+        function onPressureExceeded(): void {
+            if (!root._wallpaperPickerOpen)
+                root.clearKnownThumbnails()
         }
     }
 
     Process {
         id: _preloadThumbnailsProc
+        property int _generation: 0
         stdout: StdioCollector {
             onStreamFinished: {
+                if (_preloadThumbnailsProc._generation !== root._knownThumbnailsGeneration)
+                    return
                 const map = Object.assign({}, root._knownThumbnailOutputs ?? {})
+                let count = root._knownThumbnailCount
                 for (const rawLine of String(text ?? "").split("\n")) {
                     const clean = rawLine.trim()
-                    if (clean.length > 0)
+                    if (clean.length > 0 && !map[clean]) {
                         map[clean] = true
+                        count++
+                    }
                 }
                 root._knownThumbnailOutputs = map
+                root._knownThumbnailCount = count
                 root._knownThumbnailsPreloaded = true
+                if (!root._wallpaperPickerOpen)
+                    _knownThumbnailsEvictTimer.restart()
             }
         }
     }
@@ -528,13 +581,20 @@ Singleton {
     function rememberThumbnail(outputPath: string): void {
         const normalizedPath = FileUtils.trimFileProtocol(String(outputPath ?? ""))
         if (!normalizedPath || root._knownThumbnailOutputs[normalizedPath]) return
+        if (!root._wallpaperPickerOpen && root._knownThumbnailCount >= root._maxClosedKnownThumbnails) {
+            root._knownThumbnailOutputs = ({})
+            root._knownThumbnailCount = 0
+            root._knownThumbnailsPreloaded = false
+        }
         root._knownThumbnailOutputs[normalizedPath] = true
+        root._knownThumbnailCount++
     }
 
     function forgetThumbnail(outputPath: string): void {
         const normalizedPath = FileUtils.trimFileProtocol(String(outputPath ?? ""))
         if (!normalizedPath || !root._knownThumbnailOutputs[normalizedPath]) return
         delete root._knownThumbnailOutputs[normalizedPath]
+        root._knownThumbnailCount = Math.max(0, root._knownThumbnailCount - 1)
     }
 
     function load() {}

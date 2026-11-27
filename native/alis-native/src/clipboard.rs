@@ -260,11 +260,21 @@ fn detect_image_meta(payload: &[u8]) -> Option<DetectedImageMeta> {
         return Some(("image/png", "png", Some((w, h))));
     }
     if payload.len() >= 3 && payload[0] == 0xff && payload[1] == 0xd8 && payload[2] == 0xff {
-        let dims = image::load_from_memory(payload).ok().map(|i| (i.width(), i.height()));
+        let dims = crate::accel::parse_image_dimensions_from_bytes(payload).ok().or_else(|| {
+            image::ImageReader::new(std::io::Cursor::new(payload))
+                .with_guessed_format()
+                .ok()
+                .and_then(|r| r.into_dimensions().ok())
+        });
         return Some(("image/jpeg", "jpeg", dims));
     }
     if payload.len() >= 12 && &payload[0..4] == b"RIFF" && &payload[8..12] == b"WEBP" {
-        let dims = image::load_from_memory(payload).ok().map(|i| (i.width(), i.height()));
+        let dims = crate::accel::parse_image_dimensions_from_bytes(payload).ok().or_else(|| {
+            image::ImageReader::new(std::io::Cursor::new(payload))
+                .with_guessed_format()
+                .ok()
+                .and_then(|r| r.into_dimensions().ok())
+        });
         return Some(("image/webp", "webp", dims));
     }
     if payload.len() >= 10 && (payload.starts_with(b"GIF87a") || payload.starts_with(b"GIF89a")) {
@@ -1040,5 +1050,25 @@ mod tests {
         assert!(preview.contains("png 1920x1080"));
         let offers = vec!["text/html".into(), "text/plain;charset=utf-8".into()];
         assert_eq!(pick_best_mime(&offers, None), Some("text/plain;charset=utf-8"));
+    }
+
+    #[test]
+    fn detects_jpeg_dimensions_from_header_without_full_decode() {
+        // Minimal SOI + SOF0 marker (640x480) with NO scan/pixel data:
+        // full pixel decode fails, header-only ImageReader::into_dimensions succeeds.
+        let jpeg_header = [
+            0xff, 0xd8, // SOI
+            0xff, 0xc0, // SOF0
+            0x00, 0x0b, // length = 11
+            0x08,       // precision = 8
+            0x01, 0xe0, // height = 480
+            0x02, 0x80, // width = 640
+            0x01,       // components = 1
+            0x01, 0x11, 0x00, // comp spec
+            0xff, 0xd9, // EOI
+        ];
+        let (mime, preview) = build_preview(&jpeg_header, None);
+        assert_eq!(mime, "image/jpeg");
+        assert!(preview.contains("640x480"), "unexpected preview: {preview}");
     }
 }

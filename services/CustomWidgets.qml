@@ -191,17 +191,64 @@ Singleton {
         Config.setNestedValue("background.widgets.custom." + widgetId + "." + key, value);
     }
 
+    function isValidWidgetId(value: string): bool {
+        const s = String(value ?? "");
+        return /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(s) && !s.includes("..");
+    }
+
     // Create a new widget from template
     function create(name: string): void {
-        if (!name || name.length === 0) return;
+        if (!root.isValidWidgetId(name)) {
+            console.warn("[CustomWidgets] Rejected invalid widget name:", name);
+            return;
+        }
+        const pascalName = name.charAt(0).toUpperCase() + name.slice(1).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+        const manifestContent = JSON.stringify({
+            name: pascalName,
+            icon: "widgets",
+            version: "1.0",
+            author: "",
+            description: "Custom desktop widget",
+            category: "custom",
+            main: `${pascalName}.qml`,
+            defaultConfig: {
+                placementStrategy: "free",
+                widgetScale: 100,
+                widgetOpacity: 100,
+                colorMode: "auto",
+                dim: 0,
+                x: 200,
+                y: 200
+            },
+            configKeys: {
+                label: { type: "string", default: pascalName, label: "Widget label" },
+                showIcon: { type: "bool", default: true, label: "Show icon" }
+            },
+            resizableAxes: { uniform: "widgetScale" },
+            defaultSize: { width: 200, height: 80 }
+        }, null, 4);
+        const qmlContent = root._buildWidgetTemplateQml(name, pascalName);
         _createProcess.widgetName = name;
+        _createProcess.command = [
+            "/usr/bin/bash", "-c",
+            'set -euo pipefail; dir="$1"; pascal="$2"; manifest="$3"; qml="$4"; mkdir -p -- "$dir"; printf "%s\\n" "$manifest" > "$dir/widget.json"; printf "%s\\n" "$qml" > "$dir/$pascal.qml"; echo "done"',
+            "--",
+            root.widgetsDir + "/" + name,
+            pascalName,
+            manifestContent,
+            qmlContent
+        ];
         _createProcess.running = true;
     }
 
     // Delete a widget by removing its directory
     function remove(widgetId: string): void {
-        if (!widgetId || widgetId.length === 0) return;
+        if (!root.isValidWidgetId(widgetId)) {
+            console.warn("[CustomWidgets] Rejected invalid widget id:", widgetId);
+            return;
+        }
         _removeProcess.widgetId = widgetId;
+        _removeProcess.command = ["/usr/bin/rm", "-rf", "--", root.widgetsDir + "/" + widgetId];
         _removeProcess.running = true;
     }
 
@@ -212,6 +259,10 @@ Singleton {
 
     // Open widget directory in file manager
     function openWidgetDir(widgetId: string): void {
+        if (widgetId && !root.isValidWidgetId(widgetId)) {
+            console.warn("[CustomWidgets] Rejected invalid widget id for openWidgetDir:", widgetId);
+            return;
+        }
         const dirPath = widgetId ? `${root.widgetsDir}/${widgetId}` : root.widgetsDir;
         Qt.openUrlExternally("file://" + dirPath);
     }
@@ -233,54 +284,21 @@ Singleton {
 
         function create(name: string): string {
             if (!name || name.length === 0) return "Usage: alis customWidgets create <name>";
+            if (!root.isValidWidgetId(name)) return `Invalid widget name "${name}" (expected 1-64 [a-zA-Z0-9_-], starting with alphanumeric).`;
             root.create(name);
             return `Creating widget "${name}" in ${root.widgetsDir}/${name}/...`;
         }
 
         function remove(widgetId: string): string {
             if (!widgetId || widgetId.length === 0) return "Usage: alis customWidgets remove <id>";
+            if (!root.isValidWidgetId(widgetId)) return `Invalid widget id "${widgetId}".`;
             root.remove(widgetId);
             return `Removing widget "${widgetId}"...`;
         }
     }
 
-    // Widget template generator — creates scaffold with all imports, services, and patterns
-    Process {
-        id: _createProcess
-        property string widgetName: ""
-        property string _pascalName: widgetName.charAt(0).toUpperCase() + widgetName.slice(1).replace(/-([a-z])/g, (_, c) => c.toUpperCase())
-        running: false
-        command: ["bash", "-c", `
-            dir="${root.widgetsDir}/${_createProcess.widgetName}"
-            mkdir -p "$dir"
-            cat > "$dir/widget.json" << 'MANIFEST'
-{
-    "name": "${_createProcess._pascalName}",
-    "icon": "widgets",
-    "version": "1.0",
-    "author": "",
-    "description": "Custom desktop widget",
-    "category": "custom",
-    "main": "${_createProcess._pascalName}.qml",
-    "defaultConfig": {
-        "placementStrategy": "free",
-        "widgetScale": 100,
-        "widgetOpacity": 100,
-        "colorMode": "auto",
-        "dim": 0,
-        "x": 200,
-        "y": 200
-    },
-    "configKeys": {
-        "label": { "type": "string", "default": "${_createProcess._pascalName}", "label": "Widget label" },
-        "showIcon": { "type": "bool", "default": true, "label": "Show icon" }
-    },
-    "resizableAxes": { "uniform": "widgetScale" },
-    "defaultSize": { "width": 200, "height": 80 }
-}
-MANIFEST
-            cat > "$dir/${_createProcess._pascalName}.qml" << 'QML'
-// ${_createProcess._pascalName} — custom Alis desktop widget
+    function _buildWidgetTemplateQml(widgetName: string, pascalName: string): string {
+        return `// ${pascalName} — custom Alis desktop widget
 // Full SDK reference: defaults/widgets/WIDGET-SDK.md
 // Example widget: defaults/widgets/example-widget/
 
@@ -298,7 +316,7 @@ import qs.modules.background.widgets // AbstractBackgroundWidget base class
 AbstractBackgroundWidget {
     id: root
 
-    configEntryName: "custom.${_createProcess.widgetName}"
+    configEntryName: "custom.${widgetName}"
     defaultConfig: ({
         placementStrategy: "free", widgetScale: 100, widgetOpacity: 100,
         colorMode: "auto", dim: 0, x: 200, y: 200
@@ -313,7 +331,7 @@ AbstractBackgroundWidget {
     // Read your widget's config keys with null-safe access:
     //   _readConfigKey("label") ?? "fallback"
     // Write config:
-    //   Config.setNestedValue("background.widgets.custom.${_createProcess.widgetName}.label", value)
+    //   Config.setNestedValue("background.widgets.custom.${widgetName}.label", value)
 
     // Card background using inherited appearance controls
     Rectangle {
@@ -348,7 +366,7 @@ AbstractBackgroundWidget {
             }
         }
         StyledText {
-            text: root._readConfigKey("label") ?? "${_createProcess._pascalName}"
+            text: root._readConfigKey("label") ?? "${pascalName}"
             font.pixelSize: Math.round(Appearance.font.pixelSize.small * root.scaleFactor)
             color: ColorUtils.applyAlpha(root.colText, 0.6)
             anchors.horizontalCenter: parent.horizontalCenter
@@ -380,10 +398,15 @@ AbstractBackgroundWidget {
     //   Fonts:    Appearance.font.pixelSize.{small,normal,large,huge}, .family.{main,numbers,monospace}
     //   Rounding: Appearance.rounding.{small,normal,large,full}
     //   root.colText adapts to wallpaper brightness automatically
-}
-QML
-            echo "done"
-        `]
+}`;
+    }
+
+    // Widget template generator — creates scaffold with all imports, services, and patterns
+    Process {
+        id: _createProcess
+        property string widgetName: ""
+        running: false
+        command: []
         stdout: StdioCollector {
             onStreamFinished: root.reload()
         }
@@ -394,10 +417,8 @@ QML
         id: _removeProcess
         property string widgetId: ""
         running: false
-        command: ["bash", "-c", `rm -rf "${root.widgetsDir}/${_removeProcess.widgetId}" && echo "removed"`]
-        stdout: StdioCollector {
-            onStreamFinished: root.reload()
-        }
+        command: []
+        onExited: root.reload()
     }
 
     // Path to shipped example widget
@@ -407,15 +428,13 @@ QML
     Process {
         id: _installExampleProcess
         running: false
-        command: ["bash", "-c", `
-            src="${root._exampleWidgetPath}"
-            dest="${root.widgetsDir}/example-widget"
-            [ -d "$src" ] || { echo "fail"; exit 1; }
-            [ -e "$dest" ] && { echo "exists"; exit 0; }
-            mkdir -p "$dest"
-            cp -r "$src"/* "$dest"/
-            echo "done"
-        `]
+        command: [
+            "/usr/bin/bash", "-c",
+            'set -euo pipefail; src="$1"; dest="$2"; [ -d "$src" ] || { echo "fail"; exit 1; }; [ -e "$dest" ] && { echo "exists"; exit 0; }; mkdir -p -- "$dest"; cp -r -- "$src"/. "$dest"/; echo "done"',
+            "--",
+            root._exampleWidgetPath,
+            root.widgetsDir + "/example-widget"
+        ]
         stdout: StdioCollector {
             onStreamFinished: root.reload()
         }

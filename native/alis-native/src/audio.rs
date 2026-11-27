@@ -409,44 +409,82 @@ pub fn fft_radix2(re: &mut [f64], im: &mut [f64]) {
     }
 }
 
-fn compute_bands(samples: &[f64], sample_rate: f64, num_bars: usize, fft_size: usize) -> Vec<f64> {
-    let mut re = vec![0.0_f64; fft_size];
-    let mut im = vec![0.0_f64; fft_size];
-    let copy_len = samples.len().min(fft_size);
-    let offset = samples.len().saturating_sub(copy_len);
-    for i in 0..copy_len {
-        let hann = 0.5 * (1.0 - (2.0 * std::f64::consts::PI * i as f64 / (fft_size - 1) as f64).cos());
-        re[i] = samples[offset + i] * hann;
-    }
-    fft_radix2(&mut re, &mut im);
+struct SpectrumPlan {
+    fft_size: usize,
+    hann: Vec<f64>,
+    band_bins: Vec<(usize, usize, f64)>,
+    re: Vec<f64>,
+    im: Vec<f64>,
+    mag: Vec<f64>,
+}
 
-    let half = fft_size / 2;
-    let mut mag = vec![0.0_f64; half];
-    let norm = 2.0 / (fft_size as f64);
-    for i in 0..half {
-        mag[i] = (re[i] * re[i] + im[i] * im[i]).sqrt() * norm;
-    }
-
-    let low_hz = 50.0_f64;
-    let high_hz = (sample_rate * 0.45).min(10_000.0_f64);
-    let hz_per_bin = sample_rate / (fft_size as f64);
-    let mut bands = vec![0.0_f64; num_bars];
-
-    for (b, slot) in bands.iter_mut().enumerate().take(num_bars) {
-        let f0 = low_hz * (high_hz / low_hz).powf(b as f64 / num_bars.max(1) as f64);
-        let f1 = low_hz * (high_hz / low_hz).powf((b + 1) as f64 / num_bars.max(1) as f64);
-        let bin0 = ((f0 / hz_per_bin).floor() as usize).clamp(1, half.saturating_sub(1));
-        let bin1 = ((f1 / hz_per_bin).ceil() as usize).clamp(bin0 + 1, half);
-        let mut peak = 0.0_f64;
-        for &m in &mag[bin0..bin1] {
-            if m > peak {
-                peak = m;
-            }
+impl SpectrumPlan {
+    fn new(sample_rate: f64, num_bars: usize, fft_size: usize) -> Self {
+        let denom = (fft_size.saturating_sub(1)).max(1) as f64;
+        let hann: Vec<f64> = (0..fft_size)
+            .map(|i| 0.5 * (1.0 - (2.0 * std::f64::consts::PI * i as f64 / denom).cos()))
+            .collect();
+        let half = fft_size / 2;
+        let low_hz = 50.0_f64;
+        let high_hz = (sample_rate * 0.45).min(10_000.0_f64);
+        let hz_per_bin = sample_rate / (fft_size as f64);
+        let bar_denom = num_bars.max(1) as f64;
+        let ratio = high_hz / low_hz;
+        let mut band_bins = Vec::with_capacity(num_bars);
+        for b in 0..num_bars {
+            let f0 = low_hz * ratio.powf(b as f64 / bar_denom);
+            let f1 = low_hz * ratio.powf((b + 1) as f64 / bar_denom);
+            let bin0 = ((f0 / hz_per_bin).floor() as usize).clamp(1, half.saturating_sub(1));
+            let bin1 = ((f1 / hz_per_bin).ceil() as usize).clamp(bin0 + 1, half);
+            // Gentle frequency compensation so highs remain visible alongside bass
+            let eq = 1.0 + 1.8 * (b as f64 / bar_denom);
+            band_bins.push((bin0, bin1, eq));
         }
-        // Gentle frequency compensation so highs remain visible alongside bass
-        let eq = 1.0 + 1.8 * (b as f64 / num_bars.max(1) as f64);
-        *slot = peak * eq;
+        Self {
+            fft_size,
+            hann,
+            band_bins,
+            re: vec![0.0_f64; fft_size],
+            im: vec![0.0_f64; fft_size],
+            mag: vec![0.0_f64; half],
+        }
     }
+
+    fn compute_into(&mut self, samples: &[f64], out: &mut [f64]) {
+        let copy_len = samples.len().min(self.fft_size);
+        let offset = samples.len().saturating_sub(copy_len);
+        for i in 0..copy_len {
+            self.re[i] = samples[offset + i] * self.hann[i];
+        }
+        if copy_len < self.fft_size {
+            self.re[copy_len..].fill(0.0);
+        }
+        self.im.fill(0.0);
+        fft_radix2(&mut self.re, &mut self.im);
+
+        let half = self.fft_size / 2;
+        let norm = 2.0 / (self.fft_size as f64);
+        for i in 0..half {
+            self.mag[i] = (self.re[i] * self.re[i] + self.im[i] * self.im[i]).sqrt() * norm;
+        }
+
+        for (&(bin0, bin1, eq), slot) in self.band_bins.iter().zip(out.iter_mut()) {
+            let mut peak = 0.0_f64;
+            for &m in &self.mag[bin0..bin1] {
+                if m > peak {
+                    peak = m;
+                }
+            }
+            *slot = peak * eq;
+        }
+    }
+}
+
+#[cfg(test)]
+fn compute_bands(samples: &[f64], sample_rate: f64, num_bars: usize, fft_size: usize) -> Vec<f64> {
+    let mut plan = SpectrumPlan::new(sample_rate, num_bars, fft_size);
+    let mut bands = vec![0.0_f64; num_bars];
+    plan.compute_into(samples, &mut bands);
     bands
 }
 
@@ -729,6 +767,18 @@ fn run_spectrum(mut args: SpectrumArgs) -> Result<i32> {
     let mut ring_r = vec![0.0_f64; fft_size];
     let mut pcm = vec![0u8; bytes_per_read];
     let mut smoothed = vec![0.0_f64; bars];
+    let mut raw_bars = vec![0.0_f64; bars];
+    let half_bars = bars / 2;
+    let mut plan_l = SpectrumPlan::new(
+        rate as f64,
+        if args.stereo { half_bars } else { bars },
+        fft_size,
+    );
+    let mut plan_r = if args.stereo {
+        Some(SpectrumPlan::new(rate as f64, bars - half_bars, fft_size))
+    } else {
+        None
+    };
     let mut agc_gain = 18.0_f64 * sensitivity;
     let mut line_buf = String::with_capacity(bars * 5);
     let mut got_frame = false;
@@ -773,16 +823,15 @@ fn run_spectrum(mut args: SpectrumArgs) -> Result<i32> {
             }
         }
 
-        let raw_bars = if args.stereo {
-            let half = bars / 2;
-            let mut left = compute_bands(&ring_l, rate as f64, half, fft_size);
-            left.reverse();
-            let right = compute_bands(&ring_r, rate as f64, bars - half, fft_size);
-            left.extend(right);
-            left
+        if args.stereo {
+            plan_l.compute_into(&ring_l, &mut raw_bars[..half_bars]);
+            raw_bars[..half_bars].reverse();
+            if let Some(plan_right) = plan_r.as_mut() {
+                plan_right.compute_into(&ring_r, &mut raw_bars[half_bars..]);
+            }
         } else {
-            compute_bands(&ring_l, rate as f64, bars, fft_size)
-        };
+            plan_l.compute_into(&ring_l, &mut raw_bars);
+        }
 
         let frame_peak = raw_bars.iter().copied().fold(0.0_f64, f64::max);
         if frame_peak * agc_gain > 0.95 {
@@ -887,7 +936,7 @@ pub fn run(command: AudioCommand) -> Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AudioCapture, compute_bands, fft_radix2, parse_pw_stream_serial,
+        AudioCapture, SpectrumPlan, compute_bands, fft_radix2, parse_pw_stream_serial,
         parse_sink_id_for_stream_serial,
     };
 
@@ -916,6 +965,18 @@ mod tests {
         let bands = compute_bands(&samples, sr, 32, n);
         assert_eq!(bands.len(), 32);
         assert!(bands.iter().copied().fold(0.0_f64, f64::max) > 0.2);
+
+        // Reusing SpectrumPlan across consecutive frames must reset scratch buffers cleanly.
+        let mut plan = SpectrumPlan::new(sr, 32, n);
+        let mut out_a = vec![0.0_f64; 32];
+        let mut out_b = vec![0.0_f64; 32];
+        let silence = vec![0.0_f64; n];
+        plan.compute_into(&samples, &mut out_a);
+        plan.compute_into(&silence, &mut out_b);
+        assert_eq!(out_a, bands);
+        assert!(out_b.iter().all(|&v| v == 0.0));
+        plan.compute_into(&samples, &mut out_b);
+        assert_eq!(out_b, bands);
     }
 
     #[test]

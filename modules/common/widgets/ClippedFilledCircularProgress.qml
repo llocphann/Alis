@@ -71,7 +71,7 @@ Item {
 
             ShapePath {
                 id: primaryPath
-                pathHints: ShapePath.PathSolid & ShapePath.PathNonIntersecting
+                pathHints: ShapePath.PathSolid | ShapePath.PathNonIntersecting
                 strokeColor: root.colPrimary
                 strokeWidth: root.lineWidth
                 capStyle: ShapePath.RoundCap

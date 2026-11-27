@@ -312,8 +312,23 @@ Inline w/ backslash and round brackets \\(e^{i\\pi} + 1 = 0\\)
         property string imageDecodeFileName: "image"
         property string imageDecodeFilePath: `${imageDecodePath}/${imageDecodeFileName}`
         function handleEntry(entry: string) {
-            imageDecodeFileName = parseInt(entry.match(/^(\d+)\t/)[1]);
-            decodeImageAndAttachProc.exec(["bash", "-c", `[ -f ${imageDecodeFilePath} ] || echo '${StringUtils.shellSingleQuoteEscape(entry)}' | ${Cliphist.cliphistBinary} decode > '${imageDecodeFilePath}'`]);
+            const entryId = Cliphist.entryId(entry);
+            if (!entryId) {
+                console.warn("[AiChat] Ignoring clipboard image without numeric id");
+                return;
+            }
+            imageDecodeFileName = entryId;
+            const targetPath = `${imageDecodePath}/${entryId}`;
+            const quote = value => "'" + StringUtils.shellSingleQuoteEscape(String(value)) + "'";
+            decodeImageAndAttachProc.exec([
+                "/usr/bin/bash", "-c",
+                "set -o pipefail; mkdir -p -- " + quote(imageDecodePath) + " || exit 1; "
+                + "if [ -s " + quote(targetPath) + " ]; then exit 0; fi; "
+                + "_tmp=$(mktemp " + quote(imageDecodePath + "/.attach.XXXXXX") + ") || exit 1; "
+                + "trap 'rm -f -- \"$_tmp\"' EXIT; "
+                + "if " + Cliphist.decodeCommand(entry) + " > \"$_tmp\" && [ -s \"$_tmp\" ]; then "
+                + "mv -f -- \"$_tmp\" " + quote(targetPath) + "; else exit 1; fi"
+            ]);
         }
         onExited: (exitCode, exitStatus) => {
             if (exitCode === 0) {

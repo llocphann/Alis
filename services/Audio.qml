@@ -475,46 +475,77 @@ Singleton {
         const protectionEnabled = (Config.options?.audio?.protection?.enable ?? false);
         root.sinkControlRequested()
         if (!protectionEnabled) {
+            _rampTimerInternal.stop();
+            root._rampTicks = 0;
             root._queueSinkVolume(clamped)
             return;
         }
 
         root._rampTarget = clamped;
+        if (!_rampTimerInternal.running || !Number.isFinite(root._rampCurrent)) {
+            const observed = Number.isFinite(root.osdSinkVolume)
+                ? Number(root.osdSinkVolume)
+                : Number(root.sink?.audio?.volume);
+            root._rampCurrent = Number.isFinite(observed) ? observed : clamped;
+        }
+        root._rampTicks = 0;
         root._rampTimer.restart();
     }
 
     // Ramp helper (prevents "Illegal increment" when user clicks far away on slider)
     property real _rampTarget: 0
+    property real _rampCurrent: 0
+    property int _rampTicks: 0
+    readonly property int _rampMaxTicks: 60
     property alias _rampTimer: _rampTimerInternal
+
+    function _stepRamp(hasAudioNode: bool): bool {
+        if (!hasAudioNode) {
+            root._rampCurrent = root._rampTarget;
+            root._queueSinkVolume(root._rampTarget)
+            return false;
+        }
+
+        const protectionEnabled = (Config.options?.audio?.protection?.enable ?? false);
+        if (!protectionEnabled) {
+            root._rampCurrent = root._rampTarget;
+            root._queueSinkVolume(root._rampTarget)
+            return false;
+        }
+
+        root._rampTicks++;
+        const maxStep = (Config.options?.audio?.protection?.maxAllowedIncrease ?? 10) / 100;
+        const step = Math.max(0.005, maxStep * 0.8); // Stay below protection threshold
+        const diff = root._rampTarget - root._rampCurrent;
+        if (Math.abs(diff) <= step) {
+            root._rampCurrent = root._rampTarget;
+            root._queueSinkVolume(root._rampTarget)
+            return false;
+        }
+        if (root._rampTicks >= root._rampMaxTicks) {
+            // Avoid jumping straight to a much higher target on cap hit, which would
+            // trip _sinkProtectionConn ("Illegal increment"); downward jumps are safe.
+            const finalVolume = diff > 0
+                ? Math.min(root._rampTarget, root._rampCurrent + step)
+                : root._rampTarget;
+            root._rampCurrent = finalVolume;
+            root._queueSinkVolume(finalVolume)
+            return false;
+        }
+        const nextVolume = root._rampCurrent + Math.sign(diff) * step;
+        root._rampCurrent = nextVolume;
+        root._queueSinkVolume(nextVolume)
+        return true;
+    }
+
     Timer {
         id: _rampTimerInternal
         interval: 16
         repeat: true
         running: false
         onTriggered: {
-            if (!root.sink?.audio) {
-                root._queueSinkVolume(root._rampTarget)
+            if (!root._stepRamp(Boolean(root.sink?.audio)))
                 running = false;
-                return;
-            }
-
-            const protectionEnabled = (Config.options?.audio?.protection?.enable ?? false);
-            if (!protectionEnabled) {
-                root._queueSinkVolume(root._rampTarget)
-                running = false;
-                return;
-            }
-
-            const maxStep = (Config.options?.audio?.protection?.maxAllowedIncrease ?? 10) / 100;
-            const step = Math.max(0.005, maxStep * 0.8); // Stay below protection threshold
-            const current = root.sink.audio.volume;
-            const diff = root._rampTarget - current;
-            if (Math.abs(diff) <= step) {
-                root._queueSinkVolume(root._rampTarget)
-                running = false;
-                return;
-            }
-            root._queueSinkVolume(current + Math.sign(diff) * step)
         }
     }
 

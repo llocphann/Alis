@@ -70,7 +70,7 @@ Item {
             }
         }
 
-        layer.enabled: true
+        layer.enabled: root.visible
         layer.effect: GE.OpacityMask {
             maskSource: Rectangle {
                 width: card.width
@@ -317,7 +317,7 @@ Item {
                     WaveVisualizer {
                         anchors.fill: parent
                         visible: root.vizType === "wave" && root.vizPosition !== "none"
-                        live: playerBase.effectiveIsPlaying
+                        live: visible && playerBase.effectiveIsPlaying
                         points: root.visualizerPoints
                         maxVisualizerValue: 1000
                         smoothing: 2
@@ -327,7 +327,7 @@ Item {
                     CavaVisualizer {
                         anchors.fill: parent
                         visible: root.vizType === "bars" && root.vizPosition !== "none"
-                        live: playerBase.effectiveIsPlaying
+                        live: visible && playerBase.effectiveIsPlaying
                         points: root.visualizerPoints
                         maxVisualizerValue: 1000
                         smoothing: 2

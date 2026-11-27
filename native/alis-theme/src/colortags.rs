@@ -649,7 +649,10 @@ fn compute_color_tags_with_paths(
     }
 
     if !to_compute.is_empty() {
-        let workers = to_compute.len().clamp(1, 8);
+        let max_workers = std::thread::available_parallelism()
+            .map(|n| (n.get() / 3).clamp(1, 4))
+            .unwrap_or(2);
+        let workers = to_compute.len().clamp(1, max_workers);
         let chunk_size = to_compute.len().div_ceil(workers);
         let computed: Mutex<Vec<(String, i64, Option<ImageColorFeatures>, Vec<String>)>> =
             Mutex::new(Vec::with_capacity(to_compute.len()));

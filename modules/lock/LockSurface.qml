@@ -91,7 +91,7 @@ MouseArea {
             if (status === Image.Error) console.error("[LockSurface] Image load error:", source)
         }
         
-        layer.enabled: root.blurEnabled && !root.useSafeBlurPipeline
+        layer.enabled: root.blurEnabled && !root.useSafeBlurPipeline && visible
         layer.effect: FastBlur {
             radius: root.blurRadius
         }
@@ -136,7 +136,7 @@ MouseArea {
             if (status === Image.Error) console.error("[LockSurface] GIF load error:", source)
         }
         
-        layer.enabled: root.blurEnabled && !root.useSafeBlurPipeline
+        layer.enabled: root.blurEnabled && !root.useSafeBlurPipeline && visible
         layer.effect: FastBlur {
             radius: root.blurRadius
         }
@@ -156,7 +156,7 @@ MouseArea {
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         cache: false
-        playing: root.enableAnimation && !Wallpapers.batteryPauseActive
+        playing: root.enableAnimation && !Wallpapers.batteryPauseActive && root.wallpaperIsGif && root.useSafeBlurPipeline
         visible: false
         z: -2
         onStatusChanged: {
@@ -219,7 +219,7 @@ MouseArea {
                 console.error("[LockSurface] Video wallpaper error:", error, errorString, "source:", source)
             }
             
-            layer.enabled: root.blurEnabled && !root.useSafeBlurPipeline
+            layer.enabled: root.blurEnabled && !root.useSafeBlurPipeline && visible
             layer.effect: FastBlur {
                 radius: root.blurRadius
             }
@@ -406,7 +406,7 @@ MouseArea {
 
             sourceComponent: Row {
                 spacing: 16
-                layer.enabled: Appearance.effectsEnabled && !root._zzz
+                layer.enabled: Appearance.effectsEnabled && !root._zzz && visible
                 layer.effect: DropShadow {
                     horizontalOffset: 0; verticalOffset: 1; radius: 4; samples: 9
                     color: Qt.rgba(0, 0, 0, 0.4)
@@ -512,7 +512,7 @@ MouseArea {
             id: clockContainer
             width: clockContent.implicitWidth
             height: clockContent.implicitHeight
-            layer.enabled: Appearance.effectsEnabled && !root._zzz
+            layer.enabled: Appearance.effectsEnabled && !root._zzz && visible
             layer.effect: DropShadow {
                 horizontalOffset: 0
                 verticalOffset: 2
@@ -686,7 +686,7 @@ MouseArea {
             sourceComponent: Column {
                 spacing: 8
                 clip: true
-                layer.enabled: Appearance.effectsEnabled && !root._zzz
+                layer.enabled: Appearance.effectsEnabled && !root._zzz && visible
                 layer.effect: DropShadow {
                     horizontalOffset: 0
                     verticalOffset: 2
@@ -971,7 +971,7 @@ MouseArea {
             
             sourceComponent: Row {
                 spacing: 12
-                layer.enabled: Appearance.effectsEnabled && !root._zzz
+                layer.enabled: Appearance.effectsEnabled && !root._zzz && visible
                 layer.effect: DropShadow {
                     horizontalOffset: 0
                     verticalOffset: 2
@@ -1103,7 +1103,7 @@ MouseArea {
             id: loginContent
             anchors.centerIn: parent
             spacing: 16
-            layer.enabled: Appearance.effectsEnabled && !root._zzz
+            layer.enabled: Appearance.effectsEnabled && !root._zzz && visible
             layer.effect: DropShadow {
                 horizontalOffset: 0
                 verticalOffset: 3
@@ -1526,7 +1526,7 @@ MouseArea {
             anchors.bottomMargin: 24
             anchors.leftMargin: 24
             spacing: 16
-            layer.enabled: Appearance.effectsEnabled && !root._zzz
+            layer.enabled: Appearance.effectsEnabled && !root._zzz && visible
             layer.effect: DropShadow {
                 horizontalOffset: 0
                 verticalOffset: 1

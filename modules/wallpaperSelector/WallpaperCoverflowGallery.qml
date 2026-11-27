@@ -873,7 +873,7 @@ Item {
                         id: heroA
                         anchors.fill: parent
                         visible: opacity > 0.001
-                        cache: true
+                        cache: false
                         asynchronous: true
                         retainWhileLoading: true
                         smooth: true
@@ -893,7 +893,7 @@ Item {
                         id: heroB
                         anchors.fill: parent
                         visible: opacity > 0.001
-                        cache: true
+                        cache: false
                         asynchronous: true
                         retainWhileLoading: true
                         smooth: true
@@ -1148,7 +1148,7 @@ Item {
                         generateThumbnail: true
                         sourcePath: filePath
                         thumbnailSizeName: root._lastThumbnailSizeName
-                        cache: true
+                        cache: false
                         fillMode: Image.PreserveAspectCrop
                         clip: true
                         sourceSize.width: Math.round(sideCard.width * root._dpr)
@@ -1299,7 +1299,7 @@ Item {
                             generateThumbnail: true
                             sourcePath: filePath
                             thumbnailSizeName: root._filmstripThumbnailSizeName
-                            cache: true
+                            cache: false
                             fillMode: Image.PreserveAspectCrop
                             clip: true
                             asynchronous: true

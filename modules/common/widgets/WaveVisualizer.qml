@@ -43,20 +43,25 @@ Item {
         return factors
     }
 
+    readonly property var _emptyBars: new Array(Math.max(1, root.activeBars)).fill(0.0)
+
     // Serpantinum mirrors low frequencies toward the center and higher
     // frequencies toward the edges, then eases the outer bars to zero. Alis
     // receives raw CAVA amplitudes plus an adaptive ceiling, so normalize first
     // and keep that same visual mapping without replacing the shared service.
     readonly property var processedBars: {
+        if (!root.visible || !root.live)
+            return root._emptyBars
+        const source = root.points
+        if (!source || source.length === 0)
+            return root._emptyBars
+
         const count = root.activeBars
         let out = new Array(count).fill(0.0)
-        if (!root.live || !root.points || root.points.length === 0)
-            return out
-
-        const source = root.points
         const srcLen = source.length
         const maxVal = Math.max(1, root.maxVisualizerValue)
         const half = (count - 1) / 2
+        const edges = root._edgeFactors
 
         for (let i = 0; i < count; ++i) {
             const distFromCenter = Math.abs(i - half)
@@ -75,10 +80,7 @@ Item {
                 : Math.pow((rawVal - threshold) / (1 - threshold), 1.10)
             value = Math.max(0.0, Math.min(1.0, value))
 
-            const edgeNorm = Math.sin((i / Math.max(1, count - 1)) * Math.PI)
-            let edgeFactor = Math.min(1.0, edgeNorm * 2.0)
-            edgeFactor = edgeFactor * edgeFactor * (3.0 - 2.0 * edgeFactor)
-            out[i] = value * edgeFactor
+            out[i] = value * (edges && i < edges.length ? edges[i] : 1.0)
         }
 
         // Keep the old smoothing knob meaningful with a lightweight neighbour

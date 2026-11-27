@@ -1083,7 +1083,7 @@ Item {
                     generateThumbnail: true
                     sourcePath: delegateItem.filePath
                     thumbnailSizeName: root._thumbSizeName
-                    cache: true
+                    cache: false
                     asynchronous: true
                     retainWhileLoading: true
                     smooth: true
@@ -1113,7 +1113,7 @@ Item {
                     anchors.fill: parent
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
-                    cache: true
+                    cache: false
                     smooth: true
                     property bool _everReady: false
                     onStatusChanged: if (status === Image.Ready) _everReady = true
@@ -1349,7 +1349,7 @@ Item {
                             generateThumbnail: true
                             sourcePath: delegateItem.filePath
                             thumbnailSizeName: root._thumbSizeName
-                            cache: true
+                            cache: false
                             asynchronous: true
                             opacity: 0.12
                             sourceSize.width: Math.round(root.expandedCardWidth * 0.3 * root._dpr)

@@ -121,6 +121,64 @@ Singleton {
         getUsername.running = true
     }
 
+    function _applyHostname(raw: string): void {
+        const textHostname = String(raw ?? "").trim()
+        if (textHostname.length > 0)
+            hostname = textHostname.split("\n")[0].trim()
+    }
+
+    function _applyOsRelease(textOsRelease: string): void {
+        const raw = String(textOsRelease ?? "")
+        if (raw.length === 0)
+            return
+
+        // os-release permits both quoted and unquoted values. Parse the
+        // assignment first so valid entries such as NAME=Arch Linux do not
+        // silently fall back to Unknown.
+        const osRelease = root._parseOsReleaseValues(raw)
+        const prettyName = osRelease.prettyName
+        const name = osRelease.name
+        distroName = prettyName.length > 0
+            ? prettyName
+            : (name.length > 0 ? name.replace(/Linux/i, "").trim() : "Unknown")
+
+        const parsedId = osRelease.id
+        distroId = parsedId.length > 0 ? parsedId : "unknown"
+
+        homeUrl = osRelease.homeUrl
+        documentationUrl = osRelease.documentationUrl
+        supportUrl = osRelease.supportUrl
+        bugReportUrl = osRelease.bugReportUrl
+        privacyPolicyUrl = osRelease.privacyPolicyUrl
+        logo = osRelease.logo
+
+        // Update the distroIcon property based on distroId
+        switch (distroId) {
+            case "arch": distroIcon = "arch-symbolic"; break;
+            case "endeavouros": distroIcon = "endeavouros-symbolic"; break;
+            case "cachyos": distroIcon = "cachyos-symbolic"; break;
+            case "nixos": distroIcon = "nixos-symbolic"; break;
+            case "fedora": distroIcon = "fedora-symbolic"; break;
+            case "linuxmint":
+            case "ubuntu":
+            case "zorin":
+            case "popos": distroIcon = "ubuntu-symbolic"; break;
+            case "debian":
+            case "raspbian":
+            case "kali": distroIcon = "debian-symbolic"; break;
+            case "funtoo":
+            case "gentoo": distroIcon = "gentoo-symbolic"; break;
+            default: distroIcon = "linux-symbolic"; break;
+        }
+        if (raw.toLowerCase().includes("nyarch")) {
+            distroIcon = "nyarch-symbolic"
+        }
+
+        if (logo.trim().length === 0) {
+            logo = distroIcon
+        }
+    }
+
     Timer {
         triggeredOnStart: true
         interval: 1
@@ -129,57 +187,7 @@ Singleton {
         onTriggered: {
             refreshIdentity()
             fileHostname.reload()
-            const textHostname = fileHostname.text().trim()
-            if (textHostname.length > 0) hostname = textHostname.split("\n")[0].trim()
             fileOsRelease.reload()
-            const textOsRelease = fileOsRelease.text()
-
-            // os-release permits both quoted and unquoted values. Parse the
-            // assignment first so valid entries such as NAME=Arch Linux do not
-            // silently fall back to Unknown.
-            const osRelease = root._parseOsReleaseValues(textOsRelease)
-            const prettyName = osRelease.prettyName
-            const name = osRelease.name
-            distroName = prettyName.length > 0
-                ? prettyName
-                : (name.length > 0 ? name.replace(/Linux/i, "").trim() : "Unknown")
-
-            const parsedId = osRelease.id
-            distroId = parsedId.length > 0 ? parsedId : "unknown"
-
-            homeUrl = osRelease.homeUrl
-            documentationUrl = osRelease.documentationUrl
-            supportUrl = osRelease.supportUrl
-            bugReportUrl = osRelease.bugReportUrl
-            privacyPolicyUrl = osRelease.privacyPolicyUrl
-            logo = osRelease.logo
-
-            // Update the distroIcon property based on distroId
-            switch (distroId) {
-                case "arch": distroIcon = "arch-symbolic"; break;
-                case "endeavouros": distroIcon = "endeavouros-symbolic"; break;
-                case "cachyos": distroIcon = "cachyos-symbolic"; break;
-                case "nixos": distroIcon = "nixos-symbolic"; break;
-                case "fedora": distroIcon = "fedora-symbolic"; break;
-                case "linuxmint":
-                case "ubuntu":
-                case "zorin":
-                case "popos": distroIcon = "ubuntu-symbolic"; break;
-                case "debian":
-                case "raspbian":
-                case "kali": distroIcon = "debian-symbolic"; break;
-                case "funtoo":
-                case "gentoo": distroIcon = "gentoo-symbolic"; break;
-                default: distroIcon = "linux-symbolic"; break;
-            }
-            if (textOsRelease.toLowerCase().includes("nyarch")) {
-                distroIcon = "nyarch-symbolic"
-            }
-
-            if (logo.trim().length === 0) {
-                logo = distroIcon
-            }
-
         }
     }
 
@@ -252,10 +260,14 @@ Singleton {
     FileView {
         id: fileOsRelease
         path: "/etc/os-release"
+        printErrors: false
+        onLoaded: root._applyOsRelease(fileOsRelease.text())
     }
 
     FileView {
         id: fileHostname
         path: "/etc/hostname"
+        printErrors: false
+        onLoaded: root._applyHostname(fileHostname.text())
     }
 }

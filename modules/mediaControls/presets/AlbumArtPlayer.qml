@@ -67,7 +67,7 @@ Item {
         Behavior on border.color { enabled: Appearance.animationsEnabled; ColorAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve } }
         clip: true
 
-        layer.enabled: true
+        layer.enabled: root.visible
         layer.effect: GE.OpacityMask {
             maskSource: Rectangle { width: card.width; height: card.height; radius: card.radius }
         }
@@ -84,7 +84,7 @@ Item {
             visible: playerBase.displayedArtFilePath !== ""
 
             opacity: Appearance.zzzEverywhere ? 0.32 : 1
-            layer.enabled: Appearance.effectsEnabled
+            layer.enabled: Appearance.effectsEnabled && root.visible && visible
             layer.effect: MultiEffect {
                 blurEnabled: true
                 blur: Appearance.zzzEverywhere ? 0.2 : 0.3
@@ -147,7 +147,7 @@ Item {
             anchors { left: parent.left; right: parent.right }
             y: root.vizPosition === "top" ? 0 : (parent.height - height)
             height: root.vizPosition === "fill" ? parent.height : 40
-            live: playerBase.effectiveIsPlaying
+            live: visible && playerBase.effectiveIsPlaying
             points: root.visualizerPoints
             maxVisualizerValue: 1000; smoothing: 2
             color: ColorUtils.transparentize(root.themeSourceColor, 0.3)
@@ -157,7 +157,7 @@ Item {
             anchors { left: parent.left; right: parent.right }
             y: root.vizPosition === "top" ? 0 : (parent.height - height)
             height: root.vizPosition === "fill" ? parent.height : 40
-            live: playerBase.effectiveIsPlaying
+            live: visible && playerBase.effectiveIsPlaying
             points: root.visualizerPoints
             maxVisualizerValue: 1000; smoothing: 2
             barCount: 32; barSpacing: 2; barRadius: 2; barMinHeight: 1

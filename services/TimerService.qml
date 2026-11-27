@@ -1,6 +1,7 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
 
+import qs
 import qs.services
 import qs.modules.common
 
@@ -452,16 +453,22 @@ Singleton {
             root.refreshPomodoro()
         if (root.countdownRunning && !root.countdownPaused)
             root.refreshCountdown()
+        if (root.stopwatchRunning && !root.stopwatchPaused
+                && !root._stopwatchHighFreqActive && !GlobalStates.screenLocked)
+            root.refreshStopwatch()
     }
 
     // Pomodoro and countdown expose whole-second state. Drive both from one
     // second-aligned clock instead of two permanent 200 ms timers. Stopwatch
-    // keeps its independent 33 ms cadence because it exposes 10 ms ticks.
+    // keeps its independent 33 ms cadence while a centisecond UI surface is
+    // visible and unlocked, falling back to this shared 1 Hz clock otherwise.
     SystemClock {
         precision: SystemClock.Seconds
         enabled: Persistent.ready
             && ((root.pomodoroRunning && !root.pomodoroPaused)
-                || (root.countdownRunning && !root.countdownPaused))
+                || (root.countdownRunning && !root.countdownPaused)
+                || (root.stopwatchRunning && !root.stopwatchPaused
+                    && !root._stopwatchHighFreqActive && !GlobalStates.screenLocked))
         // Start/resume mutates persisted timestamps synchronously; defer the
         // aligned tick so those writes are visible before refreshing.
         onDateChanged: Qt.callLater(root.refreshSecondTimers)
@@ -505,6 +512,25 @@ Singleton {
     }
 
     // Stopwatch
+    property int _stopwatchHighFreqConsumers: 0
+    readonly property bool _stopwatchHighFreqActive: root._stopwatchHighFreqConsumers > 0 && !GlobalStates.screenLocked
+
+    function adjustStopwatchSurfaceCount(delta: int): void {
+        const prev = root._stopwatchHighFreqConsumers;
+        const next = Math.max(0, prev + delta);
+        root._stopwatchHighFreqConsumers = next;
+        if (prev === 0 && next > 0 && root.stopwatchRunning && !root.stopwatchPaused)
+            root.refreshStopwatch();
+    }
+
+    Connections {
+        target: GlobalStates
+        function onScreenLockedChanged(): void {
+            if (!GlobalStates.screenLocked && root.stopwatchRunning && !root.stopwatchPaused)
+                root.refreshStopwatch();
+        }
+    }
+
     function refreshStopwatch() {  // Stopwatch stores elapsed time in 10ms ticks
         stopwatchTime = root._stopwatchTick(getCurrentTimeIn10ms() - stopwatchStart);
     }
@@ -512,8 +538,9 @@ Singleton {
     Timer {
         id: stopwatchTimer
         interval: 33
-        running: root.stopwatchRunning && !root.stopwatchPaused
+        running: root.stopwatchRunning && !root.stopwatchPaused && root._stopwatchHighFreqActive
         repeat: true
+        triggeredOnStart: true
         onTriggered: refreshStopwatch()
     }
 
@@ -567,6 +594,8 @@ Singleton {
     }
 
     function stopwatchRecordLap() {
+        if (root.stopwatchRunning && !root.stopwatchPaused)
+            root.refreshStopwatch();
         const stored = Persistent.states?.timer?.stopwatch?.laps
         const laps = Array.isArray(stored) ? stored.slice() : []
         laps.push(stopwatchTime)

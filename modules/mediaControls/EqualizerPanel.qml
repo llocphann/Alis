@@ -212,11 +212,18 @@ Item {
         target: eqCava
 
         function onPointsChanged(): void {
-            analyzerCanvas.requestPaint()
+            if (root.active && analyzerCanvas.visible && analyzerCanvas.available)
+                analyzerCanvas.requestPaint()
         }
 
         function onNormalizationCeilingChanged(): void {
-            analyzerCanvas.requestPaint()
+            if (root.active && analyzerCanvas.visible && analyzerCanvas.available)
+                analyzerCanvas.requestPaint()
+        }
+
+        function onAudioSignalActiveChanged(): void {
+            if (root.active && analyzerCanvas.visible && analyzerCanvas.available)
+                analyzerCanvas.requestPaint()
         }
     }
 
@@ -309,9 +316,13 @@ Item {
                     anchors.fill: parent
                     z: 0
 
+                    readonly property bool _animActive: eqCava.audioSignalActive
+                        || root.eqLightningHighlight > 0.001
+                        || (root.eqPresetSweepProgress > -0.12 && root.eqPresetSweepProgress <= 1.16)
+
                     Timer {
                         interval: 33
-                        running: root.active && analyzerCanvas.visible
+                        running: root.active && analyzerCanvas.visible && analyzerCanvas._animActive
                         repeat: true
                         onTriggered: analyzerCanvas.requestPaint()
                     }

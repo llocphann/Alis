@@ -15,10 +15,16 @@ IconImage {
     property real size: 32
     property string downloadUserAgent: Config.options?.networking.userAgent ?? ""
     property string faviconDownloadPath: Directories.favicons
-    property string domainName: url.includes("vertexaisearch") ? displayText : StringUtils.getDomain(url)
-    property string faviconUrl: `https://www.google.com/s2/favicons?domain=${domainName}&sz=32`
-    property string fileName: `${domainName}.ico`
-    property string faviconFilePath: `${faviconDownloadPath}/${fileName}`
+    readonly property string _rawDomain: String(url.includes("vertexaisearch") ? displayText : (StringUtils.getDomain(url) ?? "")).trim()
+    readonly property bool _validDomain: /^[a-z0-9.-]{1,253}$/i.test(_rawDomain)
+        && !_rawDomain.includes("..")
+        && !_rawDomain.startsWith(".")
+        && !_rawDomain.endsWith(".")
+        && !_rawDomain.startsWith("-")
+    property string domainName: _validDomain ? _rawDomain : ""
+    property string faviconUrl: _validDomain ? `https://www.google.com/s2/favicons?domain=${domainName}&sz=32` : ""
+    property string fileName: _validDomain ? `${domainName}.ico` : ""
+    property string faviconFilePath: _validDomain ? `${faviconDownloadPath}/${fileName}` : ""
     property string urlToLoad
 
     Process {
@@ -29,20 +35,28 @@ IconImage {
         // without this the error page is cached as an .ico that the image
         // loader then fails to decode on every startup, forever, because the
         // [ -f ] guard never re-fetches it.
-        command: ["/usr/bin/bash", "-c", `[ -f ${faviconFilePath} ] || /usr/bin/curl -sfL --remove-on-error '${root.faviconUrl}' -o '${faviconFilePath}' -H 'User-Agent: ${downloadUserAgent}'`]
+        command: [
+            "/usr/bin/bash", "-c",
+            'if [ -f "$2" ]; then exit 0; fi; mkdir -p -- "$(dirname -- "$2")"; if [ -n "$3" ]; then /usr/bin/curl -sfL --connect-timeout 4 --max-time 8 --remove-on-error -o "$2" -H "User-Agent: $3" -- "$1"; else /usr/bin/curl -sfL --connect-timeout 4 --max-time 8 --remove-on-error -o "$2" -- "$1"; fi',
+            "--",
+            root.faviconUrl,
+            root.faviconFilePath,
+            root.downloadUserAgent
+        ]
         onExited: (exitCode, exitStatus) => {
-            if (exitCode === 0) root.urlToLoad = root.faviconFilePath
+            if (exitCode === 0 && root._validDomain) root.urlToLoad = root.faviconFilePath
         }
     }
 
     Component.onCompleted: {
-        faviconDownloadProcess.running = true
+        if (root._validDomain)
+            faviconDownloadProcess.running = true
     }
 
     source: Qt.resolvedUrl(root.urlToLoad)
     implicitSize: root.size
 
-    layer.enabled: true
+    layer.enabled: root.visible && root.status === Image.Ready
     layer.effect: OpacityMask {
         maskSource: Rectangle {
             width: root.implicitSize

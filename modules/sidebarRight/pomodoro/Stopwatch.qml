@@ -4,6 +4,7 @@ import qs.modules.common.widgets
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import Quickshell
 
 Item {
@@ -12,6 +13,28 @@ Item {
     Layout.fillHeight: true
     property bool compactMode: false
     property bool centerMode: true
+
+    readonly property bool stopwatchUiVisible: stopwatchTab.visible && (stopwatchTab.Window.window?.visible ?? true)
+    property bool _stopwatchDemandRegistered: false
+
+    function _syncStopwatchDemand(): void {
+        const wanted = stopwatchTab.stopwatchUiVisible
+        if (wanted === stopwatchTab._stopwatchDemandRegistered)
+            return
+        stopwatchTab._stopwatchDemandRegistered = wanted
+        if (typeof TimerService.adjustStopwatchSurfaceCount === "function")
+            TimerService.adjustStopwatchSurfaceCount(wanted ? 1 : -1)
+    }
+
+    onStopwatchUiVisibleChanged: stopwatchTab._syncStopwatchDemand()
+    Component.onCompleted: stopwatchTab._syncStopwatchDemand()
+    Component.onDestruction: {
+        if (stopwatchTab._stopwatchDemandRegistered) {
+            stopwatchTab._stopwatchDemandRegistered = false
+            if (typeof TimerService.adjustStopwatchSurfaceCount === "function")
+                TimerService.adjustStopwatchSurfaceCount(-1)
+        }
+    }
 
     readonly property real _viewportWidth: Math.max(0, stopwatchTab.width)
     readonly property real _viewportHeight: Math.max(0, stopwatchTab.height)

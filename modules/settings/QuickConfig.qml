@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
+import QtQuick.Window
 import Qt5Compat.GraphicalEffects
 import Quickshell
 import Quickshell.Io
@@ -96,7 +97,7 @@ ContentPage {
                 border.color: Appearance.angelEverywhere ? Appearance.angel.colCardBorder
                            : Appearance.alisEverywhere ? Appearance.alis.colBorder
                            : Appearance.colors.colLayer0Border
-                layer.enabled: true
+                layer.enabled: heroCard.visible
                 layer.smooth: true
                 layer.effect: OpacityMask {
                     maskSource: Rectangle {
@@ -111,8 +112,12 @@ ContentPage {
                     anchors.fill: parent
                     fillMode: Image.PreserveAspectCrop
                     source: Wallpapers.effectiveWallpaperUrl
+                    sourceSize: (width > 0 && height > 0)
+                        ? Qt.size(
+                            Math.ceil(width * (wallpaperPreview.Window.window?.devicePixelRatio ?? 1)),
+                            Math.ceil(height * (wallpaperPreview.Window.window?.devicePixelRatio ?? 1)))
+                        : undefined
                     cache: false
-                    mipmap: true
                     smooth: true
                 }
 

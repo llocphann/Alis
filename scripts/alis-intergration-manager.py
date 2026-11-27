@@ -722,19 +722,36 @@ def _helper_payload_dir(home, bundled, current, scope):
     return home
 
 
-def _post_install_plugin_hook(home, plugin_id, *, no_build=False, package_dir=None):
-    if plugin_id != "alis_files" or no_build or os.environ.get("ALIS_FILES_SKIP_BUILD") == "1":
+def _find_plugin_installer(home, plugin_id, *, package_dir=None, require_cargo=False):
+    if not isinstance(plugin_id, str) or not re.fullmatch(r"[A-Za-z0-9_]+", plugin_id):
         return None
-    candidates = [home / "plugins" / "alis_files"]
+    candidates = [home / "plugins" / plugin_id]
     if package_dir is not None:
-        candidates.append(Path(package_dir) / "plugins" / "alis_files")
-    installer = None
+        candidates.append(Path(package_dir) / "plugins" / plugin_id)
+    script_name = f"install_{plugin_id}.py"
     for pdir in candidates:
-        cand_inst = pdir / "scripts" / "install_alis_files.py"
-        cand_cargo = pdir / "native" / "Cargo.toml"
-        if cand_inst.is_file() and cand_cargo.is_file():
-            installer = cand_inst
-            break
+        if pdir.is_symlink():
+            continue
+        cand_inst = pdir / "scripts" / script_name
+        if not cand_inst.is_file() or cand_inst.is_symlink():
+            continue
+        if require_cargo and not (pdir / "native" / "Cargo.toml").is_file():
+            continue
+        return cand_inst
+    return None
+
+
+def _post_install_plugin_hook(home, plugin_id, *, no_build=False, package_dir=None):
+    if no_build or os.environ.get("ALIS_INTERGRATION_SKIP_BUILD") == "1":
+        return None
+    if plugin_id == "alis_files" and os.environ.get("ALIS_FILES_SKIP_BUILD") == "1":
+        return None
+    installer = _find_plugin_installer(
+        home,
+        plugin_id,
+        package_dir=package_dir,
+        require_cargo=(plugin_id == "alis_files"),
+    )
     if installer is None:
         return None
     cmd = ["/usr/bin/python3", str(installer), "--data-home", str(home.parent)]
@@ -746,7 +763,30 @@ def _post_install_plugin_hook(home, plugin_id, *, no_build=False, package_dir=No
     )
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout).strip()[-400:]
-        raise ValueError(f"Failed building Alis Files locally: {detail or f'exit {proc.returncode}'}")
+        raise ValueError(f"Failed running post-install hook for {plugin_id}: {detail or f'exit {proc.returncode}'}")
+    try:
+        return json.loads(proc.stdout.strip())
+    except (ValueError, TypeError):
+        return {"ok": True}
+
+
+def _pre_remove_plugin_hook(home, plugin_id, *, package_dir=None):
+    installer = _find_plugin_installer(home, plugin_id, package_dir=package_dir, require_cargo=False)
+    if installer is None:
+        return None
+    cmd = ["/usr/bin/python3", str(installer), "--uninstall", "--data-home", str(home.parent)]
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": f"uninstall hook timed out for {plugin_id}"}
+    if proc.returncode != 0:
+        return {"ok": False, "error": (proc.stderr or proc.stdout).strip()[-400:] or f"exit {proc.returncode}"}
     try:
         return json.loads(proc.stdout.strip())
     except (ValueError, TypeError):
@@ -883,10 +923,22 @@ def operate(action, home, shell_root, revision_fetch=None, archive_fetch=None,
             return result
 
         if action == "remove":
-            owned_link(home).unlink(missing_ok=True)
+            package_dir = bundled if bundled.is_dir() else (home / "releases" / current if current else None)
             plugins_dir = home / "plugins"
+            plugin_ids_to_unhook = set()
+            if plugins_dir.is_dir() and not plugins_dir.is_symlink():
+                for child in plugins_dir.iterdir():
+                    if child.is_dir() and not child.is_symlink():
+                        plugin_ids_to_unhook.add(child.name)
+            if package_dir is not None and (package_dir / "plugins").is_dir():
+                for child in (package_dir / "plugins").iterdir():
+                    if child.is_dir() and not child.is_symlink():
+                        plugin_ids_to_unhook.add(child.name)
+            for pid in sorted(plugin_ids_to_unhook):
+                _pre_remove_plugin_hook(home, pid, package_dir=package_dir)
             if plugins_dir.is_dir() and not plugins_dir.is_symlink():
                 shutil.rmtree(plugins_dir)
+            owned_link(home).unlink(missing_ok=True)
             selection = discovery.installed_plugins_path(home)
             if selection.is_file() and not selection.is_symlink():
                 selection.unlink()
@@ -1049,6 +1101,7 @@ def operate(action, home, shell_root, revision_fetch=None, archive_fetch=None,
             plugin_dest = home / "plugins" / plugin_id
             if plugin_dest.is_symlink():
                 raise ValueError(f"Refusing symlinked plugin directory: {plugin_id}")
+            _pre_remove_plugin_hook(home, plugin_id, package_dir=package_dir)
             if plugin_dest.exists():
                 shutil.rmtree(plugin_dest)
             had_package = bool(current) or bundled.is_dir()
@@ -1085,27 +1138,39 @@ def operate(action, home, shell_root, revision_fetch=None, archive_fetch=None,
                     version = json.loads((bundled / "manifest.json").read_text(encoding="utf-8")).get("version", "")
                 except (OSError, ValueError):
                     pass
-                hook_res = _post_install_plugin_hook(home, "alis_files", no_build=no_build, package_dir=package_dir) if "alis_files" in updated else None
+                build_reports = {}
+                for pid in updated:
+                    hook_res = _post_install_plugin_hook(home, pid, no_build=no_build, package_dir=package_dir)
+                    if hook_res is not None:
+                        build_reports[pid] = hook_res
                 result.update(diagnostic="ready", available=True, version=version,
                               installedPluginIds=updated,
                               message="Enabled all bundled integration plugins")
-                if hook_res is not None:
-                    result["buildReport"] = hook_res
+                if build_reports:
+                    result["buildReports"] = build_reports
+                    if "alis_files" in build_reports:
+                        result["buildReport"] = build_reports["alis_files"]
                 return result
             rel = _install_release(home, current, previous_file, rev_fetch, arch_fetch, base_only=False)
             target_sha = rel["installedSha"]
             package_dir = home / "releases" / target_sha
             valid_ids = _known_plugin_ids(shell_root, package_dir)
             updated = discovery.save_installed_plugins(home, valid_ids)
-            hook_res = _post_install_plugin_hook(home, "alis_files", no_build=no_build, package_dir=package_dir) if "alis_files" in updated else None
+            build_reports = {}
+            for pid in updated:
+                hook_res = _post_install_plugin_hook(home, pid, no_build=no_build, package_dir=package_dir)
+                if hook_res is not None:
+                    build_reports[pid] = hook_res
             result.update(diagnostic="ready", available=True,
                           installedSha=target_sha, latestSha=rel["latestSha"],
                           canRollback=(bool(current) and current != target_sha) or result["canRollback"],
                           version=rel["version"],
                           installedPluginIds=updated,
                           message="Installed all verified Alis-Intergration plugins")
-            if hook_res is not None:
-                result["buildReport"] = hook_res
+            if build_reports:
+                result["buildReports"] = build_reports
+                if "alis_files" in build_reports:
+                    result["buildReport"] = build_reports["alis_files"]
             return result
 
         if action != "install":

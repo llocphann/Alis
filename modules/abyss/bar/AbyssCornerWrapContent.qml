@@ -281,26 +281,90 @@ Item {
                 onAudioSignalActiveChanged: cavaWrap._rebuildTargetNormalized()
             }
 
-            // Imperative double-buffered frame rebuild avoids self-mutating QML
-            // binding loops and redundant ceiling-decay recomputation.
+            // Imperative double-buffered frame rebuild with single-pass EMA
+            // smoothing avoids per-bar Behavior/NumberAnimation storms inside
+            // AbyssPerimeter while preserving smooth decay on silence.
             property var targetNormalized: cavaWrap._idleNormalized
+            property var _rawFrameBuf: []
+
+            Timer {
+                id: cavaDecayTimer
+                interval: 33
+                repeat: true
+                running: false
+                onTriggered: {
+                    if (!cavaWrap.visible || cornerCavaProc.audioSignalActive) {
+                        stop()
+                        return
+                    }
+                    const prev = cavaWrap.targetNormalized ?? []
+                    const count = cavaWrap.effectiveBarCount
+                    if (prev.length !== count) {
+                        cavaWrap.targetNormalized = cavaWrap._idleNormalized
+                        stop()
+                        return
+                    }
+                    cavaWrap._scratchFlip = !cavaWrap._scratchFlip
+                    const out = cavaWrap._scratchFlip ? cavaWrap._scratchA : cavaWrap._scratchB
+                    out.length = count
+                    let anyAlive = false
+                    for (let i = 0; i < count; ++i) {
+                        const next = (Number(prev[i]) || 0) * 0.65
+                        if (next > 0.015) {
+                            out[i] = next
+                            anyAlive = true
+                        } else {
+                            out[i] = 0
+                        }
+                    }
+                    if (!anyAlive) {
+                        cavaWrap.targetNormalized = cavaWrap._idleNormalized
+                        stop()
+                    } else {
+                        cavaWrap.targetNormalized = out
+                    }
+                }
+            }
 
             function _rebuildTargetNormalized(): void {
-                if (!cavaWrap.visible || !cornerCavaProc.audioSignalActive) {
+                if (!cavaWrap.visible) {
+                    cavaDecayTimer.stop()
                     if (cavaWrap.targetNormalized !== cavaWrap._idleNormalized)
                         cavaWrap.targetNormalized = cavaWrap._idleNormalized
                     return
                 }
-                cavaWrap._scratchFlip = !cavaWrap._scratchFlip
-                const buf = cavaWrap._scratchFlip ? cavaWrap._scratchA : cavaWrap._scratchB
-                cavaWrap.targetNormalized = cavaWrap._fillNormalizedBars(
+                if (!cornerCavaProc.audioSignalActive) {
+                    if (Appearance.animationsEnabled && cavaWrap.targetNormalized !== cavaWrap._idleNormalized) {
+                        if (!cavaDecayTimer.running)
+                            cavaDecayTimer.start()
+                    } else {
+                        cavaDecayTimer.stop()
+                        if (cavaWrap.targetNormalized !== cavaWrap._idleNormalized)
+                            cavaWrap.targetNormalized = cavaWrap._idleNormalized
+                    }
+                    return
+                }
+                cavaDecayTimer.stop()
+                const count = cavaWrap.effectiveBarCount
+                const raw = cavaWrap._fillNormalizedBars(
                     cornerCavaProc.points,
                     cornerCavaProc.normalizationCeiling,
-                    cavaWrap.effectiveBarCount,
+                    count,
                     cavaWrap.stereoSource,
                     true,
-                    buf
+                    cavaWrap._rawFrameBuf
                 )
+                cavaWrap._scratchFlip = !cavaWrap._scratchFlip
+                const out = cavaWrap._scratchFlip ? cavaWrap._scratchA : cavaWrap._scratchB
+                out.length = count
+                const prev = cavaWrap.targetNormalized
+                const smooth = Appearance.animationsEnabled && prev && prev.length === count
+                const alpha = smooth ? 0.58 : 1.0
+                for (let i = 0; i < count; ++i) {
+                    const target = raw[i]
+                    out[i] = smooth ? (prev[i] + (target - prev[i]) * alpha) : target
+                }
+                cavaWrap.targetNormalized = out
             }
 
             onVisibleChanged: cavaWrap._rebuildTargetNormalized()
@@ -315,12 +379,8 @@ Item {
                     required property int index
                     readonly property real t: cavaWrap.effectiveBarCount > 1 ? index / (cavaWrap.effectiveBarCount - 1) : 0.5
                     readonly property var pt: root.pointAt(t)
-                    property real level: (index < cavaWrap.targetNormalized.length)
+                    readonly property real level: (index < cavaWrap.targetNormalized.length)
                         ? cavaWrap.targetNormalized[index] : 0
-                    Behavior on level {
-                        enabled: Appearance.animationsEnabled
-                        NumberAnimation { duration: 60; easing.type: Easing.OutQuad }
-                    }
                     readonly property real barH: Math.max(2, Math.round(2 + Math.max(0, Math.min(1, level)) * Math.max(2, cavaWrap.maxBarHeight - 2)))
                     x: pt.x
                     y: pt.y

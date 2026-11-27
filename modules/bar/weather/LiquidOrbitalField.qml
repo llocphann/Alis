@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Window
 import qs.modules.common
 import qs.modules.common.functions
 
@@ -32,12 +33,23 @@ Item {
 
     readonly property real regularNodeRadius:
         Math.max(14, Math.min(root.nodeWidth, root.nodeHeight) * 0.5)
+    // Qt6 QSB reflection cache can leave ShaderEffect.status === Uncompiled even
+    // after presenting frames. Track window frame presentation so the fallback
+    // Canvas hides once the GPU shader actually renders instead of double-painting.
+    property bool framePresented: false
+    Window.onWindowChanged: root.framePresented = false
+    Connections {
+        target: root.Window.window
+        enabled: !root.framePresented
+        function onFrameSwapped(): void { root.framePresented = true }
+    }
     readonly property bool shaderBackendAvailable:
         GraphicsInfo.api !== GraphicsInfo.Software
         && GraphicsInfo.api !== GraphicsInfo.Null
     readonly property bool ready:
         (root.shaderBackendAvailable
-            && liquidShader.status === ShaderEffect.Compiled)
+            && liquidShader.status !== ShaderEffect.Error
+            && (liquidShader.status === ShaderEffect.Compiled || root.framePresented))
         || liquidCanvas.available
 
     readonly property int sampleCount: 120
@@ -321,7 +333,8 @@ Item {
         id: liquidCanvas
         anchors.fill: parent
         visible: !root.shaderBackendAvailable
-            || liquidShader.status !== ShaderEffect.Compiled
+            || liquidShader.status !== ShaderEffect.Compiled && !root.framePresented
+            || liquidShader.status === ShaderEffect.Error
         antialiasing: true
         renderStrategy: Canvas.Threaded
         renderTarget: Canvas.Image

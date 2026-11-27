@@ -19,6 +19,6 @@ Item {
         screenHeight: root.participant?.height ?? 1080
         panelScreen: Quickshell.screens.find(s => s.name === root.outputName) ?? null
         externalConnectedSurface: true
-        panelVisible: root.participant?.open ?? true
+        panelVisible: root.participant?.open ?? false
     }
 }

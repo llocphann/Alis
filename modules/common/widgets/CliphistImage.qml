@@ -28,6 +28,11 @@ Rectangle {
         return match ? parseInt(match[1]) : 0;
     }
     readonly property var dimensions: String(root.entry).match(/(\d+)\s*[x×]\s*(\d+)/)
+    readonly property bool _knownOversized: Boolean(
+        root.dimensions
+        && root.maxWidth > 0 && root.maxHeight > 0
+        && (Number(root.dimensions[1]) > Math.ceil(root.maxWidth * 2)
+            || Number(root.dimensions[2]) > Math.ceil(root.maxHeight * 2)))
     readonly property real imageWidth: image.implicitWidth > 0 ? image.implicitWidth
         : dimensions ? Number(dimensions[1]) : Math.max(1,root.maxWidth)
     readonly property real imageHeight: image.implicitHeight > 0 ? image.implicitHeight
@@ -81,7 +86,7 @@ Rectangle {
         }
     }
 
-    layer.enabled: true
+    layer.enabled: root.visible && image.status === Image.Ready
     layer.effect: OpacityMask {
         maskSource: Rectangle {
             width: image.width
@@ -99,9 +104,14 @@ Rectangle {
         fillMode: Image.PreserveAspectFit
         antialiasing: true
         asynchronous: true
+        cache: false
+        sourceSize: root._knownOversized
+            ? Qt.size(Math.ceil(root.maxWidth * 2), Math.ceil(root.maxHeight * 2))
+            : undefined
 
-        // Read intrinsic size after decode; requesting a zero-sized texture
-        // before metadata is known can make the preview permanently empty.
+        // Bound decode size for oversized screenshots (2x HiDPI ceiling) while
+        // preserving intrinsic pixels for small or dimensionless previews so
+        // tiny images never upscale and zero-size bounds never blank previews.
     }
 
     Loader {

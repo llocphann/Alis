@@ -436,7 +436,7 @@ PanelWindow {
 
     Process {
         id: cleanupProc
-        command: ["/usr/bin/bash", "-c", `sleep 3 && /usr/bin/rm -f '${root._outPath}'`]
+        command: ["/usr/bin/bash", "-c", 'sleep 3 && /usr/bin/rm -f -- "$1"', "--", root._outPath]
         onExited: (code) => { if (code !== 0) console.warn("[AnnotationEditor] cleanup exit", code); }
     }
 
@@ -475,18 +475,20 @@ PanelWindow {
 
     Process {
         id: saveProc
-        command: ["/usr/bin/bash", "-c", `
-            _dir='${StringUtils.shellSingleQuoteEscape(Directories.screenshotsPath)}';
-            _fmt='${StringUtils.shellSingleQuoteEscape(Config.options?.regionSelector?.screenshotNameFormat ?? "ss-%Y%m%d-%H%M%S")}';
-            mkdir -p "$_dir" || { echo "mkdir failed: $_dir" >&2; exit 1; };
+        command: [
+            "/usr/bin/bash", "-c", `
+            _dir="$1";
+            _fmt="$2";
+            _src="$3";
+            _nd="$4";
+            mkdir -p -- "$_dir" || { echo "mkdir failed: $_dir" >&2; exit 1; };
             _ss="$_dir/$(date +"$_fmt").png";
-            if ! cp '${root._outPath}' "$_ss"; then
-                echo "cp failed: ${root._outPath} -> $_ss" >&2;
+            if ! cp -- "$_src" "$_ss"; then
+                echo "cp failed: $_src -> $_ss" >&2;
                 /usr/bin/notify-send "Edit failed" "Could not copy to screenshots folder" -a "Screenshot" -i camera-photo -t 4000;
                 exit 2;
             fi;
             _clip_msg="";
-            _nd='${StringUtils.shellSingleQuoteEscape(Quickshell.shellPath("scripts/native-dispatch"))}';
             if [ -x "$_nd" ] && "$_nd" clipboard copy --type image/png < "$_ss" 2>/dev/null && echo -n "$_ss" | "$_nd" clipboard copy --primary 2>/dev/null; then
                 _clip_msg=" — copied to clipboard";
             elif command -v /usr/bin/wl-copy >/dev/null 2>&1 && /usr/bin/wl-copy < "$_ss" 2>/dev/null && echo -n "$_ss" | /usr/bin/wl-copy --primary 2>/dev/null; then
@@ -495,7 +497,13 @@ PanelWindow {
                 _clip_msg=" — clipboard unavailable";
             fi;
             /usr/bin/notify-send "Screenshot edited" "Saved to $_ss$_clip_msg" -a "Screenshot" -i camera-photo -t 4000;
-        `]
+            `,
+            "--",
+            Directories.screenshotsPath,
+            Config.options?.regionSelector?.screenshotNameFormat ?? "ss-%Y%m%d-%H%M%S",
+            root._outPath,
+            Quickshell.shellPath("scripts/native-dispatch")
+        ]
         onExited: (code) => {
             if (code !== 0) console.warn("[AnnotationEditor] saveProc exit", code);
         }

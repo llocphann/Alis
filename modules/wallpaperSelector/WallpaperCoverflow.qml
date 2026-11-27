@@ -249,7 +249,7 @@ Scope {
                             return WallpaperListener.wallpaperUrlForScreen(panelWindow.screen)
                         }
                         fillMode: Image.PreserveAspectCrop
-                        cache: true
+                        cache: false
                         asynchronous: true
                         sourceSize.width: panelWindow.screen?.width ?? 1920
                         sourceSize.height: panelWindow.screen?.height ?? 1080

@@ -99,7 +99,7 @@ MouseArea {
                     id: thumbnailImage
                     generateThumbnail: true
                     sourcePath: fileModelData.filePath
-                    cache: true
+                    cache: false
                     asynchronous: true
                     fillMode: Image.PreserveAspectCrop
                     clip: true

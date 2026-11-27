@@ -204,31 +204,36 @@ Singleton {
         }
 
         const average = sum / parsed.length
+        const hasSignal = peak >= 2 || average >= 0.35
         const target = Math.max(root.normalizationFloor, peak * 1.15)
-        const nextCeiling = target >= root.normalizationCeiling
-            ? target
-            : Math.max(root.normalizationFloor, root.normalizationCeiling * 0.995)
+        const nextCeiling = (!frameChanged && !hasSignal && !root.audioSignalActive)
+            ? root.normalizationCeiling
+            : (target >= root.normalizationCeiling
+                ? target
+                : Math.max(root.normalizationFloor, root.normalizationCeiling * 0.995))
+        const ceilingChanged = Math.abs(nextCeiling - root.normalizationCeiling) > 1e-6
         const ceilingRises = nextCeiling > root.normalizationCeiling
 
         // Canvas.Threaded may paint as soon as either binding changes. Raise
         // the ceiling before stronger points, and lower it only after weaker
         // points, so no paint can pair a loud frame with a stale low ceiling.
-        if (ceilingRises)
+        if (ceilingRises && ceilingChanged)
             root.normalizationCeiling = nextCeiling
 
         if (frameChanged)
             root.points = parsed
 
-        if (!ceilingRises)
+        if (!ceilingRises && ceilingChanged)
             root.normalizationCeiling = nextCeiling
 
-        if (peak >= 2 || average >= 0.35) {
+        if (hasSignal) {
             signalRelease.stop()
             root.audioSignalActive = true
         } else if (root.audioSignalActive && !signalRelease.running) {
             signalRelease.restart()
         }
-        root.framePublished()
+        if (frameChanged || ceilingChanged || hasSignal)
+            root.framePublished()
     }
 
     property bool _pendingRestart: false

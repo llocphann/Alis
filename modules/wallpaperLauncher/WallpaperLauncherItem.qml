@@ -34,7 +34,7 @@ Item {
         ThumbnailImage {
             id:image;objectName:"wallpaperCardImage";anchors.fill:parent;sourcePath:root.modelData.path
             sourceSize.width:Math.max(1,Math.ceil((root.cardWidth-16)*2));sourceSize.height:Math.max(1,Math.ceil((root.cardWidth-16)*9/8))
-            fillMode:Image.PreserveAspectCrop;generateThumbnail:true;mipmap:false
+            fillMode:Image.PreserveAspectCrop;generateThumbnail:true;mipmap:false;cache:false
         }
         Rectangle {visible:root.applied;anchors.right:parent.right;anchors.top:parent.top;anchors.margins:8;width:26;height:26;radius:13;color:AbyssStyle.accent;MaterialSymbol {anchors.centerIn:parent;text:"check";iconSize:18;color:AbyssStyle.surface}}
         Rectangle {

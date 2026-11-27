@@ -74,15 +74,17 @@ Singleton {
     }
 
     function connectToWifiNetwork(accessPoint: WifiAccessPoint): void {
+        if (!accessPoint || !accessPoint.ssid) return;
         accessPoint.askingPassword = false;
         root.wifiConnectTarget = accessPoint;
-        // We use this instead of `nmcli connection up SSID` because this also creates a connection profile
-        connectProc.exec(["nmcli", "dev", "wifi", "connect", accessPoint.ssid])
-
+        // We use this instead of `nmcli connection up SSID` because this also creates a connection profile.
+        // Leading `--` terminates global nmcli options before the object/subcommand (NetworkManager
+        // rejects `--` placed after `connect`).
+        connectProc.exec(["nmcli", "--", "dev", "wifi", "connect", accessPoint.ssid])
     }
 
     function disconnectWifiNetwork(): void {
-        if (active) disconnectProc.exec(["nmcli", "connection", "down", active.ssid]);
+        if (active && active.ssid) disconnectProc.exec(["nmcli", "--", "connection", "down", "id", active.ssid]);
     }
 
     function refreshActiveNetworkDetails(): void {
@@ -122,12 +124,13 @@ Singleton {
 
     function changePassword(network: WifiAccessPoint, password: string, username = ""): void {
         // TODO: enterprise wifi with username
+        if (!network || !network.ssid) return;
         network.askingPassword = false;
         // changePasswordProc.onExited re-runs connectProc, whose own onExited has
         // already nulled the target — restore it so the retry can report back.
         root.wifiConnectTarget = network;
         changePasswordProc.exec({
-            "command": ["nmcli", "connection", "modify", network.ssid, "wifi-sec.psk", password]
+            "command": ["nmcli", "--", "connection", "modify", "id", network.ssid, "wifi-sec.psk", password]
         })
     }
 

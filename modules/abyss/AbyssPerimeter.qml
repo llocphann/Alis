@@ -2965,6 +2965,8 @@ Scope {
                 warmContent: true
                 retainAfterFirstOpen: true
                 idleUnloadEnabled: !window._keepPanelsWarm
+                evictOnMemoryPressure: true
+                warmIdleUnloadMs: 900000
                 identity: "aux"
                 controller: liquid
                 anchors.fill: parent
@@ -3006,6 +3008,8 @@ Scope {
                 warmContent: true
                 retainAfterFirstOpen: true
                 idleUnloadEnabled: !window._keepPanelsWarm
+                evictOnMemoryPressure: true
+                warmIdleUnloadMs: 900000
                 monotonicNotificationReveal: true
                 identity: "settings"
                 controller: liquid
@@ -3059,6 +3063,8 @@ Scope {
                 warmContent: true
                 retainAfterFirstOpen: true
                 idleUnloadEnabled: !window._keepPanelsWarm
+                evictOnMemoryPressure: true
+                warmIdleUnloadMs: 900000
                 monotonicNotificationReveal: true
                 identity: "dashboard"
                 controller: liquid
@@ -3092,6 +3098,8 @@ Scope {
                 warmContent: Boolean(AlisIntergration.nexusEnabled)
                 retainAfterFirstOpen: Boolean(AlisIntergration.nexusEnabled)
                 idleUnloadEnabled: !window._keepPanelsWarm
+                evictOnMemoryPressure: true
+                warmIdleUnloadMs: 900000
                 monotonicNotificationReveal: true
                 identity: "nexus"
                 controller: liquid
@@ -3128,6 +3136,8 @@ Scope {
                 warmContent: Boolean(AlisIntergration.alisFilesEnabled)
                 retainAfterFirstOpen: Boolean(AlisIntergration.alisFilesEnabled)
                 idleUnloadEnabled: !window._keepPanelsWarm
+                evictOnMemoryPressure: true
+                warmIdleUnloadMs: 900000
                 monotonicNotificationReveal: true
                 identity: "files"
                 controller: liquid
@@ -3163,6 +3173,8 @@ Scope {
                 loadingIcon: "tune"
                 retainAfterFirstOpen: true
                 idleUnloadEnabled: !window._keepPanelsWarm
+                evictOnMemoryPressure: true
+                warmIdleUnloadMs: 900000
                 identity: "controls"
                 controller: liquid
                 anchors.fill: parent
@@ -3424,8 +3436,18 @@ Scope {
             readonly property bool _keepPanelsWarm: Boolean(Config.options?.performance?.keepPanelsWarm ?? false)
             property int _warmupCursor: 0
             property bool _editStageWarmReady: false
+            property bool _editStageWarmEvicted: false
+            onEditStageVisibleChanged: {
+                if (editStageVisible)
+                    window._editStageWarmEvicted = false
+            }
             on_KeepPanelsWarmChanged: {
                 if (_keepPanelsWarm) {
+                    window._editStageWarmEvicted = false
+                    for (const entry of window._warmupQueue) {
+                        if (entry?.host)
+                            entry.host._idleEvicted = false
+                    }
                     const idx = window._warmupQueue.findIndex(e => e.enabled && e.host && !e.host.backgroundPreload)
                     if (idx >= 0 && window._warmupCursor > idx)
                         window._warmupCursor = idx
@@ -3444,14 +3466,14 @@ Scope {
             Connections {
                 target: AlisIntergration
                 function onNexusEnabledChanged() {
-                    if (window._keepPanelsWarm && AlisIntergration.nexusEnabled && !nexusBody.backgroundPreload) {
+                    if (window._keepPanelsWarm && AlisIntergration.nexusEnabled && !nexusBody.backgroundPreload && !nexusBody._idleEvicted) {
                         const nexusIdx = window._warmupQueue.findIndex(e => e.host === nexusBody);
                         if (nexusIdx >= 0 && window._warmupCursor > nexusIdx)
                             window._warmupCursor = nexusIdx;
                     }
                 }
                 function onAlisFilesEnabledChanged() {
-                    if (window._keepPanelsWarm && AlisIntergration.alisFilesEnabled && !filesBody.backgroundPreload) {
+                    if (window._keepPanelsWarm && AlisIntergration.alisFilesEnabled && !filesBody.backgroundPreload && !filesBody._idleEvicted) {
                         const filesIdx = window._warmupQueue.findIndex(e => e.host === filesBody);
                         if (filesIdx >= 0 && window._warmupCursor > filesIdx)
                             window._warmupCursor = filesIdx;
@@ -3471,14 +3493,14 @@ Scope {
                     : (window._warmupCursor === 1 ? 450 : 1200)
                 repeat: true
                 running: (window._warmupSidebarsPending ? window.sidebarWarmupIdle : window.warmupIdle)
-                    && (window._warmupCursor < window._warmupQueue.length || (window._keepPanelsWarm && !window._editStageWarmReady))
+                    && (window._warmupCursor < window._warmupQueue.length || (window._keepPanelsWarm && !window._editStageWarmReady && !window._editStageWarmEvicted))
                 onTriggered: {
                     if (!(window._warmupSidebarsPending ? window.sidebarWarmupIdle : window.warmupIdle))
                         return
                     while (window._warmupCursor < window._warmupQueue.length) {
                         const entry = window._warmupQueue[window._warmupCursor]
                         const host = entry?.host ?? null
-                        if (!host || !entry.enabled) {
+                        if (!host || !entry.enabled || host._idleEvicted) {
                             window._warmupCursor++
                             continue
                         }
@@ -3492,7 +3514,7 @@ Scope {
                         window._warmupCursor++
                         continue
                     }
-                    if (window._keepPanelsWarm)
+                    if (window._keepPanelsWarm && !window._editStageWarmEvicted)
                         window._editStageWarmReady = true
                 }
             }
@@ -3649,8 +3671,8 @@ Scope {
                     && (window.barProgress <= 0.001 || window.barProgress >= 0.999)
                     && !bar.motionActive
                     && liquid.surfacesSettled
-                    && !liquid.waves.running
-                    && !Boolean(liquid.waves.texture?.activeProfile)
+                    && (!liquid.waves.running || liquid.waves.idleDisturbance)
+                    && (!Boolean(liquid.waves.texture?.activeProfile) || liquid.waves.idleDisturbance)
                     && !(companionExtension.waterLink?.running ?? false)
                     && !((companionExtension.waterLink?.neck ?? 0) > 0.001)
             }
@@ -3878,10 +3900,23 @@ Scope {
             }
             property bool _stageWallpaperOpenedOnce: false
             Timer {
-                id: stageWallpaperIdleUnloadTimer
-                interval: 240000
+                id: editStageWarmDormantTimer
+                interval: 900000
                 repeat: false
-                running: !window._keepPanelsWarm && window._stageWallpaperOpenedOnce && !window.wallpaperStageEditing
+                running: window._keepPanelsWarm && window._editStageWarmReady && !window.editStageVisible
+                onTriggered: {
+                    if (!window.editStageVisible) {
+                        window._editStageWarmEvicted = true
+                        window._editStageWarmReady = false
+                        MemoryPressureService.requestIdleGc()
+                    }
+                }
+            }
+            Timer {
+                id: stageWallpaperIdleUnloadTimer
+                interval: window._keepPanelsWarm ? 900000 : 240000
+                repeat: false
+                running: window._stageWallpaperOpenedOnce && !window.wallpaperStageEditing
                 onTriggered: {
                     window._stageWallpaperOpenedOnce = false
                     MemoryPressureService.requestIdleGc()
@@ -3890,10 +3925,18 @@ Scope {
             Connections {
                 target: MemoryPressureService
                 function onPressureExceeded(): void {
-                    if (!window._keepPanelsWarm && window._stageWallpaperOpenedOnce && !window.wallpaperStageEditing) {
+                    let evicted = false
+                    if (window._stageWallpaperOpenedOnce && !window.wallpaperStageEditing) {
                         window._stageWallpaperOpenedOnce = false
-                        MemoryPressureService.requestIdleGc()
+                        evicted = true
                     }
+                    if (window._editStageWarmReady && !window.editStageVisible) {
+                        window._editStageWarmEvicted = true
+                        window._editStageWarmReady = false
+                        evicted = true
+                    }
+                    if (evicted)
+                        MemoryPressureService.requestIdleGc()
                 }
             }
             Item {
