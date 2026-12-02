@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -11,6 +12,32 @@ ColumnLayout {
 
     property bool showStatus: true
     property bool staged: false
+    readonly property string _tlpDemandKey: "batteryChargeLimit:" + (root.staged ? "staged" : "direct")
+    readonly property bool _tlpUiActive: root.visible && (root.Window.window?.visible ?? true)
+    property string _heldTlpDemandKey: ""
+
+    function _syncTlpUiDemand(active: bool): void {
+        const nextKey = active ? root._tlpDemandKey : ""
+        if (root._heldTlpDemandKey.length > 0 && root._heldTlpDemandKey !== nextKey) {
+            if (typeof TlpRuntimeCapabilities?.setUiDemand === "function")
+                TlpRuntimeCapabilities.setUiDemand(root._heldTlpDemandKey, false)
+            if (typeof TlpSettingsService?.setUiDemand === "function")
+                TlpSettingsService.setUiDemand(root._heldTlpDemandKey, false)
+            root._heldTlpDemandKey = ""
+        }
+        if (nextKey.length > 0 && root._heldTlpDemandKey !== nextKey) {
+            if (typeof TlpRuntimeCapabilities?.setUiDemand === "function")
+                TlpRuntimeCapabilities.setUiDemand(nextKey, true)
+            if (typeof TlpSettingsService?.setUiDemand === "function")
+                TlpSettingsService.setUiDemand(nextKey, true)
+            root._heldTlpDemandKey = nextKey
+        }
+    }
+
+    on_TlpUiActiveChanged: root._syncTlpUiDemand(root._tlpUiActive)
+    on_TlpDemandKeyChanged: root._syncTlpUiDemand(root._tlpUiActive)
+    Component.onCompleted: root._syncTlpUiDemand(root._tlpUiActive)
+    Component.onDestruction: root._syncTlpUiDemand(false)
 
     readonly property bool requestedEnabled: root.staged
         ? TlpSettingsService.chargeEnabled()
@@ -61,7 +88,6 @@ ColumnLayout {
         }
 
         ConfigSpinBox {
-            property bool _ready: false
             visible: Battery.chargeLimitContinuous
             enabled: root.requestedEnabled && Battery.chargeLimitContinuous
             icon: "speed"
@@ -70,10 +96,7 @@ ColumnLayout {
             from: Battery.chargeLimitMinimum
             to: Battery.chargeLimitMaximum
             stepSize: Battery.chargeLimitStepSize
-            Component.onCompleted: _ready = true
-            onValueChanged: {
-                if (!_ready || value === root.requestedThreshold)
-                    return
+            onValueModified: value => {
                 if (root.staged)
                     TlpSettingsService.stageChargeThreshold(value)
                 else

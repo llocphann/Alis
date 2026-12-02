@@ -30,9 +30,9 @@ RippleButton {
     // ZZZ today = confident accent "sticker" chip so onSticker text stays readable
     // (RippleButton's default zzz toggled bg is near-black chrome → dark-on-dark).
     colBackgroundToggled: Appearance.regaliaEverywhere ? Appearance.regalia.primaryPlate
-        : Appearance.zzzEverywhere ? Appearance.zzz.sticker : Appearance.colors.colPrimary
+        : Appearance.zzzEverywhere ? Appearance.zzz.sticker : Appearance.colors.colPrimaryContainer
     colBackgroundToggledHover: Appearance.regaliaEverywhere ? Appearance.regalia.primaryPlateHover
-        : Appearance.zzzEverywhere ? ColorUtils.mix(Appearance.zzz.sticker, Appearance.zzz.accent, 0.5) : Appearance.colors.colPrimaryHover
+        : Appearance.zzzEverywhere ? ColorUtils.mix(Appearance.zzz.sticker, Appearance.zzz.accent, 0.5) : Appearance.colors.colPrimaryContainerHover
 
     contentItem: Item {
         anchors.fill: parent
@@ -58,7 +58,8 @@ RippleButton {
                     : Appearance.alisEverywhere ? Appearance.alis.colPrimary : Appearance.colors.colPrimary)
                 : (button.isToday == 1)
                     ? (Appearance.angelEverywhere ? Appearance.angel.colOnPrimary
-                        : Appearance.alisEverywhere ? Appearance.alis.colOnPrimary : Appearance.colors.colOnPrimary)
+                        : Appearance.alisEverywhere ? Appearance.alis.colOnPrimaryContainer
+                        : ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0))
                     : (button.isToday == 0)
                         ? (Appearance.angelEverywhere ? Appearance.angel.colText
                             : Appearance.alisEverywhere ? Appearance.alis.colText : Appearance.colors.colOnLayer1)

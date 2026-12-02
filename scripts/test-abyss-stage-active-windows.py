@@ -540,36 +540,41 @@ Window {{
     color: "black"
     property var grabbed: null
 
-    Image {{
-        id: liveSrc
-        anchors.fill: parent
-        source: "file://{src_png}"
-        visible: true
-    }}
+    Item {{
+        id: stage
+        width: 128; height: 128
 
-    Image {{
-        id: frozenImg
-        anchors.fill: parent
-        visible: false
-        smooth: true
-        mipmap: true
-        source: win.grabbed ? win.grabbed.url : ""
-    }}
+        Image {{
+            id: liveSrc
+            anchors.fill: parent
+            source: "file://{src_png}"
+            visible: true
+        }}
 
-    ShaderEffect {{
-        id: eff
-        anchors.fill: parent
-        visible: win.grabbed !== null && frozenImg.status === Image.Ready
-        property var screenTex: frozenImg
-        property vector4d uvRect: Qt.vector4d(0, 0, 1, 1)
-        property vector4d tileSize: Qt.vector4d(128, 128, 0, 1.0)
-        property vector4d baseBg: Qt.vector4d(0x14/255, 0x12/255, 0x18/255, 1.0)
-        property vector4d targetBg: Qt.vector4d(0x1a/255, 0x11/255, 0x0d/255, 1.0)
-        property vector4d baseSurface: Qt.vector4d(0x1d/255, 0x1b/255, 0x20/255, 1.0)
-        property vector4d targetSurface: Qt.vector4d(0x26/255, 0x1c/255, 0x16/255, 1.0)
-        property vector4d basePrimary: Qt.vector4d(0xd0/255, 0xbc/255, 0xff/255, 0.0)
-        property vector4d targetPrimary: Qt.vector4d(0xff/255, 0xb5/255, 0x98/255, 0.0)
-        fragmentShader: "file://{qsb_path}"
+        Image {{
+            id: frozenImg
+            anchors.fill: parent
+            visible: false
+            smooth: true
+            mipmap: true
+            source: win.grabbed ? win.grabbed.url : ""
+        }}
+
+        ShaderEffect {{
+            id: eff
+            anchors.fill: parent
+            visible: win.grabbed !== null && frozenImg.status === Image.Ready
+            property var screenTex: frozenImg
+            property vector4d uvRect: Qt.vector4d(0, 0, 1, 1)
+            property vector4d tileSize: Qt.vector4d(128, 128, 0, 1.0)
+            property vector4d baseBg: Qt.vector4d(0x14/255, 0x12/255, 0x18/255, 1.0)
+            property vector4d targetBg: Qt.vector4d(0x1a/255, 0x11/255, 0x0d/255, 1.0)
+            property vector4d baseSurface: Qt.vector4d(0x1d/255, 0x1b/255, 0x20/255, 1.0)
+            property vector4d targetSurface: Qt.vector4d(0x26/255, 0x1c/255, 0x16/255, 1.0)
+            property vector4d basePrimary: Qt.vector4d(0xd0/255, 0xbc/255, 0xff/255, 0.0)
+            property vector4d targetPrimary: Qt.vector4d(0xff/255, 0xb5/255, 0x98/255, 0.0)
+            fragmentShader: "file://{qsb_path}"
+        }}
     }}
 
     Timer {{
@@ -598,7 +603,10 @@ Window {{
             encoding="utf-8",
         )
 
-        with private_wayland(td) as env:
+        with private_wayland(td, need_niri=True) as env:
+            if env is None:
+                print("SKIP: private Niri unavailable for GPU shader test")
+                return
             res = subprocess.run(["qml6", str(qml_path)], env=env, capture_output=True, text=True, timeout=20)
         assert res.returncode == 0 and out_png.is_file(), f"GPU shader test failed: {res.stderr}"
 

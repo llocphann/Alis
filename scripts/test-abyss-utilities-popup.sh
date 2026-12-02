@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 if [[ "${ALIS_SILENT_WL_WRAPPED:-0}" != "1" ]]; then
     export ALIS_SILENT_WL_WRAPPED=1
-    exec bash "$repo_root/scripts/lib/silent-wayland-run.sh" -- "$0" "$@"
+    exec bash "$repo_root/scripts/lib/silent-wayland-run.sh" --need-niri -- "$0" "$@"
 fi
 layout="$repo_root/modules/abyss/looks/AbyssLayout.js"
 quick_actions="$repo_root/modules/bar/UtilButtons.qml"
@@ -283,12 +283,12 @@ ShellRoot {
                 root.monitorWidth = popup.desiredWidth
                 root.monitorHeight = popup.desiredHeight
                 const canvas = driver.findChild(utility, "monitorArrangementCanvas")
+                const tabBar = driver.findChild(utility, "utilitiesTabBar")
                 const dots = driver.findChild(utility, "utilitiesPageIndicators")
-                if (!root.check(!!canvas && !!dots, "monitor canvas and pager are loaded")) return
-                const gap = dots.mapToItem(utility, 0, 0).y
-                    - canvas.mapToItem(utility, 0, canvas.height).y
+                if (!root.check(!!canvas && !!tabBar && !dots, "monitor canvas and top tab bar are loaded without bottom indicators")) return
+                const gap = utility.height - canvas.mapToItem(utility, 0, canvas.height).y
                 if (!root.check(gap >= 0 && gap <= 56,
-                    "monitor canvas has no oversized blank band before dots: " + gap)) return
+                    "monitor canvas has no oversized blank band at bottom: " + gap)) return
                 if (!root.check(utility.currentPage === 0 && utility.loadedPageCount > 0
                     && utility.loadedPageCount <= 3, "pages are lazy rather than all eagerly loaded")) return
                 utility.currentPage = 1

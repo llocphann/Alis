@@ -291,8 +291,9 @@ ContentPage {
             ConfigSwitch {
                 buttonIcon: "graphic_eq"
                 text: Translation.tr("Show spectrum in the bar")
+                autoToggle: false
                 checked: root.spectrumEnabled
-                onCheckedChanged: root.setSpectrumValue("bar.visualizer.enable", checked)
+                onToggledByUser: nextChecked => root.setSpectrumValue("bar.visualizer.enable", nextChecked)
             }
 
             SettingsDivider {}
@@ -352,28 +353,237 @@ ContentPage {
     }
 
     SettingsCardSection {
+        id: barWidgetsCard
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        settingsTaskSection: "modules"
+        visible: root.isIiActive && (!root.abyssContent ? barModulesCard.visible
+            : (root.abyssCardFilter === "modules" || root.abyssCardFilter === "workspaces_and_tray"
+                || (root.abyssCardFilter === "" && (root.activeSection === "modules" || root.abyssContent))))
+        expanded: true
+        icon: "workspaces"
+        title: Translation.tr("Workspaces & Tray")
+
+        SettingsGroup {
+            ContentSubsection {
+                id: workspacesSubsection
+                title: Translation.tr("Workspaces")
+                readonly property bool _pacmanSelected: (Config.options?.bar?.workspaces?.style ?? "default") === "pacman"
+
+                ConfigSelectionArray {
+                    fillWidthSegments: true
+                    visible: CompositorService.isNiri
+                    currentValue: Config.options?.bar?.workspaces?.scrollBehavior ?? "workspace"
+                    onSelected: newValue => Config.setNestedValue("bar.workspaces.scrollBehavior", newValue)
+                    options: [
+                        { displayName: Translation.tr("Switch workspaces"), icon: "workspaces", value: "workspace" },
+                        { displayName: Translation.tr("Cycle columns"), icon: "view_column", value: "column" }
+                    ]
+                }
+
+                ConfigSelectionArray {
+                    id: workspacesStyleSelector
+                    objectName: "barWorkspacesStyleSelector"
+                    fillWidthSegments: true
+                    currentValue: Config.options?.bar?.workspaces?.style ?? "default"
+                    onSelected: newValue => Config.setNestedValue("bar.workspaces.style", newValue)
+                    options: [
+                        { displayName: Translation.tr("Default"), icon: "workspaces", value: "default" },
+                        { displayName: Translation.tr("Pacman"), icon: "sports_esports", value: "pacman" }
+                    ]
+                }
+
+                ConfigRow {
+                    uniform: true
+                    SettingsSwitch {
+                        buttonIcon: "counter_1"
+                        text: Translation.tr("Always show numbers")
+                        checked: Config.options?.bar?.workspaces?.alwaysShowNumbers ?? false
+                        opacity: workspacesSubsection._pacmanSelected ? 0.55 : 1
+                        onCheckedChanged: Config.setNestedValue("bar.workspaces.alwaysShowNumbers", checked)
+                    }
+                    SettingsSwitch {
+                        buttonIcon: "award_star"
+                        text: Translation.tr("Show app icons")
+                        checked: Config.options?.bar?.workspaces?.showAppIcons ?? true
+                        opacity: workspacesSubsection._pacmanSelected ? 0.55 : 1
+                        onCheckedChanged: Config.setNestedValue("bar.workspaces.showAppIcons", checked)
+                    }
+                }
+
+                ConfigRow {
+                    uniform: true
+                    SettingsSwitch {
+                        buttonIcon: "colors"
+                        text: Translation.tr("Tint app icons")
+                        checked: Config.options?.bar?.workspaces?.monochromeIcons ?? true
+                        enabled: Config.options?.bar?.workspaces?.showAppIcons ?? true
+                        opacity: !enabled ? 0.5 : (workspacesSubsection._pacmanSelected ? 0.55 : 1)
+                        onCheckedChanged: Config.setNestedValue("bar.workspaces.monochromeIcons", checked)
+                    }
+                    SettingsSwitch {
+                        buttonIcon: "dynamic_feed"
+                        text: Translation.tr("Dynamic count")
+                        checked: Config.options?.bar?.workspaces?.dynamicCount ?? true
+                        onCheckedChanged: Config.setNestedValue("bar.workspaces.dynamicCount", checked)
+                    }
+                }
+            }
+
+            SettingsDivider {}
+
+            ContentSubsection {
+                title: Translation.tr("System tray")
+
+                ConfigRow {
+                    uniform: true
+                    SettingsSwitch {
+                        buttonIcon: "colors"
+                        text: Translation.tr("Monochrome icons")
+                        checked: Config.options?.bar?.tray?.monochromeIcons ?? true
+                        onCheckedChanged: Config.setNestedValue("bar.tray.monochromeIcons", checked)
+                    }
+                    SettingsSwitch {
+                        buttonIcon: "visibility_off"
+                        text: Translation.tr("Filter passive items")
+                        checked: Config.options?.bar?.tray?.filterPassive ?? true
+                        onCheckedChanged: Config.setNestedValue("bar.tray.filterPassive", checked)
+                    }
+                }
+            }
+
+            SettingsDivider {}
+
+            ContentSubsection {
+                title: Translation.tr("Resources")
+
+                ConfigRow {
+                    uniform: true
+                    SettingsSwitch {
+                        buttonIcon: "memory"
+                        text: Translation.tr("RAM")
+                        checked: Config.options?.bar?.resources?.showMemoryIndicator ?? true
+                        onCheckedChanged: Config.setNestedValue("bar.resources.showMemoryIndicator", checked)
+                    }
+                    SettingsSwitch {
+                        buttonIcon: "planner_review"
+                        text: Translation.tr("CPU")
+                        checked: Config.options?.bar?.resources?.showCpuIndicator ?? true
+                        onCheckedChanged: Config.setNestedValue("bar.resources.showCpuIndicator", checked)
+                    }
+                    SettingsSwitch {
+                        buttonIcon: "videocam"
+                        text: Translation.tr("GPU")
+                        checked: Config.options?.bar?.resources?.showGpuIndicator ?? true
+                        onCheckedChanged: Config.setNestedValue("bar.resources.showGpuIndicator", checked)
+                    }
+                }
+            }
+
+            SettingsDivider {
+                visible: root.abyssContent || !root.isVertical
+            }
+
+            ContentSubsection {
+                title: Translation.tr("Module widths")
+                visible: root.abyssContent || !root.isVertical
+
+                ConfigRow {
+                    uniform: true
+                    // text: Translation.tr("Active window max width (px)")
+                    ConfigSpinBox {
+                        icon: "width_normal"
+                        text: Translation.tr("Active window")
+                        value: Config.options?.bar?.activeWindow?.width ?? 220
+                        from: 120
+                        to: 420
+                        stepSize: 10
+                        enabled: root.abyssContent || (Config.options?.bar?.modules?.activeWindow ?? true)
+                        opacity: enabled ? 1 : 0.5
+                        onValueChanged: Config.setNestedValue("bar.activeWindow.width", value)
+                    }
+
+                    // text: Translation.tr("Media width (px)")
+                    ConfigSpinBox {
+                        icon: "width_normal"
+                        text: Translation.tr("Media")
+                        value: Config.options?.bar?.media?.width ?? 180
+                        from: 120
+                        to: 320
+                        stepSize: 10
+                        enabled: root.abyssContent || (Config.options?.bar?.modules?.media ?? true)
+                        opacity: enabled ? 1 : 0.5
+                        onValueChanged: Config.setNestedValue("bar.media.width", value)
+                    }
+                }
+
+                ConfigRow {
+                    uniform: true
+                    visible: !root.abyssContent
+
+                    ConfigSpinBox {
+                        icon: "equalizer"
+                        text: Translation.tr("Cava Equalizer")
+                        value: Config.options?.bar?.cava?.width ?? 120
+                        from: 48
+                        to: 480
+                        stepSize: 8
+                        enabled: Config.options?.bar?.modules?.cava ?? false
+                        opacity: enabled ? 1 : 0.5
+                        onValueChanged: {
+                            if (value !== (Config.options?.bar?.cava?.width ?? 120))
+                                Config.setNestedValue("bar.cava.width", value)
+                        }
+                        StyledToolTip {
+                            text: Translation.tr("Width of the Cava Equalizer module on the Bar / Screen Edge (px)")
+                        }
+                    }
+
+                    ConfigSpinBox {
+                        icon: "space_bar"
+                        text: Translation.tr("Cava bar spacing")
+                        value: Config.options?.bar?.cava?.barSpacing ?? 2
+                        from: 1
+                        to: 6
+                        stepSize: 1
+                        enabled: Config.options?.bar?.modules?.cava ?? false
+                        opacity: enabled ? 1 : 0.5
+                        onValueChanged: {
+                            if (value !== (Config.options?.bar?.cava?.barSpacing ?? 2))
+                                Config.setNestedValue("bar.cava.barSpacing", value)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    SettingsCardSection {
+        id: barBehaviorCard
+        objectName: "barBehaviorAutoHideCard"
         Layout.alignment: Qt.AlignTop
         Layout.fillWidth: true
         settingsTaskSection: "behavior"
-        visible: root.isIiActive && (!root.abyssContent || root.abyssCardFilter === "behavior" || root.abyssCardFilter === "behavior_and_quick_actions"
-            || (root.abyssCardFilter === "" && (root.activeSection === "behavior" || root.abyssContent)))
+        visible: root.isIiActive && Config.options?.panelFamily !== "abyss"
         expanded: true
         icon: "visibility"
         title: Translation.tr("Behavior & clock")
 
         SettingsGroup {
             ContentSubsection {
-                title: Translation.tr("Auto hide")
+                title: root.abyssContent ? "" : Translation.tr("Auto hide")
 
                 SettingsSwitch {
                     buttonIcon: "visibility_off"
                     text: Translation.tr("Auto hide")
+                    autoToggle: false
                     checked: Config.options?.bar?.autoHide?.enable ?? false
-                    onCheckedChanged: Config.setNestedValue("bar.autoHide.enable", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("bar.autoHide.enable", nextChecked)
                 }
 
                 ConfigRow {
                     uniform: true
+                    visible: !root.abyssContent
 
                     ConfigSpinBox {
                         icon: "width_normal"
@@ -384,40 +594,48 @@ ContentPage {
                         stepSize: 1
                         enabled: Config.options?.bar?.autoHide?.enable ?? false
                         opacity: enabled ? 1 : 0.5
-                        onValueChanged: Config.setNestedValue("bar.autoHide.hoverRegionWidth", value)
+                        onValueModified: value => Config.setNestedValue("bar.autoHide.hoverRegionWidth", value)
                     }
 
                     SettingsSwitch {
                         buttonIcon: "vertical_align_center"
                         text: Translation.tr("Push windows")
+                        autoToggle: false
+                        enabled: Config.options?.bar?.autoHide?.enable ?? false
                         checked: Config.options?.bar?.autoHide?.pushWindows ?? false
-                        onCheckedChanged: Config.setNestedValue("bar.autoHide.pushWindows", checked)
+                        onToggledByUser: nextChecked => Config.setNestedValue("bar.autoHide.pushWindows", nextChecked)
                     }
                 }
 
                 SettingsSwitch {
                     buttonIcon: "keyboard_command_key"
                     text: Translation.tr("Reveal while Super is held")
+                    autoToggle: false
+                    enabled: Config.options?.bar?.autoHide?.enable ?? false
                     checked: Config.options?.bar?.autoHide?.showWhenPressingSuper?.enable ?? true
-                    onCheckedChanged: Config.setNestedValue("bar.autoHide.showWhenPressingSuper.enable", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("bar.autoHide.showWhenPressingSuper.enable", nextChecked)
                 }
 
                 ConfigSpinBox {
+                    visible: !root.abyssContent
                     icon: "timer"
                     text: Translation.tr("Super reveal delay (ms)")
                     value: Config.options?.bar?.autoHide?.showWhenPressingSuper?.delay ?? 140
                     from: 0
                     to: 1000
                     stepSize: 20
-                    enabled: Config.options?.bar?.autoHide?.showWhenPressingSuper?.enable ?? true
+                    enabled: (Config.options?.bar?.autoHide?.enable ?? false)
+                        && (Config.options?.bar?.autoHide?.showWhenPressingSuper?.enable ?? true)
                     opacity: enabled ? 1 : 0.5
-                    onValueChanged: Config.setNestedValue("bar.autoHide.showWhenPressingSuper.delay", value)
+                    onValueModified: value => Config.setNestedValue("bar.autoHide.showWhenPressingSuper.delay", value)
                 }
             }
 
-            SettingsDivider {}
+            SettingsDivider {
+                visible: !root.abyssContent
+            }
 
-            SettingsNote { visible: Config.options?.panelFamily === "abyss"; text: Translation.tr("Clock follows Typography") }
+            SettingsNote { visible: !root.abyssContent && Config.options?.panelFamily === "abyss"; text: Translation.tr("Clock follows Typography") }
             Loader {
                 Layout.fillWidth: true
                 active: Config.options?.panelFamily !== "abyss"
@@ -674,195 +892,6 @@ ContentPage {
 
                 BarModuleOrderEditor {
                     verticalPreset: root.isVertical
-                }
-            }
-        }
-    }
-
-    SettingsCardSection {
-        id: barWidgetsCard
-        Layout.fillWidth: true
-        Layout.alignment: Qt.AlignTop
-        settingsTaskSection: "modules"
-        visible: root.isIiActive && (!root.abyssContent ? barModulesCard.visible
-            : (root.abyssCardFilter === "modules" || root.abyssCardFilter === "workspaces_and_tray"
-                || (root.abyssCardFilter === "" && (root.activeSection === "modules" || root.abyssContent))))
-        expanded: true
-        icon: "workspaces"
-        title: Translation.tr("Workspaces & Tray")
-
-        SettingsGroup {
-            ContentSubsection {
-                title: Translation.tr("Module widths")
-                visible: root.abyssContent || !root.isVertical
-
-                ConfigRow {
-                    uniform: true
-                    // text: Translation.tr("Active window max width (px)")
-                    ConfigSpinBox {
-                        icon: "width_normal"
-                        text: Translation.tr("Active window")
-                        value: Config.options?.bar?.activeWindow?.width ?? 220
-                        from: 120
-                        to: 420
-                        stepSize: 10
-                        enabled: root.abyssContent || (Config.options?.bar?.modules?.activeWindow ?? true)
-                        opacity: enabled ? 1 : 0.5
-                        onValueChanged: Config.setNestedValue("bar.activeWindow.width", value)
-                    }
-
-                    // text: Translation.tr("Media width (px)")
-                    ConfigSpinBox {
-                        icon: "width_normal"
-                        text: Translation.tr("Media")
-                        value: Config.options?.bar?.media?.width ?? 180
-                        from: 120
-                        to: 320
-                        stepSize: 10
-                        enabled: root.abyssContent || (Config.options?.bar?.modules?.media ?? true)
-                        opacity: enabled ? 1 : 0.5
-                        onValueChanged: Config.setNestedValue("bar.media.width", value)
-                    }
-                }
-
-                ConfigRow {
-                    uniform: true
-
-                    ConfigSpinBox {
-                        icon: "equalizer"
-                        text: Translation.tr("Cava Equalizer")
-                        value: Config.options?.bar?.cava?.width ?? 120
-                        from: 48
-                        to: 480
-                        stepSize: 8
-                        enabled: root.abyssContent || (Config.options?.bar?.modules?.cava ?? false)
-                        opacity: enabled ? 1 : 0.5
-                        onValueChanged: {
-                            if (value !== (Config.options?.bar?.cava?.width ?? 120))
-                                Config.setNestedValue("bar.cava.width", value)
-                        }
-                        StyledToolTip {
-                            text: Translation.tr("Width of the Cava Equalizer module on the Bar / Screen Edge (px)")
-                        }
-                    }
-
-                    ConfigSpinBox {
-                        icon: "space_bar"
-                        text: Translation.tr("Cava bar spacing")
-                        value: Config.options?.bar?.cava?.barSpacing ?? 2
-                        from: 1
-                        to: 6
-                        stepSize: 1
-                        enabled: root.abyssContent || (Config.options?.bar?.modules?.cava ?? false)
-                        opacity: enabled ? 1 : 0.5
-                        onValueChanged: {
-                            if (value !== (Config.options?.bar?.cava?.barSpacing ?? 2))
-                                Config.setNestedValue("bar.cava.barSpacing", value)
-                        }
-                    }
-                }
-            }
-
-            SettingsDivider {
-                visible: root.abyssContent || !root.isVertical
-            }
-
-            ContentSubsection {
-                title: Translation.tr("System tray")
-
-                ConfigRow {
-                    uniform: true
-                    SettingsSwitch {
-                        buttonIcon: "colors"
-                        text: Translation.tr("Monochrome icons")
-                        checked: Config.options?.bar?.tray?.monochromeIcons ?? true
-                        onCheckedChanged: Config.setNestedValue("bar.tray.monochromeIcons", checked)
-                    }
-                    SettingsSwitch {
-                        buttonIcon: "visibility_off"
-                        text: Translation.tr("Filter passive items")
-                        checked: Config.options?.bar?.tray?.filterPassive ?? true
-                        onCheckedChanged: Config.setNestedValue("bar.tray.filterPassive", checked)
-                    }
-                }
-            }
-
-            SettingsDivider {}
-
-            ContentSubsection {
-                title: Translation.tr("Workspaces")
-
-                ConfigSelectionArray {
-                    fillWidthSegments: true
-                    visible: CompositorService.isNiri
-                    currentValue: Config.options?.bar?.workspaces?.scrollBehavior ?? "workspace"
-                    onSelected: newValue => Config.setNestedValue("bar.workspaces.scrollBehavior", newValue)
-                    options: [
-                        { displayName: Translation.tr("Switch workspaces"), icon: "workspaces", value: "workspace" },
-                        { displayName: Translation.tr("Cycle columns"), icon: "view_column", value: "column" }
-                    ]
-                }
-
-                ConfigRow {
-                    uniform: true
-                    SettingsSwitch {
-                        buttonIcon: "counter_1"
-                        text: Translation.tr("Always show numbers")
-                        checked: Config.options?.bar?.workspaces?.alwaysShowNumbers ?? false
-                        onCheckedChanged: Config.setNestedValue("bar.workspaces.alwaysShowNumbers", checked)
-                    }
-                    SettingsSwitch {
-                        buttonIcon: "award_star"
-                        text: Translation.tr("Show app icons")
-                        checked: Config.options?.bar?.workspaces?.showAppIcons ?? true
-                        onCheckedChanged: Config.setNestedValue("bar.workspaces.showAppIcons", checked)
-                    }
-                }
-
-                ConfigRow {
-                    uniform: true
-                    SettingsSwitch {
-                        buttonIcon: "colors"
-                        text: Translation.tr("Tint app icons")
-                        checked: Config.options?.bar?.workspaces?.monochromeIcons ?? true
-                        enabled: Config.options?.bar?.workspaces?.showAppIcons ?? true
-                        opacity: enabled ? 1 : 0.5
-                        onCheckedChanged: Config.setNestedValue("bar.workspaces.monochromeIcons", checked)
-                    }
-                    SettingsSwitch {
-                        buttonIcon: "dynamic_feed"
-                        text: Translation.tr("Dynamic count")
-                        checked: Config.options?.bar?.workspaces?.dynamicCount ?? true
-                        onCheckedChanged: Config.setNestedValue("bar.workspaces.dynamicCount", checked)
-                    }
-                }
-            }
-
-            SettingsDivider {}
-
-            ContentSubsection {
-                title: Translation.tr("Resources")
-
-                ConfigRow {
-                    uniform: true
-                    SettingsSwitch {
-                        buttonIcon: "memory"
-                        text: Translation.tr("RAM")
-                        checked: Config.options?.bar?.resources?.showMemoryIndicator ?? true
-                        onCheckedChanged: Config.setNestedValue("bar.resources.showMemoryIndicator", checked)
-                    }
-                    SettingsSwitch {
-                        buttonIcon: "planner_review"
-                        text: Translation.tr("CPU")
-                        checked: Config.options?.bar?.resources?.showCpuIndicator ?? true
-                        onCheckedChanged: Config.setNestedValue("bar.resources.showCpuIndicator", checked)
-                    }
-                    SettingsSwitch {
-                        buttonIcon: "videocam"
-                        text: Translation.tr("GPU")
-                        checked: Config.options?.bar?.resources?.showGpuIndicator ?? true
-                        onCheckedChanged: Config.setNestedValue("bar.resources.showGpuIndicator", checked)
-                    }
                 }
             }
         }

@@ -76,7 +76,10 @@ def main() -> int:
         sys.stdout.buffer.write(payload)
         return 0
 
-    return subprocess.run(["cliphist", "store"], input=payload).returncode
+    try:
+        return subprocess.run(["cliphist", "store"], input=payload, timeout=5).returncode
+    except subprocess.TimeoutExpired:
+        return 124
 
 
 if __name__ == "__main__":

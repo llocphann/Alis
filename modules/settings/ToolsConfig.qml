@@ -35,6 +35,7 @@ ContentPage {
     property var detectedAudioCodecs: []
     property var detectedAudioSources: []
     property var detectedHardwareDevices: []
+    property string detectedPreferredCodec: ""
     property string detectedDefaultSink: ""
     property string detectedDefaultSource: ""
     property bool audioMixAvailable: false
@@ -100,6 +101,34 @@ ContentPage {
     readonly property bool vaapiRecordingAvailable: detectedVideoCodecs.some(codec => String(codec).indexOf("_vaapi") !== -1)
     readonly property bool nvencRecordingAvailable: detectedVideoCodecs.some(codec => String(codec).indexOf("_nvenc") !== -1)
     readonly property bool gpuRecordingAvailable: vaapiRecordingAvailable || nvencRecordingAvailable
+    readonly property string configuredAccelerationMode: {
+        const mode = String(Config.options?.screenRecord?.accelerationMode ?? "auto")
+        if (mode === "cpu" || mode === "software")
+            return "software"
+        if (mode === "gpu" || mode === "hardware")
+            return "gpu"
+        return "auto"
+    }
+    readonly property string configuredVideoCodec: String(Config.options?.screenRecord?.videoCodec ?? "libx264")
+    readonly property string effectiveVideoCodec: {
+        const accel = root.configuredAccelerationMode
+        const codec = root.configuredVideoCodec
+        const isDefault = codec.length === 0 || codec === "null" || codec === "libx264"
+        if (accel === "software") {
+            if (isDefault || root.isHardwareVideoCodec(codec))
+                return "libx264"
+            return codec
+        }
+        if (isDefault) {
+            if (root.detectedPreferredCodec.length > 0)
+                return root.detectedPreferredCodec
+            const hwCodec = root.preferredHardwareVideoCodec()
+            return hwCodec.length > 0 ? hwCodec : "libx264"
+        }
+        return codec
+    }
+    readonly property bool effectiveSoftwareEncoding: !root.isHardwareVideoCodec(root.effectiveVideoCodec)
+    readonly property string softwareOnlyDisabledHint: Translation.tr("Available with software codecs (libx264 / libx265) only.")
     readonly property var recordingQualityPresetOptions: [
         { value: "compact", displayName: Translation.tr("Compact") },
         { value: "balanced", displayName: Translation.tr("Balanced") },
@@ -160,6 +189,61 @@ ContentPage {
         Config.setNestedValue(path, value)
         if (path !== "screenRecord.qualityPreset" && (Config.options?.screenRecord?.qualityPreset ?? "balanced") !== "custom")
             Config.setNestedValue("screenRecord.qualityPreset", "custom")
+    }
+
+    function isVaapiCodec(codec): bool {
+        return ["h264_vaapi", "hevc_vaapi", "vp9_vaapi", "av1_vaapi"].includes(String(codec ?? ""))
+    }
+
+    function isNvencCodec(codec): bool {
+        return ["h264_nvenc", "hevc_nvenc", "av1_nvenc"].includes(String(codec ?? ""))
+    }
+
+    function isHardwareVideoCodec(codec): bool {
+        return root.isVaapiCodec(codec) || root.isNvencCodec(codec)
+    }
+
+    function preferredHardwareVideoCodec(): string {
+        if (root.isHardwareVideoCodec(root.detectedPreferredCodec))
+            return root.detectedPreferredCodec
+        const firstHw = root.detectedVideoCodecs.find(codec => root.isHardwareVideoCodec(codec))
+        return firstHw ? String(firstHw) : ""
+    }
+
+    function isCodecCompatibleWithAcceleration(codec, accelMode): bool {
+        const value = String(codec ?? "")
+        if (value.length === 0)
+            return false
+        if (accelMode === "software")
+            return !root.isHardwareVideoCodec(value)
+        if (!root.gpuRecordingAvailable)
+            return !root.isHardwareVideoCodec(value)
+        if (accelMode === "gpu")
+            return root.isHardwareVideoCodec(value)
+        // In "auto" mode with GPU available, record.sh overrides "libx264" to detect_hw_video_codec().
+        return value !== "libx264"
+    }
+
+    function setRecordingAccelerationMode(newMode: string): void {
+        if (newMode === root.configuredAccelerationMode)
+            return
+        const updates = { "screenRecord.accelerationMode": newMode }
+        if ((Config.options?.screenRecord?.qualityPreset ?? "balanced") !== "custom")
+            updates["screenRecord.qualityPreset"] = "custom"
+        const currentCodec = root.configuredVideoCodec
+        if (newMode === "software" && root.isHardwareVideoCodec(currentCodec)) {
+            updates["screenRecord.videoCodec"] = "libx264"
+        } else if (newMode === "gpu" && !root.isHardwareVideoCodec(currentCodec)) {
+            const hwCodec = root.preferredHardwareVideoCodec()
+            if (hwCodec.length > 0)
+                updates["screenRecord.videoCodec"] = hwCodec
+        } else if (newMode === "auto" && root.gpuRecordingAvailable
+                && (currentCodec.length === 0 || currentCodec === "null" || currentCodec === "libx264")) {
+            const hwCodec = root.preferredHardwareVideoCodec()
+            if (hwCodec.length > 0)
+                updates["screenRecord.videoCodec"] = hwCodec
+        }
+        Config.setNestedValues(updates)
     }
 
     function choiceIndex(options, value) {
@@ -237,6 +321,7 @@ ContentPage {
             detectedAudioCodecs = payload.audioCodecs ?? []
             detectedAudioSources = payload.audioSources ?? []
             detectedHardwareDevices = payload.hardwareDevices ?? []
+            detectedPreferredCodec = payload.preferredCodec ?? ""
             detectedDefaultSink = payload.defaultSink ?? ""
             detectedDefaultSource = payload.defaultSource ?? ""
             audioMixAvailable = payload.audioMixAvailable ?? false
@@ -245,6 +330,7 @@ ContentPage {
             detectedAudioCodecs = []
             detectedAudioSources = []
             detectedHardwareDevices = []
+            detectedPreferredCodec = ""
             detectedDefaultSink = ""
             detectedDefaultSource = ""
             audioMixAvailable = false
@@ -253,8 +339,19 @@ ContentPage {
     }
 
     function availableVideoCodecOptions() {
-        let options = detectedVideoCodecs.map(codec => ({ value: codec, displayName: videoCodecDisplayName(codec) }))
-        options = ensureOption(options, Config.options?.screenRecord?.videoCodec ?? "libx264", `${Translation.tr("Configured")}: ${Config.options?.screenRecord?.videoCodec ?? "libx264"}`)
+        const accel = root.configuredAccelerationMode
+        const effective = root.effectiveVideoCodec
+        const effectiveName = videoCodecDisplayName(effective)
+        const fallbackLabel = effectiveName !== effective
+            ? effectiveName
+            : `${Translation.tr("Configured")}: ${effective}`
+        if (!root.recordingCapabilitiesLoaded)
+            return ensureOption([], effective, fallbackLabel)
+        let options = detectedVideoCodecs
+            .filter(codec => root.isCodecCompatibleWithAcceleration(codec, accel))
+            .map(codec => ({ value: codec, displayName: videoCodecDisplayName(codec) }))
+        if (root.isCodecCompatibleWithAcceleration(effective, accel) || options.length === 0)
+            options = ensureOption(options, effective, fallbackLabel)
         return options
     }
 
@@ -299,17 +396,30 @@ ContentPage {
         required property var options
         required property var currentValue
         property bool fieldEnabled: true
+        property string disabledTooltip: ""
         signal selected(var newValue)
 
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         spacing: 4
 
+        HoverHandler {
+            id: fieldHover
+        }
+
+        StyledToolTip {
+            useParentHover: false
+            externalHoverState: fieldHover.hovered
+            extraVisibleCondition: !field.fieldEnabled && field.disabledTooltip.length > 0
+            text: field.disabledTooltip
+        }
+
         StyledText {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             wrapMode: Text.WordWrap
             text: field.title
+            color: field.fieldEnabled ? SettingsMaterialPreset.textColor : SettingsMaterialPreset.secondaryTextColor
         }
 
         StyledText {
@@ -592,8 +702,8 @@ ContentPage {
                     ConfigSelectionArray {
                         fillWidthSegments: true
                         wrapFullLabels: true
-                        currentValue: Config.options?.screenRecord?.accelerationMode ?? "auto"
-                        onSelected: newValue => root.setRecordingConfig("screenRecord.accelerationMode", newValue)
+                        currentValue: root.configuredAccelerationMode
+                        onSelected: newValue => root.setRecordingAccelerationMode(newValue)
                         options: root.recordingAccelerationOptions
                     }
                 }
@@ -604,7 +714,7 @@ ContentPage {
                     title: Translation.tr("Codec")
                     description: ""
                     options: root.availableVideoCodecOptions()
-                    currentValue: Config.options?.screenRecord?.videoCodec ?? "libx264"
+                    currentValue: root.effectiveVideoCodec
                     onSelected: newValue => root.setRecordingConfig("screenRecord.videoCodec", newValue)
                 }
             }
@@ -692,8 +802,10 @@ ContentPage {
                     RecordingDropdownField {
                         Layout.preferredWidth: 1
                         Layout.minimumWidth: 0
+                        fieldEnabled: root.effectiveSoftwareEncoding
                         title: Translation.tr("CRF")
                         description: Translation.tr("Lower = better quality. Software mode only.")
+                        disabledTooltip: root.softwareOnlyDisabledHint
                         options: root.recordingCrfOptions
                         currentValue: Config.options?.screenRecord?.crf ?? 21
                         onSelected: newValue => root.setRecordingConfig("screenRecord.crf", newValue)
@@ -702,8 +814,10 @@ ContentPage {
                     RecordingDropdownField {
                         Layout.preferredWidth: 1
                         Layout.minimumWidth: 0
+                        fieldEnabled: root.effectiveSoftwareEncoding
                         title: Translation.tr("Encoder speed")
                         description: Translation.tr("Software mode only.")
+                        disabledTooltip: root.softwareOnlyDisabledHint
                         options: root.recordingSoftwarePresetOptions
                         currentValue: Config.options?.screenRecord?.preset ?? "veryfast"
                         onSelected: newValue => root.setRecordingConfig("screenRecord.preset", newValue)
@@ -712,12 +826,20 @@ ContentPage {
                     RecordingDropdownField {
                         Layout.preferredWidth: 1
                         Layout.minimumWidth: 0
+                        fieldEnabled: root.effectiveSoftwareEncoding
                         title: Translation.tr("Pixel format")
-                        description: ""
+                        description: Translation.tr("Software mode only.")
+                        disabledTooltip: root.softwareOnlyDisabledHint
                         options: root.recordingPixelFormatOptions
                         currentValue: Config.options?.screenRecord?.pixelFormat ?? "yuv420p"
                         onSelected: newValue => root.setRecordingConfig("screenRecord.pixelFormat", newValue)
                     }
+                }
+
+                SettingsNote {
+                    visible: !root.effectiveSoftwareEncoding
+                    icon: "info"
+                    text: Translation.tr("CRF, encoder speed and pixel format apply to software codecs only; GPU encoding uses bitrate.")
                 }
             }
 
@@ -1346,16 +1468,6 @@ ContentPage {
                         text: Translation.tr("Color picker button")
                         checked: Config.options?.bar?.utilButtons?.showColorPicker ?? false
                         onCheckedChanged: Config.setNestedValue("bar.utilButtons.showColorPicker", checked)
-                    }
-
-                    SettingsSwitch {
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        Layout.minimumWidth: 0
-                        buttonIcon: "edit_note"
-                        text: Translation.tr("Quick notepad button")
-                        checked: Config.options?.bar?.utilButtons?.showNotepad ?? true
-                        onCheckedChanged: Config.setNestedValue("bar.utilButtons.showNotepad", checked)
                     }
 
                     SettingsSwitch {

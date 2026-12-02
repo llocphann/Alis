@@ -1487,8 +1487,8 @@ Scope {
             }
             ConfigSwitch {
                 buttonIcon: "auto_awesome_motion"
-                text: "Material II / Abyss · " + Translation.tr("Auto-hide the bar")
-                description: Translation.tr("A quieter desktop; the bar returns from the edge or while holding Super.")
+                text: "Material II · " + Translation.tr("Auto-hide the bar")
+                description: Translation.tr("Classic Material II bar auto-hide; in Abyss, configure Auto-hide per module in Edit Abyss Layout.")
                 checked: Config.options?.bar?.autoHide?.enable ?? false
                 onToggledByUser: checked => root.setProfileFeature("bar.autoHide.enable", checked)
             }
@@ -1923,7 +1923,7 @@ Scope {
                 colBackground: ColorUtils.transparentize(Appearance.colors.colPrimaryContainer, 0.6)
                 colBackgroundHover: ColorUtils.transparentize(Appearance.colors.colPrimaryContainer, 0.4)
 
-                onClicked: Qt.openUrlExternally("https://github.com/llocphann/Alis/blob/dev/docs/SETUP.md")
+                onClicked: Qt.openUrlExternally("https://github.com/llocphann/Alis/blob/dev/README.md")
 
                 Rectangle {
                     anchors.fill: parent

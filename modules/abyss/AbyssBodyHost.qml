@@ -183,9 +183,9 @@ Item {
     // Presentation policy only. The allocator remains a deterministic resting
     // layout producer; animation state is owned outside AbyssBodyPlacement.
     property string stackPolicy: ""
-    // A visual origin for nearby Pyramid popups, without entering their
-    // area-sorted allocator group. Recording controls keep their Edge slot.
-    property bool pyramidAnchor: identity === "leftPanel" || identity === "rightPanel"
+    // Visual origin for nearby Pyramid popups across all Screen-Edge modules,
+    // without entering their area-sorted allocator group unless stackPolicy === "pyramid".
+    property bool pyramidAnchor: identity !== "edgeEditor" && identity !== "editorPreview" && identity !== "widgetEditor"
     // Pyramid grouping follows the allocator's normal content-clearance scale.
     // Same-Edge popup intervals that overlap or come within this many logical
     // pixels participate in one visual neighborhood.
@@ -214,6 +214,9 @@ Item {
     }
     readonly property bool _closingFreezeDesired: !root.semanticOpen && root.progress > 0.001
     readonly property bool _hoverFreezeDesired: root.semanticOpen && root._hoverExitFreeze
+    readonly property bool _stackedClosePeerFreeze: root.semanticOpen
+        && root._hoverExitFreeze
+        && Boolean(root.controller?.hasStackedClosePeerAbove?.(root.identity))
     property var _frozenPlacementSnapshot: null
     readonly property bool placementFrozenForExit: _frozenPlacementSnapshot !== null
     function _syncFreezeSnapshot(): void {
@@ -224,7 +227,7 @@ Item {
         }
         if (_hoverFreezeDesired) {
             if (_frozenPlacementSnapshot === null && retainedPlacement !== null
-                    && retainedPlacement.vacancyBorrowed === true)
+                    && (retainedPlacement.vacancyBorrowed === true || root._stackedClosePeerFreeze))
                 _frozenPlacementSnapshot = retainedPlacement
             return
         }
@@ -241,6 +244,7 @@ Item {
     }
     on_ClosingFreezeDesiredChanged: root._syncFreezeSnapshot()
     on_HoverFreezeDesiredChanged: root._syncFreezeSnapshot()
+    on_StackedClosePeerFreezeChanged: root._syncFreezeSnapshot()
     readonly property var layoutPlacement: placementFrozenForExit
         ? _frozenPlacementSnapshot
         : (hasVisiblePlacement
@@ -253,8 +257,8 @@ Item {
             ? placement : (progress > 0.001 ? retainedPlacement : placement))
     readonly property var pyramidCoordinator:
         root.controller?.pyramidCoordinator ?? null
-    // When a non-pyramid sidebar/panel is pushed inward behind an outer
-    // edgebar (effectivePlacement.inward > 0.5), collapse it cleanly into its
+    // When a non-pyramid screen-edge module is pushed inward behind an outer
+    // peer (effectivePlacement.inward > 0.5), collapse it cleanly into its
     // outer peer's boundary instead of jumping behind it to the screen edge.
     // Reads effectivePlacement (never coordinatedPlacement/stackedInward) to
     // keep pyramidMotionEnabled acyclic.
@@ -300,10 +304,14 @@ Item {
             depth:visualPlacementDepth,
             inward:visualPlacementInward
         }) : null
-    readonly property bool stackedInward:
-        (root.coordinatedPlacement?.inward ?? 0) > 0.5
-        || (root.visualPlacement?.inward ?? 0) > 0.5
-    z: root.stackedInward ? 0 : 1
+    readonly property real _effectiveInward: Math.max(
+        Number(root.coordinatedPlacement?.inward ?? 0),
+        Number(root.visualPlacement?.inward ?? 0))
+    readonly property bool stackedInward: _effectiveInward > 0.5
+    readonly property real defaultStackZ: root.stackedInward
+        ? Math.max(0.001, 0.9 - Math.min(0.89, root._effectiveInward / 4000.0))
+        : 1
+    z: defaultStackZ
     readonly property bool presented: open && placementVisible
     property real along: 0
     property real span: 380
@@ -318,6 +326,10 @@ Item {
     // Opt-in immediate popup reveal with AlisLoadingScreen while heavy async
     // content is still incubating (Dashboard, Settings, Nexus, etc.).
     property bool showLoadingSurface: false
+    // Load lightweight wrapper hosts (e.g. AbyssFilesContent / AbyssNexusContent)
+    // synchronously once _coldOpenSlideReady flips so their inner async
+    // workspaceLoader starts on the same frame without a 2-stage incubation hop.
+    property bool syncWrapperLoad: false
     property string loadingTitle: ""
     property string loadingIcon: "waves"
     readonly property bool loadingPresentationActive: root.showLoadingSurface
@@ -364,10 +376,36 @@ Item {
             ? root.pyramidLatchedFullRecord
             : (!root.semanticOpen && root.pyramidLastFullRecord
                 ? root.pyramidLastFullRecord : root.pyramidRestingRecord)
+    readonly property var _effectivePyramidOrigin: {
+        if (root.pyramidClosing && root.pyramidCoordinator)
+            return root.pyramidCoordinator.liveOriginFor(root.identity, root.pyramidOriginRecord)
+                ?? root.pyramidOriginRecord
+        if (root.contentKind === "dockAppMenu" && root.semanticOpen
+                && !root.pyramidClosing && !root.pyramidReopening
+                && root.pyramidOriginRecord && root.pyramidRestingRecord) {
+            const aligned = PyramidMotion.cloneRecord(root.pyramidOriginRecord)
+            const rest = root.pyramidRestingRecord
+            if (root.edge === "top" || root.edge === "bottom") {
+                aligned.surface.x = rest.surface.x
+                aligned.surface.width = rest.surface.width
+                aligned.content.x = rest.content.x
+                aligned.content.width = rest.content.width
+            } else {
+                aligned.surface.y = rest.surface.y
+                aligned.surface.height = rest.surface.height
+                aligned.content.y = rest.content.y
+                aligned.content.height = rest.content.height
+            }
+            aligned.along = rest.along
+            aligned.span = rest.span
+            return aligned
+        }
+        return root.pyramidOriginRecord
+    }
     readonly property var rawPresentationRecord:
         root.pyramidPresentationActive && root.pyramidFullRecord
             ? PyramidMotion.interpolateRecord(
-                root.pyramidOriginRecord
+                root._effectivePyramidOrigin
                     ?? PyramidMotion.collapsedRecord(
                         root.pyramidFullRecord,null),
                 root.pyramidFullRecord,root.progress)
@@ -433,7 +471,7 @@ Item {
             return
         }
         if (root.embeddedItem !== null || !root.largeSurface
-                || !AbyssStyle.motionEnabled || root._coldRevealSettled) {
+                || !AbyssStyle.motionEnabled || root.showLoadingSurface || root._coldRevealSettled) {
             root._coldRevealSettled = true
             return
         }
@@ -664,6 +702,20 @@ Item {
         if (origin)
             root.pyramidOriginRecord=origin
     }
+    function _releaseDockAppMenuReopenIfRetargeted(): void {
+        if (root.contentKind !== "dockAppMenu" || !root.semanticOpen || !root.pyramidReopening)
+            return
+        const latched = root.pyramidLatchedFullRecord
+        if (latched
+                && Math.abs(Number(latched.along ?? 0) - Number(root.requestedAlong ?? 0)) <= 1.0
+                && Math.abs(Number(latched.span ?? 0) - Number(root.span ?? 0)) <= 1.0
+                && Math.abs(Number(latched.depth ?? 0) - Number(root.depth ?? 0)) <= 1.0)
+            return
+        root.pyramidCoordinator?.cancelClose(root.identity)
+        root.pyramidReopening = false
+        root.pyramidLatchedFullRecord = null
+        root.capturePyramidRestingState()
+    }
     function syncPyramidSemanticState(): void {
         if (!root.pyramidMotionEnabled)
             return
@@ -675,6 +727,7 @@ Item {
                 root.pyramidCoordinator?.beginReopen(root.identity)
                 root.pyramidClosing=false
                 root.pyramidReopening=true
+                root._releaseDockAppMenuReopenIfRetargeted()
                 root.finishPyramidReopenIfDone()
                 return
             }
@@ -762,6 +815,12 @@ Item {
     }
     onVisualPlacementChanged: if (initialized)
         root.capturePyramidRestingState()
+    onRequestedAlongChanged: if (initialized)
+        root._releaseDockAppMenuReopenIfRetargeted()
+    onSpanChanged: if (initialized)
+        root._releaseDockAppMenuReopenIfRetargeted()
+    onDepthChanged: if (initialized)
+        root._releaseDockAppMenuReopenIfRetargeted()
     onSemanticOpenChanged: if (initialized) {
         if (semanticOpen) markOpened(true)
         else markOpened()
@@ -778,6 +837,8 @@ Item {
             retainedPlacement = null
         root.finishPyramidCloseIfDone()
         root.finishPyramidReopenIfDone()
+        if (!root.semanticOpen && root.progress <= 0.015 && root.controller?._onClosingSurfaceSettled)
+            root.controller._onClosingSurfaceSettled(root.identity)
     }
     onOpenChanged: if (initialized) { markOpened();react(open) }
     onEmbeddedItemChanged: if (initialized) markOpened(true)
@@ -836,7 +897,7 @@ Item {
     Behavior on visualPlacementAlong {
         enabled: root.animatePlacementChanges && root.placementMotionReady
             && !root.placementFrozenForExit
-            && (!root.animatePresentation || root.progress > 0.001)
+            && ((!root.animatePresentation && root.externalProgress < 0) || root.progress > 0.001)
             && AbyssStyle.motionEnabled
         NumberAnimation {
             duration: AbyssStyle.motionNormal
@@ -847,7 +908,7 @@ Item {
     Behavior on visualPlacementSpan {
         enabled: root.animatePlacementChanges && root.placementMotionReady
             && !root.placementFrozenForExit
-            && (!root.animatePresentation || root.progress > 0.001)
+            && ((!root.animatePresentation && root.externalProgress < 0) || root.progress > 0.001)
             && AbyssStyle.motionEnabled
         NumberAnimation {
             duration: AbyssStyle.motionNormal
@@ -858,7 +919,7 @@ Item {
     Behavior on visualPlacementDepth {
         enabled: root.animatePlacementChanges && root.placementMotionReady
             && !root.placementFrozenForExit
-            && (!root.animatePresentation || root.progress > 0.001)
+            && ((!root.animatePresentation && root.externalProgress < 0) || root.progress > 0.001)
             && AbyssStyle.motionEnabled
         NumberAnimation {
             duration: AbyssStyle.motionNormal
@@ -869,7 +930,7 @@ Item {
     Behavior on visualPlacementInward {
         enabled: root.animatePlacementChanges && root.placementMotionReady
             && !root.placementFrozenForExit
-            && (!root.animatePresentation || root.progress > 0.001)
+            && ((!root.animatePresentation && root.externalProgress < 0) || root.progress > 0.001)
             && AbyssStyle.motionEnabled
         NumberAnimation {
             duration: AbyssStyle.motionNormal
@@ -1006,7 +1067,7 @@ Item {
             opacity: root.loadingPresentationActive ? 0 : 1
             Behavior on opacity {
                 enabled: root.showLoadingSurface && Appearance.animationsEnabled
-                NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: 50; easing.type: Easing.OutCubic }
             }
             layer.enabled: root.largeSurface
                 && !root.loadingPresentationActive
@@ -1017,30 +1078,62 @@ Item {
             layer.smooth: true
         }
 
-        AlisLoadingScreen {
+        Loader {
             id: bodyLoadingScreen
-            objectName: "abyssBodyLoadingScreen"
+            property bool _fadingOut: false
             anchors.fill: parent
             z: 40
-            loading: root.loadingPresentationActive
-            title: root.loadingTitle
-            icon: root.loadingIcon
-            fillSurface: false
-            opacity: root.loadingPresentationActive ? 1 : 0
-            visible: root.showLoadingSurface && (root.loadingPresentationActive || bodyLoadingScreen.opacity > 0.001)
-            Behavior on opacity {
-                enabled: root.showLoadingSurface && Appearance.animationsEnabled
-                NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+            asynchronous: false
+            active: root.showLoadingSurface && (root.loadingPresentationActive || _fadingOut)
+            Timer {
+                id: loadingFadeOutTimer
+                interval: 60
+                repeat: false
+                onTriggered: bodyLoadingScreen._fadingOut = false
+            }
+            Connections {
+                target: root
+                function onLoadingPresentationActiveChanged(): void {
+                    if (!root.showLoadingSurface) {
+                        loadingFadeOutTimer.stop()
+                        bodyLoadingScreen._fadingOut = false
+                        return
+                    }
+                    if (root.loadingPresentationActive) {
+                        loadingFadeOutTimer.stop()
+                        bodyLoadingScreen._fadingOut = false
+                    } else if (bodyLoadingScreen.item && Appearance.animationsEnabled) {
+                        bodyLoadingScreen._fadingOut = true
+                        loadingFadeOutTimer.restart()
+                    }
+                }
+            }
+            sourceComponent: AlisLoadingScreen {
+                objectName: "abyssBodyLoadingScreen"
+                anchors.fill: parent
+                loading: root.loadingPresentationActive
+                title: root.loadingTitle
+                icon: root.loadingIcon
+                fillSurface: false
+                opacity: root.loadingPresentationActive ? 1 : 0
+                visible: root.showLoadingSurface && (root.loadingPresentationActive || opacity > 0.001)
+                Behavior on opacity {
+                    enabled: root.showLoadingSurface && Appearance.animationsEnabled
+                    NumberAnimation { duration: 45; easing.type: Easing.OutCubic }
+                }
             }
         }
     }
-    // On a cold showLoadingSurface open, wait until the opening slide settles
-    // before activating heavy QML incubation so main-thread compilation never
-    // drops frames during the Abyss reveal animation.
+    // On a cold showLoadingSurface open, overlap async incubation smoothly
+    // with the reveal slide (earlier for light/wrapper hosts, past 60% for
+    // heavy large hosts) instead of waiting until 96% completion.
+    readonly property real _coldOpenProgressGate: (!root.largeSurface || root.identity === "utility" || root.identity === "files")
+        ? 0.05
+        : 0.60
     readonly property bool _coldOpenSlideReady: !root.showLoadingSurface
         || !root.animatePresentation
         || !AbyssStyle.motionEnabled
-        || root.progress >= 0.96
+        || root.progress >= root._coldOpenProgressGate
         || content.status === Loader.Ready
         || root.backgroundPreload
         || root.openedOnce
@@ -1048,6 +1141,7 @@ Item {
         || Quickshell.env("QT_QUICK_BACKEND") === "software"
     Loader {
         id: content
+        readonly property var hostParticipant: root
         parent: contentCanvas
         x: 0; y: 0
         // Reveal clips/slides a fixed-size content canvas. Icons, labels and
@@ -1070,6 +1164,7 @@ Item {
             && GlobalStates.deferredPanelsReady
         source: root.source
         asynchronous: (Quickshell.env("QT_QUICK_BACKEND") !== "software")
+            && !root.syncWrapperLoad
             && status !== Loader.Ready
             && !root.residentContent
             && (root.backgroundPreload || root.largeSurface || root.showLoadingSurface)
@@ -1080,7 +1175,7 @@ Item {
             if (root.retainAfterFirstOpen && !root._idleEvicted)
                 root.openedOnce = true
             root.warmHeld = root.warmContent && root.visualResident
-            if (item.participant !== undefined) item.participant = root
+            if (item.participant !== undefined && item.participant !== root) item.participant = root
             if (item.outputName !== undefined) item.outputName = Qt.binding(() => root.outputName)
             if (item.kind !== undefined) item.kind = Qt.binding(() => root.contentKind)
             if (item.edge !== undefined) item.edge = Qt.binding(() => root.edge)

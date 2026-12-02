@@ -18,6 +18,9 @@ RippleButton {
     Accessible.checkable: true
     Accessible.checked: lightDarkButtonRoot.toggled
     colBackground: Appearance.colors.colLayer2
+    colBackgroundHover: Appearance.colors.colLayer2Hover
+    colBackgroundToggled: Appearance.colors.colPrimaryContainer
+    colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
     toggled: Appearance.m3colors.darkmode === dark
     onClicked: {
         MaterialThemeLoader.setDarkMode(dark)
@@ -117,7 +120,9 @@ RippleButton {
             StyledText {
                 Layout.fillWidth: true
                 text: lightDarkButtonRoot.buttonText
-                color: lightDarkButtonRoot.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer2
+                color: lightDarkButtonRoot.toggled
+                    ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
+                    : Appearance.colors.colOnLayer2
                 horizontalAlignment: Text.AlignHCenter
             }
         }

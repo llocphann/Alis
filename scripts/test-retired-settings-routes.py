@@ -18,11 +18,15 @@ class RetiredSettingsRoutesTest(unittest.TestCase):
         self.assertNotIn("AutomationTaskConfig", source("modules/settings/qmldir"))
         self.assertFalse((ROOT / "modules/settings/DesktopWidgetsConfig.qml").exists())
         self.assertNotIn("DesktopWidgetsConfig", source("modules/settings/qmldir"))
+        self.assertFalse((ROOT / "modules/settings/CheatsheetConfig.qml").exists())
+        self.assertNotIn("CheatsheetConfig", source("modules/settings/qmldir"))
 
-    def test_index_14_and_35_are_migration_gaps_not_loadable_pages(self):
+    def test_index_9_14_and_35_are_migration_gaps_not_loadable_pages(self):
         data = source("modules/settings/SettingsPageRegistryData.qml")
         registry = source("modules/settings/SettingsPageRegistry.qml")
-        self.assertRegex(data, r"legacyHiddenIndexes:\s*\[[^\]]*\b14\b[^\]]*\b35\b")
+        self.assertRegex(data, r"legacyHiddenIndexes:\s*\[[^\]]*\b9\b[^\]]*\b14\b[^\]]*\b35\b")
+        self.assertIn("null, // Index 9: retired Shortcuts", data)
+        self.assertNotIn("pageIndex: 9", data)
         self.assertIn("null, // Index 14: retired Desktop Widgets", data)
         self.assertNotIn("pageIndex: 14", data)
         self.assertIn("null, // Index 35: retired Automation", data)
@@ -30,8 +34,11 @@ class RetiredSettingsRoutesTest(unittest.TestCase):
         self.assertNotIn("pageIndex:35", data)
         self.assertNotIn("pages: [24, 35", data)
         self.assertIn("function safePageIndex(index: int): int", registry)
+        self.assertIn("if (index === 9)", registry)
         self.assertIn("if (index === 13 && root.isPageApplicable(40))", registry)
         self.assertIn("if (index === 14)", registry)
+        self.assertIn('if (normalizedKey === "shortcuts" || normalizedKey === "keybinds")', registry)
+        self.assertIn("function openKeybindsPopup(): bool", registry)
         self.assertIn('if (value === "widgets" || value === "monitors") return 12', registry)
         self.assertIn('if (value === "about") return root.isPageApplicable(40) ? 40 : -1', registry)
         self.assertIn("root.isPageApplicable(index)", registry)
@@ -54,7 +61,7 @@ class RetiredSettingsRoutesTest(unittest.TestCase):
         data = source("modules/settings/SettingsPageRegistryData.qml")
         for component in ("CompanionConfig.qml", "IntegrationsConfig.qml",
                           "ServicesConfig.qml", "AiConfig.qml", "AboutConfig.qml",
-                          "DefaultAppsConfig.qml", "NiriConfig.qml", "CheatsheetConfig.qml"):
+                          "DefaultAppsConfig.qml", "NiriConfig.qml"):
             self.assertIn(component, data)
             self.assertTrue((ROOT / "modules/settings" / component).is_file())
         for standalone_plate in ("AudioConfig.qml", "BluetoothConfig.qml"):

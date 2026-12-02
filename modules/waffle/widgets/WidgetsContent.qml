@@ -605,7 +605,9 @@ WBarAttachedPanelContent {
                         id: bgArt
                         anchors.fill: parent
                         source: MediaArtwork.displaySource
+                        sourceSize: Qt.size(256, 256)
                         fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
                         cache: false
                         visible: false
                     }
@@ -638,6 +640,7 @@ WBarAttachedPanelContent {
                                 id: mediaArtImage
                                 anchors.fill: parent
                                 source: MediaArtwork.displaySource
+                                sourceSize: Qt.size(216, 216)
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
                                 cache: false
@@ -675,6 +678,7 @@ WBarAttachedPanelContent {
                                     id: playerAppIcon
                                     Layout.preferredWidth: Looks.dp(20)
                                     Layout.preferredHeight: Looks.dp(20)
+                                    implicitSize: Math.round(Looks.dp(20))
                                     source: {
                                         const de = MprisController.activePlayer?.desktopEntry ?? "";
                                         const identity = (MprisController.activePlayer?.identity ?? "").toLowerCase();

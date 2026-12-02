@@ -5,7 +5,11 @@ import tempfile
 from pathlib import Path
 
 from native_test_session import private_wayland, run_qs
-from PIL import Image
+try:
+    from PIL import Image
+except ImportError:
+    print("SKIP: Pillow (PIL) unavailable")
+    raise SystemExit(0)
 
 ROOT = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix="alis-widget-coordinates-") as name:

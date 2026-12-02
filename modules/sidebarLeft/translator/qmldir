@@ -1,3 +1,5 @@
 module qs.modules.sidebarLeft.translator
 LanguageSelectorButton 1.0 LanguageSelectorButton.qml
 TextCanvas 1.0 TextCanvas.qml
+TranslatorLanguagePicker 1.0 TranslatorLanguagePicker.qml
+TranslatorHistoryView 1.0 TranslatorHistoryView.qml

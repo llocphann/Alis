@@ -68,7 +68,18 @@ Singleton {
     property bool spacedRepetitionDemanded: false
     property bool exercisesTrackerDemanded: false
     property bool localMusicDemanded: false
-    onLocalMusicEnabledChanged: if (!localMusicEnabled) localMusicDemanded = false
+    property bool localMusicMprisDemanded: false
+    readonly property bool localMusicMprisOnly: localMusicMprisDemanded && !localMusicDemanded
+    property bool _pendingExercisesTrackerOpen: false
+    onSpacedRepetitionEnabledChanged: if (!spacedRepetitionEnabled) spacedRepetitionDemanded = false
+    onExercisesTrackerEnabledChanged: if (!exercisesTrackerEnabled) {
+        exercisesTrackerDemanded = false
+        _pendingExercisesTrackerOpen = false
+    }
+    onLocalMusicEnabledChanged: if (!localMusicEnabled) {
+        localMusicDemanded = false
+        localMusicMprisDemanded = false
+    }
     function demandSpacedRepetition(): void {
         if (!root.spacedRepetitionDemanded)
             root.spacedRepetitionDemanded = true
@@ -79,9 +90,21 @@ Singleton {
         if (!root.exercisesTrackerDemanded)
             root.exercisesTrackerDemanded = true
     }
+    onExercisesTrackerChanged: {
+        if (root.exercisesTracker && root._pendingExercisesTrackerOpen) {
+            root._pendingExercisesTrackerOpen = false
+            root.exercisesTracker.openDashboardTracker("")
+        }
+    }
     function demandLocalMusic(): void {
         if (!root.localMusicDemanded)
             root.localMusicDemanded = true
+        if (root.localMusic && typeof root.localMusic.ensureLibraryLoaded === "function")
+            root.localMusic.ensureLibraryLoaded()
+    }
+    function demandLocalMusicForMpris(): void {
+        if (!root.localMusicMprisDemanded)
+            root.localMusicMprisDemanded = true
     }
     readonly property bool enabled: tlpEnabled || thinkfanEnabled || nexusEnabled || spacedRepetitionEnabled || exercisesTrackerEnabled || alisFilesEnabled || localMusicEnabled
     readonly property var session: worker.status === Loader.Ready ? worker.item : null
@@ -123,7 +146,8 @@ Singleton {
             root._runNexusAction(action)
             return
         }
-        if (!Config.ready || probe.running || (root.nexusEnabled && (!worker.active || worker.status === Loader.Loading))) {
+        const workerErrored = worker.status === Loader.Error || root.loadFailed
+        if (!workerErrored && (!Config.ready || probe.running || (root.nexusEnabled && (!worker.active || worker.status === Loader.Loading || Boolean(root.session?.nexusLoading) || (root.session === null))))) {
             root._pendingNexusIpcAction = action
             pendingNexusIpcTimer.restart()
             return
@@ -131,10 +155,12 @@ Singleton {
         if (action !== "close") {
             Quickshell.execDetached([
                 "/usr/bin/notify-send",
-                "Nexus is disabled",
-                root.isPluginInstalled("nexus")
-                    ? "Enable Nexus in Settings -> Integrations to open it."
-                    : "Download & Install the Nexus integration in Settings -> Integrations.",
+                workerErrored ? "Nexus failed to load" : "Nexus is disabled",
+                workerErrored
+                    ? "Restart Alis or re-install Nexus in Settings -> Integrations."
+                    : (root.isPluginInstalled("nexus")
+                        ? "Enable Nexus in Settings -> Integrations to open it."
+                        : "Download & Install the Nexus integration in Settings -> Integrations."),
                 "-a", "Alis Nexus",
                 "-t", "3500"
             ])
@@ -168,6 +194,11 @@ Singleton {
         else if (action === "openOverlay") root.alisFiles.openOverlay()
         else if (action === "openWindow") root.alisFiles.openWindow()
         else if (action === "close") root.alisFiles.close()
+        else if (action === "revealPath" && root._pendingAlisFilesOpenPath.length > 0) {
+            const p = root._pendingAlisFilesOpenPath
+            root._pendingAlisFilesOpenPath = ""
+            root.alisFiles.revealPath(p)
+        }
         else if (action === "openPath" && root._pendingAlisFilesOpenPath.length > 0) {
             const p = root._pendingAlisFilesOpenPath
             root._pendingAlisFilesOpenPath = ""
@@ -182,7 +213,8 @@ Singleton {
             root._runAlisFilesAction(action)
             return
         }
-        if (!Config.ready || probe.running || (root.alisFilesEnabled && (!worker.active || worker.status === Loader.Loading))) {
+        const workerErrored = worker.status === Loader.Error || root.loadFailed
+        if (!workerErrored && (!Config.ready || probe.running || (root.alisFilesEnabled && (!worker.active || worker.status === Loader.Loading || Boolean(root.session?.alisFilesLoading) || (root.session === null))))) {
             root._pendingAlisFilesIpcAction = action
             pendingAlisFilesIpcTimer.restart()
             return
@@ -190,10 +222,12 @@ Singleton {
         if (action !== "close") {
             Quickshell.execDetached([
                 "/usr/bin/notify-send",
-                "Alis Files is disabled",
-                root.isPluginInstalled("alis_files")
-                    ? "Enable Alis Files in Settings -> Integrations to use Overlay mode."
-                    : "Install Alis Files in Settings -> Integrations.",
+                workerErrored ? "Alis Files failed to load" : "Alis Files is disabled",
+                workerErrored
+                    ? "Restart Alis or re-install Alis Files in Settings -> Integrations."
+                    : (root.isPluginInstalled("alis_files")
+                        ? "Enable Alis Files in Settings -> Integrations to use Overlay mode."
+                        : "Install Alis Files in Settings -> Integrations."),
                 "-a", "Alis Files",
                 "-t", "3500"
             ])
@@ -334,8 +368,7 @@ Singleton {
             GlobalStates.settingsOverlayOpen = false
         managerError = ""
         managerMessage = ""
-        if (["install","install-base","remove","rollback","helpers-install","helpers-remove","helpers-ensure"].includes(action)
-                || action === "install-all") {
+        if (["install","install-base","install-all","remove","rollback"].includes(action)) {
             available = false
             loadFailed = false
         }
@@ -516,14 +549,22 @@ Singleton {
             alisFilesReady: root.alisFiles !== null, nexusReady: root.nexus !== null, localMusicReady: root.localMusic !== null,
             integrations:{tlp:tlpEnabled,thinkfan:thinkfanEnabled,nexus:nexusEnabled,spaced_repetition:spacedRepetitionEnabled,exercises_tracker:exercisesTrackerEnabled,alis_files:alisFilesEnabled,local_music:localMusicEnabled}})
     }
+    function syncWorkerSource(): void {
+        if (worker.active && root.packageRoot.length > 0) {
+            const targetUrl = root.packageRoot + "/AlisSession.qml"
+            if (String(worker.source) === targetUrl && worker.status === Loader.Ready)
+                return
+            worker.setSource(targetUrl, {host: root})
+        } else {
+            worker.source = ""
+        }
+    }
+    onPackageRootChanged: syncWorkerSource()
     Loader {
         id: worker
         active: root.enabled && root.available && root.packageRoot.length > 0
         asynchronous: status !== Loader.Ready
-        onActiveChanged: {
-            if (active) setSource(root.packageRoot + "/AlisSession.qml", {host:root})
-            else source = ""
-        }
+        onActiveChanged: root.syncWorkerSource()
         onStatusChanged: if (status === Loader.Error) {
             root.loadFailed = true
             root.diagnostic = "load-failed"
@@ -593,17 +634,57 @@ Singleton {
             }
         }
     }
+    Timer {
+        id: systemStatusFlushTimer
+        interval: 120
+        repeat: false
+        onTriggered: {
+            if (systemStatusProbe._exited && !systemStatusProbe._finalized) {
+                systemStatusProbe._stdoutDone = true
+                systemStatusProbe._maybeFinalize()
+            }
+        }
+    }
     Process {
         id: systemStatusProbe
         command: ["/usr/bin/python3",
             Quickshell.shellPath("scripts/alis-intergration-manager.py"), "system-status",
             "--shell-root", Quickshell.shellPath("")]
-        stdout: StdioCollector { id: systemStatusOutput }
+        property bool _exited: false
+        property int _exitCode: 0
+        property bool _stdoutDone: false
+        property bool _finalized: false
+        onStarted: {
+            _exited = false
+            _exitCode = 0
+            _stdoutDone = false
+            _finalized = false
+            systemStatusFlushTimer.stop()
+        }
+        stdout: StdioCollector {
+            id: systemStatusOutput
+            onStreamFinished: {
+                systemStatusProbe._stdoutDone = true
+                systemStatusProbe._maybeFinalize()
+            }
+        }
         onExited: (exitCode) => {
+            _exited = true
+            _exitCode = exitCode
+            if (_stdoutDone)
+                _maybeFinalize()
+            else
+                systemStatusFlushTimer.restart()
+        }
+        function _maybeFinalize(): void {
+            if (!_exited || _finalized || !_stdoutDone)
+                return
+            _finalized = true
+            systemStatusFlushTimer.stop()
             if (root.managerBusy) return
             try {
                 const report = JSON.parse(String(systemStatusOutput.text ?? "").trim())
-                if (exitCode !== 0 || report.ok !== true) return
+                if (_exitCode !== 0 || report.ok !== true) return
                 root.systemProvisionerAvailable = report.systemProvisionerAvailable === true
                 root.systemHelpersInstalled = report.systemHelpersInstalled === true
                 root.gatewayPackageInstalled = report.gatewayPackageInstalled === true
@@ -615,11 +696,61 @@ Singleton {
             }
         }
     }
+    Timer {
+        id: managerFlushTimer
+        interval: 120
+        repeat: false
+        onTriggered: {
+            if (managerProcess._exited && !managerProcess._finalized) {
+                managerProcess._stdoutDone = true
+                managerProcess._stderrDone = true
+                managerProcess._maybeFinalize()
+            }
+        }
+    }
     Process {
         id: managerProcess
-        stdout: StdioCollector { id: managerOutput }
-        stderr: StdioCollector { id: managerStderr }
+        property bool _exited: false
+        property int _exitCode: 0
+        property bool _stdoutDone: false
+        property bool _stderrDone: false
+        property bool _finalized: false
+        onStarted: {
+            _exited = false
+            _exitCode = 0
+            _stdoutDone = false
+            _stderrDone = false
+            _finalized = false
+            managerFlushTimer.stop()
+        }
+        stdout: StdioCollector {
+            id: managerOutput
+            onStreamFinished: {
+                managerProcess._stdoutDone = true
+                managerProcess._maybeFinalize()
+            }
+        }
+        stderr: StdioCollector {
+            id: managerStderr
+            onStreamFinished: {
+                managerProcess._stderrDone = true
+                managerProcess._maybeFinalize()
+            }
+        }
         onExited: (exitCode) => {
+            _exited = true
+            _exitCode = exitCode
+            if (_stdoutDone && _stderrDone)
+                _maybeFinalize()
+            else
+                managerFlushTimer.restart()
+        }
+        function _maybeFinalize(): void {
+            if (!_exited || _finalized || !_stdoutDone || !_stderrDone)
+                return
+            _finalized = true
+            managerFlushTimer.stop()
+            const exitCode = _exitCode
             managerDeadline.stop()
             root.managerBusy = false
             try {
@@ -745,10 +876,42 @@ Singleton {
             root._pendingAlisFilesOpenPath = cleaned
             root._dispatchAlisFilesIpc("openPath")
         }
+        function revealPath(absPath: string): void {
+            const cleaned = String(absPath ?? "").trim()
+            if (cleaned.length === 0) return
+            if (root.alisFiles && typeof root.alisFiles.revealPath === "function") {
+                root.alisFiles.revealPath(cleaned)
+                return
+            }
+            root._pendingAlisFilesOpenPath = cleaned
+            root._dispatchAlisFilesIpc("revealPath")
+        }
     }
     IpcHandler {
         target: "exercises-tracker"
-        function open(): void { if (root.exercisesTracker) root.exercisesTracker.openDashboardTracker("") }
+        function open(): void {
+            if (root.exercisesTracker) {
+                root.exercisesTracker.openDashboardTracker("")
+                return
+            }
+            const workerErrored = worker.status === Loader.Error || root.loadFailed
+            if (!workerErrored && (!Config.ready || probe.running || (root.exercisesTrackerEnabled && (!worker.active || worker.status === Loader.Loading || Boolean(root.session?.exercisesTrackerLoading) || (root.session === null))))) {
+                root._pendingExercisesTrackerOpen = true
+                root.demandExercisesTracker()
+                return
+            }
+            Quickshell.execDetached([
+                "/usr/bin/notify-send",
+                workerErrored ? "Exercises Tracker failed to load" : "Exercises Tracker is disabled",
+                workerErrored
+                    ? "Restart Alis or re-install Exercises Tracker in Settings -> Integrations."
+                    : (root.isPluginInstalled("exercises_tracker")
+                        ? "Enable Exercises Tracker in Settings -> Integrations to open it."
+                        : "Install Exercises Tracker in Settings -> Integrations."),
+                "-a", "Exercises Tracker",
+                "-t", "3500"
+            ])
+        }
     }
     Connections {
         target: Config

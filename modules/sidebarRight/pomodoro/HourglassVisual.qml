@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import qs.modules.common
 import qs.modules.common.functions
 
@@ -36,10 +37,16 @@ Item {
     readonly property real clampedProgress: root.overtime
         ? 0.0
         : Math.max(0.0, Math.min(1.0, Number(root.progress) || 0.0))
+    // When idle/ready at the start of a lap, all sand physically sits in the bottom bulb.
+    // Starting flips the hourglass 180 degrees so the sand moves cleanly to the top bulb.
+    property bool resting: !root.running && !root.paused && !root.overtime && root.clampedProgress >= 0.999
+    readonly property real visualSandProgress: root.resting ? 0.0 : root.clampedProgress
 
     property real grainPhase: 0.0
     property real flipRotation: 0.0
     property real _lastProgress: 1.0
+    property bool _initialized: false
+    property bool _wasRunning: false
 
     implicitWidth: 140
     implicitHeight: 168
@@ -69,14 +76,27 @@ Item {
         ctx.closePath()
     }
 
+    Component.onCompleted: {
+        root._wasRunning = root.running
+        root._lastProgress = root.clampedProgress
+        root._initialized = true
+    }
+
     onClampedProgressChanged: {
-        if (!root.overtime && root.clampedProgress - root._lastProgress > 0.45 && root.visible)
+        if (root._initialized && root.running && !root.resting && !root.overtime
+                && root.clampedProgress - root._lastProgress > 0.45 && root.visible)
             root.triggerFlip()
         root._lastProgress = root.clampedProgress
         canvas.requestPaint()
     }
     onNormalizedStyleChanged: canvas.requestPaint()
-    onRunningChanged: canvas.requestPaint()
+    onRestingChanged: canvas.requestPaint()
+    onRunningChanged: {
+        if (root._initialized && root.running && !root._wasRunning && !root.paused && root.visible)
+            root.triggerFlip()
+        root._wasRunning = root.running
+        canvas.requestPaint()
+    }
     onPausedChanged: canvas.requestPaint()
     onOvertimeChanged: canvas.requestPaint()
     onAccentColorChanged: canvas.requestPaint()
@@ -92,13 +112,15 @@ Item {
         to: 0
         duration: 440
         easing.type: Easing.OutCubic
+        onRunningChanged: canvas.requestPaint()
     }
 
     Timer {
         id: grainTimer
         interval: 42
         repeat: true
-        running: root.visible && root.running && !root.paused && root.clampedProgress > 0.001 && !root.overtime && Appearance.animationsEnabled
+        running: root.visible && (root.Window.window?.visible ?? true) && root.running && !root.paused && !flipAnim.running
+            && !root.resting && root.clampedProgress > 0.001 && !root.overtime && Appearance.animationsEnabled
         onTriggered: {
             root.grainPhase = (root.grainPhase + 0.085) % 1.0
             canvas.requestPaint()
@@ -150,9 +172,9 @@ Item {
     }
 
     function _paintTurned(ctx) {
-        const p = root.clampedProgress
+        const p = root.visualSandProgress
         const botFrac = 1.0 - p
-        const activeFlow = root.running && !root.paused && p > 0.002 && !root.overtime
+        const activeFlow = root.running && !root.paused && !flipAnim.running && !root.resting && p > 0.002 && !root.overtime
 
         // Soft interior glass tint
         ctx.fillStyle = root.rgba(root.glassTintColor, 1.0)
@@ -301,8 +323,8 @@ Item {
     }
 
     function _paintMatrix(ctx) {
-        const p = root.clampedProgress
-        const activeFlow = root.running && !root.paused && p > 0.002 && !root.overtime
+        const p = root.visualSandProgress
+        const activeFlow = root.running && !root.paused && !flipAnim.running && !root.resting && p > 0.002 && !root.overtime
         const topRows = [9, 7, 5, 3, 1]
         const botRows = [1, 3, 5, 7, 9]
         const totalHalf = 25
@@ -381,7 +403,7 @@ Item {
 
     function _paintSquare(ctx) {
         const p = root.clampedProgress
-        const activeFlow = root.running && !root.paused && p > 0.002 && !root.overtime
+        const activeFlow = root.running && !root.paused && !flipAnim.running && !root.resting && p > 0.002 && !root.overtime
         const total = 100
         const lit = Math.round(p * total)
 

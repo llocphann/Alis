@@ -8,7 +8,7 @@ import qs.modules.abyss
 
 Item {
     id: root
-    property var participant: null
+    property var participant: (parent && parent.hostParticipant !== undefined) ? parent.hostParticipant : null
     property string outputName: ""
     property bool _everActivated: false
     property string _loadedTargetSource: ""
@@ -75,7 +75,10 @@ Item {
         function onOpenChanged() {
             if (root.participant?.open) {
                 root.focusPrimarySurface()
-                Qt.callLater(() => root.focusPrimarySurface())
+                Qt.callLater(() => {
+                    if (typeof root !== "undefined" && root && root.participant?.open)
+                        root.focusPrimarySurface()
+                })
             }
         }
     }
@@ -97,7 +100,10 @@ Item {
                     item.transitionSettled = Qt.binding(() => Boolean(root.participant ? (root.participant.open && Math.abs((root.participant.progress ?? 1) - 1) < 0.02) : true))
                 if (root.participant?.open) {
                     root.focusPrimarySurface()
-                    Qt.callLater(() => root.focusPrimarySurface())
+                    Qt.callLater(() => {
+                        if (typeof root !== "undefined" && root && root.participant?.open)
+                            root.focusPrimarySurface()
+                    })
                 }
             }
         }

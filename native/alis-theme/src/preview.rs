@@ -8,14 +8,12 @@ use anyhow::{Context, Result, anyhow};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use crate:: {
-    Args, Mode, Transparency, resolve_seed, terminal_source,
-};
 use crate::palette::{
     TerminalSettings, colors_contract, material_palette, palette_contract, palette_to_value,
     terminal_palette,
 };
 use crate::source::{invert_hue, low_chroma};
+use crate::{Args, Mode, Transparency, resolve_seed, terminal_source};
 
 const MEDIA_EXTS: &[&str] = &["mp4", "webm", "mkv", "avi", "mov"];
 
@@ -183,8 +181,12 @@ pub fn run_preview_cache(raw_path: &Path, options_json: &str) -> Result<()> {
                 .args([
                     "-nostdin",
                     "-y",
+                    "-threads",
+                    "1",
                     "-i",
                     &path.to_string_lossy(),
+                    "-threads",
+                    "1",
                     "-vf",
                     "thumbnail=n=100",
                     "-frames:v",
@@ -206,6 +208,8 @@ pub fn run_preview_cache(raw_path: &Path, options_json: &str) -> Result<()> {
         } else if decode_source == path && ext == "svg" {
             let frame_path = temp_dir.join("frame.png");
             let status = Command::new("magick")
+                .env("MAGICK_THREAD_LIMIT", "1")
+                .args(["-limit", "thread", "1"])
                 .arg(format!("{}[0]", path.to_string_lossy()))
                 .arg(&frame_path)
                 .stdout(std::process::Stdio::null())
@@ -331,8 +335,7 @@ pub fn run_preview_cache(raw_path: &Path, options_json: &str) -> Result<()> {
                 continue;
             }
             if let Ok(meta) = entry.metadata() {
-                let mtime_ns =
-                    meta.mtime_nsec() as i128 + (meta.mtime() as i128) * 1_000_000_000;
+                let mtime_ns = meta.mtime_nsec() as i128 + (meta.mtime() as i128) * 1_000_000_000;
                 entries.push((mtime_ns, entry.path()));
             }
         }

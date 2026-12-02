@@ -120,6 +120,8 @@ ShellRoot {
                     "bar.utilButtons.showMicToggle": true,
                     "bar.utilButtons.showScreenSnip": true,
                     "bar.utilButtons.showScreenRecord": true,
+                    "bar.utilButtons.showColorPicker": true,
+                    "bar.utilButtons.showKeyboardToggle": true,
                     "bar.utilButtons.showNotepad": true,
                     "bar.utilButtons.showDarkModeToggle": true,
                     "bar.utilButtons.showUtilitiesLauncher": true
@@ -128,6 +130,7 @@ ShellRoot {
                 tryVerify(() => module.feature !== null, 5000)
                 const util = module.feature
                 check(util.abyssMicMeterEnabled === true, "abyssMicMeterEnabled not enabled on AbyssBarModule")
+                check(util.utilityActive("notepad") === false, "Quick Notes / notepad must stay retired from Quick Actions even when legacy showNotepad=true")
 
                 let micBtn = null
                 tryVerify(() => {

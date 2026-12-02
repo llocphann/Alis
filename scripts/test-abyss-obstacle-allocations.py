@@ -40,11 +40,11 @@ PROPOSAL = {
 
 def expressions(source: str) -> dict[str, str]:
     start = source.index("readonly property var sideObstacles:")
-    end = source.index("\n            AbyssSpectrumController", start)
+    end = source.index("\n            readonly property var popupObstacleRects:", start)
     side = source[start:end].split(":", 1)[1].strip()
     start = source.index("                id: dock\n")
     start = source.index("                obstacles:", start)
-    end = source.index("\n                source:", start)
+    end = source.index("\n                readonly property bool fifoAutoClosable:", start)
     dock = source[start:end].split(":", 1)[1].strip()
     return {"sideObstacles": side, "dockObstacles": dock}
 

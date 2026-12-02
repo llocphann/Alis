@@ -8,7 +8,6 @@ alis/
 ├── ShellIiPanels.qml             # Material ii panel family
 ├── ShellWafflePanels.qml         # Windows 11 panel family
 ├── ShellAbyssPanels.qml          # Perimeter Liquid Shell family (primary)
-├── ShellAbyssCriticalPanels.qml  # Critical Abyss lock/polkit/OSD composition
 ├── GlobalStates.qml              # Runtime UI state
 ├── FamilyTransitionOverlay.qml   # Animated family switch
 ├── color-picker-worker.qml       # Disposable circular auto-themed Color Picker worker
@@ -22,17 +21,19 @@ alis/
 │   │   ├── Config.qml            # Central JsonAdapter config
 │   │   ├── perimeter/            # Connected Perimeter core substrate
 │   │   └── widgets/              # Reusable widgets + qmldir
-│   ├── bar/                      # Classic Bar runtime
+│   ├── bar/                      # Classic Bar runtime & 5-style Cava equalizer
 │   ├── background/               # Wallpaper + desktop widgets/items
+│   ├── cheatsheet/               # Interactive Niri Keybinds editor & Periodic Table of Elements
 │   ├── dashboard/                # Dashboard, Weekly Planner, Custom Tabs, optional Local Music, Spaced Repetition & Exercises Tracker
 │   ├── regionSelector/           # Region selection (in-desktop auto-hiding compact toolbar + inline capture editor, Recording, OCR)
 │   ├── sidebarLeft/              # Intelligence (AI/Companion), Translator, Tools, News
-│   ├── sidebarRight/             # Toggles, calendar, notifications
+│   ├── sidebarRight/             # Quick Toggles (+ sole Reorder rail), sliders, calendar, notifications
 │   ├── settings/                 # Config UI pages
 │   ├── dock/                     # App dock
 │   ├── overview/                 # Workspace overview + app search/task view
 │   ├── wallpaperSelector/        # Wallpaper selector (grid & coverflow with Vim h/j/k/l navigation)
 │   ├── abyss/                    # Single perimeter field + embedded native content
+│   │   ├── critical/             # Critical Abyss lock/polkit/OSD composition (ShellAbyssCriticalPanels.qml)
 │   │   ├── looks/                # Style, deterministic geometry and shader
 │   │   ├── bar/                  # Five-zone horizontal/vertical modules
 │   │   ├── content/              # Lazy sidebars, dock, popup, clipboard, launcher, polkit, OSD
@@ -62,19 +63,21 @@ The live tree intentionally has no Orbit, Mascot, Workspace Strip, `barM3`, Pill
 
 **modules/common/:** shared config, visual infrastructure, perimeter infrastructure, and reusable widgets. `Config.qml` owns the typed runtime schema and the custom-widget persistence workaround.
 
-**modules/common/perimeter/:** Connected Perimeter core substrate: topology and slot configuration, module registry/hosting, anchor publication/lookup, transient-surface routing, and connected geometry/input helpers. Existing bar popups consume this substrate through `modules/bar/StyledPopup.qml`; the retired full `iiPerimeter` runtime remains absent.
+**modules/common/perimeter/:** Connected Perimeter core substrate: slot topology, perimeter tokens, connected surface geometry, Abyss SDF frame/edge helpers, reveal clip, and input masking. Existing bar popups consume this substrate through `modules/bar/StyledPopup.qml`; the retired full `iiPerimeter` runtime remains absent.
 
-**modules/bar/:** the sole ii-family Bar implementation and shared edge-hosted widgets (`BarCavaEqualizerModule`, `AbyssMicMeterBar`, `BatteryPopup`, `StyledPopup`, `ClockWidget`, `Resources`, `Media`, `SysTray`). It supports top/bottom/left/right placement on the single canonical Hug surface. Existing bar popups use `StyledPopup.qml`, which provides connected-surface presentation (and rehosts directly into Abyss when active) without introducing a second popup framework.
+**modules/bar/:** the sole ii-family Bar implementation and shared edge-hosted widgets (`BarCavaEqualizerModule`, `PacmanWorkspaceStrip`, `AbyssMicMeterBar`, `BatteryPopup`, `StyledPopup`, `ClockWidget`, `Resources`, `Media`, `SysTray`). It supports top/bottom/left/right placement on the single canonical Hug surface. Existing bar popups use `StyledPopup.qml`, which provides connected-surface presentation (and rehosts directly into Abyss when active) without introducing a second popup framework.
 
 **modules/dock/:** the ii-family and Abyss application Dock. Panel is the canonical supported Dock surface style; legacy persisted style values are normalized to `panel` during startup. Window identity resolution (`AppSearch.resolveWindowIdentity`) maps internal Quickshell surfaces such as `"Alis Nexus"` to dedicated icons (`assets/icons/alis-nexus.svg`).
 
 **modules/waffle/:** Windows 11-style panel family with Start-Menu-sized Dashboard, Win11-style Settings, bottom taskbar, Start menu, action center, notification center, and visual tokens (`modules/waffle/looks/`). Waffle is a separate family rather than a Dock or Classic Bar style.
 
-**modules/abyss/:** independent perimeter-centric liquid family. `AbyssPerimeter.qml` owns one painter per output; `AbyssSurfaceController.qml` owns multi-slot popups, vacancy borrowing, and the global FIFO hover-order close sequencer; `AbyssPyramidCoordinator.qml` coordinates Pyramid Popup stacking and contour transitions (including `AbyssRecordingBody.qml`); `AbyssBodyHost.qml` owns lazy content and bounded input without painting; `looks/AbyssGeometry.js`, `looks/AbyssBodyPlacement.js`, and `looks/AbyssField.frag(.qsb)` own topology; `looks/AbyssStyle.qml` centralizes palette, motion and effects. Critical/specialist fallbacks share implementations rather than backend copies.
+**modules/abyss/:** independent perimeter-centric liquid family. `AbyssPerimeter.qml` owns one painter per output; `AbyssSurfaceController.qml` owns 6 `StyledPopup` slots (`styledPopup0..5`), vacancy borrowing, the unified Screen Edge hover session, and the global FIFO hover-order close sequencer; `AbyssPyramidCoordinator.qml` coordinates Pyramid Popup stacking and contour transitions (including `AbyssRecordingBody.qml`); `AbyssBar.qml` / `AbyssCornerWrapContent.qml` own per-module Auto-Hide (`autoHidePushWindows`), Pacman eat-ghost workspaces, and 5-style Cava (`bars`/`line`/`wave`/`ribbon`/`dots` with zero-alloc Wave/Ribbon Canvas); `AbyssBodyHost.qml` owns lazy content and bounded input without painting; `looks/AbyssGeometry.js`, `looks/AbyssBodyPlacement.js`, and `looks/AbyssField.frag(.qsb)` own topology; `looks/AbyssStyle.qml` centralizes palette, motion and effects. Critical/specialist fallbacks share implementations rather than backend copies.
+
+**modules/cheatsheet/:** interactive `Super+/` popup hosting the Niri Keybinds viewer/editor/recorder (replacing the retired Settings `Shortcuts` page at slot `9`) and the searchable Periodic Table of Elements with 9-category memoized IUPAC palettes.
 
 **modules/dashboard/:** unified Dashboard surface hosting the main `Dashboard` widget grid, `Weekly Planner`, user-managed `Custom Tabs` (`Create`, `Rename`, `Delete` via `DashboardEditToolbar.qml`), and optional `Local Music`, `Spaced Repetition`, and `Exercises Tracker` tabs loaded from `Alis-Intergration`.
 
-**modules/sidebarLeft/:** Left Sidebar hosting `Intelligence` (AI / `Alis-Companion` unified chat view + inline `Pocket` + Right Sidebar `/swarm`), `Translator`, `Tools`, and `News` on the shared `edgeSurfaceColor` Abyss surface palette.
+**modules/sidebarLeft/:** Left Sidebar hosting `Intelligence` (AI / `Alis-Companion` unified chat view + inline `Pocket` + Right Sidebar `/swarm`), `Translator` (`translator/TranslatorLanguagePicker.qml`, `translator/TranslatorHistoryView.qml`, `translator/TranslatorLanguages.js`), `Tools` (`scripts/tools-run.sh`), and `News` on the shared `edgeSurfaceColor` Abyss surface palette.
 
 **modules/regionSelector/:** `Super+Shift+S` full-screen region selection inside the Desktop (`Screenshot` + `Rect` default active tab, `Recording`, `OCR`) with an auto-hiding compact Recording-sized toolbar, inline capture annotation editor, and compositor-isolated post-capture notification.
 
@@ -102,7 +105,7 @@ The live tree intentionally has no Orbit, Mascot, Workspace Strip, `barM3`, Pill
 - `shell.qml` — root shell, services, IPC and family selection.
 - `ShellIiPanels.qml` — ii-family loader.
 - `ShellWafflePanels.qml` — Waffle-family loader.
-- `ShellAbyssPanels.qml` / `ShellAbyssCriticalPanels.qml` — URL-loaded Abyss compositions.
+- `ShellAbyssPanels.qml` / `modules/abyss/critical/ShellAbyssCriticalPanels.qml` — URL-loaded Abyss compositions.
 - `modules/common/PanelFamilyPolicy.js` — normalization, cycling and default migration for three families.
 - `settings.qml` — standalone Settings process/UI.
 - `waffleSettings.qml` — Waffle settings.
@@ -133,14 +136,12 @@ Retired Bar keys such as `appearanceStyle`, `bar.m3`, `bar.pill`, and Bar-specif
 - `SettingsPageRegistry.qml` — startup compatibility migration for legacy Dock styles and UI locale values.
 
 ### Connected Perimeter core
-- `modules/common/perimeter/PerimeterTopology.qml` — canonical edge/alignment slot topology.
-- `modules/common/perimeter/PerimeterConfig.qml` — perimeter configuration adapter.
-- `modules/common/perimeter/ModuleRegistry.qml` and `PerimeterModuleHost.qml` — module registration/hosting contract.
-- `modules/common/perimeter/AnchorRegistry.qml` and `AnchorPublisher.qml` — rendered-anchor publication and lookup.
-- `modules/common/perimeter/SurfaceRouteController.qml` — transient-surface route coordination.
-- `modules/common/perimeter/ConnectedSurfaceGeometry.qml`, `ConnectedSurfaceFrame.qml`, `ConnectedSurfaceConnector.qml`, and `ConnectedSurfaceMask.qml` — shared connected geometry/render/input primitives.
+- `modules/common/perimeter/PerimeterTopology.qml` and `PerimeterTokens.qml` — canonical edge/alignment slot topology and shared perimeter tokens.
+- `modules/common/perimeter/ConnectedSurfaceGeometry.qml`, `ConnectedSurfaceRevealClip.qml`, `ConnectedSurfaceBodyMask.qml`, and `ConnectedSurfaceContentHost.qml` — shared slide geometry, clipping, body input mask, and content host primitives.
+- `modules/common/perimeter/ConnectedSurfaceAbyssFrame.qml`, `ConnectedSurfaceAbyssField.qml`, `ConnectedSurfaceAbyssEdgeSurface.qml`, and `AbyssField.frag(.qsb)` — Abyss SDF connected surface and edge-surface painters.
+- `modules/common/perimeter/ConnectedSurfaceFrame.qml`, `ConnectedSurfaceConnector.qml`, and `ConnectedSurfaceMask.qml` — shared connected frame/connector/mask helpers for Waffle and non-cutover surfaces.
 
-Connected popup presentation is already active through `StyledPopup.qml` for existing bar popups. The broad `iiPerimeter` composition cutover remains independently guarded by `PerimeterCutoverPolicy.qml` so connected popup geometry cannot accidentally drop legacy-only functionality.
+Connected popup presentation is active through `StyledPopup.qml` for existing bar popups; the retired `iiPerimeter` cutover remains absent.
 
 ### Overview and task view
 - `modules/overview/Overview.qml` — workspace/window overview and navigation.
@@ -149,8 +150,11 @@ Connected popup presentation is already active through `StyledPopup.qml` for exi
 
 ### Settings
 - `modules/settings/SettingsPageRegistryData.qml` — page metadata/search data.
-- `modules/settings/SettingsPageRegistry.qml` — page compatibility routing plus startup normalization of legacy `dock.style` and `language.ui` values.
-- Historical retired page indices remain hidden compatibility slots; TLP index 28 still redirects to System.
+- `modules/settings/SettingsPageRegistry.qml` — page compatibility routing, 1-click Search Action jumps (`keybinds`, `abyss-layout`), plus startup normalization of legacy `dock.style` and `language.ui` values.
+- `modules/settings/DisplayProjectionCard.qml` and `modules/settings/WirelessDisplayCard.qml` — multi-monitor HDMI projection and Miracast/Chromecast wireless display controls.
+- `modules/settings/NiriColorChipRow.qml`, `NiriEnvVarsEditor.qml`, `NiriLayerRulesEditor.qml`, `NiriWindowRulesEditor.qml`, and `NiriWorkspacesEditor.qml` (backed by `scripts/lib/niri_studio.py`) — visual Niri Studio KDL editors.
+- `modules/common/widgets/BatteryHealthHistoryCard.qml` — shared battery capacity/health history card rendered in Right Sidebar System Monitor.
+- Historical retired page indices remain hidden compatibility slots; retired `Shortcuts` index 9 opens the Cheatsheet Keybinds popup and historical TLP index 28 still redirects to System.
 
 ### Core services
 - `modules/common/Appearance.qml` — ii visual tokens/style dispatch.
@@ -164,6 +168,7 @@ Connected popup presentation is already active through `StyledPopup.qml` for exi
 - `scripts/test-shell-surface-contracts.py` — focused Connected Popup/Dock/Waffle/en_US contract guard.
 - `scripts/validate-maintainer-local.sh` — canonical maintainer local validation entry point.
 - `scripts/test-local-distribution.sh` — local distribution test script.
+- `scripts/lib/verify-qsb-parity.py` — cross-toolchain QSB stage, target, and reflection ABI parity checker for shader CI workflows.
 - Translation validators live in `translations/tools/`.
 
 ## Naming Conventions

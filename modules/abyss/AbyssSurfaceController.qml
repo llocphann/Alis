@@ -31,6 +31,7 @@ QtObject {
     property int fifoWaitCapMs: 850
     property string _fifoLastClosedId: ""
     property real _fifoLastCloseStartedMs: 0
+    property var _externalClosingStartedMs: ({})
 
     readonly property Timer _fifoStaggerTimer: Timer {
         interval: Math.max(1, root.fifoCloseStepMs)
@@ -38,7 +39,7 @@ QtObject {
         onTriggered: root._drainFifoCloseQueue()
     }
     readonly property Timer _fifoWaitTimer: Timer {
-        interval: 16
+        interval: 50
         repeat: false
         onTriggered: root._drainFifoCloseQueue()
     }
@@ -136,6 +137,247 @@ QtObject {
         return Boolean(root._fifoHoverState[key]?.pendingClose)
     }
 
+    function _surfaceCloseDescriptor(surfaceId, layoutOnly = false): var {
+        const key = String(surfaceId ?? "")
+        const p = root.participants[key] ?? null
+        const tx = root.pyramidCoordinator?.closings?.[key] ?? null
+        const edge = layoutOnly
+            ? String(tx?.descriptor?.edge ?? p?.placementRequest?.record?.edge ?? p?.edge ?? "")
+            : String(tx?.descriptor?.edge ?? p?.geometry?.edge ?? p?.placementRequest?.record?.edge ?? "")
+        const placement = layoutOnly
+            ? (tx?.placement ?? root.bodyPlacements?.[key] ?? null)
+            : (tx?.placement ?? p?.visualPlacement ?? root.bodyPlacements?.[key] ?? null)
+        const inward = placement ? Math.max(0, Number(placement.inward ?? 0)) : 0
+        const rec = layoutOnly
+            ? (tx?.fullRecord ?? p?.placementRequest?.record ?? null)
+            : (tx?.fullRecord ?? p?.placementRequest?.record ?? p?.restingRecord ?? p?.geometry ?? null)
+        const area = rec ? Math.max(0, Number(rec.span ?? 0)) * Math.max(0, Number(rec.targetDepth ?? rec.depth ?? 0)) : 0
+        let descriptor = tx?.descriptor ?? null
+        if (!descriptor && p?.placementRequest)
+            descriptor = root.pyramidCoordinator?._descriptor(p.placementRequest, placement) ?? null
+        if (!descriptor && edge.length > 0 && rec) {
+            const horizontal = edge === "top" || edge === "bottom"
+            const content = placement?.content ?? rec.content ?? rec.surface ?? ({})
+            const startRaw = horizontal
+                ? Number(content.x ?? placement?.along ?? rec.along ?? 0)
+                : Number(content.y ?? placement?.along ?? rec.along ?? 0)
+            const extentRaw = horizontal
+                ? Number(content.width ?? placement?.span ?? rec.span ?? 0)
+                : Number(content.height ?? placement?.span ?? rec.span ?? 0)
+            const start = Number.isFinite(startRaw) ? startRaw : 0
+            const extent = Math.max(0, Number.isFinite(extentRaw) ? extentRaw : 0)
+            descriptor = {
+                edge: edge,
+                tangentStart: start,
+                tangentEnd: start + extent,
+                proximity: Math.max(0, Number(p?.placementRequest?.stackProximity ?? 24))
+            }
+        }
+        const order = Number(root._fifoHoverState[key]?.order ?? 0)
+        return {
+            key: key,
+            edge: edge,
+            inward: inward,
+            inwardKey: Math.round(inward),
+            area: area,
+            areaKey: Math.round(area),
+            descriptor: descriptor,
+            order: order,
+            groupMinOrder: order
+        }
+    }
+
+    function _buildCloseOrderMeta(state): var {
+        const stateKeys = Object.keys(state)
+        const allMap = ({})
+        for (const k of stateKeys)
+            allMap[k] = root._surfaceCloseDescriptor(k)
+        for (const k of Object.keys(root.participants)) {
+            if (!allMap[k])
+                allMap[k] = root._surfaceCloseDescriptor(k)
+        }
+        const closings = root.pyramidCoordinator?.closings ?? ({})
+        for (const k of Object.keys(closings)) {
+            if (!allMap[k])
+                allMap[k] = root._surfaceCloseDescriptor(k)
+        }
+
+        const keys = Object.keys(allMap)
+        const parent = ({})
+        for (const k of keys)
+            parent[k] = k
+        function find(x) {
+            while (parent[x] !== x) {
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            }
+            return x
+        }
+        function join(a, b) {
+            const ra = find(a), rb = find(b)
+            if (ra !== rb)
+                parent[rb] = ra
+        }
+
+        const coord = root.pyramidCoordinator
+        if (coord) {
+            for (let i = 0; i < keys.length; ++i) {
+                const a = allMap[keys[i]]
+                if (!a.edge || !a.descriptor) continue
+                for (let j = i + 1; j < keys.length; ++j) {
+                    const b = allMap[keys[j]]
+                    if (a.edge !== b.edge || !b.descriptor) continue
+                    if (a.inward <= 0.5 && b.inward <= 0.5) continue
+                    if (coord._pyramidDescriptorsRelated(a.descriptor, b.descriptor))
+                        join(a.key, b.key)
+                }
+            }
+        }
+
+        const groupMembers = ({})
+        for (const k of stateKeys) {
+            const rk = find(k)
+            if (!groupMembers[rk]) groupMembers[rk] = []
+            groupMembers[rk].push(k)
+        }
+        for (const rk of Object.keys(groupMembers)) {
+            const members = groupMembers[rk]
+            let minOrd = Infinity
+            for (const k of members) {
+                const st = state[k]
+                if (!st) continue
+                if (st.pendingClose || st.closing || (st.autoClosable && !st.hovered)) {
+                    const ord = allMap[k].order
+                    if (ord > 0 && ord < minOrd)
+                        minOrd = ord
+                }
+            }
+            if (minOrd < Infinity) {
+                for (const k of members)
+                    allMap[k].groupMinOrder = minOrd
+            }
+        }
+
+        const meta = ({})
+        for (const k of stateKeys)
+            meta[k] = allMap[k]
+        return meta
+    }
+
+    function _compareCloseMeta(a, b): int {
+        if (!a || !b) return 0
+        return (a.groupMinOrder - b.groupMinOrder)
+            || (b.inwardKey - a.inwardKey)
+            || (a.areaKey - b.areaKey)
+            || (a.order - b.order)
+            || a.key.localeCompare(b.key)
+    }
+
+    function _stackedPeersAbove(surfaceId, layoutOnly = false): var {
+        const key = String(surfaceId ?? "")
+        if (key.length === 0) return []
+        const mine = root._surfaceCloseDescriptor(key, layoutOnly)
+        if (!mine.edge || !mine.descriptor) return []
+        const coord = root.pyramidCoordinator
+        if (!coord) return []
+
+        const all = ({})
+        all[key] = mine
+        for (const k of Object.keys(root.participants)) {
+            if (!all[k]) all[k] = root._surfaceCloseDescriptor(k, layoutOnly)
+        }
+        for (const k of Object.keys(coord.closings ?? ({}))) {
+            if (!all[k]) all[k] = root._surfaceCloseDescriptor(k, layoutOnly)
+        }
+
+        const frontier = [mine.descriptor]
+        const inGroup = ({})
+        inGroup[key] = true
+        let changed = true
+        while (changed) {
+            changed = false
+            for (const otherId of Object.keys(all)) {
+                if (inGroup[otherId]) continue
+                const other = all[otherId]
+                if (other.edge !== mine.edge || !other.descriptor) continue
+                if (mine.inward <= 0.5 && other.inward <= 0.5 && frontier.length === 1) continue
+                if (!frontier.some(d => coord._pyramidDescriptorsRelated(d, other.descriptor)))
+                    continue
+                inGroup[otherId] = true
+                frontier.push(other.descriptor)
+                changed = true
+            }
+        }
+
+        const above = []
+        for (const otherId of Object.keys(inGroup)) {
+            if (otherId === key) continue
+            const other = all[otherId]
+            if (other.inward > mine.inward + 0.5)
+                above.push(other)
+        }
+        return above
+    }
+
+    function hasStackedClosePeerAbove(surfaceId): bool {
+        const coord = root.pyramidCoordinator
+        for (const other of root._stackedPeersAbove(surfaceId, true)) {
+            const otherId = other.key
+            const h = root._fifoHoverState[otherId]
+            if (h && (!h.hovered || h.pendingClose || h.closing))
+                return true
+            const tx = coord?.closings?.[otherId]
+            if (tx && tx.phase === "closing")
+                return true
+        }
+        return false
+    }
+
+    function _hasClosingPeerAbove(candidateKey, candMeta, state, now): bool {
+        if (!candMeta || !candMeta.edge || !candMeta.descriptor)
+            return false
+        const coord = root.pyramidCoordinator
+        for (const other of root._stackedPeersAbove(candidateKey)) {
+            const otherId = other.key
+            const h = state[otherId]
+            if (h && h.hovered && !h.closing)
+                continue
+            const op = root.participants[otherId]
+            const oGeom = op?.geometry ?? null
+            const oProg = Number(oGeom?.progress ?? 0)
+            const oEdge = String(oGeom?.edge ?? other.edge)
+            if (oEdge !== candMeta.edge || oProg <= 0.015)
+                continue
+            const isClosing = Boolean(
+                (h && h.closing)
+                || coord?.closings?.[otherId]?.phase === "closing"
+                || (op && !op.placementRequest?.open))
+            if (!isClosing)
+                continue
+            const txStarted = Number(coord?.closings?.[otherId]?.startedMs ?? 0)
+            let started = txStarted > 0 ? txStarted
+                : (otherId === root._fifoLastClosedId ? root._fifoLastCloseStartedMs : 0)
+            if (!(started > 0)) {
+                started = Number(root._externalClosingStartedMs[otherId] ?? 0)
+                if (!(started > 0)) {
+                    started = now
+                    root._externalClosingStartedMs[otherId] = now
+                }
+            }
+            if ((now - started) < 520)
+                return true
+        }
+        return false
+    }
+
+    function _onClosingSurfaceSettled(surfaceId): void {
+        const key = String(surfaceId ?? "")
+        if (key.length > 0 && root._externalClosingStartedMs[key] !== undefined)
+            delete root._externalClosingStartedMs[key]
+        if (root._fifoWaitTimer.running)
+            root._drainFifoCloseQueue()
+    }
+
     function _drainFifoCloseQueue(): void {
         const state = root._fifoHoverState
         const pendingKeys = []
@@ -145,36 +387,41 @@ QtObject {
         }
         if (pendingKeys.length === 0) {
             root._fifoWaitTimer.stop()
+            root._fifoWaitTimer.interval = 50
             return
         }
         if (root._fifoStaggerTimer.running)
             return
 
-        pendingKeys.sort((a, b) => (state[a].order - state[b].order) || a.localeCompare(b))
+        const meta = root._buildCloseOrderMeta(state)
+        pendingKeys.sort((a, b) => root._compareCloseMeta(meta[a], meta[b]))
         const candidateKey = pendingKeys[0]
         const candidate = state[candidateKey]
         const now = Date.now()
 
-        // If an earlier-hovered auto-closable surface ALSO lost hover and hasn't
+        // If a logically earlier surface (earlier hover group OR smaller/deeper
+        // stacked tier in the same Pyramid group) also lost hover and hasn't
         // finished its own short dwell timer yet, wait briefly so it slides closed first.
         let earlierUnhovered = false
         for (const k of Object.keys(state)) {
             if (k === candidateKey) continue
             const other = state[k]
-            if (!other || other.order >= candidate.order) continue
+            if (!other || root._compareCloseMeta(meta[k], meta[candidateKey]) >= 0) continue
             if (other.autoClosable && !other.hovered && !other.closing && !other.pendingClose) {
                 earlierUnhovered = true
                 break
             }
         }
         if (earlierUnhovered && (now - candidate.pendingSinceMs) < root.fifoWaitCapMs) {
+            root._fifoWaitTimer.interval = 50
             root._fifoWaitTimer.restart()
             return
         }
 
-        // Wait until the previously closed surface on the same edge has visually
-        // finished sliding closed (progress <= 0.015) so sequential close beats
-        // never overlap or pull away mid-slide.
+        // Wait until the previously closed surface on the same edge (or any
+        // stacked peer above this surface, including non-FIFO OSD/Toast/Notification)
+        // has visually finished sliding closed (progress <= 0.015) so sequential
+        // close beats never overlap or pull away mid-slide.
         const prevId = root._fifoLastClosedId
         const candEdge = String(root.participants[candidateKey]?.geometry?.edge ?? "")
         if (prevId && prevId !== candidateKey && candEdge !== "") {
@@ -185,12 +432,19 @@ QtObject {
             const prevProg = Number(prevGeom?.progress ?? 0)
             if (!prevReopened && prevEdge === candEdge && prevProg > 0.015
                     && (now - root._fifoLastCloseStartedMs) < 520) {
+                root._fifoWaitTimer.interval = 24
                 root._fifoWaitTimer.restart()
                 return
             }
         }
+        if (root._hasClosingPeerAbove(candidateKey, meta[candidateKey], state, now)) {
+            root._fifoWaitTimer.interval = 24
+            root._fifoWaitTimer.restart()
+            return
+        }
 
         root._fifoWaitTimer.stop()
+        root._fifoWaitTimer.interval = 50
         const fn = candidate.closeFn
         const next = Object.assign({}, state)
         next[candidateKey] = Object.assign({}, candidate, {
@@ -206,7 +460,8 @@ QtObject {
         const hasLaterWaiter = pendingKeys.length > 1 || Object.keys(next).some(k => {
             if (k === candidateKey) return false
             const other = next[k]
-            return Boolean(other && other.order > candidate.order && other.autoClosable && !other.hovered && !other.closing)
+            return Boolean(other && root._compareCloseMeta(meta[candidateKey], meta[k]) < 0
+                && other.autoClosable && !other.hovered && !other.closing)
         })
         if (hasLaterWaiter)
             root._fifoStaggerTimer.restart()
@@ -255,9 +510,12 @@ QtObject {
     // Production Abyss registers stable popup slots instead, allowing several
     // mature StyledPopup instances to coexist without dismissing each other.
     property var popupHost: null
-    readonly property int popupCapacity: 4
-    property var popupSlots: [null, null, null, null]
+    readonly property int popupCapacity: 6
+    property var popupSlots: [null, null, null, null, null, null]
     property var popupHosts: ({})
+    property var _pendingPresentPopups: []
+    property bool sharedEdgeHoverEnabled: false
+    property bool sharedEdgeHoverActive: false
     property int popupOrder: 0
     readonly property var popupEntries: popupSlots.filter(entry => entry !== null)
         .sort((a,b) => a.order-b.order)
@@ -355,17 +613,24 @@ QtObject {
             }
         }
         if (slot < 0) {
-            // Four simultaneous mature popups is already beyond ordinary shell
-            // use. If it happens, retract the oldest and retry without ever
-            // stealing/destroying its content synchronously.
-            const oldest = popupEntries[0]?.popup
-            if (oldest && oldest !== popup) oldest.dismissPresentation()
-            Qt.callLater(() => {
-                if (popup.presentationActive && root._popupSlot(popup) < 0)
-                    root.presentPopup(popup)
-            })
+            // Retract the oldest mature popup smoothly and resume the pending
+            // presentation once its slot releases instead of spinning synchronously.
+            const oldestEntry = popupEntries.find(entry => !(entry.popup?._gracefulDismissal ?? false))
+                ?? popupEntries[0]
+            const oldest = oldestEntry?.popup
+            if (_pendingPresentPopups.indexOf(popup) < 0)
+                _pendingPresentPopups = _pendingPresentPopups.concat([popup])
+            if (oldest && oldest !== popup && !(oldest._gracefulDismissal ?? false)) {
+                if (typeof oldest.retractPresentation === "function")
+                    oldest.retractPresentation()
+                else
+                    oldest.dismissPresentation()
+            }
             return
         }
+
+        if (_pendingPresentPopups.length > 0)
+            _pendingPresentPopups = _pendingPresentPopups.filter(p => p !== popup)
 
         const next = popupSlots.slice()
         next[slot] = {
@@ -384,10 +649,12 @@ QtObject {
         _claimingPopupHover = true
         if (hoveredPopup && hoveredPopup !== popup)
             hoveredPopup = null
-        for (let i = 0; i < popupSlots.length; ++i) {
-            const peer = popupSlots[i]?.popup
-            if (peer && peer !== popup && peer._cancelSemanticHold)
-                peer._cancelSemanticHold()
+        if (!root.sharedEdgeHoverEnabled) {
+            for (let i = 0; i < popupSlots.length; ++i) {
+                const peer = popupSlots[i]?.popup
+                if (peer && peer !== popup && peer._cancelSemanticHold)
+                    peer._cancelSemanticHold()
+            }
         }
         hoveredPopup = popup
         _claimingPopupHover = false
@@ -399,6 +666,8 @@ QtObject {
     function releasePopup(popup, restore = true): void {
         if (hoveredPopup === popup)
             hoveredPopup = null
+        if (_pendingPresentPopups.length > 0)
+            _pendingPresentPopups = _pendingPresentPopups.filter(p => p && p !== popup && p.presentationActive)
         const slot = _popupSlot(popup)
         if (slot < 0) return
         const entry = popupSlots[slot]
@@ -412,8 +681,20 @@ QtObject {
         const next = popupSlots.slice()
         next[slot] = null
         popupSlots = next
+        while (_pendingPresentPopups.length > 0) {
+            const pending = _pendingPresentPopups[0]
+            _pendingPresentPopups = _pendingPresentPopups.slice(1)
+            if (pending && pending.presentationActive && root._popupSlot(pending) < 0) {
+                Qt.callLater(() => {
+                    if (pending && pending.presentationActive && root._popupSlot(pending) < 0)
+                        root.presentPopup(pending)
+                })
+                break
+            }
+        }
     }
     function dismissPopups(): void {
+        _pendingPresentPopups = []
         activePopups.slice().reverse().forEach(popup => popup?.dismissPresentation())
     }
     function _rectsOverlap(a, b, gap = 0): bool {

@@ -565,6 +565,7 @@ MouseArea {
                                 id: mediaArtImage
                                 anchors.fill: parent
                                 source: MediaArtwork.displaySource
+                                sourceSize: Qt.size(96, 96)
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
                                 cache: false

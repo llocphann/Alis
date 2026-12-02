@@ -59,6 +59,7 @@ Item {
         interval: root.closeOnHoverLostDelay
         running: root.active && root.closeOnHoverLost
             && !connectedPopup.popupHovered
+            && !connectedPopup._sharedEdgeSessionHeld
             && !root.anchorHovered
             && (!root.closeOnHoverLostAfterEntered || root.popupWasHovered)
         onTriggered: root.close()

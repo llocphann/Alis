@@ -35,10 +35,24 @@ Item {
     property string wrapCorner: "topLeft"
     property real wrapThickness: 32 * Appearance.fontSizeScale
     property real wrapArcRadius: 22
+    property string cavaStyle: "bars"
     property bool detached: false
     property string detachedShape: "pill"
     property real innerSpan: 0
     property real innerCross: 0
+    property real autoHideSlideX: 0
+    property real autoHideSlideY: 0
+    property real autoHideRevealProgress: 1
+    property bool audioWakeProbe: false
+    readonly property bool cavaAudioSignalActive: root.kind === "cava"
+        ? (root.cornerWrap
+            ? Boolean(cornerWrapLoader.item?.cavaAudioSignalActive)
+            : Boolean(feature?.audioSignalActive))
+        : false
+    transform: Translate {
+        x: root.autoHideSlideX
+        y: root.autoHideSlideY
+    }
     readonly property int effectiveRotation: moduleRotation >= 0
         ? ((Math.round(moduleRotation / 90) * 90) % 360 + 360) % 360
         : (attachedEdge === "left" ? 270 : attachedEdge === "right" ? 90 : 0)
@@ -112,13 +126,18 @@ Item {
         target: detachedPillBg
         radius: detachedPillBg.radius
         visible: root.detached && !root.cornerWrap && root.contentAvailable
+            && root.autoHideRevealProgress > 0.01
             && !Appearance.gameModeMinimal
             && AbyssStyle.quality !== "performance"
             && (Config.options?.appearance?.screenEdge?.physicalShadow?.enabled ?? true)
         blur: Math.max(4, Math.min(20, Math.round((Config.options?.appearance?.screenEdge?.physicalShadow?.size ?? 15) * 0.75)))
         spread: 0
         offset: Qt.vector2d(0, 2)
-        color: Qt.alpha(Appearance.m3colors.m3shadow, Math.max(0.18, Math.min(0.65, Number(Config.options?.appearance?.screenEdge?.physicalShadow?.opacity ?? 0.70) * 0.65)))
+        color: Qt.alpha(
+            Appearance.m3colors.m3shadow,
+            Math.max(0.18, Math.min(0.65, Number(Config.options?.appearance?.screenEdge?.physicalShadow?.opacity ?? 0.70) * 0.65))
+                * Math.max(0, Math.min(1, root.autoHideRevealProgress))
+        )
     }
     Rectangle {
         id: detachedPillBg
@@ -176,6 +195,8 @@ Item {
             wrapThickness: root.wrapThickness
             wrapArcRadius: root.wrapArcRadius
             contentScale: root.contentScale
+            cavaStyle: root.cavaStyle
+            audioWakeProbe: root.audioWakeProbe
             onRequest: k => root.request(k)
             onHoverRequest: k => root.hoverRequest(k)
             onHoverState: (k, h) => root.hoverState(k, h)
@@ -184,7 +205,7 @@ Item {
     Component { id: resources; Shared.Resources { contentRotation: root.contentRotation } }
     Component { id: clock; Shared.ClockWidget { sharedTypography:true; showDate: Config.options?.bar?.verbose ?? true; contentRotation: root.contentRotation } }
     Component { id: media; Shared.Media { edgeHostedExpansion: true; contentRotation: root.contentRotation } }
-    Component { id: cava; Shared.BarCavaEqualizerModule { vertical: false; contentRotation: root.contentRotation } }
+    Component { id: cava; Shared.BarCavaEqualizerModule { vertical: false; contentRotation: root.contentRotation; visualStyle: root.cavaStyle; editPreview: root.editing; audioWakeProbe: root.audioWakeProbe } }
     Component { id: battery; Shared.BatteryIndicator { contentRotation: root.contentRotation } }
     // Launcher follows the same ownership model as Battery: the source control
     // owns one mature StyledPopup, and Abyss only rehosts that popup into the

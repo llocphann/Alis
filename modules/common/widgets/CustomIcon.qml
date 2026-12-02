@@ -16,6 +16,7 @@ Item {
     IconImage {
         id: iconImage
         anchors.fill: parent
+        visible: !colorOverlayLoader.active || colorOverlayLoader.status !== Loader.Ready || Quickshell.env("QT_QUICK_BACKEND") === "software"
         source: {
             // Empty source would resolve to the bare icons folder and spam
             // "Cannot open" warnings — render nothing instead.
@@ -31,7 +32,8 @@ Item {
     }
 
     Loader {
-        active: root.colorize
+        id: colorOverlayLoader
+        active: root.colorize && root.source.length > 0
         anchors.fill: iconImage
         sourceComponent: ColorOverlay {
             source: iconImage

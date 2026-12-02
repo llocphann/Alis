@@ -191,7 +191,7 @@ Rectangle {
             RowLayout {
                 id: topRow
                 anchors.fill: parent
-                spacing: 8
+                spacing: root.width < 780 ? 4 : 6
                 visible: !root.headerOverlayActive
 
                 Row {
@@ -266,11 +266,11 @@ Rectangle {
 
                                 objectName: String(modelData?.objectName ?? "")
                                 implicitHeight: 26
-                                implicitWidth: tabContentRow.implicitWidth + (tabBtn.tabLabel.length > 0 ? 20 : 14)
+                                implicitWidth: tabContentRow.implicitWidth + (tabBtn.tabLabel.length > 0 ? (root.width < 780 ? 12 : 20) : 14)
                                 height: 26
                                 radius: 13
                                 color: tabBtn.isCurrent
-                                    ? ColorUtils.mix(Appearance.colors.colPrimaryContainer, Appearance.colors.colPrimary, 0.72)
+                                    ? Appearance.colors.colPrimaryContainer
                                     : (tabMouse.containsMouse
                                         ? Qt.alpha(Appearance.colors.colOnLayer1, 0.08)
                                         : "transparent")
@@ -296,7 +296,7 @@ Rectangle {
                                         iconSize: 15
                                         fill: tabBtn.isCurrent ? 1 : 0
                                         color: tabBtn.isCurrent
-                                            ? Appearance.colors.colOnPrimaryContainer
+                                            ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
                                             : (tabMouse.containsMouse
                                                 ? Appearance.colors.colOnLayer1
                                                 : Appearance.colors.colSubtext)
@@ -310,7 +310,7 @@ Rectangle {
                                         font.pixelSize: Appearance.font.pixelSize.smaller
                                         font.weight: tabBtn.isCurrent ? Font.DemiBold : Font.Medium
                                         color: tabBtn.isCurrent
-                                            ? Appearance.colors.colOnPrimaryContainer
+                                            ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
                                             : (tabMouse.containsMouse
                                                 ? Appearance.colors.colOnLayer1
                                                 : Appearance.colors.colSubtext)
@@ -373,9 +373,10 @@ Rectangle {
                     id: searchPill
                     visible: root.showSearch
                     Layout.alignment: Qt.AlignVCenter
-                    Layout.preferredWidth: 176
-                    Layout.minimumWidth: 92
-                    Layout.maximumWidth: 248
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 168
+                    Layout.minimumWidth: 84
+                    Layout.maximumWidth: 184
                     implicitHeight: 30
                     height: 30
                     radius: 15

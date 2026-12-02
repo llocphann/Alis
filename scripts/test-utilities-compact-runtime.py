@@ -75,9 +75,10 @@ ShellRoot {
      const editor=find(utility,item=>item.monitorLayoutSnapshot!==undefined)
      check(!!editor,"production monitor editor loaded")
      editor.syncMonitorLayoutSnapshot(true);canvas.fitOutputs();frame()
+     const tabBar=findChild(utility,"utilitiesTabBar")
      const dots=findChild(utility,"utilitiesPageIndicators")
      const top=canvas.mapToItem(utility,0,0).y,bottom=canvas.mapToItem(utility,0,canvas.height).y
-     check(!!dots&&top>=-.5&&bottom<=dots.mapToItem(utility,0,0).y+.5,"monitor canvas crosses actual page/pager clip")
+     check(!!tabBar&&!dots&&top>=tabBar.mapToItem(utility,0,tabBar.height).y-.5&&bottom<=utility.height+.5,"monitor canvas crosses actual tab bar or viewport clip")
      const saved=JSON.stringify(editor.monitorLayoutSnapshot)
      const actual=tiles(canvas);check(actual.length===Object.keys(layouts[index]).length,"one tile per output identity")
      for(const tile of actual){

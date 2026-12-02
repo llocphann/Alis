@@ -231,9 +231,6 @@ binds {
     Alt+Tab { spawn "qs" "-c" "alis" "ipc" "call" "altSwitcher" "next"; }
     Alt+Shift+Tab { spawn "qs" "-c" "alis" "ipc" "call" "altSwitcher" "previous"; }
 
-    // ii Overlay
-    Super+G { spawn "qs" "-c" "alis" "ipc" "call" "overlay" "toggle"; }
-
     // ii Overview (daemon)
     Mod+Space repeat=false { spawn "qs" "-c" "alis" "ipc" "call" "overview" "toggle"; }
 

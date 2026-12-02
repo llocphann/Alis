@@ -55,6 +55,8 @@ ContentPage {
     property bool loadingServices: false
     property string serviceStatusMessage: ""
     property string serviceErrorMessage: ""
+    property bool _showingDaemonBlockedError: false
+    property int confirmingDaemonEntryIndex: -1
     property string _servicesStdout: ""
     property real targetContainerHeight: 0
     readonly property real _effectiveTargetHeight: root.targetContainerHeight > 0 ? root.targetContainerHeight : 480
@@ -134,6 +136,46 @@ ContentPage {
         root.refreshServices()
     }
 
+    Connections {
+        target: Autostart
+        function onEntriesChanged(): void {
+            root.confirmingDaemonEntryIndex = -1
+        }
+    }
+
+    readonly property bool _pendingInputIsSystemd: {
+        const raw = root.newServiceInput.trim()
+        if (raw.length === 0)
+            return false
+        const normalized = raw.endsWith(".service") ? raw : `${raw}.service`
+        return raw.endsWith(".service")
+            || (!raw.includes(" ") && root.userServices.some(s => s.unit === normalized || s.name === raw))
+    }
+    readonly property string _daemonUnavailableMessage: !Autostart.ready
+        ? (CompositorService.isNiri
+            ? Translation.tr("Niri startup file is still loading; daemon commands cannot be added yet.")
+            : Translation.tr("Startup daemon commands require niri; enter a .service unit to manage systemd user services."))
+        : ""
+    readonly property bool _daemonInputBlocked: root.newServiceInput.trim().length > 0
+        && !root._pendingInputIsSystemd
+        && !Autostart.ready
+
+    on_DaemonInputBlockedChanged: {
+        if (_daemonInputBlocked) {
+            root._showingDaemonBlockedError = true
+            root.serviceStatusMessage = ""
+            root.serviceErrorMessage = root._daemonUnavailableMessage
+        } else if (root._showingDaemonBlockedError) {
+            root._showingDaemonBlockedError = false
+            root.serviceErrorMessage = ""
+        }
+    }
+
+    on_DaemonUnavailableMessageChanged: {
+        if (root._showingDaemonBlockedError)
+            root.serviceErrorMessage = root._daemonUnavailableMessage
+    }
+
     function refreshServices(): void {
         if (servicesListProc.running)
             return
@@ -146,6 +188,7 @@ ContentPage {
     function setServiceAutostart(unitName: string, enableFlag: bool): void {
         if (servicesActionProc.running)
             return
+        root._showingDaemonBlockedError = false
         root.serviceErrorMessage = ""
         root.serviceStatusMessage = ""
         root._servicesStdout = ""
@@ -162,6 +205,7 @@ ContentPage {
     function runServiceAction(unitName: string, actionName: string): void {
         if (servicesActionProc.running)
             return
+        root._showingDaemonBlockedError = false
         root.serviceErrorMessage = ""
         root.serviceStatusMessage = ""
         root._servicesStdout = ""
@@ -184,17 +228,21 @@ ContentPage {
             || (!raw.includes(" ") && root.userServices.some(s => s.unit === normalized || s.name === raw))
         if (matchesSystemd) {
             root.setServiceAutostart(normalized, true)
+            root._showingDaemonBlockedError = false
             root.newServiceInput = ""
-            serviceAddField.text = ""
             return
         }
-        if (Autostart.ready) {
-            Autostart.addCommand(raw)
-            root.newServiceInput = ""
-            serviceAddField.text = ""
-            root.serviceStatusMessage = Translation.tr("Added startup daemon command")
-            root.serviceErrorMessage = ""
+        if (!Autostart.ready) {
+            root._showingDaemonBlockedError = true
+            root.serviceStatusMessage = ""
+            root.serviceErrorMessage = root._daemonUnavailableMessage
+            return
         }
+        Autostart.addCommand(raw)
+        root._showingDaemonBlockedError = false
+        root.newServiceInput = ""
+        root.serviceStatusMessage = Translation.tr("Added startup daemon command")
+        root.serviceErrorMessage = ""
     }
 
     function _applyServicesPayload(rawJson: string): void {
@@ -205,8 +253,10 @@ ContentPage {
                 root.servicesStateUpdated(data.services)
             }
             if (data.ok === false && data.error) {
+                root._showingDaemonBlockedError = false
                 root.serviceErrorMessage = String(data.error)
             } else if (data.message) {
+                root._showingDaemonBlockedError = false
                 root.serviceStatusMessage = String(data.message)
                 root.serviceErrorMessage = ""
             }
@@ -368,6 +418,7 @@ ContentPage {
 
     SettingsCardSection {
         id: niriOnlyCard
+        settingsTaskSection: root.embedded ? "autostart" : ""
         visible: !CompositorService.isNiri
         _preventBentoReparent: true
         expanded: true
@@ -396,6 +447,7 @@ ContentPage {
         SettingsCardSection {
             id: appsCard
             objectName: "autostartAppsCard"
+            settingsTaskSection: root.embedded ? "autostart" : ""
             _preventBentoReparent: true
             Layout.fillWidth: true
             Layout.preferredWidth: 1
@@ -575,12 +627,13 @@ ContentPage {
                                     RowLayout {
                                         id: appTitleBadgeRow
                                         Layout.fillWidth: true
+                                        Layout.preferredWidth: 0
                                         Layout.minimumWidth: 0
                                         clip: true
                                         spacing: 6
 
-                                        readonly property real fixedTagsWidth: (portableTagRect.visible ? portableTagRect.width + 6 : 0)
-                                            + (extTagRect.visible ? extTagRect.width + 6 : 0)
+                                        readonly property real fixedTagsWidth: (portableTagRect.visible ? portableTagRect.implicitWidth + 6 : 0)
+                                            + (extTagRect.visible ? extTagRect.implicitWidth + 6 : 0)
                                         readonly property real minAppNameReserved: Math.min(
                                             autostartAppNameText.implicitWidth,
                                             Math.max(68, Math.floor(width * 0.45))
@@ -634,8 +687,10 @@ ContentPage {
                                             visible: appRow.linkedSlots.length > 0
                                             readonly property real naturalWidth: defRoleTag.implicitWidth + 10
                                             implicitHeight: 18
-                                            implicitWidth: appTitleBadgeRow.effectiveRoleBadgeWidth
-                                            width: appTitleBadgeRow.effectiveRoleBadgeWidth
+                                            implicitWidth: naturalWidth
+                                            Layout.minimumWidth: 0
+                                            Layout.preferredWidth: appTitleBadgeRow.effectiveRoleBadgeWidth
+                                            Layout.maximumWidth: appTitleBadgeRow.effectiveRoleBadgeWidth
                                             clip: true
                                             buttonRadius: Appearance.rounding.full
                                             colBackground: Appearance.colors.colSecondaryContainer
@@ -685,7 +740,8 @@ ContentPage {
                                     }
 
                                     HoverMarqueeText {
-                                        Layout.preferredWidth: appInfoColumn.width
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
                                         hovered: rowHover.hovered
                                         text: appRow.modelData.comment || appRow.modelData.genericName || appRow.appId
                                     }
@@ -705,7 +761,7 @@ ContentPage {
                                     colBackgroundHover: Appearance.colors.colLayer2Hover
                                     onClicked: {
                                         AppLauncher.prepareShortcutForApp(appRow.modelData)
-                                        SettingsPageRegistry.navigateToKey("shortcuts", "")
+                                        SettingsPageRegistry.navigateToKey("keybinds", "")
                                     }
                                     contentItem: MaterialSymbol {
                                         anchors.centerIn: parent
@@ -714,18 +770,27 @@ ContentPage {
                                         color: Appearance.colors.colOnLayer2
                                     }
                                     StyledToolTip {
-                                        text: Translation.tr("Configure keyboard shortcut in Shortcuts tab")
+                                        text: Translation.tr("Configure keyboard shortcut in Keybinds")
                                     }
                                 }
 
                                 StyledSwitch {
+                                    objectName: "autostartAppToggle_" + appRow.appId
                                     Layout.fillWidth: false
                                     Layout.minimumWidth: implicitWidth
                                     Layout.preferredWidth: implicitWidth
                                     Layout.maximumWidth: implicitWidth
                                     checked: appRow.isEnabled
-                                    enabled: !appRow.isExternal && Autostart.ready && !Autostart.busy
-                                    onToggled: Autostart.setAppEnabled(appRow.appId, checked)
+                                    enabled: CompositorService.isNiri && !appRow.isExternal && Autostart.ready && !Autostart.busy
+                                    onToggled: {
+                                        Autostart.setAppEnabled(appRow.appId, checked)
+                                        checked = Qt.binding(() => appRow.isEnabled)
+                                    }
+                                    StyledToolTip {
+                                        text: !CompositorService.isNiri
+                                            ? Translation.tr("App autostart works only while niri is active")
+                                            : (appRow.isExternal ? Translation.tr("Managed in startup file") : "")
+                                    }
                                 }
                             }
                         }
@@ -737,6 +802,7 @@ ContentPage {
         SettingsCardSection {
             id: servicesCard
             objectName: "autostartServicesCard"
+            settingsTaskSection: root.embedded ? "autostart" : ""
             _preventBentoReparent: true
             Layout.fillWidth: true
             Layout.preferredWidth: 1
@@ -856,6 +922,7 @@ ContentPage {
 
                         MaterialTextField {
                             id: serviceAddField
+                            objectName: "autostartServiceAddField"
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             Layout.maximumHeight: 44
@@ -869,10 +936,11 @@ ContentPage {
 
                         RippleButton {
                             id: addSvcBtn
+                            objectName: "autostartAddServiceButton"
                             implicitHeight: 34
                             implicitWidth: addSvcRow.implicitWidth + 20
                             buttonRadius: Appearance.rounding.full
-                            enabled: root.newServiceInput.trim().length > 0 && !servicesActionProc.running
+                            enabled: root.newServiceInput.trim().length > 0 && !servicesActionProc.running && !root._daemonInputBlocked
                             colBackground: enabled ? SettingsMaterialPreset.pillSelectedColor : SettingsMaterialPreset.controlSurface
                             colBackgroundHover: SettingsMaterialPreset.pillSelectedHoverColor
                             onClicked: root.addAutostartServiceOrDaemon()
@@ -900,11 +968,16 @@ ContentPage {
                                     }
                                 }
                             }
+
+                            StyledToolTip {
+                                text: root._daemonInputBlocked ? root._daemonUnavailableMessage : ""
+                            }
                         }
                     }
 
                     // Status / Error Banner
                     StyledText {
+                        objectName: "autostartServiceBanner"
                         visible: root.serviceErrorMessage.length > 0 || root.serviceStatusMessage.length > 0
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
@@ -960,11 +1033,14 @@ ContentPage {
                             required property var modelData
                             readonly property bool isDaemon: modelData?.kind === "daemon"
                             readonly property var itemData: modelData?.data ?? ({})
+                            readonly property int entryIndex: isDaemon && typeof itemData.entryIndex === "number" ? itemData.entryIndex : -1
+                            readonly property bool confirmDelete: isDaemon && entryIndex >= 0 && root.confirmingDaemonEntryIndex === entryIndex
                             width: servicesListView.width
-                            height: isDaemon ? 50 : 52
+                            height: isDaemon ? daemonColumn.implicitHeight : 52
 
                             Rectangle {
                                 id: daemonRow
+                                objectName: combinedRow.isDaemon ? ("autostartDaemonRow_" + combinedRow.entryIndex) : ""
                                 visible: combinedRow.isDaemon
                                 anchors.fill: parent
                                 clip: true
@@ -975,86 +1051,158 @@ ContentPage {
 
                                 HoverHandler { id: daemonHover; enabled: combinedRow.isDaemon }
 
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 10
-                                    anchors.rightMargin: 10
-                                    spacing: 10
+                                ColumnLayout {
+                                    id: daemonColumn
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    spacing: 0
 
-                                    MaterialSymbol {
-                                        text: "terminal"
-                                        iconSize: Appearance.font.pixelSize.large
-                                        color: Boolean(combinedRow.itemData.enabled)
-                                            ? Appearance.colors.colPrimary
-                                            : Appearance.colors.colSubtext
-                                    }
-
-                                    ColumnLayout {
+                                    RowLayout {
+                                        id: daemonTopRow
                                         Layout.fillWidth: true
-                                        Layout.preferredWidth: 1
-                                        Layout.minimumWidth: 0
-                                        clip: true
-                                        spacing: 1
+                                        Layout.leftMargin: 10
+                                        Layout.rightMargin: 10
+                                        Layout.preferredHeight: 50
+                                        Layout.minimumHeight: 50
+                                        spacing: 10
 
-                                        StyledText {
+                                        MaterialSymbol {
+                                            text: "terminal"
+                                            iconSize: Appearance.font.pixelSize.large
+                                            color: Boolean(combinedRow.itemData.enabled)
+                                                ? Appearance.colors.colPrimary
+                                                : Appearance.colors.colSubtext
+                                        }
+
+                                        ColumnLayout {
                                             Layout.fillWidth: true
+                                            Layout.preferredWidth: 1
                                             Layout.minimumWidth: 0
-                                            elide: Text.ElideRight
-                                            maximumLineCount: 1
-                                            font.family: Appearance.font.family.monospace
-                                            font.pixelSize: Appearance.font.pixelSize.small
-                                            font.weight: Font.DemiBold
-                                            text: String(combinedRow.itemData.command ?? "")
+                                            clip: true
+                                            spacing: 1
+
+                                            StyledText {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                elide: Text.ElideRight
+                                                maximumLineCount: 1
+                                                font.family: Appearance.font.family.monospace
+                                                font.pixelSize: Appearance.font.pixelSize.small
+                                                font.weight: Font.DemiBold
+                                                text: String(combinedRow.itemData.command ?? "")
+                                            }
+
+                                            HoverMarqueeText {
+                                                hovered: daemonHover.hovered
+                                                text: Translation.tr("Startup command in niri 50-startup.kdl")
+                                            }
                                         }
 
-                                        HoverMarqueeText {
-                                            hovered: daemonHover.hovered
-                                            text: Translation.tr("Startup command in niri 50-startup.kdl")
+                                        Rectangle {
+                                            Layout.preferredWidth: 66
+                                            Layout.minimumWidth: 66
+                                            Layout.maximumWidth: 66
+                                            implicitHeight: 20
+                                            radius: Appearance.rounding.full
+                                            color: Appearance.colors.colSecondaryContainer
+                                            StyledText {
+                                                anchors.centerIn: parent
+                                                font.pixelSize: Appearance.font.pixelSize.smallest
+                                                color: Appearance.colors.colOnSecondaryContainer
+                                                text: Translation.tr("Daemon")
+                                            }
+                                        }
+
+                                        RippleButton {
+                                            objectName: "autostartDaemonDeleteBtn_" + combinedRow.entryIndex
+                                            implicitWidth: 28
+                                            implicitHeight: 28
+                                            Layout.fillWidth: false
+                                            Layout.minimumWidth: implicitWidth
+                                            Layout.preferredWidth: implicitWidth
+                                            Layout.maximumWidth: implicitWidth
+                                            buttonRadius: Appearance.rounding.full
+                                            enabled: !Autostart.busy
+                                            colBackground: "transparent"
+                                            colBackgroundHover: Appearance.colors.colErrorContainer
+                                            onClicked: {
+                                                root.confirmingDaemonEntryIndex = (root.confirmingDaemonEntryIndex === combinedRow.entryIndex)
+                                                    ? -1
+                                                    : combinedRow.entryIndex
+                                            }
+                                            contentItem: MaterialSymbol {
+                                                anchors.centerIn: parent
+                                                text: "delete"
+                                                iconSize: Appearance.font.pixelSize.normal
+                                                color: Appearance.colors.colError
+                                            }
+                                            StyledToolTip {
+                                                text: Translation.tr("Remove daemon")
+                                            }
+                                        }
+
+                                        StyledSwitch {
+                                            objectName: "autostartDaemonToggle_" + combinedRow.entryIndex
+                                            Layout.fillWidth: false
+                                            Layout.minimumWidth: implicitWidth
+                                            Layout.preferredWidth: implicitWidth
+                                            Layout.maximumWidth: implicitWidth
+                                            checked: Boolean(combinedRow.itemData.enabled)
+                                            enabled: CompositorService.isNiri && Autostart.ready && !Autostart.busy
+                                            onToggled: {
+                                                Autostart.setEntryEnabled(combinedRow.entryIndex, checked)
+                                                checked = Qt.binding(() => Boolean(combinedRow.itemData.enabled))
+                                            }
                                         }
                                     }
 
-                                    Rectangle {
-                                        Layout.preferredWidth: 66
-                                        Layout.minimumWidth: 66
-                                        Layout.maximumWidth: 66
-                                        implicitHeight: 20
-                                        radius: Appearance.rounding.full
-                                        color: Appearance.colors.colSecondaryContainer
-                                        StyledText {
-                                            anchors.centerIn: parent
-                                            font.pixelSize: Appearance.font.pixelSize.smallest
-                                            color: Appearance.colors.colOnSecondaryContainer
-                                            text: Translation.tr("Daemon")
-                                        }
-                                    }
+                                    Loader {
+                                        id: confirmDeleteLoader
+                                        active: combinedRow.confirmDelete
+                                        visible: active
+                                        Layout.fillWidth: true
+                                        Layout.leftMargin: 10
+                                        Layout.rightMargin: 10
+                                        Layout.bottomMargin: 8
 
-                                    RippleButton {
-                                        implicitWidth: 28
-                                        implicitHeight: 28
-                                        Layout.fillWidth: false
-                                        Layout.minimumWidth: implicitWidth
-                                        Layout.preferredWidth: implicitWidth
-                                        Layout.maximumWidth: implicitWidth
-                                        buttonRadius: Appearance.rounding.full
-                                        colBackground: "transparent"
-                                        colBackgroundHover: Appearance.colors.colErrorContainer
-                                        onClicked: Autostart.removeEntry(combinedRow.itemData.entryIndex)
-                                        contentItem: MaterialSymbol {
-                                            anchors.centerIn: parent
-                                            text: "delete"
-                                            iconSize: Appearance.font.pixelSize.normal
-                                            color: Appearance.colors.colError
-                                        }
-                                    }
+                                        sourceComponent: Component {
+                                            RowLayout {
+                                                spacing: 8
 
-                                    StyledSwitch {
-                                        Layout.fillWidth: false
-                                        Layout.minimumWidth: implicitWidth
-                                        Layout.preferredWidth: implicitWidth
-                                        Layout.maximumWidth: implicitWidth
-                                        checked: Boolean(combinedRow.itemData.enabled)
-                                        enabled: Autostart.ready && !Autostart.busy
-                                        onToggled: Autostart.setEntryEnabled(combinedRow.itemData.entryIndex, checked)
+                                                MaterialSymbol {
+                                                    text: "warning"
+                                                    iconSize: Appearance.font.pixelSize.normal
+                                                    color: Appearance.colors.colError
+                                                }
+
+                                                StyledText {
+                                                    Layout.fillWidth: true
+                                                    Layout.minimumWidth: 0
+                                                    text: Translation.tr("Remove daemon \"%1\"?").arg(String(combinedRow.itemData.command ?? ""))
+                                                    font.pixelSize: Appearance.font.pixelSize.small
+                                                    color: Appearance.colors.colOnLayer1
+                                                    wrapMode: Text.WordWrap
+                                                }
+
+                                                DialogButton {
+                                                    objectName: "confirmRemoveDaemonBtn_" + combinedRow.entryIndex
+                                                    buttonText: Translation.tr("Remove")
+                                                    colText: Appearance.colors.colError
+                                                    onClicked: {
+                                                        const idx = combinedRow.entryIndex
+                                                        root.confirmingDaemonEntryIndex = -1
+                                                        Autostart.removeEntry(idx)
+                                                    }
+                                                }
+
+                                                DialogButton {
+                                                    objectName: "cancelRemoveDaemonBtn_" + combinedRow.entryIndex
+                                                    buttonText: Translation.tr("Cancel")
+                                                    onClicked: root.confirmingDaemonEntryIndex = -1
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

@@ -46,6 +46,15 @@ Item {
     onWarmContentChanged: if (warmContent) root._syncFirstSurfaceReady()
     readonly property bool contentReady: _firstSurfaceReady || _rawContentReady
 
+    Timer {
+        id: _idleExercisesWarmTimer
+        interval: 350
+        repeat: false
+        running: root._firstSurfaceReady && root.presentationActive
+            && root.exercisesTrackerEnabled && !AlisIntergration.exercisesTrackerDemanded
+        onTriggered: AlisIntergration.demandExercisesTracker()
+    }
+
     readonly property bool musicEnabled: AlisIntergration.localMusicEnabled
         && (Config.options?.dashboard?.music?.enable ?? true)
         && AlisIntergration.localMusicDashboardSource().length > 0
@@ -423,8 +432,6 @@ Item {
     onPresentationActiveChanged: {
         root._touchDashboardTabTimestamp(root.currentPageId)
         if (root.presentationActive) {
-            AlisIntergration.demandSpacedRepetition()
-            AlisIntergration.demandExercisesTracker()
             root.sessionShown()
             root._syncFirstSurfaceReady()
         } else {
@@ -447,10 +454,6 @@ Item {
         }
     }
     Component.onCompleted: {
-        if (root.presentationActive || root.warmContent) {
-            AlisIntergration.demandSpacedRepetition()
-            AlisIntergration.demandExercisesTracker()
-        }
         if (Config.ready) root.restoreLastPage()
         if (!root.pageIds.includes(GlobalStates.dashboardPageId)) {
             const legacy = PagePolicy.defaultOrder[GlobalStates.dashboardPage]
@@ -624,6 +627,13 @@ Item {
         agendaDialogLoader.item.eventEndTime = Qt.formatTime(new Date(root._agendaPrefillDate.getTime()+3600000),"hh:mm");
     }
     function focusPrimarySurface(): void {
+        if (root.currentPageId === "music" && musicPage.item && musicPage.visible) {
+            if (typeof musicPage.item.focusPrimarySurface === "function")
+                musicPage.item.focusPrimarySurface()
+            else
+                musicPage.item.forceActiveFocus()
+            return
+        }
         if (root.currentPageId === "spacedRepetition" && spacedRepetitionPage.item && spacedRepetitionPage.visible) {
             spacedRepetitionPage.item.focusPrimarySurface()
             return
@@ -812,6 +822,8 @@ Item {
                         objectName: "dashboardMusicPageLoader"
                         asynchronous: root._synchronousPageId !== "music" && status !== Loader.Ready
                         onStatusChanged: if (status === Loader.Error) root.pageLoadFailed("music")
+                        onLoaded: if (root.presentationActive && !root.editMode && root.currentPageId === "music") Qt.callLater(() => root.focusPrimarySurface())
+                        onVisibleChanged: if (visible && root.presentationActive && !root.editMode && root.currentPageId === "music") Qt.callLater(() => root.focusPrimarySurface())
                         width: pages.width
                         height: pages.height
                         x: root.pageIds.indexOf("music") * pages.width
@@ -874,6 +886,8 @@ Item {
                         layer.enabled:visible && Math.abs(pages.pagePosition-root.currentPage)>0.001
                         active:(root.plannerVisited || root._pendingPageId === "weeklyPlanner")
                             && (root.presentationActive || root.warmContent)
+                        onActiveChanged: if (active && AlisIntergration.exercisesTrackerEnabled) AlisIntergration.demandExercisesTracker()
+                        Component.onCompleted: if (active && AlisIntergration.exercisesTrackerEnabled) AlisIntergration.demandExercisesTracker()
                         source: active ? Qt.resolvedUrl("DashboardWeeklyPlanner.qml") : ""
                         Binding {
                             target: plannerPage.item
@@ -907,6 +921,8 @@ Item {
                         active: root.spacedRepetitionEnabled
                             && (root.spacedRepetitionVisited || root._pendingPageId === "spacedRepetition")
                             && (root.presentationActive || root.warmContent)
+                        onActiveChanged: if (active) AlisIntergration.demandSpacedRepetition()
+                        Component.onCompleted: if (active) AlisIntergration.demandSpacedRepetition()
                         source: active ? AlisIntergration.spacedRepetitionDashboardSource() : ""
                         Binding {
                             target: spacedRepetitionPage.item
@@ -933,6 +949,8 @@ Item {
                         active: root.exercisesTrackerEnabled
                             && (root.exercisesTrackerVisited || root._pendingPageId === "exercisesTracker")
                             && (root.presentationActive || root.warmContent)
+                        onActiveChanged: if (active) AlisIntergration.demandExercisesTracker()
+                        Component.onCompleted: if (active) AlisIntergration.demandExercisesTracker()
                         source: active ? AlisIntergration.exercisesTrackerDashboardSource() : ""
                         Binding {
                             target: root.exercisesTrackerItem

@@ -1043,7 +1043,7 @@ Item {
                                         color: ColorUtils.contrastColor(root._accent)
                                         font.pixelSize: Appearance.font.pixelSize.small
                                         font.weight: Font.DemiBold
-                                        layer.enabled: true
+                                        layer.enabled: visible && opacity > 0.01
                                         layer.effect: GE.DropShadow {
                                             verticalOffset: 1
                                             horizontalOffset: 0
@@ -1345,7 +1345,7 @@ Item {
                             text: root._kindIcon(mediaKind, fileIsDir)
                             iconSize: Appearance.font.pixelSize.small
                             color: Appearance.colors.colOnLayer0
-                            layer.enabled: true
+                            layer.enabled: visible && opacity > 0.01
                             layer.effect: GE.DropShadow {
                                 verticalOffset: 1
                                 horizontalOffset: 0

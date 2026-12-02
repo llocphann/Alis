@@ -103,10 +103,10 @@ test-prefix-install:
 		grep -Fxq 'Exec=/opt/alis/bin/alis settings' "$$stage/opt/alis/share/applications/alis-settings.desktop"
 
 test-package-docs:
-	@grep -Fq 'for doc in docs/*.md; do' Makefile
-	@grep -Fq 'for doc in "$$srcroot"/docs/*.md; do' distro/arch/alis-shell/PKGBUILD
-	@grep -Fq 'for doc in "$$srcroot"/docs/*.md; do' distro/arch/alis-shell-git/PKGBUILD
-	@grep -Fq 'for doc in docs/*.md; do' nix/package.nix
+	@grep -Fq 'for doc in ARCHITECTURE.md STRUCTURE.md CONTRIBUTING.md CHANGELOG.md; do' Makefile
+	@grep -Fq 'for doc in ARCHITECTURE.md STRUCTURE.md CONTRIBUTING.md CHANGELOG.md; do' distro/arch/alis-shell/PKGBUILD
+	@grep -Fq 'for doc in ARCHITECTURE.md STRUCTURE.md CONTRIBUTING.md CHANGELOG.md; do' distro/arch/alis-shell-git/PKGBUILD
+	@grep -Fq 'for doc in ARCHITECTURE.md STRUCTURE.md CONTRIBUTING.md CHANGELOG.md; do' nix/package.nix
 	@grep -Fq 'install -Dm644 LICENSE "$$out/share/licenses/alis/LICENSE"' nix/package.nix
 
 test-package-metadata:
@@ -132,6 +132,9 @@ install-bin:
 			printf "Refusing to overwrite user-owned Alis launcher: %s\n" "$$target" >&2; exit 1; \
 		fi
 	@install -m755 scripts/alis "$(DESTDIR)$(BINDIR)/alis"
+	@sed -i \
+		's|^system_config_dir=.*|system_config_dir="$${ALIS_SYSTEM_RUNTIME_DIR:-$(SHELL_INSTALL_DIR)}"|' \
+		"$(DESTDIR)$(BINDIR)/alis"
 
 install-shell:
 	@python3 sdata/lib/runtime-payload.py copy --root . --target "$(DESTDIR)$(SHELL_INSTALL_DIR)"
@@ -175,10 +178,7 @@ install-icon:
 install-fonts:
 	@if [ -d assets/fonts ]; then \
 		mkdir -p "$(DESTDIR)$(FONT_DIR)"; \
-		find assets/fonts -type f \( -name '*.ttf' -o -name '*.otf' \) -print0 | while IFS= read -r -d '' f; do \
-			rel="$${f#assets/fonts/}"; \
-			install -Dm644 "$$f" "$(DESTDIR)$(FONT_DIR)/$$rel"; \
-		done; \
+		find assets/fonts -type f \( -name '*.ttf' -o -name '*.otf' \) -exec sh -c 'dest="$$1"; shift; for f do rel="$${f#assets/fonts/}"; install -Dm644 "$$f" "$$dest/$$rel"; done' _ "$(DESTDIR)$(FONT_DIR)" {} +; \
 		if [ -z "$(DESTDIR)" ] && command -v fc-cache >/dev/null 2>&1; then fc-cache -f "$(FONT_DIR)" 2>/dev/null || true; fi; \
 	fi
 
@@ -200,11 +200,6 @@ install-docs:
 	@for doc in ARCHITECTURE.md STRUCTURE.md CONTRIBUTING.md CHANGELOG.md; do \
 		[ -f "$$doc" ] && install -Dm644 "$$doc" "$(DESTDIR)$(DOC_DIR)/$$doc"; \
 	done
-	@if [ -d docs ]; then \
-		for doc in docs/*.md; do \
-			[ -f "$$doc" ] && install -Dm644 "$$doc" "$(DESTDIR)$(DOC_DIR)/$$(basename "$$doc")"; \
-		done; \
-	fi
 
 install-license:
 	@install -Dm644 LICENSE "$(DESTDIR)$(LICENSE_DIR)/LICENSE"

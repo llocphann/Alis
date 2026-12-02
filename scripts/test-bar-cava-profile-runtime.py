@@ -171,7 +171,11 @@ Window {
             if 'BAR_PROFILE_PASS' in line:
                 print(line)
         if args.gpu:
-            from PIL import Image
+            try:
+                from PIL import Image
+            except ImportError:
+                print("SKIP: Pillow (PIL) unavailable")
+                raise SystemExit(0)
             for i in range(16):
                 with Image.open(destination / f'baseline-{i}.png') as a, Image.open(destination / f'candidate-{i}.png') as b:
                     assert a.size == b.size and a.convert('RGBA').tobytes() == b.convert('RGBA').tobytes(), f'RGBA mismatch scene {i}'

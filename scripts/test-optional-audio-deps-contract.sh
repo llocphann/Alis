@@ -109,8 +109,6 @@ print("PASS: Arch packaging keeps EasyEffects and socat optional with consistent
 PY
 
 media_controller="services/MprisController.qml"
-audio_doc="docs/AUDIO_MEDIA.md"
-packages_doc="docs/PACKAGES.md"
 deps_map="sdata/lib/deps-map.sh"
 audio_bundle="sdata/dist-arch/alis-audio/PKGBUILD"
 deps_bundle="sdata/dist-arch/alis-deps/PKGBUILD"
@@ -165,15 +163,5 @@ done
 
 grep -Fq 'covers MPD configurations that output directly through ALSA' "$media_controller" \
   || { printf 'FAIL: MprisController no longer documents direct-ALSA MPD bridge discovery\n' >&2; exit 1; }
-if [[ -f "$audio_doc" ]]; then
-  grep -Fq '### MPD and rmpc' "$audio_doc" \
-    || { printf 'FAIL: audio/media docs omit MPD/rmpc bridge behavior\n' >&2; exit 1; }
-  grep -Fq '`rmpc` is an MPD client; neither it nor MPD exposes MPRIS by itself' "$audio_doc" \
-    || { printf 'FAIL: audio/media docs no longer explain the MPD/MPRIS boundary\n' >&2; exit 1; }
-fi
-if [[ -f "$packages_doc" ]]; then
-  grep -Eq '\| `mpd-mpris` \| MPRIS bridge for MPD/rmpc/[^|]+ sessions \|' "$packages_doc" \
-    || { printf 'FAIL: package docs omit mpd-mpris from the Arch audio bundle\n' >&2; exit 1; }
-fi
 
 printf '%s\n' 'PASS: MPD/rmpc media integration routes through the mpd-mpris bridge'

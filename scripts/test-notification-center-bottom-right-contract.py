@@ -44,8 +44,10 @@ for token in (
 ):
     require(styled, token, "shared popup output-edge tangent override missing")
 
-require(center, 'tangentEdgeOverride: "end"',
-        "notification center must pin to the trailing tangent edge")
+require(center, 'property string cornerTangentEdge: "end"',
+        "notification center must default corner tangent edge to trailing end")
+require(center, 'tangentEdgeOverride: root.moduleAnchorMode ? "" : root.cornerTangentEdge',
+        "notification center must pin to the trailing tangent edge when corner-anchored")
 
 # Keep the center attached to the bottom/right owner axis while tangent placement
 # independently stays at the trailing edge. This covers both horizontal bottom

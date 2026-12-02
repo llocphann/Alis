@@ -89,14 +89,21 @@ Singleton {
         var owner = null;
         var p = control;
         while (p) {
-            if (!taskSection && p.hasOwnProperty("settingsTaskSection"))
-                taskSection = p.settingsTaskSection || "";
-            if (taskSection && !owner && p.hasOwnProperty("activeSection"))
+            if (!taskSection && p.hasOwnProperty("settingsTaskSection") && p.settingsTaskSection)
+                taskSection = String(p.settingsTaskSection);
+            if (!owner && p.hasOwnProperty("activeSection") && p.embedded !== true)
                 owner = p;
             p = p.parent;
         }
-        if (taskSection && owner)
-            owner.activeSection = taskSection;
+        if (taskSection && owner) {
+            if (typeof owner.activateSettingsSearchSection === "function"
+                    && owner.settingsPageIndex === 2
+                    && Config.options?.panelFamily === "abyss") {
+                owner.activateSettingsSearchSection(taskSection);
+            } else {
+                owner.activeSection = taskSection;
+            }
+        }
     }
 
     // Genera keywords automáticos a partir del texto
@@ -250,6 +257,51 @@ Singleton {
         return result;
     }
 
+    function fuzzyTokenMatch(term: string, text: string): bool {
+        var q = String(term || "").toLowerCase();
+        if (q.length < 4 || !text)
+            return false;
+        var words = String(text).toLowerCase().split(/[^a-z0-9]+/);
+        for (var i = 0; i < words.length; ++i) {
+            var w = words[i];
+            if (w.length < 4 || Math.abs(w.length - q.length) > 1)
+                continue;
+            if (w.charAt(0) !== q.charAt(0))
+                continue;
+            if (w === q)
+                return true;
+            if (w.length === q.length) {
+                var diff = -1;
+                for (var p = 1; p < q.length; ++p) {
+                    if (q.charAt(p) !== w.charAt(p)) {
+                        diff = p;
+                        break;
+                    }
+                }
+                if (diff < 0)
+                    return true;
+                // 1 substitution or 1 adjacent transposition
+                if (q.substring(diff + 1) === w.substring(diff + 1))
+                    return true;
+                if (diff + 1 < q.length
+                        && q.charAt(diff) === w.charAt(diff + 1)
+                        && q.charAt(diff + 1) === w.charAt(diff)
+                        && q.substring(diff + 2) === w.substring(diff + 2)) {
+                    return true;
+                }
+            } else {
+                var shorter = q.length < w.length ? q : w;
+                var longer = q.length < w.length ? w : q;
+                var idx = 1;
+                while (idx < shorter.length && shorter.charAt(idx) === longer.charAt(idx))
+                    idx++;
+                if (shorter.substring(idx) === longer.substring(idx + 1))
+                    return true;
+            }
+        }
+        return false;
+    }
+
     function buildResults(query) {
         var q = String(query || "").toLowerCase().trim();
         if (!q.length)
@@ -281,8 +333,16 @@ Singleton {
                 var sectIdx = sect.indexOf(term);
                 var kwIdx = kw.indexOf(term);
 
-                if (labelIdx === -1 && descIdx === -1 && pageIdx === -1 && sectIdx === -1 && kwIdx === -1)
+                if (labelIdx === -1 && descIdx === -1 && pageIdx === -1 && sectIdx === -1 && kwIdx === -1) {
+                    if (root.fuzzyTokenMatch(term, label)) {
+                        matchCount++;
+                        score += 240;
+                    } else if (root.fuzzyTokenMatch(term, sect + " " + kw)) {
+                        matchCount++;
+                        score += 120;
+                    }
                     continue;
+                }
 
                 matchCount++;
                 matchedTerms.push(term);
@@ -325,7 +385,8 @@ Singleton {
                 descriptionHighlighted: highlightTerms(e.description, matchedTerms),
                 score: score,
                 matchCount: matchCount,
-                matchedTerms: matchedTerms
+                matchedTerms: matchedTerms,
+                allExact: matchedTerms.length === terms.length
             });
         }
 

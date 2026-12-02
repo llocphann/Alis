@@ -283,7 +283,9 @@ WSettingsPage {
                             const ff = Wallpapers.videoFirstFrames[mainWpThumb.filePath]
                             return ff ? (ff.startsWith("file://") ? ff : "file://" + ff) : ""
                         }
-                        cache: true
+                        sourceSize.width: 140
+                        sourceSize.height: 140
+                        cache: false
                         asynchronous: true
                         Component.onCompleted: {
                             if (root.heavySectionsReady)
@@ -421,12 +423,12 @@ WSettingsPage {
                                 anchors.fill: parent
                                 anchors.margins: wMonitorCard.border.width
                                 fillMode: Image.PreserveAspectCrop
-                                source: (!WallpaperListener.isVideoPath(wMonitorCard.wpPath) && !WallpaperListener.isGifPath(wMonitorCard.wpPath)) ? (wMonitorCard.wpPath || "") : ""
+                                source: visible ? (wMonitorCard.wpPath || "") : ""
                                 sourceSize.width: 200
                                 sourceSize.height: 200
-                                cache: true
+                                cache: false
                                 asynchronous: true
-                                layer.enabled: true
+                                layer.enabled: visible && width > 0 && height > 0
                                 layer.effect: OpacityMask {
                                     maskSource: Rectangle {
                                         width: wMonitorCard.width - wMonitorCard.border.width * 2
@@ -441,12 +443,12 @@ WSettingsPage {
                                 anchors.margins: wMonitorCard.border.width
                                 fillMode: Image.PreserveAspectCrop
                                 source: {
-                                    if (!WallpaperListener.isGifPath(wMonitorCard.wpPath)) return ""
+                                    if (!visible) return ""
                                     const p = wMonitorCard.wpPath
                                     return p.startsWith("file://") ? p : "file://" + p
                                 }
                                 asynchronous: true
-                                cache: true
+                                cache: false
                                 playing: false
                             }
                             Image {
@@ -455,13 +457,16 @@ WSettingsPage {
                                 anchors.margins: wMonitorCard.border.width
                                 fillMode: Image.PreserveAspectCrop
                                 source: {
+                                    if (!visible) return ""
                                     const ff = Wallpapers.videoFirstFrames[wMonitorCard.wpPath]
                                     return ff ? (ff.startsWith("file://") ? ff : "file://" + ff) : ""
                                 }
-                                cache: true
+                                sourceSize.width: 200
+                                sourceSize.height: 200
+                                cache: false
                                 asynchronous: true
                                 Component.onCompleted: {
-                                    if (root.heavySectionsReady)
+                                    if (visible && root.heavySectionsReady)
                                         Wallpapers.ensureVideoFirstFrame(wMonitorCard.wpPath)
                                 }
                             }
@@ -611,6 +616,7 @@ WSettingsPage {
                             anchors.fill: parent
                             fillMode: Image.PreserveAspectCrop
                             source: visible ? wMonPreviewCard.wpUrl : ""
+                            sourceSize: Qt.size(Math.max(240, Math.round(width)), Math.max(140, Math.round(height)))
                             asynchronous: true
                             cache: false
                         }
@@ -636,6 +642,7 @@ WSettingsPage {
                                 const ff = Wallpapers.videoFirstFrames[wMonPreviewCard.displayPath]
                                 return ff ? (ff.startsWith("file://") ? ff : "file://" + ff) : ""
                             }
+                            sourceSize: Qt.size(Math.max(240, Math.round(width)), Math.max(140, Math.round(height)))
                             asynchronous: true
                             cache: false
                             Component.onCompleted: {
@@ -1014,7 +1021,9 @@ WSettingsPage {
                                             const ff = Wallpapers.videoFirstFrames[bgWpThumb.filePath]
                                             return ff ? (ff.startsWith("file://") ? ff : "file://" + ff) : ""
                                         }
-                                        cache: true
+                                        sourceSize.width: 140
+                                        sourceSize.height: 140
+                                        cache: false
                                         asynchronous: true
                                         Component.onCompleted: {
                                             if (root.heavySectionsReady && WallpaperListener.isVideoPath(bgWpThumb.filePath))

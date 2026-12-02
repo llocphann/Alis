@@ -255,8 +255,8 @@ Scope {
         // 1. Static index
         for (var i = 0; i < overlaySearchIndex.length; i++) {
             var entry = overlaySearchIndex[i];
-            if (!SettingsPageRegistry.isPageApplicable(entry.pageIndex)) continue;
-            if (wafflePageIndex >= 0 && entry.pageIndex === wafflePageIndex && !isWaffleActive)
+            if (!entry.actionKey && !SettingsPageRegistry.isPageApplicable(entry.pageIndex)) continue;
+            if (!entry.actionKey && wafflePageIndex >= 0 && entry.pageIndex === wafflePageIndex && !isWaffleActive)
                 continue;
 
             var label = (entry.label || "").toLowerCase();
@@ -266,6 +266,7 @@ Scope {
             var kw = (entry.keywords || []).join(" ").toLowerCase();
 
             var matchCount = 0;
+            var allExact = true;
             var score = 0;
 
             for (var j = 0; j < terms.length; j++) {
@@ -277,19 +278,29 @@ Scope {
                     else if (label.indexOf(term) > 0) score += 400;
                     if (kw.indexOf(term) >= 0) score += 300;
                     if (sect.indexOf(term) >= 0) score += 200;
+                } else if (SettingsSearchRegistry.fuzzyTokenMatch(term, label)) {
+                    allExact = false;
+                    matchCount++;
+                    score += 240;
+                } else if (SettingsSearchRegistry.fuzzyTokenMatch(term, sect + " " + kw)) {
+                    allExact = false;
+                    matchCount++;
+                    score += 120;
                 }
             }
 
             if (matchCount === terms.length) {
                 results.push({
                     pageIndex: entry.pageIndex,
+                    actionKey: entry.actionKey || "",
+                    icon: entry.icon || "",
                     pageName: entry.pageName,
                     section: entry.section,
                     label: entry.label,
                     labelHighlighted: SettingsSearchRegistry.highlightTerms(entry.label, terms),
                     description: entry.description,
                     descriptionHighlighted: SettingsSearchRegistry.highlightTerms(entry.description, terms),
-                    score: score + 500,
+                    score: score + (allExact ? 500 : 0),
                     isSection: true
                 });
             }
@@ -304,18 +315,19 @@ Scope {
             }
             // Prefer real controls (dynamic registry entries with optionId)
             for (var wr = 0; wr < widgetResults.length; wr++) {
-                widgetResults[wr].score = (widgetResults[wr].score || 0) + 2000;
+                if (widgetResults[wr].allExact !== false)
+                    widgetResults[wr].score = (widgetResults[wr].score || 0) + 2000;
             }
             results = results.concat(widgetResults);
         }
 
         // 3. Sort and deduplicate
-        results.sort((a, b) => b.score - a.score);
+        results.sort((a, b) => (b.score - a.score) || ((a.pageIndex ?? 9999) - (b.pageIndex ?? 9999)));
         var seen = {};
         var unique = [];
         for (var k = 0; k < results.length; k++) {
             var r = results[k];
-            var key = String(r.pageIndex) + "|" + String(r.label || "").toLowerCase();
+            var key = String(r.actionKey || r.pageIndex) + "|" + String(r.label || "").toLowerCase();
             if (!seen[key]) {
                 seen[key] = { index: unique.length, hasOptionId: r.optionId !== undefined };
                 unique.push(r);
@@ -348,6 +360,11 @@ Scope {
 
         // Reset any previous search target
         resetSearchTarget();
+
+        if (entry && entry.actionKey) {
+            SettingsPageRegistry.invokeSearchAction(entry.actionKey);
+            return;
+        }
 
         if (!entry || entry.pageIndex === undefined || entry.pageIndex < 0) return;
 
@@ -408,7 +425,9 @@ Scope {
         }
 
         var control = pendingSpotlightIsSection
-            ? SettingsSearchRegistry.findSectionControl(pendingSpotlightPageIndex,pendingSpotlightSection || pendingSpotlightLabel) : null;
+            ? (SettingsSearchRegistry.findSectionControl(pendingSpotlightPageIndex, pendingSpotlightLabel)
+               || SettingsSearchRegistry.findSectionControl(pendingSpotlightPageIndex, pendingSpotlightSection))
+            : null;
 
         // Try by optionId first
         if (pendingSpotlightOptionId >= 0) {
@@ -553,11 +572,14 @@ Scope {
         function onNavigateRequested(pageIndex, section) {
             if (!root.settingsOpen) return
             root.showingHome = false
+            const targetPage = SettingsPageRegistry.isPageApplicable(pageIndex)
+                ? pageIndex
+                : SettingsPageRegistry.safePageIndex(pageIndex)
             if (section.length > 0)
-                root.openOverlaySearchResult({ pageIndex: pageIndex,
+                root.openOverlaySearchResult({ pageIndex: targetPage,
                     section: section, label: section, isSection: true })
             else
-                root.navigateToArea(pageIndex)
+                root.navigateToArea(targetPage)
         }
     }
 
@@ -582,8 +604,18 @@ Scope {
         GlobalStates.settingsOverlayRequestedPage = -1
         GlobalStates.settingsOverlayRequestedSection = ""
         if (!SettingsPageRegistry.isPageApplicable(requestedPage)) {
-            // Discard any spotlight targeting a retired page, including 35.
-            root.overlayCurrentPage = SettingsPageRegistry.safePageIndex(requestedPage)
+            const targetPage = SettingsPageRegistry.safePageIndex(requestedPage)
+            if (requestedSection.length > 0) {
+                root.openOverlaySearchResult({
+                    pageIndex: targetPage,
+                    pageName: "",
+                    section: requestedSection,
+                    label: requestedSection,
+                    isSection: true
+                })
+            } else {
+                root.overlayCurrentPage = targetPage
+            }
             return true
         }
 
@@ -607,7 +639,8 @@ Scope {
     function findParentFlickable(item) {
         var p = item ? item.parent : null;
         while (p) {
-            if (p.hasOwnProperty("contentY") && p.hasOwnProperty("contentHeight") && p.hasOwnProperty("contentItem")) {
+            if (p.hasOwnProperty("contentY") && p.hasOwnProperty("contentHeight") && p.hasOwnProperty("contentItem")
+                    && p.embedded !== true) {
                 return p;
             }
             p = p.parent;
@@ -615,16 +648,18 @@ Scope {
         return null;
     }
 
-    property string _lastFamily: Config.options?.panelFamily ?? "ii"
+    function _clampPageForFamily(): void {
+        if (!root._navigationInitialized)
+            return;
+        const safe = SettingsPageRegistry.safePageIndex(root.overlayCurrentPage);
+        if (safe !== root.overlayCurrentPage)
+            root.overlayCurrentPage = safe;
+    }
 
     Connections {
         target: Config.options ?? null
         function onPanelFamilyChanged() {
-            const nextFamily = Config.options?.panelFamily ?? "ii";
-            if (nextFamily === root._lastFamily)
-                return;
-            root._lastFamily = nextFamily;
-            root.overlayCurrentPage = 0;
+            Qt.callLater(root._clampPageForFamily);
         }
     }
 
@@ -1070,6 +1105,7 @@ Scope {
                                                     anchors.centerIn: parent
                                                     width: 30
                                                     height: 30
+                                                    sourceSize: Qt.size(64, 64)
                                                     source: Directories.userAvatarSourcePrimary
                                                     fillMode: Image.PreserveAspectCrop
                                                     asynchronous: true
@@ -1490,6 +1526,8 @@ Scope {
 
                                     onClicked: {
                                         Quickshell.execDetached([Quickshell.shellPath("scripts/alis"), "settings-window"])
+                                        if (Config.options?.panelFamily === "waffle")
+                                            Config.setNestedValue("waffles.settings.windowMode", true)
                                         Config.setNestedValue("settingsUi.overlayMode", false)
                                         GlobalStates.settingsOverlayOpen = false
                                     }
@@ -1596,8 +1634,10 @@ Scope {
                                     id: overlayPageHeaderRow
                                     visible: !SettingsMaterialPreset.waffle
                                     anchors.fill: parent
-                                    anchors.leftMargin: 16
-                                    anchors.rightMargin: 16
+                                    anchors.leftMargin: root.overlaySearchText.trim().length === 0
+                                        ? Math.max(16, Number(overlayPageHeader.activePageItem?._horizontalMargin ?? 16)) : 16
+                                    anchors.rightMargin: root.overlaySearchText.trim().length === 0
+                                        ? Math.max(16, Number(overlayPageHeader.activePageItem?._horizontalMargin ?? 16)) : 16
                                     anchors.topMargin: 4
                                     anchors.bottomMargin: 6
                                     spacing: 11
@@ -1802,6 +1842,7 @@ Scope {
 
                                             RippleButton {
                                                 visible: root.overlaySearchText.length > 0
+                                                Accessible.name: Translation.tr("Clear search")
                                                 Layout.preferredWidth: 22
                                                 Layout.preferredHeight: 22
                                                 Layout.alignment: Qt.AlignVCenter
@@ -1812,6 +1853,7 @@ Scope {
                                                     root.openOverlaySearchResult({})
                                                     compactOverlaySearchField.forceActiveFocus()
                                                 }
+                                                StyledToolTip { text: Translation.tr("Clear search") }
                                                 contentItem: MaterialSymbol {
                                                     horizontalAlignment: Text.AlignHCenter
                                                     verticalAlignment: Text.AlignVCenter
@@ -1852,7 +1894,7 @@ Scope {
                                 visible: root.overlaySearchText.trim().length === 0
                                 enabled: visible && root.settingsOpen
                                 backgroundWarmup: Boolean(root.embeddedHost) && !root.settingsOpen
-                                loadEnabled: Config.ready && (root.settingsOpen || Boolean(root.embeddedHost))
+                                loadEnabled: Config.ready && root._navigationInitialized && (root.settingsOpen || Boolean(root.embeddedHost))
                                 onPageNavigationRequested: pageIndex => root.overlayCurrentPage = pageIndex
                             }
 
@@ -1935,10 +1977,10 @@ Scope {
     }
 
     // ── Page definitions (same as settings.qml) ──
-    property int overlayCurrentPage: 0
+    property int overlayCurrentPage: -1
     property bool _navigationInitialized: false
     property int _initialDeepLinkPage: -1
-    property int _prevPage: 0
+    property int _prevPage: -1
     property int _slideDir: 1
 
     function preferredCategoryEntry(categoryLabel: string, groupPages: var): var {
@@ -2005,7 +2047,7 @@ Scope {
         root._historyIndex = 0
         IrisState.recordVisit(root.overlayCurrentPage)
         root._persistOverlayPage()
-        if (pending >= 0 && pendingSection.length > 0 && SettingsPageRegistry.isPageApplicable(pending)) {
+        if (pending >= 0 && pendingSection.length > 0) {
             root.openOverlaySearchResult({
                 pageIndex: root.overlayCurrentPage,
                 pageName: "",

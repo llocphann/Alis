@@ -69,7 +69,8 @@ assert "root.pyramidCoordinator?.finishReopen(root.identity)" in host
 assert "participant.geometry" in coord
 assert "participant.restingRecord" in coord
 assert "Geometry.joinCorner(" in host
-assert "rawPresentationRecord,joinedEdge" in host
+assert "let rec = rawPresentationRecord" in host
+assert "Geometry.joinCorner(rec, edges[i]" in host
 assert "result.along=_number(to.along,0)" in motion
 assert "result.span=Math.max(0,_number(to.span,0))" in motion
 

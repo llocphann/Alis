@@ -137,7 +137,7 @@ ShellRoot {
    check(!osd.open && !field.visible, "fullscreen OSD timeout stuck")
    GlobalStates.screenLocked = true
    GlobalStates.osdRequested("brightness"); wait(80)
-   check(!osd.open && !field.visible && !host.visible, "lock exposed fullscreen OSD")
+   check(!osd.open && !host.physicalOsdResident && !host.presented && field.records.length === 0 && (!field.visible || field.opacity <= 0.01) && host.WlrLayershell.layer === WlrLayer.Top && host.WlrLayershell.keyboardFocus === WlrKeyboardFocus.None, "lock exposed fullscreen OSD")
    GlobalStates.osdDismissed(); GlobalStates.screenLocked = false
    toggleFullscreen(target.id)
    tryVerify(() => !host.fullscreenCovered && host.presented, 5000)
@@ -152,7 +152,7 @@ ShellRoot {
  Timer { interval: 100; running: true; onTriggered: test.runChecks() }
 }
 ''')
-    with private_wayland(folder) as env:
+    with private_wayland(folder, need_niri=True) as env:
         if env is None:
             raise SystemExit("SKIP: physical-edge OSD requires private Niri")
         # No connection to the owner's audio/session runtime during this UI test.

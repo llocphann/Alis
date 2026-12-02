@@ -47,16 +47,18 @@ Each panel uses `PanelLoader` (`LazyLoader` wrapper), activating only when `Conf
 
 `modules/abyss/` is the centerpiece presentation engine:
 
-- **Single-SDF Painter (`AbyssPerimeter.qml` + `looks/AbyssField.frag(.qsb)`)**: One output-local analytic SDF paints the inverted Screen Edge frame, embedded bar modules, corner Edgebars, popups, sidebars, Dashboard, Settings, Nexus overlay, and elevation shadows in one continuous union without per-box backdrop duplication.
-- **Controller & Allocator (`AbyssSurfaceController.qml`, `looks/AbyssBodyPlacement.js`, `looks/AbyssVacancyBorrowing.js`)**:
-  - Hosts up to 4 simultaneous mature `StyledPopup` slots (`styledPopup0..3`) plus generic popups (`AbyssGenericPopupPresenter`), sidebars (`leftPanel`, `rightPanel`), `dock`, `notification`, `osd`, `recording`, `dashboard`, `settings`, `nexus`, and `dialog`.
+- **Single-SDF Painter (`AbyssPerimeter.qml` + `modules/abyss/looks/AbyssField.frag(.qsb)`)**: One output-local analytic SDF paints the inverted Screen Edge frame, embedded bar modules, corner Edgebars, popups, sidebars, Dashboard, Settings, Nexus overlay, and elevation shadows in one continuous union without per-box backdrop duplication.
+- **Controller & Allocator (`AbyssSurfaceController.qml`, `modules/abyss/looks/AbyssBodyPlacement.js`, `modules/abyss/looks/AbyssVacancyBorrowing.js`)**:
+  - Hosts up to 6 simultaneous mature `StyledPopup` slots (`styledPopup0..5`) plus generic popups (`AbyssGenericPopupPresenter`), sidebars (`leftPanel`, `rightPanel`), `dock`, `notification`, `osd`, `recording`, `dashboard`, `settings`, `nexus`, `files`, and `dialog`.
   - Resolves non-overlapping placements around physical anchors, stacking inward or adapting sizes via activation-order-aware Vacancy Borrowing (e.g., Edgebar + Sidebar coexistence, Overview + dual Sidebars).
-- **Pyramid Popup Coordinator (`AbyssPyramidCoordinator.qml`, `looks/AbyssPyramidMotion.js`, `AbyssBodyHost.qml`)**:
+- **Pyramid Popup Coordinator (`AbyssPyramidCoordinator.qml`, `modules/abyss/looks/AbyssPyramidMotion.js`, `AbyssBodyHost.qml`)**:
   - Within a same-edge tangent neighborhood, Pyramid participants (`StyledPopup` slots, `AbyssGenericPopupPresenter`, `notification`, `osd`, and `AbyssRecordingBody`) order by resting area so larger surfaces anchor the Screen Edge base while smaller surfaces stack cleanly inward as the apex, emerging from and retracting into the lower peer's contour.
   - Closing snapshots preserve retract geometry while surviving peers reflow concurrently toward live allocator targets.
-- **Global FIFO Hover-Order Close Sequencer (`AbyssSurfaceController.qml`, `AbyssSidebarReveal.qml`, `StyledPopup.qml`, `AbyssPopupContent.qml`, `AbyssRecordingBody.qml`)**:
-  - Tracks first-hover activation order across all coexisting hover-driven surfaces (Edgebars, Sidebars, StyledPopups, Generic Popups, Dock, Recording).
+- **Unified Edge Hover Session & Global FIFO Close Sequencer (`AbyssSurfaceController.qml`, `AbyssPerimeter.qml`, `AbyssSidebarReveal.qml`, `StyledPopup.qml`, `AbyssPopupContent.qml`, `AbyssRecordingBody.qml`)**:
+  - Coordinates a shared Screen Edge hover session (`screenEdgeHoverSessionActive`) alongside first-hover activation ordering across all coexisting hover-driven surfaces (Edgebars, Sidebars, auto-hidden modules, StyledPopups, Generic Popups, Dock, Recording).
   - When pointer hover/focus leaves multiple coexisting surfaces together, they retract in strict **FIFO hover order** (whichever surface was hovered first slides closed first, followed by subsequent surfaces after a clean stagger). Re-hovering cancels pending close immediately; pinned/shortcut-opened surfaces never block transient closes.
+- **Per-Module Auto-Hide & `autoHidePushWindows` (`AbyssBar.qml`, `AbyssEdgeEditor.qml`, `AbyssLayout.js`)**:
+  - Individual Screen Edge modules (linear, corner-wrapped, or detached floating pills) can toggle per-module `autoHide` and optional `autoHidePushWindows` directly in **Edit Abyss Layout** (indicated by a `shelf_auto_hide` gallery tile badge). Auto-hidden modules slide out cleanly when idle, glide back on sparse per-module edge hover strips, float over windows by default or reserve `exclusiveZone` on reveal when `autoHidePushWindows` is enabled, and sync immediately with `Alis-Companion`.
 - **3-Edge Desktop Edit Stage (`DesktopEditStage`, `AbyssCustomizationDock`, `AbyssEdgeEditor`)**:
   - Shrinks and horizontally centers the live desktop preview while docking external customization controls (`Popups & Panels` / `Tabs` on Left, `Modules` on Bottom, `Screen Edge` / `Layout & Grid` / `Manage Widgets` on Right) with flexible `<= 80%` sizing and monotonic slide motion.
 - **Reactive Surface Waves & Power Policy (`AbyssWaveController.qml`, `AbyssRenderPolicy.qml`)**:
@@ -67,9 +69,12 @@ Each panel uses `PanelLoader` (`LazyLoader` wrapper), activating only when `Conf
 ## Core Subsystems & Services
 
 ### Screen Edge & Bar Modules (`modules/bar/`, `modules/abyss/bar/`)
-- **Cava Equalizer (`BarCavaEqualizerModule.qml` + `services/deferred/CavaService.qml`)**: Single shared Cava subprocess across all visualizers; resolves active MPRIS / PipeWire playback streams (`alis-native accel cava-config` / `scripts/cava/resolve_audio_source.py`), folds stereo Left/Right channel frames into a true left-to-right bass→mid→treble bar equalizer (or linear mono bins), honors `bar.cava.mirror`, normalizes against CavaService's adaptive `normalizationCeiling`, settles cleanly to a 2px baseline on silence, and gates C++ scene-graph transitions on `root.visible` with zero `FrameAnimation`.
-- **Battery Hardware Telemetry (`services/Battery.qml` + `modules/bar/BatteryPopup.qml`)**: Reads kernel sysfs `/sys/class/power_supply/<BAT>/uevent` and `charge_control_*_threshold` alongside UPower fallbacks to report accurate live wattage, voltage, remaining/full/design Wh capacity, health/wear percentage, cycle count, cell chemistry, physics-backed ETA fallbacks, and charge-limit status.
+- **Workspace Strip (`PacmanWorkspaceStrip.qml` + `Workspaces.qml`)**: Animated Pac-Man (including chase/flee eat-ghost & power-pellet transitions on workspace switches and corner-wrapped strips) & classic workspace indicators synchronized with Niri workspace state and active window focus.
+- **Cava Equalizer (`BarCavaEqualizerModule.qml` + `AbyssCornerWrapContent.qml` + `services/deferred/CavaService.qml`)**: Single shared Cava subprocess across all visualizers with **5 per-module styles** (`bars`, `line`, `wave`, `ribbon`, `dots`); renders continuous zero-allocation `Float32Array` Wave & Ribbon Canvas polygons (with static 90° corner spine/baseline caching and cached `CanvasGradient`), folds stereo Left/Right frames symmetrically around the center/corner apex, honors `bar.cava.mirror`, normalizes against `CavaService`'s adaptive `normalizationCeiling`, settles cleanly on silence, and gates animations on `root.visible`.
+- **Battery Hardware Telemetry (`services/Battery.qml` + `modules/bar/BatteryPopup.qml` + `BatteryHealthHistoryCard.qml`)**: Reads kernel sysfs `/sys/class/power_supply/<BAT>/uevent` and `charge_control_*_threshold` alongside UPower fallbacks to report accurate live wattage, voltage, remaining/full/design Wh capacity, health/wear percentage, cycle count, cell chemistry, physics-backed ETA fallbacks, charge-limit status, and long-term battery health history charts.
 - **Connected Bar Popups (`modules/bar/StyledPopup.qml`)**: Rehosted directly into Abyss's SDF field when Abyss is active, or rendered via `ConnectedSurfaceAbyssFrame` + `ConnectedSurfaceRevealClip` + `ConnectedSurfaceBodyMask` in classic `ii` mode.
+- **Niri Studio & Display Projection (`modules/settings/NiriConfig.qml`, `modules/settings/DisplayProjectionCard.qml`)**: Visual Niri compositor configuration, monitor arrangement/projection presets, and live output scale/mode controls inside Settings.
+- **Memory Pressure & Cache Discipline (`services/MemoryPressureService.qml`)**: Monitors `/proc/self/maps` JSGCHeap growth, `/proc/self/smaps_rollup` (`Pss_Anon` / `RSS`), and DRM VRAM ratio; coordinates idle GC, budget-gated heavy panel warmup, and on-demand pressure eviction (`Reclaim Now` in Settings → System & Performance).
 
 ### Process-Isolated Circular Color Picker (`color-picker-worker.qml`, `services/ColorPicker*.qml`)
 - Runs one disposable Quickshell worker process per pick (`ColorPickerService.qml`) so Wayland screencopy teardown never touches the long-lived shell process.
@@ -89,7 +94,8 @@ Each panel uses `PanelLoader` (`LazyLoader` wrapper), activating only when `Conf
 - **Dashboard (`modules/dashboard/`)**: 4-column responsive widget grid, **Weekly & Yearly Planners**, user-managed **Custom Tabs**, and optional **Local Music** (Sonora-inspired browser + synced Lyrics & 10-band EQ), **Spaced Repetition**, and **Exercises Tracker** tabs hosted from `Alis-Intergration`.
 - **Overview & Search Launcher (`modules/overview/SearchWidget.qml`)**: Persists app launch frecency (`$XDG_STATE_HOME/quickshell/user/launcher_frecency.json`), evaluates arithmetic expressions instantly in JS (`evaluateMath()`, falling back to `native-dispatch calc` for units/functions), and surfaces a Quick Nexus Note action when `AlisIntergration.nexusEnabled` is true.
 - **Region Selection (`modules/regionSelector/`)**: Full-screen `Super+Shift+S` capture (`Screenshot` + `Rect` default, `Recording`, `OCR`) with auto-hiding compact toolbar, inline capture annotation editor, and compositor-isolated post-capture notifications.
-- **Left & Right Sidebars (`modules/sidebarLeft/`, `modules/sidebarRight/`)**: Left Sidebar hosts `Intelligence` (AI / `Alis-Companion`), `Translator` (with optional neural Listen/TTS playback via `en-US-AvaMultilingualNeural`), `Tools`, and `News`; Right Sidebar hosts Quick Settings, sliders, calendar, and notifications.
+- **Left & Right Sidebars (`modules/sidebarLeft/`, `modules/sidebarRight/`)**: Left Sidebar hosts `Intelligence` (AI / `Alis-Companion`), `Translator` (with optional neural Listen/TTS playback via `en-US-AvaMultilingualNeural`), `Tools`, and `News`; Right Sidebar hosts Quick Settings (**Quick Toggles** grid with its sole in-place **Reorder** rail), audio/brightness sliders, calendar, and notifications.
+- **Interactive Cheatsheet & Keybinds (`modules/cheatsheet/`)**: Hosts the interactive **Niri Keybinds** viewer/editor/recorder (replacing the retired Settings `Shortcuts` page at slot `9`, reachable via `Super+/` or 1-click Settings Search action jump) alongside a searchable, 9-category palette-memoized **Periodic Table of Elements**.
 - **Lock Surfaces (`modules/lock/LockSurface.qml`, `modules/waffle/lock/WaffleLockSurface.qml`)**: Consolidate grouped container `DropShadow` FBOs (`<= 6` per lock screen) for clean legibility with minimal offscreen render passes.
 
 ### Production Rust Native Backend (`native/`)
@@ -107,7 +113,6 @@ The `native/` Rust workspace provides the default production backend via `script
 ```text
 shell.qml                     # Root entry — loads services, selects panel family
 ShellAbyssPanels.qml          # Abyss Perimeter Liquid Shell family (primary)
-ShellAbyssCriticalPanels.qml  # Critical Abyss lock/polkit/OSD composition
 ShellWafflePanels.qml         # Windows 11-inspired Waffle family
 ShellIiPanels.qml             # Shared Material ii family loader
 GlobalStates.qml              # Runtime UI & cross-surface coordination state
@@ -126,12 +131,14 @@ modules/
 │   ├── perimeter/            # Connected Perimeter core substrate
 │   └── widgets/              # Reusable widgets + qmldir
 ├── abyss/                    # Single-SDF perimeter, Pyramid v2, FIFO close, Edit Stage
+│   ├── critical/             # Critical Abyss lock/polkit/OSD composition (ShellAbyssCriticalPanels.qml)
 │   ├── looks/                # AbyssStyle, AbyssGeometry, AbyssBodyPlacement, AbyssField.frag
 │   ├── bar/                  # Five embedded Screen Edge module zones
 │   ├── content/              # Demand-loaded native overlay bodies
 │   └── settings/             # URL-loaded Abyss Style & output configuration
 ├── bar/                      # Shared bar widgets (BarCavaEqualizerModule, BatteryPopup, StyledPopup, Clock, Tray)
 ├── background/               # Per-output desktop surface, wallpaper renderer, desktop items/widgets
+├── cheatsheet/               # Interactive Niri Keybinds editor/recorder & Periodic Table of Elements
 ├── dashboard/                # Dashboard grid, Weekly/Yearly Planners, Custom Tabs (hosts optional Local Music / SR / Exercises)
 ├── mediaControls/            # BarMediaPopup, EqualizerPanel (10-band EQ DSP canvas)
 ├── regionSelector/           # Screenshot, Recording, OCR & inline capture editor
@@ -162,7 +169,7 @@ assets/                       # Custom SVG icons (including alis-nexus.svg), scr
 |--------|---------|
 | Schema | `modules/common/Config.qml` — `JsonAdapter` |
 | Defaults | `defaults/config.json` |
-| User file | `~/.config/illogical-impulse/config.json` (preserved legacy namespace) |
+| User file | `~/.config/alis/config.json` (with automatic migration from legacy `~/.config/illogical-impulse/config.json`) |
 | Read / Write | `Config.options.path.to.key` / `Config.setNestedValue("path.to.key", value)` |
 | Ready gate | `Config.ready` (hot reload `watchChanges: true`, 50 ms debounce) |
 
@@ -195,8 +202,9 @@ All Material/Abyss UI surfaces follow a strict stepped solid tonal hierarchy anc
 | `Weather` / `Network` / `DateTime` | Polling services with coarse tick discipline |
 | `DesktopItems` / `DesktopWidgetLayout` | Per-output desktop items and grid layout persistence |
 | `LyricsService` | Synchronized media lyrics |
+| `MemoryPressureService` | JSGCHeap / `Pss_Anon` / VRAM pressure monitoring, idle GC & pressure eviction |
 | `AlisCompanion` | Optional [Alis-Companion](https://github.com/llocphann/Alis-Companion) Host API 1 loader |
-| `AlisIntergration` | Optional [Alis-Intergration](https://github.com/llocphann/Alis-Intergration) Host API 1 loader (`tlp`, `thinkfan`, `nexus`, `spaced_repetition`, `exercises_tracker`) |
+| `AlisIntergration` | Optional [Alis-Intergration](https://github.com/llocphann/Alis-Intergration) Host API 1 loader (`tlp`, `thinkfan`, `nexus`, `spaced_repetition`, `exercises_tracker`, `alis_files`, `local_music`) |
 | `SpacedRepetition` | Optional proxy delegating to `Alis-Intergration`'s `spaced_repetition` plugin |
 
 ---
@@ -205,7 +213,7 @@ All Material/Abyss UI surfaces follow a strict stepped solid tonal hierarchy anc
 
 - **Classic Bar (`modules/bar/`)**: Sole `ii`-family Bar runtime supporting top/bottom/left/right placement and one structural Hug surface (`bar.cornerStyle` and `bar.showBackground` normalize at startup). `modules/settings/BarConfig.qml` colocates Bar and Screen Edge controls.
 - **Dock (`modules/dock/`)**: **Panel** is the sole supported Dock style (`SettingsPageRegistry.qml` normalizes legacy persisted `dock.style` values to `panel`). `AppSearch.resolveWindowIdentity(toplevel)` remaps Quickshell-hosted `"Alis Nexus"` floating windows to `"alis-nexus"` so the Dock displays `assets/icons/alis-nexus.svg`.
-- **Settings Compatibility (`SettingsPageRegistry.qml`)**: Preserves hidden compatibility slots for retired page indices (e.g., historical TLP index **28** redirects to **System**) and normalizes `language.ui` to canonical `en_US`.
+- **Settings Compatibility (`SettingsPageRegistry.qml`)**: Preserves hidden compatibility slots for retired page indices (e.g., retired `Shortcuts` index **9** opens the interactive Cheatsheet Keybinds popup, and historical TLP index **28** redirects to **System**), normalizes `language.ui` to canonical `en_US`, and exposes 1-click Search Action jumps (`keybinds`, `abyss-layout`) across Overlay, Focus, and standalone Settings hosts.
 
 ---
 

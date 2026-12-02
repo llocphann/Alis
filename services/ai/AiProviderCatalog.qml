@@ -37,6 +37,7 @@ Singleton {
     property var _activeProvider: null
     property string _stdout: ""
     property bool _pendingRefresh: false
+    property bool _cacheHydrated: false
 
     signal catalogUpdated()
 
@@ -70,7 +71,7 @@ Singleton {
     function ensureInitialized(): void {
         if (root.initialized) return
         root.initialized = true
-        cacheFile.reload()
+        if (cacheFile.loaded) root._loadCache()
         if (!KeyringStorage.loaded) {
             root._pendingRefresh = true
             KeyringStorage.fetchKeyringData()
@@ -260,16 +261,34 @@ Singleton {
     }
 
     function _loadCache(): void {
-        if (!cacheFile.loaded) return
+        if (root._cacheHydrated || !cacheFile.loaded) return
+        root._cacheHydrated = true
         const text = cacheFile.text()
         if (!text || text.trim().length === 0) return
         try {
             const data = JSON.parse(text)
             if ((data.version ?? 0) !== root.cacheVersion) return
-            root._catalogByProvider = data.catalogByProvider ?? ({})
-            root.providerStates = data.providers ?? ({})
-            root.lastRefreshEpoch = data.savedAt ?? 0
+            // Merge cached records only for providers not already touched by an
+            // in-flight or completed live refresh (async FileView load can finish
+            // after refreshAll() starts).
+            const cachedCatalog = data.catalogByProvider ?? ({})
+            const nextCatalog = Object.assign({}, root._catalogByProvider)
+            for (const providerId of Object.keys(cachedCatalog)) {
+                if (!Object.prototype.hasOwnProperty.call(nextCatalog, providerId))
+                    nextCatalog[providerId] = cachedCatalog[providerId]
+            }
+            const cachedProviders = data.providers ?? ({})
+            const nextStates = Object.assign({}, root.providerStates)
+            for (const providerId of Object.keys(cachedProviders)) {
+                if (!Object.prototype.hasOwnProperty.call(nextStates, providerId))
+                    nextStates[providerId] = cachedProviders[providerId]
+            }
+            root._catalogByProvider = nextCatalog
+            root.providerStates = nextStates
+            if (root.lastRefreshEpoch === 0)
+                root.lastRefreshEpoch = data.savedAt ?? 0
             root._publishModels()
+            root.catalogUpdated()
         } catch (error) {
             // A damaged cache is disposable; live discovery will rebuild it.
         }
@@ -303,8 +322,8 @@ Singleton {
 
     FileView {
         id: cacheFile
-        path: Qt.resolvedUrl(`${Directories.stateUserPath}/ai/model-catalog.json`)
-        blockLoading: true
+        path: root.initialized ? Qt.resolvedUrl(`${Directories.stateUserPath}/ai/model-catalog.json`) : ""
+        blockLoading: false
         printErrors: false
         watchChanges: false
         onLoadedChanged: root._loadCache()

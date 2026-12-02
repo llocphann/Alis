@@ -109,6 +109,10 @@ Scope {
                     // Clip content to prevent overflow while PanelWindow resizes asynchronously
                     clip: true
                     popup: true
+                    modernCards: true
+                    compactCards: true
+                    compactActions: true
+                    hoverExpand: true
                 }
             }
         }

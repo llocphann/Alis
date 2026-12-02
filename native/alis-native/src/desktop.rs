@@ -74,18 +74,24 @@ pub enum DesktopOutcome {
 
 pub fn run(command: DesktopCommand) -> Result<DesktopOutcome> {
     match command {
-        DesktopCommand::SyncIconTheme { theme } => Ok(DesktopOutcome::Json(sync_icon_theme(&theme)?)),
+        DesktopCommand::SyncIconTheme { theme } => {
+            Ok(DesktopOutcome::Json(sync_icon_theme(&theme)?))
+        }
         DesktopCommand::SyncFonts {
             main_font,
             mono_font,
             size,
-        } => Ok(DesktopOutcome::Json(sync_fonts(&main_font, &mono_font, size)?)),
+        } => Ok(DesktopOutcome::Json(sync_fonts(
+            &main_font, &mono_font, size,
+        )?)),
         DesktopCommand::SetKdeConfig {
             file,
             group,
             key,
             value,
-        } => Ok(DesktopOutcome::Json(set_kde_config(&file, &group, &key, &value)?)),
+        } => Ok(DesktopOutcome::Json(set_kde_config(
+            &file, &group, &key, &value,
+        )?)),
         DesktopCommand::FileDialog(args) => run_file_dialog(args),
         DesktopCommand::CheckUpdates => run_check_updates(),
     }
@@ -384,10 +390,7 @@ fn run_file_dialog(args: FileDialogArgs) -> Result<DesktopOutcome> {
             .unwrap_or_default()
             .as_millis()
     );
-    let sender_slug = conn
-        .unique_name()
-        .trim_start_matches(':')
-        .replace('.', "_");
+    let sender_slug = conn.unique_name().trim_start_matches(':').replace('.', "_");
     let expected_path = format!("/org/freedesktop/portal/desktop/request/{sender_slug}/{token}");
 
     if let Err(err) = conn.add_match(&format!(
@@ -417,7 +420,12 @@ fn run_file_dialog(args: FileDialogArgs) -> Result<DesktopOutcome> {
     }
 
     if let Some(folder) = args.current_folder.as_deref().filter(|s| !s.is_empty()) {
-        let mut bytes: Vec<DBusValue> = folder.as_bytes().iter().copied().map(DBusValue::Byte).collect();
+        let mut bytes: Vec<DBusValue> = folder
+            .as_bytes()
+            .iter()
+            .copied()
+            .map(DBusValue::Byte)
+            .collect();
         bytes.push(DBusValue::Byte(0));
         opts.push((
             DBusValue::String("current_folder".into()),
@@ -502,7 +510,9 @@ fn run_file_dialog(args: FileDialogArgs) -> Result<DesktopOutcome> {
             if response_code != 0 {
                 let code = if response_code == 1 { 1 } else { 2 };
                 if code == 2 {
-                    eprintln!("[alis-native] file dialog portal response error code={response_code}");
+                    eprintln!(
+                        "[alis-native] file dialog portal response error code={response_code}"
+                    );
                 }
                 return Ok(DesktopOutcome::RawLines {
                     lines: Vec::new(),
@@ -579,11 +589,7 @@ fn parse_pacman_repos(conf_path: &Path) -> Vec<(String, Vec<String>)> {
                     if let Some((ik, iv)) = t.split_once('=')
                         && ik.trim() == "Server"
                     {
-                        servers.push(
-                            iv.trim()
-                                .replace("$repo", repo_name)
-                                .replace("$arch", arch),
-                        );
+                        servers.push(iv.trim().replace("$repo", repo_name).replace("$arch", arch));
                         if servers.len() >= 3 {
                             break;
                         }
@@ -719,7 +725,9 @@ fn run_check_updates() -> Result<DesktopOutcome> {
             lines,
         });
     }
-    Err(anyhow!("no supported package manager found for update check"))
+    Err(anyhow!(
+        "no supported package manager found for update check"
+    ))
 }
 
 #[cfg(test)]

@@ -95,11 +95,11 @@ Item {
             visible: Appearance.auroraEverywhere && !Appearance.alisEverywhere && !Appearance.zzzEverywhere
             source: visible ? Wallpapers.effectiveWallpaperUrl : ""
             fillMode: Image.PreserveAspectCrop
-            cache: true
-            sourceSize.width: Quickshell.screens[0]?.width ?? 1920
-            sourceSize.height: Quickshell.screens[0]?.height ?? 1080
+            cache: false
+            sourceSize.width: Math.max(64, Math.round((Quickshell.screens[0]?.width ?? 1920) * 0.5))
+            sourceSize.height: Math.max(64, Math.round((Quickshell.screens[0]?.height ?? 1080) * 0.5))
             smooth: true
-            mipmap: true
+            mipmap: false
             asynchronous: true
 
             layer.enabled: Appearance.effectsEnabled && Appearance.auroraEverywhere && !Appearance.alisEverywhere && root.visible && visible
@@ -131,8 +131,9 @@ Item {
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             cache: false
+            sourceSize: (width > 0 && height > 0) ? Qt.size(Math.ceil(width), Math.ceil(height)) : Qt.size(420, 220)
             smooth: true
-            mipmap: true
+            mipmap: false
             opacity: Appearance.zzzEverywhere ? 0.24 : Appearance.alisEverywhere ? 0.15 : (Appearance.auroraEverywhere ? 0.2 : 0.5)
             visible: playerBase.displayedArtFilePath !== ""
 

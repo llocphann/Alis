@@ -45,12 +45,26 @@ Scope {
             Image {
                 id: wallpaperSource
                 anchors.fill: parent
+                asynchronous: true
+                cache: false
+                sourceSize: Qt.size(
+                    Math.min(1920, Math.max(1, Math.round(panelWindow.width > 0 ? panelWindow.width : (panelWindow.screen?.width ?? 1920)))),
+                    Math.min(1080, Math.max(1, Math.round(panelWindow.height > 0 ? panelWindow.height : (panelWindow.screen?.height ?? 1080))))
+                )
                 source: {
                     const wBg = Config.options?.waffles?.background ?? {}
-                    const path = (wBg.useMainWallpaper ?? true)
-                        ? Config.options?.background?.wallpaperPath ?? ""
-                        : wBg.wallpaperPath ?? Config.options?.background?.wallpaperPath ?? ""
-                    return path ? "file://" + path : ""
+                    if (wBg.useMainWallpaper ?? true)
+                        return WallpaperListener.wallpaperUrlForScreen(panelWindow.screen)
+                    const path = wBg.wallpaperPath ?? ""
+                    if (!path)
+                        return WallpaperListener.wallpaperUrlForScreen(panelWindow.screen)
+                    if (WallpaperListener.isVideoPath(path)) {
+                        const ff = Wallpapers.getVideoFirstFramePath(path)
+                        if (ff) return (ff.startsWith("file://") ? ff : "file://" + ff) + "?ff=1"
+                        Wallpapers.ensureVideoFirstFrame(path)
+                        return ""
+                    }
+                    return path.startsWith("file://") ? path : "file://" + path
                 }
                 fillMode: Image.PreserveAspectCrop
                 visible: false

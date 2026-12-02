@@ -19,7 +19,6 @@ on:
       - "distro/arch/alis-shell/*.install"
       - "distro/arch/alis-shell-git/*.install"
       - "scripts/brand-owner-audit.sh"
-      - "scripts/test-brand-owner-audit.sh"
       - "scripts/test-setup-sync-atomic.sh"
       - "sdata/lib/safe-setup-sync.sh"
       - "scripts/test-brand-upgrade-rollback.sh"
@@ -28,7 +27,6 @@ on:
       - "scripts/test-alis-desktop-update.sh"
       - "sdata/lib/sync-alis-desktop.sh"
       - "sdata/lib/uninstall.sh"
-      - "scripts/test-brand-uninstall.sh"
       - "sdata/migrations/061-alis-namespace-alias.sh"
       - "sdata/migrations/034-cliphist-text-watcher.sh"
       - "scripts/test-cliphist-migration-034.sh"
@@ -56,9 +54,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bash -n scripts/alis scripts/brand-recovery-cli.sh scripts/repair-niri-alis-keybinds.sh scripts/brand-owner-audit.sh scripts/test-brand-entrypoints.sh scripts/test-alis-desktop-update.sh sdata/lib/sync-alis-desktop.sh scripts/test-brand-upgrade-rollback.sh scripts/test-brand-owner-audit.sh scripts/test-setup-sync-atomic.sh sdata/lib/safe-setup-sync.sh
-          bash -n scripts/test-brand-uninstall.sh
-          bash -n sdata/migrations/034-cliphist-text-watcher.sh scripts/test-cliphist-migration-034.sh sdata/subcmd-install/3.files.sh setup
+          for f in scripts/alis scripts/brand-recovery-cli.sh scripts/repair-niri-alis-keybinds.sh scripts/brand-owner-audit.sh scripts/test-brand-entrypoints.sh scripts/test-alis-desktop-update.sh sdata/lib/sync-alis-desktop.sh scripts/test-brand-upgrade-rollback.sh scripts/test-setup-sync-atomic.sh sdata/lib/safe-setup-sync.sh sdata/migrations/034-cliphist-text-watcher.sh scripts/test-cliphist-migration-034.sh sdata/subcmd-install/3.files.sh setup; do
+            bash -n "$f"
+          done
           test -x scripts/alis
           test -f assets/systemd/alis.service
           grep -Fxq '//@ pragma ShellId alis' shell.qml
@@ -78,15 +76,9 @@ jobs:
       - name: Public app IDs on repo-copy upgrade
         shell: bash
         run: bash scripts/test-alis-desktop-update.sh
-      - name: Uninstall path safety
-        shell: bash
-        run: bash scripts/test-brand-uninstall.sh
       - name: R9 staged fresh/upgrade/reinstall/rollback
         shell: bash
         run: bash scripts/test-brand-upgrade-rollback.sh
-      - name: R10 read-only owner audit safety
-        shell: bash
-        run: bash scripts/test-brand-owner-audit.sh
       - name: IPC registry unchanged and documented
         shell: bash
         run: |

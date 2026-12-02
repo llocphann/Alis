@@ -1022,6 +1022,7 @@ Singleton {
     FileView {
         id: notifFileView
         path: Qt.resolvedUrl(filePath)
+        printErrors: false
         onLoaded: {
             // FileView also emits loaded after our own setText writes. History
             // is hydrated once; those completions must preserve live wrappers,

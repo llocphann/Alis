@@ -52,9 +52,10 @@ def main() -> None:
     forbid(content, "dashboard.layout.", "DashboardContent.qml")
 
     for token in (
-        'color: root.embeddedSurface ? "transparent" : Appearance.colors.colLayer0',
-        'radius: root.embeddedSurface ? 0 : Appearance.rounding.large',
-        "border.width: 0",
+        'color: root.embeddedSurface ? "transparent"',
+        'Appearance.colors.colLayer0',
+        'radius: root.embeddedSurface ? 0 : root.waffleMenu ? Waffle.Looks.radius.large : Appearance.rounding.large',
+        'border.width: root.waffleMenu ? 1 : 0',
     ):
         require(content, token, "DashboardContent.qml")
     for token in (
@@ -217,7 +218,10 @@ def main() -> None:
         "readonly property real horizontalPadding: root.abyssMode",
     ):
         require(toolbar, token, "DashboardEditToolbar.qml")
-    forbid(toolbar, "Flow {", "DashboardEditToolbar.qml")
+    # Primary bottom edit dock must use a horizontal row, never Flow wrapping
+    # (the separate right/left Tab Icon Picker panel may use Flow for icon chips).
+    primary_dock = toolbar.split("tabIconController", 1)[0]
+    forbid(primary_dock, "Flow {", "DashboardEditToolbar.qml (primary dock)")
 
     # Edit customization dock connects to the bottom Abyss Screen Edge and
     # registers its own native input region on the masked PanelWindow.
@@ -277,11 +281,8 @@ def main() -> None:
 
     forbid(toolbar, "editActions.implicitWidth", "Dashboard toolbar width dependency")
     forbid(toolbar, "implicitWidth: dock.implicitWidth", "Dashboard toolbar width dependency")
-    for source, text in (
-        ("Dashboard.qml", standalone),
-        ("OverviewDashboard.qml", overview),
-    ):
-        require(text, "DashboardEditToolbar {", source)
+    require(overview, "DashboardEditToolbar {", "OverviewDashboard.qml")
+    require(standalone, 'Qt.resolvedUrl("DashboardEditToolbar.qml")', "Dashboard.qml")
     require(overview,
         "x: Math.round(dashContainer.x", "OverviewDashboard.qml")
     require(overview,
@@ -291,7 +292,7 @@ def main() -> None:
     require(standalone,
         "x: Math.round((parent.width - width) / 2)", "Dashboard.qml")
     require(standalone,
-        "standaloneEditToolbar.implicitWidth", "Dashboard.qml")
+        "item?.implicitWidth ?? 620", "Dashboard.qml")
     require(standalone, "y: 0", "Dashboard.qml")
     forbid(overview, "width: Math.min(440,", "OverviewDashboard.qml")
     forbid(standalone, "width: Math.min(440,", "Dashboard.qml")
@@ -352,11 +353,11 @@ def main() -> None:
         "NexusMonthCalendar.qml")
 
     for token in (
-        "radius: Appearance.rounding.small",
-        "readonly property color sidebarRaisedSurface: Config.options?.panelFamily === \"abyss\" ? AbyssStyle.contentLayer : Appearance.colors.colLayer1",
+        "radius: root.waffleSurface ? Waffle.Looks.radius.medium : Appearance.rounding.small",
+        '(Config.options?.panelFamily === "abyss" ? AbyssStyle.contentLayer : Appearance.colors.colLayer1)',
         "root.sidebarRaisedSurface",
-        "border.width: 0",
-        'border.color: "transparent"',
+        "border.width: root.waffleSurface ? 1 : 0",
+        'border.color: root.waffleSurface ? Waffle.Looks.colors.bg1Border : "transparent"',
     ):
         require(dash_card, token, "DashCard.qml")
     for token in (

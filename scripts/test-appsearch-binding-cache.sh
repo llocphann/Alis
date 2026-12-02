@@ -14,7 +14,7 @@ import Quickshell
 import qs.services
 ShellRoot {
     id:root;property int step:0;property bool finished:false
-    property string query:"alis-nonexistent-binding-fixture"
+    property string query:"zznonexistent-binding-fixture"
     readonly property string guessedIcon:AppSearch.guessIcon(query)
     function check(ok,message): bool { if(ok)return true;console.error("SEARCH_CACHE_FAIL",message);finished=true;return false }
     Timer {
@@ -38,6 +38,6 @@ ShellRoot {
 }
 QML
 status=0
-env -u QS_CONFIG_PATH -u QS_CONFIG_NAME -u QS_MANIFEST QT_QPA_PLATFORM=offscreen XDG_CONFIG_HOME="$search_test_root/config" XDG_STATE_HOME="$search_test_root/state" XDG_CACHE_HOME="$search_test_root/cache" timeout 4s qs -p "$search_test_root" --no-color > "$search_test_root/runtime.log" 2>&1 || status=$?
+env -u QS_CONFIG_PATH -u QS_CONFIG_NAME -u QS_MANIFEST QT_QPA_PLATFORM=offscreen XDG_CONFIG_HOME="$search_test_root/config" XDG_STATE_HOME="$search_test_root/state" XDG_CACHE_HOME="$search_test_root/cache" XDG_DATA_HOME="$search_test_root/data" timeout 4s qs -p "$search_test_root" --no-color > "$search_test_root/runtime.log" 2>&1 || status=$?
 if [[ "$status" != 124 ]] || ! rg -q SEARCH_CACHE_PASS "$search_test_root/runtime.log" || rg -q 'SEARCH_CACHE_FAIL|ReferenceError:|TypeError:|Binding loop|Unable to assign' "$search_test_root/runtime.log";then cat "$search_test_root/runtime.log";exit 1;fi
 printf 'PASS: lazy search indices are safe in QML bindings, reused per revision and published without stale races\n'

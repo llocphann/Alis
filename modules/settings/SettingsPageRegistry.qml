@@ -50,6 +50,8 @@ Singleton {
             return 10
         if (index === 8)
             return 25
+        if (index === 9)
+            return root.isPageApplicable(6) ? 6 : (root.isPageApplicable(root.barPageIndex) ? root.barPageIndex : 4)
         if (index === 14)
             return root.isPageApplicable(12) ? 12 : (root.isPageApplicable(root.barPageIndex) ? root.barPageIndex : 4)
         if (index === 15)
@@ -85,10 +87,15 @@ Singleton {
             && root.isPageApplicable(index))
     }
     function navigateToKey(key: string, section: string): bool {
-        if (String(key ?? "").trim().toLowerCase() === "home") {
+        const normalizedKey = String(key ?? "").trim().toLowerCase()
+        if (normalizedKey === "home") {
             root.homeRequested()
             return true
         }
+        if (normalizedKey === "shortcuts" || normalizedKey === "keybinds")
+            return typeof root.openKeybindsPopup === "function" ? root.openKeybindsPopup() : false
+        if (normalizedKey === "abyss-layout" || normalizedKey === "abyss-edit-layout")
+            return typeof root.openAbyssLayoutEditor === "function" ? root.openAbyssLayoutEditor() : false
         // Resolve moved Services sections before a lazy page is loaded. An old
         // deep link must not depend on that page's retired search controls.
         const label = String(section ?? "").toLowerCase()
@@ -104,11 +111,60 @@ Singleton {
         const index = root.pageIndexForKey(targetKey)
         if (index < 0) return false
         const route = FamilyPolicy.settingsRoute(Config.options?.panelFamily, index,
-            root.abyssFamily && !targetSection
-                ? ({"shell-layout":"surface",bar:"bar"}[targetKey] ?? "")
+            !targetSection
+                ? (targetKey === "autostart" ? "autostart"
+                    : (root.abyssFamily ? ({"shell-layout":"surface",bar:"bar"}[targetKey] ?? "") : ""))
                 : targetSection)
-        root.navigateRequested(route.pageIndex, route.section)
+        const targetIndex = typeof root.isPageApplicable === "function"
+            ? (root.isPageApplicable(route.pageIndex) ? route.pageIndex : root.safePageIndex(route.pageIndex))
+            : route.pageIndex
+        root.navigateRequested(targetIndex, route.section)
         return true
+    }
+    function openKeybindsPopup(): bool {
+        const pendingAction = String(AppLauncher.pendingShortcutAction ?? "")
+        const pendingLabel = String(AppLauncher.pendingShortcutLabel ?? "")
+        if (Quickshell.env("ALIS_STANDALONE_WINDOW") === "1") {
+            AppLauncher.clearPendingShortcut()
+            Quickshell.execDetached([
+                Quickshell.shellPath("scripts/alis"),
+                "cheatsheet", "openKeybinds",
+                pendingAction,
+                pendingLabel
+            ])
+            return true
+        }
+        if (Persistent.states?.cheatsheet)
+            Persistent.states.cheatsheet.tabIndex = 0
+        if (GlobalStates.settingsOverlayOpen)
+            GlobalStates.settingsOverlayOpen = false
+        GlobalStates.cheatsheetOpen = true
+        return true
+    }
+    function openAbyssLayoutEditor(): bool {
+        if (Quickshell.env("ALIS_STANDALONE_WINDOW") === "1") {
+            Quickshell.execDetached([
+                Quickshell.shellPath("scripts/alis"),
+                "abyss", "editLayout"
+            ])
+            return true
+        }
+        if (GlobalStates.settingsOverlayOpen)
+            GlobalStates.settingsOverlayOpen = false
+        if (typeof GlobalStates.startAbyssEditing === "function") {
+            GlobalStates.startAbyssEditing()
+            return true
+        }
+        GlobalStates.abyssEditing = true
+        return true
+    }
+    function invokeSearchAction(actionKey: string): bool {
+        const normalized = String(actionKey ?? "").trim().toLowerCase()
+        if (normalized === "shortcuts" || normalized === "keybinds")
+            return root.openKeybindsPopup()
+        if (normalized === "abyss-layout" || normalized === "abyss-edit-layout")
+            return root.openAbyssLayoutEditor()
+        return false
     }
     property bool _legacyTlpPowerRedirectPending: false
     property bool _legacyDockStyleMigrationDone: false
@@ -125,8 +181,13 @@ Singleton {
         if (!page)
             return null
         const base = (root.abyssFamily && index === root.barPageIndex)
-            ? Object.assign({},page,{key:"abyss",name:"Surface & Waves",icon:"water",
-                desc:"Screen Edge, waves and surface presentation",component:"modules/settings/AbyssConfig.qml"})
+            ? Object.assign({},page,{key:"abyss",name:"Surface & Waves",icon:"water",iconRotation:0,
+                desc:"Screen Edge, waves, workspaces and bar modules",
+                component:"modules/settings/AbyssConfig.qml",
+                subTabs: [
+                    { value: "surface", name: Translation.tr("Surface & Waves"), icon: "water" },
+                    { value: "bar", name: Translation.tr("Workspaces & Bar"), icon: "workspaces" }
+                ]})
             : page
         return Object.assign({}, base, { defaultName: base.name })
     })
@@ -186,6 +247,10 @@ Singleton {
         }
         if (current === 8) {
             Persistent.states.settings.iiPage = 25
+            return
+        }
+        if (current === 9) {
+            Persistent.states.settings.iiPage = 6
             return
         }
         if (current === 14 || current === 15) {
@@ -309,24 +374,61 @@ Singleton {
 
     function iconForPage(idx) {
         return (idx >= 0 && idx < root.pages.length)
-            ? (root.pages[idx].icon || "settings") : "settings"
+            ? (root.pages[idx]?.icon || "settings") : "settings"
     }
 
     function searchIndex(): var {
         return SettingsPageRegistryData.searchIndex()
             .filter(entry => !root.isHiddenLegacyIndex(entry.pageIndex))
+            .filter(entry => !(root.abyssFamily && entry.pageIndex === root.barPageIndex
+                && (entry.section === Translation.tr("Appearance & Layout")
+                    || entry.section === Translation.tr("Behavior & clock")
+                    || (entry.section === Translation.tr("Modules") && entry.label === Translation.tr("Weather")))))
             .map(entry => {
                 if (root.abyssFamily && entry.pageIndex === 10 && entry.section === Translation.tr("Notifications"))
                     return Object.assign({}, entry, { pageIndex: 33, pageName: root.pages[33].name })
                 if (!root.abyssFamily && entry.pageIndex === 33)
                     return Object.assign({}, entry, { pageIndex: 10, pageName: root.pages[10].name, section: Translation.tr("Notifications") })
-                const route = FamilyPolicy.settingsRoute(Config.options?.panelFamily,entry.pageIndex,entry.section)
-                if (route.pageIndex !== entry.pageIndex)
-                    return Object.assign({},entry,route,{pageName:"Abyss"})
-                if (root.abyssFamily && entry.pageIndex === root.barPageIndex)
-                    return Object.assign({},entry,{pageName:"Abyss"})
-                return entry
-            })
+                let adapted = entry
+                if (root.abyssFamily && entry.pageIndex === root.barPageIndex) {
+                    if (entry.section === Translation.tr("Modules"))
+                        adapted = Object.assign({}, entry, { section: Translation.tr("Quick Actions") })
+                }
+                const route = FamilyPolicy.settingsRoute(Config.options?.panelFamily, adapted.pageIndex, adapted.section)
+                const targetIndex = root.isPageApplicable(route.pageIndex)
+                    ? route.pageIndex
+                    : root.safePageIndex(route.pageIndex)
+                if (targetIndex !== adapted.pageIndex || route.section !== adapted.section)
+                    return Object.assign({}, adapted, route, {
+                        pageIndex: targetIndex,
+                        pageName: root.pages[targetIndex]?.name ?? Translation.tr("Surface & Waves")
+                    })
+                if (root.abyssFamily && adapted.pageIndex === root.barPageIndex)
+                    return Object.assign({}, adapted, { pageName: root.pages[root.barPageIndex]?.name ?? Translation.tr("Surface & Waves") })
+                return adapted
+            }).concat([
+                {
+                    pageIndex: -1,
+                    actionKey: "keybinds",
+                    icon: "keyboard",
+                    pageName: Translation.tr("Cheatsheet"),
+                    section: Translation.tr("Quick Jump"),
+                    label: Translation.tr("Keyboard Shortcuts & Keybinds"),
+                    description: Translation.tr("Open the interactive Keybinds popup to view, search, and edit Niri shortcuts"),
+                    keywords: ["keybinds", "keybind", "shortcuts", "shortcut", "hotkeys", "hotkey", "bindings", "cheatsheet", "niri", "keys"]
+                }
+            ], root.abyssFamily ? [
+                {
+                    pageIndex: -1,
+                    actionKey: "abyss-layout",
+                    icon: "dashboard_customize",
+                    pageName: Translation.tr("Edit Abyss Layout"),
+                    section: Translation.tr("Quick Jump"),
+                    label: Translation.tr("Auto-Hide & Arrange Screen Edge Modules"),
+                    description: Translation.tr("Open Edit Abyss Layout to toggle per-module auto-hide, push windows, corner-wrap, and placement"),
+                    keywords: ["auto hide", "auto-hide", "autohide", "bar hide", "hide bar", "hide module", "edit layout", "edit abyss layout", "screen edge", "push windows", "corner wrap", "detached"]
+                }
+            ] : [])
     }
 
     Component.onCompleted: {

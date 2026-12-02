@@ -40,14 +40,14 @@ ContentPage {
         options: [
             { displayName: Translation.tr("Alt-Tab Window Switcher"), icon: "keyboard_tab", value: "tools" },
             { displayName: Translation.tr("Notifications & Center"), icon: "notifications", value: "notifications" }
-        ].filter(option => option.value !== "notifications" || root.isIiActive)
+        ]
     }
 
     SettingsCardSection {
         id: notificationsCard
         settingsTaskSection: "notifications"
         Layout.fillWidth: true
-        visible: root.isIiActive && (root.activeSection === "notifications" || ((!root.embedded || root.showAllIiSections) && Config.options?.panelFamily !== "abyss"))
+        visible: root.activeSection === "notifications" || ((!root.embedded || root.showAllIiSections) && !root.isAbyss)
         expanded: true
         icon: "notifications"
         title: Translation.tr("Notifications")
@@ -363,6 +363,7 @@ ContentPage {
                 SettingsMetricControl {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
+                    visible: Config.options?.panelFamily !== "abyss"
                     icon: "timer"
                     text: Translation.tr("Close grace (ms)")
                     from: 0
@@ -370,8 +371,9 @@ ContentPage {
                     stepSize: 20
                     unit: " ms"
                     currentValue: Config.options?.notificationCenter?.closeGraceMs ?? 280
-                    enabled: (Config.options?.notificationCenter?.enable ?? true)
-                        && (Config.options?.notificationCenter?.hoverEnable ?? true)
+                    enabled: root.isAbyss
+                        || ((Config.options?.notificationCenter?.enable ?? true)
+                            && (Config.options?.notificationCenter?.hoverEnable ?? true))
                     onMoved: value => Config.setNestedValue("notificationCenter.closeGraceMs", value)
                     StyledToolTip {
                         text: Translation.tr("Keeps the center open briefly while the pointer moves between the corner and popup.")
@@ -432,10 +434,10 @@ ContentPage {
                         Layout.minimumWidth: 0
                         buttonIcon: "done_all"
                         text: Translation.tr("Mark read when opened")
+                        autoToggle: false
                         checked: Config.options?.notificationCenter?.markReadOnOpen ?? true
-                        enabled: Config.options?.notificationCenter?.enable ?? true
-                        opacity: enabled ? 1 : 0.5
-                        onCheckedChanged: Config.setNestedValue("notificationCenter.markReadOnOpen", checked)
+                        enabled: root.isAbyss || (Config.options?.notificationCenter?.enable ?? true)
+                        onToggledByUser: checked => Config.setNestedValue("notificationCenter.markReadOnOpen", checked)
                         StyledToolTip {
                             text: Translation.tr("Mark history read and retract matching toasts (shared read flag).")
                         }
@@ -445,12 +447,13 @@ ContentPage {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         Layout.minimumWidth: 0
+                        visible: Config.options?.panelFamily !== "abyss"
                         buttonIcon: "fullscreen"
                         text: Translation.tr("Allow over fullscreen apps")
+                        autoToggle: false
                         checked: Config.options?.notificationCenter?.allowInFullscreen ?? false
                         enabled: Config.options?.notificationCenter?.enable ?? true
-                        opacity: enabled ? 1 : 0.5
-                        onCheckedChanged: Config.setNestedValue("notificationCenter.allowInFullscreen", checked)
+                        onToggledByUser: checked => Config.setNestedValue("notificationCenter.allowInFullscreen", checked)
                     }
 
                     ConfigSwitch {

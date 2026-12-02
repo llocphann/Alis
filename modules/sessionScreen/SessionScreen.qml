@@ -175,7 +175,7 @@ Scope {
                 readonly property real blurRadius: 64
                 readonly property real blurZoom: 1.1
                 
-                layer.enabled: true
+                layer.enabled: visible && !root.embeddedHost && status === Image.Ready
                 layer.effect: FastBlur {
                     radius: backgroundWallpaper.blurRadius
                 }

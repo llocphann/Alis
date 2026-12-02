@@ -6,7 +6,7 @@ import qs.modules.common.widgets
 MaterialSymbol {
     id: root
     property color indicatorColor: Appearance.colors.colOnLayer0
-    readonly property bool showUnreadCount: Config.options.bar.indicators.notifications.showUnreadCount
+    readonly property bool showUnreadCount: Config.options?.bar?.indicators?.notifications?.showUnreadCount ?? false
     text: Notifications.silent ? "notifications_paused" : "notifications"
     iconSize: Math.round(Appearance.font.pixelSize.larger * Appearance.sizes.barModuleScale)
     color: root.indicatorColor

@@ -159,6 +159,8 @@ Item {
                         progress: timerDeck.progress
                         running: TimerService.countdownRunning
                         paused: TimerService.countdownPaused
+                        resting: !TimerService.countdownRunning && !TimerService.countdownPaused
+                            && TimerService.countdownSecondsLeft >= TimerService.countdownDuration
                         accentColor: root._colAccent
                         textColor: root._colText
                     }
@@ -662,7 +664,6 @@ Item {
                     buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.full
                     onClicked: {
                         TimerService.resetCountdown()
-                        countdownHourglass.triggerFlip()
                     }
                     enabled: TimerService.countdownSecondsLeft < TimerService.countdownDuration || TimerService.countdownRunning
                     colBackground: Appearance.angelEverywhere ? Appearance.angel.colGlassCard

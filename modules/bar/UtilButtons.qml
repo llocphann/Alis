@@ -55,7 +55,7 @@ Item {
     readonly property real compactMainAxisLength: root.vertical
         ? compactTrigger.implicitHeight : compactTrigger.implicitWidth
     readonly property var defaultUtilityOrder: [
-        "screenSnip","screenRecord","colorPicker","notepad","keyboard",
+        "screenSnip","screenRecord","colorPicker","keyboard",
         "keyboardLayout","mic","screenCast","darkMode","performance","utilities"
     ]
     readonly property var utilityOrder: {
@@ -74,7 +74,6 @@ Item {
         case "screenSnip": return Config.options?.bar?.utilButtons?.showScreenSnip ?? true
         case "screenRecord": return Config.options?.bar?.utilButtons?.showScreenRecord ?? true
         case "colorPicker": return Config.options?.bar?.utilButtons?.showColorPicker ?? false
-        case "notepad": return Config.options?.bar?.utilButtons?.showNotepad ?? true
         case "keyboard": return Config.options?.bar?.utilButtons?.showKeyboardToggle ?? true
         case "keyboardLayout": return (Config.options?.bar?.utilButtons?.showKeyboardLayoutSwitch ?? false)
             && CompositorService.isNiri && NiriService.hasMultipleKeyboardLayouts
@@ -370,32 +369,6 @@ Item {
         }
 
         Loader {
-            active: root.utilityActive("notepad")
-            visible: active
-            opacity: root.nonMicIconOpacity
-            scale: root.nonMicIconScale
-            enabled: !root.micMeterExpanded && root.micMeterProgress < 0.05
-            Layout.row: root.vertical ? root.utilityIndex("notepad") : 0
-            Layout.column: root.vertical ? 0 : root.utilityIndex("notepad")
-            sourceComponent: CircleUtilButton {
-                rotation: -root.contentRotation
-                Layout.alignment: Qt.AlignVCenter
-                Accessible.name: Translation.tr("Open notepad")
-                onClicked: {
-                    GlobalStates.sidebarRightRequestedWidget = "notepad"
-                    GlobalStates.openSidebarRight(root.QsWindow.window?.screen?.name ?? "")
-                }
-                MaterialSymbol {
-                    horizontalAlignment: Qt.AlignHCenter
-                    fill: 0
-                    text: "edit_note"
-                    iconSize: Math.round(Appearance.font.pixelSize.large * Appearance.sizes.barModuleScale)
-                    color: root.neutralIconColor
-                }
-            }
-        }
-
-        Loader {
             active: root.utilityActive("keyboard")
             visible: active
             opacity: root.nonMicIconOpacity
@@ -537,12 +510,13 @@ Item {
                     ? Translation.tr("Stop screen casting")
                     : Translation.tr("Start screen casting")
                 onClicked: {
-                    const output = Config.options?.bar?.utilButtons?.screenCastOutput ?? "HDMI-A-1"
+                    const configured = Config.options?.bar?.utilButtons?.screenCastOutput ?? "auto"
+                    const output = DisplayMode.resolveScreenCastOutput(configured)
 
                     if (isCasting) {
                         Quickshell.execDetached(["niri", "msg", "action", "clear-dynamic-cast-target"])
                         Persistent.states.screenCast.active = false
-                    } else {
+                    } else if (output.length > 0) {
                         Quickshell.execDetached(["niri", "msg", "action", "set-dynamic-cast-monitor", output])
                         Persistent.states.screenCast.active = true
                     }

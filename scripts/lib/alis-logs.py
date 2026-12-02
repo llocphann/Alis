@@ -681,12 +681,26 @@ def classify_issue(entry: LogEntry) -> tuple[bool, str, str]:
         )
 
     # Actionable hint derivation
-    if "File does not exist" in msg or "FileView" in msg:
+    extras_blob = " ".join(entry.extras) if entry.extras else ""
+    full_blob = f"{msg} {extras_blob}" if extras_blob else msg
+    if "GL_INVALID_VALUE" in msg and "glTexSubImage2D" in msg:
+        return (
+            False,
+            "smithay-gles",
+            "Smithay/Niri GLES damage rect exceeded client SHM buffer bounds during resize/commit (usually transient Wayland/Xwayland client race; investigate if visual glitches persist)",
+        )
+    if "Component.onDestruction" in full_blob or "onDestruction" in full_blob:
+        hint = "Component.onDestruction error aborts remaining timer/loader teardown and leaks resources; audit scoped IDs and null guards in the destruction handler"
+    elif "File does not exist" in msg or "FileView" in msg:
         hint = "Add printErrors: false on optional FileView or guard existence before reading"
     elif "ABI mismatch" in msg or "Quickshell was built against Qt" in msg:
         hint = "Rebuild pinned Quickshell against the host Qt6 ABI via `alis doctor --fix-abi`"
     elif "Binding loop" in msg:
         hint = "Break circular QML property dependency (use an intermediate state trigger or onChanged handler)"
+    elif "Detected recursive rearrange" in msg:
+        hint = "Break Qt Quick Layout feedback loop (avoid binding child Layout.preferredWidth/implicitWidth to parent layout width; use Layout.fillWidth + implicitWidth)"
+    elif "The requested buffer size is too big" in msg:
+        hint = "Set IconImage.implicitSize or Image.sourceSize to prevent oversized SVG/pixmap rasterization (or inspect third-party icon-theme SVGs with <filter><feGaussianBlur>, e.g. WhiteSur preferences-system.svg)"
     elif any(tok in msg for tok in ("ReferenceError", "TypeError", "SyntaxError", "RangeError")):
         hint = "Fix undefined/null property access or invalid import at the reported QML/JS source"
     elif "Window.window only supports types derived from Item" in msg:
@@ -707,6 +721,7 @@ def classify_issue(entry: LogEntry) -> tuple[bool, str, str]:
 
 def _normalize_issue_sig(entry: LogEntry, source_loc: str) -> tuple[str, str, str, str]:
     text = entry.message
+    text = re.sub(r"glTexSubImage2D\([^)]*\)", "glTexSubImage2D(<bounds>)", text)
     text = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", "<date>", text)
     text = re.sub(r"/tmp/[^\s\"')]+", "/tmp/<path>", text)
     text = re.sub(r"0x[0-9a-fA-F]+", "0x<addr>", text)
@@ -748,7 +763,7 @@ def analyze_entries(
         if g is None:
             g = {
                 "level": e.level,
-                "component": e.component or e.category or e.unit or "core",
+                "component": label or e.component or e.category or e.unit or "core",
                 "category": e.category,
                 "sourceLoc": source_loc,
                 "count": 0,
@@ -766,7 +781,12 @@ def analyze_entries(
 
     actionable = sorted(
         act_groups.values(),
-        key=lambda row: (-LEVEL_RANK.get(str(row["level"]), 20), -int(row["count"]), str(row["component"])),
+        key=lambda row: (
+            -LEVEL_RANK.get(str(row["level"]), 20),
+            0 if ("onDestruction" in str(row.get("message", "")) or "Component.onDestruction" in str(row.get("hint", ""))) else 1,
+            -int(row["count"]),
+            str(row["component"]),
+        ),
     )
     noise = sorted(noise_groups.values(), key=lambda row: -int(row["count"]))
     actionable_count = sum(int(r["count"]) for r in actionable)

@@ -32,8 +32,6 @@ git_hook="distro/arch/alis-shell-git/alis-shell-git.install"
 makefile="Makefile"
 release_script="scripts/release.sh"
 packaging_workflow=".github/workflows/packaging.yml"
-audio_doc="docs/AUDIO_MEDIA.md"
-uninstall_doc="docs/UNINSTALL.md"
 
 for file in "$stable_pkg" "$stable_srcinfo" "$git_pkg" "$git_srcinfo" "$meta_pkg" "$meta_srcinfo" "$stable_hook" "$git_hook" "$makefile" "$release_script" "$packaging_workflow"; do
   [[ -f "$file" ]] || fail "missing packaging file: $file"
@@ -93,9 +91,15 @@ esac
 
 source_ref="$(sed -n 's/^_source_ref="${ALIS_SOURCE_REF:-\([^}]*\)}"$/\1/p' "$stable_pkg")"
 [[ -n "$source_ref" ]] || fail 'cannot read alis-shell default _source_ref'
-git cat-file -e "${source_ref}^{commit}" 2>/dev/null \
-  || fail "alis-shell source ref is not a local commit: $source_ref"
-git merge-base --is-ancestor "$source_ref" HEAD \
+resolved_source_ref="$source_ref"
+if ! git cat-file -e "${resolved_source_ref}^{commit}" 2>/dev/null; then
+  if git cat-file -e "refs/remotes/origin/${source_ref}^{commit}" 2>/dev/null; then
+    resolved_source_ref="refs/remotes/origin/${source_ref}"
+  else
+    fail "alis-shell source ref is not a local commit: $source_ref"
+  fi
+fi
+git merge-base --is-ancestor "$resolved_source_ref" HEAD \
   || fail "alis-shell source ref is not an ancestor of HEAD: $source_ref"
 for required_path in \
   shell.qml \
@@ -105,11 +109,11 @@ for required_path in \
   native/Cargo.lock \
   assets/helpers/alis-intergration-system-provision \
   assets/polkit/org.alis.intergration-system-provision.policy; do
-  git cat-file -e "$source_ref:$required_path" 2>/dev/null \
+  git cat-file -e "$resolved_source_ref:$required_path" 2>/dev/null \
     || fail "alis-shell source snapshot lacks $required_path"
 done
 
-source_root_manifest="$(git show "$source_ref:sdata/runtime-root-files.txt")"
+source_root_manifest="$(git show "$resolved_source_ref:sdata/runtime-root-files.txt")"
 if ! grep -Fxq 'qmldir' <<<"$source_root_manifest"; then
   grep -Fq 'install -Dm644 "$srcroot/qmldir" "$shellroot/qmldir"' "$stable_pkg" \
     || fail 'alis-shell pinned snapshot omits qmldir and the package compatibility copy is missing'
@@ -319,36 +323,6 @@ for pkg in "$stable_pkg" "$git_pkg"; do
     fail "$pkg again replaces only the install_user_service opening marker"
   fi
 done
-
-if [[ -f "$audio_doc" ]]; then
-  # Audio/media docs must preserve the Phase 1 optional-backend boundary.
-  grep -Fq 'The Equalizer Phase 1 capability is disabled by default and is separate from normal Media playback.' "$audio_doc" \
-    || fail 'audio/media docs no longer state that Equalizer Phase 1 is disabled by default'
-  grep -Fq 'EasyEffects is its first optional backend, while `socat` is used only as an optional transport' "$audio_doc" \
-    || fail 'audio/media docs no longer distinguish the optional Equalizer backend and transport'
-  grep -Fq 'If either the backend or transport is unavailable, the Equalizer capability remains unavailable and playback continues normally.' "$audio_doc" \
-    || fail 'audio/media docs no longer preserve graceful degradation without Equalizer backend tools'
-  grep -Fq 'Package-managed installs therefore do not need to hard-depend on EasyEffects or `socat`' "$audio_doc" \
-    || fail 'audio/media docs no longer preserve the package optional-dependency contract'
-fi
-
-if [[ -f "$uninstall_doc" ]]; then
-  # Teardown docs must preserve the ownership boundary across all install modes.
-  grep -Fq 'alis service disable' "$uninstall_doc" \
-    || fail 'uninstall docs no longer remove per-user service wiring before manual/package removal'
-  grep -Fq 'alis service uninstall' "$uninstall_doc" \
-    || fail 'uninstall docs no longer remove the manual make-install user unit before launcher removal'
-  grep -Fq 'sudo make uninstall' "$uninstall_doc" \
-    || fail 'uninstall docs no longer document Makefile teardown'
-  grep -Fq '/usr/lib/systemd/user/alis.service' "$uninstall_doc" \
-    || fail 'uninstall docs no longer identify pacman service ownership'
-  grep -Fq 'NixOS/Home Manager modules own `alis.service` declaratively' "$uninstall_doc" \
-    || fail 'uninstall docs no longer preserve declarative Nix service ownership'
-  grep -Fq 'Run it as the user whose Alis service was configured' "$uninstall_doc" \
-    || fail 'uninstall docs no longer warn against root cross-home cleanup'
-  grep -Fq -- "-type l -path '*.wants/alis.service' -delete" "$uninstall_doc" \
-    || fail 'uninstall docs no longer use the working stale wants-link cleanup glob'
-fi
 
 printf '%s\n' '1..1'
 printf '%s\n' 'ok 1 - packaging metadata and distribution contracts are coherent'

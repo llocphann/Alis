@@ -3,10 +3,25 @@
 
 import os
 os.environ["OPENCV_LOG_LEVEL"] = "SILENT"
+_MAX_COMPUTE_THREADS = max(1, min(4, (os.cpu_count() or 4) // 3))
+for _env_key in (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+    "OPENCV_FOR_THREADS_NUM",
+):
+    os.environ.setdefault(_env_key, str(_MAX_COMPUTE_THREADS))
 import cv2
 import numpy as np
 import argparse
 import json
+
+try:
+    cv2.setNumThreads(_MAX_COMPUTE_THREADS)
+except Exception:
+    pass
 
 def center_crop(img, target_w, target_h):
     h, w = img.shape[:2]

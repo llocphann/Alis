@@ -1,17 +1,28 @@
 #!/usr/bin/env python3
 """Private native carousel and liquid texture-priming regression."""
 from pathlib import Path
-import json,os,shutil,tempfile,subprocess
+import json,os,shutil,struct,tempfile,subprocess,zlib
 from native_test_session import private_wayland,run_qs
 ROOT=Path(__file__).resolve().parents[1]
+
+def write_solid_png(path: Path, width: int, height: int, hex_color: str) -> None:
+    c = hex_color.lstrip("#")
+    rgb = bytes((int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)))
+    row = b"\x00" + rgb * width
+    raw = row * height
+    def chunk(tag: bytes, payload: bytes) -> bytes:
+        return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", zlib.crc32(tag + payload) & 0xFFFFFFFF)
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw, 1)) + chunk(b"IEND", b""))
+
 with tempfile.TemporaryDirectory(prefix='alis-wallpaper-carousel-') as name:
  folder=Path(name)
  (folder/"wallpapers").mkdir()
  for entry in ['modules','services','GlobalStates.qml','qmldir','assets','scripts','defaults','translations']:(folder/entry).symlink_to(ROOT/entry)
  for name,color in [('a','#156c9c'),('b','#bb4c8c'),('c','#249b75'),('d','#ac7e22'),('e','#7c59b4')]:
-  subprocess.run(['magick','-size','320x180','xc:'+color,str(folder/'wallpapers'/(name+'.png'))],check=True)
+  write_solid_png(folder/'wallpapers'/(name+'.png'), 320, 180, color)
  odd=folder/"quoted ' $HOME `false`.png"
- subprocess.run(['magick','-size','64x64','xc:#334455',str(odd)],check=True)
+ write_solid_png(odd, 64, 64, '#334455')
  (folder/'shell.qml').write_text(r'''
 import QtQuick
 import QtTest

@@ -22,7 +22,7 @@ for needle in (
 
 # 2. AbyssBar eliminates per-frame inputRegion commits, JSON.stringify churn, and duplicate localSurfaces
 for needle in (
-    "if (root.editing)\n                    return",
+    "if (!root || root.editing)\n                    return",
     "onEditingChanged:",
     "modules.itemAt(i)?.invalidateInputRegion()",
     "root.editing ? deformations : Layout.localSurfaces",

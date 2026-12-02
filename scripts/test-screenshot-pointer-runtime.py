@@ -170,7 +170,8 @@ ShellRoot {
   data=json.loads((ROOT/'defaults/config.json').read_text())
   data['panelFamily']='abyss';data['abyss']['companion']['enabled']=False
   (config/'config.json').write_text(json.dumps(data))
-  watcher=subprocess.Popen(["wl-paste","--type","image","--watch","cliphist","store"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+  native_dispatch=str(ROOT/'scripts/native-dispatch')
+  watcher=subprocess.Popen([native_dispatch,"clipboard","watch"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
   try: result=run_qs(p,env,timeout=110)
   finally:
    if watcher.poll() is None:

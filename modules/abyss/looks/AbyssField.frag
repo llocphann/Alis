@@ -207,12 +207,13 @@ float perimeterContact(vec2 p,float radius) {
 float perimeterDistance(vec2 p) {
     return min(-roundedBox(p,workspaceRect(),material.x),perimeterContact(p,material.x));
 }
-float field(vec2 p) {
+float field(vec2 p, out float perimD) {
     bool boundPoint=material.x >= 0.0 && material.x <= 32768.0
         && material.y <= 32768.0
         && all(lessThanEqual(abs(p),vec2(32768.0)));
     float support=max(0.1,material.y)+1.0;
-    float d=perimeterDistance(p);
+    perimD=perimeterDistance(p);
+    float d=perimD;
     // Fold the same 40 slots in the same order without duplicating the
     // distance/control-flow program 40 times in the driver compiler.
     vec4 rectangles[40]=vec4[40](
@@ -235,11 +236,11 @@ void main() {
     bool interior=maskOnly<.5 && p.x>clipBounds.x && p.y>clipBounds.y
         && p.x<clipBounds.z && p.y<clipBounds.w;
     vec2 wave=vec2(0.0),interaction=vec2(0.0);
-    float d=1e6;
+    float d=1e6,perimD=0.0;
     if(!interior) {
         wave=waveProfile(p);
         interaction=waterInteraction(p);
-        d=field(p)-wave.x-interaction.x;
+        d=field(p,perimD)-wave.x-interaction.x;
     }
     // Derivatives are evaluated before any divergent early return.
     vec2 gradient=vec2(dFdx(d),dFdy(d));
@@ -255,7 +256,7 @@ void main() {
     float depth=exp(-abs(d)*0.045);
     // Bodies occupy the workspace side of the resting Edge. Blend their
     // independent material into the same union pass at each attachment neck.
-    float bodyBlend=smoothstep(0.0,24.0,perimeterDistance(p));
+    float bodyBlend=smoothstep(0.0,24.0,perimD);
     float opacity=mix(surface.a,contentMaterial.x,bodyBlend);
     float blurRadius=mix(effects.x,contentMaterial.y,bodyBlend);
     vec4 tint=vec4(surface.rgb/max(surface.a,0.0001)*opacity,opacity);

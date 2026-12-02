@@ -86,6 +86,7 @@ ContentPage {
     }
     readonly property bool activeModelUsesLocalNoKey: companionActive ? Boolean(companionAiSection.item?.companionActiveModelLocal ?? true) : Boolean(Ai.getModel()?.local || !Ai.getModel()?.requires_key)
     readonly property string defaultCompanionSystemPromptFallback: "You are Alis-Companion, a grounded Linux desktop assistant and agent running on {DISTRO} ({DE}) at {DATETIME} (active window: {WINDOWCLASS}).\n- Ground every file, directory, code, or system claim in real tool output; never fabricate paths, line numbers, or command results.\n- If an @file mention or path does not exist on disk, state clearly that it was not found instead of guessing its contents.\n- Lead with a concise, direct answer in clean Markdown and match the user's language (Vietnamese or English)."
+    readonly property string defaultCoreSystemPromptFallback: "## Style\n- Use casual tone, don't be formal! Make sure you answer precisely without hallucination and prefer bullet points over walls of text.\n\n## Context (ignore when irrelevant)\n- You are a helpful sidebar assistant on a {DISTRO} Linux system\n- Desktop environment: {DE}\n- Current date & time: {DATETIME}\n- Focused app: {WINDOWCLASS}\n\n## Presentation\n- Use Markdown features in your response\n- **Bold** text to **highlight keywords**\n- Use h2 headers with emojis (e.g. `## 🐧 Linux`)\n- Bullet points preferred over long paragraphs\n"
     readonly property string defaultCompanionRulesFallback: "- Ground every file, directory, or code claim in real tool output; never fabricate paths, line numbers, or command results.\n- If an `@file` mention or target path does not exist on disk, state clearly that it was not found instead of guessing its contents.\n- Keep responses concise, structured in clean Markdown, and match the user's language (Vietnamese or English).\n- Never execute destructive or out-of-Home system actions without explicit confirmation."
     // ── 1. Companion AI Card ─────────────────────────────────────────────────
     SettingsCardSection {
@@ -415,7 +416,7 @@ ContentPage {
                 onCommitted: newValue => Config.setNestedValue("voiceSearch.duration", newValue)
 
                 StyledToolTip {
-                    extraVisibleCondition: voiceDurationSpin.hovered
+                    extraVisibleCondition: Boolean(voiceDurationSpin.hovered)
                     text: Translation.tr("Max recording length (s)")
                 }
             }
@@ -579,26 +580,17 @@ ContentPage {
                             colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
                             onClicked: {
                                 systemPromptSaveTimer.stop();
-                                systemPromptTextArea._suppressNextTextChange = true;
-                                try {
-                                    if (root.companionActive && typeof companionAiSection.item?.resetCompanionSystemPrompt === "function") {
-                                        companionAiSection.item.resetCompanionSystemPrompt();
-                                        if (Persistent.states?.ai) {
-                                            Persistent.states.ai.companionSystemPrompt = "";
-                                        }
-                                        Config.setNestedValue("ai.systemPrompt", "");
-                                        systemPromptTextArea.text = String(companionAiSection.item?.companionSystemPrompt ?? root.defaultCompanionSystemPromptFallback);
-                                    } else {
-                                        if (Persistent.states?.ai) {
-                                            Persistent.states.ai.companionSystemPrompt = "";
-                                        }
-                                        Config.setNestedValue("ai.systemPrompt", "");
-                                        systemPromptTextArea.text = root.defaultCompanionSystemPromptFallback;
+                                if (AlisCompanion.available) {
+                                    if (root.companionActive && typeof companionAiSection.item?.setCompanionSystemPrompt === "function") {
+                                        companionAiSection.item.setCompanionSystemPrompt("", true);
                                     }
-                                } finally {
-                                    systemPromptTextArea._suppressNextTextChange = false;
+                                    if (Persistent.states?.ai) {
+                                        Persistent.states.ai.companionSystemPrompt = "";
+                                    }
+                                } else {
+                                    Config.setNestedValue("ai.systemPrompt", root.defaultCoreSystemPromptFallback);
                                 }
-                                systemPromptSaveTimer.stop();
+                                systemPromptTextArea.text = Qt.binding(() => systemPromptTextArea.upstreamPrompt);
                             }
                             contentItem: Item {
                                 implicitWidth: resetSysPromptRow.implicitWidth
@@ -617,7 +609,7 @@ ContentPage {
                                         anchors.verticalCenter: parent.verticalCenter
                                         horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
-                                        text: "Reset"
+                                        text: Translation.tr("Reset")
                                         font.pixelSize: Appearance.font.pixelSize.smallest
                                         font.weight: Font.Medium
                                         color: SettingsMaterialPreset.textColor
@@ -625,7 +617,7 @@ ContentPage {
                                 }
                             }
                             StyledToolTip {
-                                text: "Reset System Prompt to Companion default"
+                                text: AlisCompanion.available ? Translation.tr("Reset System Prompt to Companion default") : Translation.tr("Reset System Prompt to default")
                             }
                         }
                     }
@@ -661,17 +653,30 @@ ContentPage {
                                 background: null
                                 placeholderText: Translation.tr("System prompt")
                                 wrapMode: TextEdit.Wrap
-                                property bool _suppressNextTextChange: false
-                                readonly property string upstreamPrompt: root.companionActive ? String(companionAiSection.item?.companionSystemPrompt ?? root.defaultCompanionSystemPromptFallback) : ((Persistent.states?.ai?.companionSystemPrompt ?? "").trim().length > 0 ? String(Persistent.states.ai.companionSystemPrompt) : root.defaultCompanionSystemPromptFallback)
+                                readonly property string upstreamPrompt: {
+                                    if (AlisCompanion.available) {
+                                        return root.companionActive
+                                            ? String(companionAiSection.item?.companionSystemPrompt ?? root.defaultCompanionSystemPromptFallback)
+                                            : ((Persistent.states?.ai?.companionSystemPrompt ?? "").trim().length > 0
+                                                ? String(Persistent.states.ai.companionSystemPrompt)
+                                                : root.defaultCompanionSystemPromptFallback);
+                                    }
+                                    const corePrompt = String(Config.options?.ai?.systemPrompt ?? "");
+                                    return corePrompt.trim().length > 0 ? corePrompt : root.defaultCoreSystemPromptFallback;
+                                }
                                 text: upstreamPrompt
                                 function flushSystemPromptSave(): void {
-                                    const normalized = (text.trim().length === 0 || text.trim() === root.defaultCompanionSystemPromptFallback.trim()) ? "" : text;
-                                    if (root.companionActive && typeof companionAiSection.item?.setCompanionSystemPrompt === "function") {
-                                        companionAiSection.item.setCompanionSystemPrompt(text, true);
-                                    } else if (Persistent.states?.ai) {
-                                        Persistent.states.ai.companionSystemPrompt = normalized;
+                                    if (AlisCompanion.available) {
+                                        if (root.companionActive && typeof companionAiSection.item?.setCompanionSystemPrompt === "function") {
+                                            companionAiSection.item.setCompanionSystemPrompt(text, true);
+                                        } else if (Persistent.states?.ai) {
+                                            const normalized = (text.trim().length === 0 || text.trim() === root.defaultCompanionSystemPromptFallback.trim()) ? "" : text;
+                                            Persistent.states.ai.companionSystemPrompt = normalized;
+                                        }
+                                        return;
                                     }
-                                    Config.setNestedValue("ai.systemPrompt", normalized);
+                                    const nextCore = text.trim().length === 0 ? root.defaultCoreSystemPromptFallback : text;
+                                    Config.setNestedValue("ai.systemPrompt", nextCore);
                                 }
                                 Timer {
                                     id: systemPromptSaveTimer
@@ -679,21 +684,22 @@ ContentPage {
                                     repeat: false
                                     onTriggered: systemPromptTextArea.flushSystemPromptSave()
                                 }
-                                onUpstreamPromptChanged: {
-                                    if (!activeFocus && text !== upstreamPrompt) {
-                                        text = upstreamPrompt;
-                                    }
-                                }
                                 onActiveFocusChanged: {
-                                    if (!activeFocus && systemPromptSaveTimer.running) {
-                                        systemPromptSaveTimer.stop();
-                                        flushSystemPromptSave();
+                                    if (!activeFocus) {
+                                        if (systemPromptSaveTimer.running) {
+                                            systemPromptSaveTimer.stop();
+                                            flushSystemPromptSave();
+                                        }
+                                        text = Qt.binding(() => systemPromptTextArea.upstreamPrompt);
                                     }
                                 }
                                 onEditingFinished: {
                                     if (systemPromptSaveTimer.running) {
                                         systemPromptSaveTimer.stop();
                                         flushSystemPromptSave();
+                                    }
+                                    if (!activeFocus) {
+                                        text = Qt.binding(() => systemPromptTextArea.upstreamPrompt);
                                     }
                                 }
                                 Component.onDestruction: {
@@ -710,16 +716,8 @@ ContentPage {
                                         systemPromptFlickable.contentY = r.y + r.height - systemPromptFlickable.height;
                                     }
                                 }
-                                onTextChanged: {
-                                    if (_suppressNextTextChange)
-                                        return;
-                                    if (!activeFocus && text === upstreamPrompt)
-                                        return;
-                                    if (!activeFocus) {
-                                        Qt.callLater(() => systemPromptTextArea.flushSystemPromptSave());
-                                        return;
-                                    }
-                                    if (root.companionActive && typeof companionAiSection.item?.setCompanionSystemPrompt === "function") {
+                                onTextEdited: {
+                                    if (AlisCompanion.available && root.companionActive && typeof companionAiSection.item?.setCompanionSystemPrompt === "function") {
                                         companionAiSection.item.setCompanionSystemPrompt(text, false);
                                     }
                                     systemPromptSaveTimer.restart();
@@ -760,7 +758,7 @@ ContentPage {
                         StyledText {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: "Rules"
+                            text: Translation.tr("Rules")
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             font.weight: Font.DemiBold
                             color: Appearance.colors.colOnLayer1
@@ -775,24 +773,13 @@ ContentPage {
                             colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
                             onClicked: {
                                 companionRulesSaveTimer.stop();
-                                companionRulesTextArea._suppressNextTextChange = true;
-                                try {
-                                    if (root.companionActive && typeof companionAiSection.item?.resetCompanionRulesText === "function") {
-                                        companionAiSection.item.resetCompanionRulesText();
-                                        if (Persistent.states?.ai) {
-                                            Persistent.states.ai.companionRulesText = "";
-                                        }
-                                        companionRulesTextArea.text = String(companionAiSection.item?.defaultCompanionRulesText ?? root.defaultCompanionRulesFallback);
-                                    } else {
-                                        if (Persistent.states?.ai) {
-                                            Persistent.states.ai.companionRulesText = "";
-                                        }
-                                        companionRulesTextArea.text = root.defaultCompanionRulesFallback;
-                                    }
-                                } finally {
-                                    companionRulesTextArea._suppressNextTextChange = false;
+                                if (root.companionActive && typeof companionAiSection.item?.resetCompanionRulesText === "function") {
+                                    companionAiSection.item.resetCompanionRulesText();
                                 }
-                                companionRulesSaveTimer.stop();
+                                if (Persistent.states?.ai) {
+                                    Persistent.states.ai.companionRulesText = "";
+                                }
+                                companionRulesTextArea.text = Qt.binding(() => companionRulesTextArea.upstreamRules);
                             }
                             contentItem: Item {
                                 implicitWidth: resetRulesRow.implicitWidth
@@ -811,7 +798,7 @@ ContentPage {
                                         anchors.verticalCenter: parent.verticalCenter
                                         horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
-                                        text: "Reset"
+                                        text: Translation.tr("Reset")
                                         font.pixelSize: Appearance.font.pixelSize.smallest
                                         font.weight: Font.Medium
                                         color: SettingsMaterialPreset.textColor
@@ -819,7 +806,7 @@ ContentPage {
                                 }
                             }
                             StyledToolTip {
-                                text: "Reset Rules to default grounded rules"
+                                text: Translation.tr("Reset Rules to default grounded rules")
                             }
                         }
                     }
@@ -853,9 +840,8 @@ ContentPage {
                                 width: companionRulesFlickable.width
                                 height: Math.max(companionRulesFlickable.height, implicitHeight)
                                 background: null
-                                placeholderText: "- Ground every claim in real tool output..."
+                                placeholderText: Translation.tr("- Ground every claim in real tool output...")
                                 wrapMode: TextEdit.Wrap
-                                property bool _suppressNextTextChange: false
                                 readonly property string upstreamRules: root.companionActive ? String(companionAiSection.item?.companionRulesText ?? root.defaultCompanionRulesFallback) : ((Persistent.states?.ai?.companionRulesText ?? "").trim().length > 0 ? String(Persistent.states.ai.companionRulesText) : root.defaultCompanionRulesFallback)
                                 text: upstreamRules
                                 function flushCompanionRulesSave(): void {
@@ -872,21 +858,22 @@ ContentPage {
                                     repeat: false
                                     onTriggered: companionRulesTextArea.flushCompanionRulesSave()
                                 }
-                                onUpstreamRulesChanged: {
-                                    if (!activeFocus && text !== upstreamRules) {
-                                        text = upstreamRules;
-                                    }
-                                }
                                 onActiveFocusChanged: {
-                                    if (!activeFocus && companionRulesSaveTimer.running) {
-                                        companionRulesSaveTimer.stop();
-                                        flushCompanionRulesSave();
+                                    if (!activeFocus) {
+                                        if (companionRulesSaveTimer.running) {
+                                            companionRulesSaveTimer.stop();
+                                            flushCompanionRulesSave();
+                                        }
+                                        text = Qt.binding(() => companionRulesTextArea.upstreamRules);
                                     }
                                 }
                                 onEditingFinished: {
                                     if (companionRulesSaveTimer.running) {
                                         companionRulesSaveTimer.stop();
                                         flushCompanionRulesSave();
+                                    }
+                                    if (!activeFocus) {
+                                        text = Qt.binding(() => companionRulesTextArea.upstreamRules);
                                     }
                                 }
                                 Component.onDestruction: {
@@ -903,15 +890,7 @@ ContentPage {
                                         companionRulesFlickable.contentY = r.y + r.height - companionRulesFlickable.height;
                                     }
                                 }
-                                onTextChanged: {
-                                    if (_suppressNextTextChange)
-                                        return;
-                                    if (!activeFocus && text === upstreamRules)
-                                        return;
-                                    if (!activeFocus) {
-                                        Qt.callLater(() => companionRulesTextArea.flushCompanionRulesSave());
-                                        return;
-                                    }
+                                onTextEdited: {
                                     if (root.companionActive && typeof companionAiSection.item?.setCompanionRulesText === "function") {
                                         companionAiSection.item.setCompanionRulesText(text, false);
                                     }
@@ -923,7 +902,7 @@ ContentPage {
 
                     StyledText {
                         Layout.fillWidth: true
-                        text: "Synced · /rule <instruction> or /rule reset"
+                        text: Translation.tr("Synced · /rule <instruction> or /rule reset")
                         font.pixelSize: Appearance.font.pixelSize.smallest - 1
                         color: Appearance.colors.colSubtext
                         elide: Text.ElideRight
@@ -1682,11 +1661,12 @@ ContentPage {
                                     Config.setNestedValue("ai.extraModels", models);
                                 }
 
+                                const presetId = providerForm._presetId;
                                 if (apiKey.length > 0) {
                                     KeyringStorage.setNestedField(["apiKeys", keyId], apiKey);
                                 }
-                                if (providerForm._presetId.length > 0)
-                                    Qt.callLater(() => AiProviderCatalog.refreshProvider(providerForm._presetId));
+                                if (presetId.length > 0)
+                                    Qt.callLater(() => AiProviderCatalog.refreshProvider(presetId));
 
                                 providerForm.expanded = false;
                                 providerForm.editingIndex = -1;

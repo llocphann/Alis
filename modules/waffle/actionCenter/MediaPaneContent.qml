@@ -161,6 +161,7 @@ Rectangle {
                         id: playerIcon
                         Layout.preferredWidth: 20
                         Layout.preferredHeight: 20
+                        implicitSize: 20
                         source: {
                             const de = root.activePlayer?.desktopEntry ?? "";
                             const identity = (root.activePlayer?.identity ?? "").toLowerCase();

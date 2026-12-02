@@ -7,7 +7,11 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
-from PIL import Image, ImageDraw
+try:
+    from PIL import Image, ImageDraw
+except ImportError:
+    print("SKIP: Pillow (PIL) unavailable")
+    raise SystemExit(0)
 
 ROOT = Path(__file__).resolve().parents[1]
 

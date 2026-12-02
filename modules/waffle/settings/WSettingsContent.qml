@@ -76,7 +76,7 @@ Item {
                 const index = root.pages.findIndex(page => page.key === key)
                 if (index < 0 || seen.has(index)) continue
                 seen.add(index)
-                if (key === "autostart") continue
+                if (key === "autostart" || key === "shortcuts") continue
                 entries.push({ type: "page", pageIndex: index,
                     name: root.pages[index].name, icon: root.pages[index].icon })
             }
@@ -299,9 +299,6 @@ Item {
         { pageIndex: 8, pageName: "Waffle Style", section: "Widgets Panel", label: "Show media controls", targetLabel: "Show media controls", keywords: ["widgets", "media", "controls", "music", "player"] },
         { pageIndex: 8, pageName: "Waffle Style", section: "Widgets Panel", label: "Show quick actions", targetLabel: "Show quick actions", keywords: ["widgets", "quick", "actions", "buttons"] },
         { pageIndex: 8, pageName: "Waffle Style", section: "Calendar", label: "Force 2-char day names", targetLabel: "Force 2-char day names", keywords: ["calendar", "day", "names", "short", "2char"] },
-
-        // === Shortcuts (9) ===
-        { pageIndex: 9, pageName: "Shortcuts", section: "", label: "Keyboard Shortcuts", targetLabel: "", keywords: ["shortcuts", "keybinds", "hotkeys", "keyboard", "niri", "super", "mod"] },
 
         // === Monitors (10) ===
         { pageIndex: 10, pageName: "Monitors", section: "Shell visibility", label: "Primary monitor", targetLabel: "Primary monitor", keywords: ["monitor", "screen", "display", "primary", "output", "fallback"] },

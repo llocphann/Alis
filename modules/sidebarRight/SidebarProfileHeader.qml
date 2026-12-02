@@ -513,6 +513,10 @@ Item {
             : headerButton._angel ? Appearance.angel.colPrimary
             : headerButton._alis ? Appearance.alis.colPrimaryContainer
             : Appearance.colors.colPrimaryContainer
+        colBackgroundToggledHover: headerButton._zzz ? Appearance.zzz.chrome
+            : headerButton._angel ? Appearance.angel.colPrimaryHover
+            : headerButton._alis ? Appearance.alis.colPrimaryContainerHover
+            : Appearance.colors.colPrimaryContainerHover
 
         contentItem: MaterialSymbol {
             anchors.centerIn: parent

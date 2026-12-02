@@ -719,6 +719,11 @@ material_colors = {}
 term_colors = {}
 
 for color in vars(MaterialDynamicColors).keys():
+    # materialyoucolor >= 3.1.0 exposes snake_case aliases alongside camelCase
+    # MaterialDynamicColors tokens; keep only canonical camelCase keys for
+    # parity with native/alis-theme and existing colors.scss consumers.
+    if "_" in color:
+        continue
     color_name = getattr(MaterialDynamicColors, color)
     if hasattr(color_name, "get_hct"):
         generated_hct = color_name.get_hct(scheme)

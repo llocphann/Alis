@@ -52,6 +52,7 @@ Singleton {
     readonly property bool mprisAvailable: root.mprisPlayer !== null
 
     readonly property bool scanning: Boolean(root._backend?.scanning ?? false)
+    readonly property bool libraryLoaded: Boolean(root._backend?.libraryLoaded ?? false)
     readonly property string error: String(root._backend?.error ?? "")
     readonly property string mpdState: String(root._backend?.mpdState ?? "stop")
 
@@ -91,6 +92,8 @@ Singleton {
     readonly property bool hasCurrentTrack: Boolean(root._backend?.hasCurrentTrack ?? false)
     readonly property bool canGoPrevious: Boolean(root._backend?.canGoPrevious ?? false)
     readonly property bool canGoNext: Boolean(root._backend?.canGoNext ?? false)
+    readonly property int sleepTimerRemainingSec: Number(root._backend?.sleepTimerRemainingSec ?? 0)
+    readonly property bool sleepTimerActive: Boolean(root._backend?.sleepTimerActive ?? false)
 
     property var _pendingExternalFiles: []
 
@@ -151,6 +154,15 @@ Singleton {
 
     function rescan(): void {
         if (root._backend)
+            root._backend.rescan()
+    }
+
+    function ensureLibraryLoaded(): void {
+        if (typeof AlisIntergration.demandLocalMusic === "function")
+            AlisIntergration.demandLocalMusic()
+        if (root._backend && typeof root._backend.ensureLibraryLoaded === "function")
+            root._backend.ensureLibraryLoaded()
+        else if (root._backend)
             root._backend.rescan()
     }
 
@@ -262,5 +274,15 @@ Singleton {
     function stop(): void {
         if (root._backend)
             root._backend.stop()
+    }
+
+    function startSleepTimer(minutes: int): void {
+        if (root._backend && typeof root._backend.startSleepTimer === "function")
+            root._backend.startSleepTimer(minutes)
+    }
+
+    function cancelSleepTimer(): void {
+        if (root._backend && typeof root._backend.cancelSleepTimer === "function")
+            root._backend.cancelSleepTimer()
     }
 }

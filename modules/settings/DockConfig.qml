@@ -309,13 +309,17 @@ ContentPage {
                     ConfigSpinBox {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        icon: "height"
-                        text: Translation.tr("Dock height (px)")
-                        value: Config.options.dock.height ?? 60
-                        from: 40
+                        icon: ["left", "right"].includes(Config.options?.dock?.position ?? "bottom")
+                            ? "width"
+                            : "height"
+                        text: ["left", "right"].includes(Config.options?.dock?.position ?? "bottom")
+                            ? Translation.tr("Dock thickness (px)")
+                            : Translation.tr("Dock height (px)")
+                        from: (Config.options?.panelFamily ?? "abyss") === "abyss" ? 74 : 40
                         to: 100
                         stepSize: 5
-                        onValueChanged: Config.setNestedValue("dock.height", value)
+                        value: Math.max(from, Config.options?.dock?.height ?? 60)
+                        onValueModified: value => Config.setNestedValue("dock.height", value)
                     }
 
                     ConfigSpinBox {
@@ -330,6 +334,11 @@ ContentPage {
                         onValueChanged: Config.setNestedValue("dock.iconSize", value)
                     }
                 }
+
+                SettingsNote {
+                    visible: (Config.options?.panelFamily ?? "abyss") === "abyss"
+                    text: Translation.tr("Abyss enforces a 74 px minimum dock thickness.")
+                }
             }
 
             SettingsDivider {}
@@ -342,7 +351,7 @@ ContentPage {
 
                 ConfigSelectionArray {
                     fillWidthSegments: true
-                    currentValue: Config.options?.dock?.hoverToReveal ?? true
+                    currentValue: Config.options?.dock?.hoverToReveal ?? false
                     onSelected: newValue => Config.setNestedValue("dock.hoverToReveal", newValue)
                     options: [
                         { displayName: Translation.tr("Hover"), icon: "highlight_mouse_cursor", value: true },
@@ -357,20 +366,23 @@ ContentPage {
                     SettingsSwitch {
                         buttonIcon: "desktop_windows"
                         text: Translation.tr("Show on desktop")
-                        enabled: !(Config.options?.dock?.hoverToReveal ?? true)
+                        enabled: Config.options?.dock?.enable ?? true
+                        autoToggle: false
                         checked: Config.options?.dock?.showOnDesktop ?? true
-                        onCheckedChanged: Config.setNestedValue("dock.showOnDesktop", checked)
+                        onToggledByUser: nextChecked => Config.setNestedValue("dock.showOnDesktop", nextChecked)
                         StyledToolTip {
-                            text: Translation.tr("Show dock when no window is focused (Empty workspace mode only)")
+                            text: Translation.tr("Show dock when no window is focused")
                         }
                     }
 
                     SettingsSwitch {
                         buttonIcon: "keep"
                         text: Translation.tr("Pinned on startup")
-                        enabled: !(Config.options?.dock?.hoverToReveal ?? true)
-                        checked: Config.options.dock.pinnedOnStartup
-                        onCheckedChanged: Config.setNestedValue("dock.pinnedOnStartup", checked)
+                        enabled: (Config.options?.dock?.enable ?? true)
+                            && !(Config.options?.dock?.hoverToReveal ?? false)
+                        autoToggle: false
+                        checked: Config.options?.dock?.pinnedOnStartup ?? true
+                        onToggledByUser: nextChecked => Config.setNestedValue("dock.pinnedOnStartup", nextChecked)
                         StyledToolTip {
                             text: Translation.tr("Keep dock visible at all times (Empty workspace mode only)")
                         }
@@ -536,6 +548,7 @@ ContentPage {
                                 IconImage {
                                     Layout.preferredWidth: 26
                                     Layout.preferredHeight: 26
+                                    implicitSize: 26
                                     source: root.pinnedAppIcon(pinnedSlot.appId)
                                 }
 
@@ -979,11 +992,9 @@ ContentPage {
                     buttonIcon: "fitness_center"
                     text: Translation.tr("Exercises Tracker tab")
                     enabled: AlisIntergration.isPluginInstalled("exercises_tracker")
+                    autoToggle: false
                     checked: AlisIntergration.exercisesTrackerEnabled
-                    onToggledByUser: nextChecked => {
-                        AlisIntergration.setExercisesTrackerEnabled(nextChecked)
-                        checked = Qt.binding(() => AlisIntergration.exercisesTrackerEnabled)
-                    }
+                    onToggledByUser: nextChecked => AlisIntergration.setExercisesTrackerEnabled(nextChecked)
                 }
             }
         }

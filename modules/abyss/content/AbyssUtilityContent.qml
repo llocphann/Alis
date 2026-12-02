@@ -6,15 +6,26 @@ import qs.modules.sessionScreen
 import qs.modules.cheatsheet
 import qs.modules.shellUpdate
 
-Item {
+FocusScope {
     id: root
-    property string kind: "session"
+    property string kind: GlobalStates.sessionOpen ? "session"
+        : GlobalStates.cheatsheetOpen ? "cheatsheet"
+        : ShellUpdates.overlayOpen ? "update"
+        : "session"
     property string outputName: ""
     property var participant: null
     readonly property var feature: content.item
-    readonly property real desiredWidth: feature?.desiredWidth ?? 640
-    readonly property real desiredHeight: feature?.desiredHeight ?? 700
+    readonly property real desiredWidth: feature?.desiredWidth
+        ?? (root.kind === "cheatsheet" ? 1100 : root.kind === "session" ? 550 : 640)
+    readonly property real desiredHeight: feature?.desiredHeight
+        ?? (root.kind === "cheatsheet" ? 750 : root.kind === "session" ? 600 : 700)
+    readonly property bool contentReady: content.status === Loader.Ready && (feature?.contentReady ?? true)
     signal closeRequested()
+    function handleEscape(): bool {
+        if (feature && typeof feature.handleEscape === "function")
+            return feature.handleEscape()
+        return false
+    }
     function focusPrimarySurface(): void {
         if (feature && typeof feature.focusPrimarySurface === "function")
             feature.focusPrimarySurface()

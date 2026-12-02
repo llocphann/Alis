@@ -64,12 +64,17 @@ ShellRoot {
         env = os.environ.copy()
         for key in ('QS_CONFIG_PATH', 'QS_CONFIG_NAME', 'QS_MANIFEST'):
             env.pop(key, None)
-        env.update(QT_QPA_PLATFORM='offscreen', QSG_RHI_BACKEND='opengl',
+        qpa = 'wayland' if env.get('WAYLAND_DISPLAY') else 'offscreen'
+        env.update(QT_QPA_PLATFORM=qpa, QSG_RHI_BACKEND='opengl',
                    QT_QUICK_BACKEND='software' if mode == 'software' else 'rhi',
                    XDG_CONFIG_HOME=str(root / 'config'), XDG_STATE_HOME=str(root / 'state'),
-                   XDG_CACHE_HOME=str(root / 'cache'), ABYSS_SHADER_TEST_MODE=mode)
+                   XDG_CACHE_HOME=str(root / 'cache'), XDG_DATA_HOME=str(root / 'data'),
+                   ABYSS_SHADER_TEST_MODE=mode)
         result = subprocess.run(['qs', '-p', str(root), '--no-color'], env=env,
-                                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=8)
+                                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=12)
+        if mode != 'software' and ('QRhiGles2: Failed to create' in result.stdout or 'Failed to create RHI' in result.stdout) and not env.get('WAYLAND_DISPLAY'):
+            print('SKIP: Abyss shader lifecycle (offscreen OpenGL RHI unavailable)', mode)
+            continue
         assert result.returncode == 0 and 'SHADER_TEST_PASS' in result.stdout, result.stdout
         assert not re.search(r'SHADER_TEST_FAIL|ReferenceError:|TypeError:|Binding loop', result.stdout), result.stdout
         if mode == 'valid':

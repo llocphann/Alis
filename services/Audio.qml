@@ -469,10 +469,11 @@ Singleton {
     // To keep UX consistent with brightness (click anywhere on slider), we ramp in small steps.
     // The queued wpctl path also works while Quickshell is rebuilding its node bindings.
     function setSinkVolume(target: real): void {
+        const protectionEnabled = (Config.options?.audio?.protection?.enable ?? true);
         const maxAllowed = (Config.options?.audio?.protection?.maxAllowed ?? 100) / 100;
-        const clamped = Math.max(0, Math.min(Math.min(maxAllowed, root.hardMaxValue), target));
+        const limit = protectionEnabled ? Math.min(maxAllowed, root.hardMaxValue) : root.hardMaxValue;
+        const clamped = Math.max(0, Math.min(limit, target));
 
-        const protectionEnabled = (Config.options?.audio?.protection?.enable ?? false);
         root.sinkControlRequested()
         if (!protectionEnabled) {
             _rampTimerInternal.stop();
@@ -506,7 +507,7 @@ Singleton {
             return false;
         }
 
-        const protectionEnabled = (Config.options?.audio?.protection?.enable ?? false);
+        const protectionEnabled = (Config.options?.audio?.protection?.enable ?? true);
         if (!protectionEnabled) {
             root._rampCurrent = root._rampTarget;
             root._queueSinkVolume(root._rampTarget)
@@ -635,7 +636,7 @@ Singleton {
         property bool lastReady: false
         property real lastVolume: 0
         function onVolumeChanged() {
-            if (!(Config.options?.audio?.protection?.enable ?? false)) return;
+            if (!(Config.options?.audio?.protection?.enable ?? true)) return;
             if (!sink?.ready || !sink?.audio) return;
             const newVolume = sink.audio.volume;
             // when resuming from suspend, we should not write volume to avoid pipewire volume reset issues
@@ -650,7 +651,7 @@ Singleton {
                 return;
             }
             const maxAllowedIncrease = (Config.options?.audio?.protection?.maxAllowedIncrease ?? 10) / 100; 
-            const maxAllowed = (Config.options?.audio?.protection?.maxAllowed ?? 99) / 100;
+            const maxAllowed = (Config.options?.audio?.protection?.maxAllowed ?? 100) / 100;
 
             if (newVolume - lastVolume > maxAllowedIncrease) {
                 root._queueSinkVolume(lastVolume)

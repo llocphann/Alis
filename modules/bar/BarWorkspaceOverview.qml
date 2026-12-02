@@ -31,7 +31,9 @@ StyledPopup {
     attachmentThicknessOverride: root.attachmentThickness
     hoverActivates: false
     alternativeVisibleCondition: root.previewOpen
+    fifoAutoClosable: true
     popupBackgroundMargin: 0
+    onRequestClose: root.close()
 
     function close(): void {
         root.previewOpen = false
@@ -59,7 +61,19 @@ StyledPopup {
             running: root.previewOpen
                 && !root.popupHovered
                 && !root.dockHovered
-            onTriggered: root.close()
+                && !root._sharedEdgeSessionHeld
+            onTriggered: {
+                if (root._liquidController && root._liquidController.requestHoverSurfaceClose) {
+                    const fid = root._liquidFifoId()
+                    if (fid.length > 0 && root._liquidController.requestHoverSurfaceClose(fid, () => {
+                        if (root && root.previewOpen && !root.popupHovered
+                                && !root.dockHovered && !root._sharedEdgeSessionHeld)
+                            root.close()
+                    }))
+                        return
+                }
+                root.close()
+            }
         }
 
         Loader {

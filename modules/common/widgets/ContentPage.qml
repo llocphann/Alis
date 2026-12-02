@@ -248,6 +248,26 @@ StyledFlickable {
                 ? String(root.settingsTaskNavigator.currentValue)
                 : "")
 
+        function appendEffectiveSubTabs() {
+            var itemKind = root._hasTaskNavigatorTabs ? "task" : "cardPage"
+            var activeVal = root._hasTaskNavigatorTabs
+                ? curTaskVal
+                : (root.hasCardSubTabs ? root.activeCardSubTab : "")
+            for (var specIdx = 0; specIdx < root.effectiveSubTabSpecs.length; specIdx++) {
+                var spec = root.effectiveSubTabSpecs[specIdx]
+                if (!spec) continue
+                var sVal = String(spec.key || "")
+                list.push({
+                    kind: itemKind,
+                    title: String(spec.label || ""),
+                    icon: String(spec.icon || "tune"),
+                    value: sVal,
+                    pageIndex: root.settingsPageIndex,
+                    active: (activeVal === sVal || (activeVal.length === 0 && specIdx === 0))
+                })
+            }
+        }
+
         if (siblings.length > 0) {
             for (var s = 0; s < siblings.length; s++) {
                 var sp = siblings[s]
@@ -256,13 +276,20 @@ StyledFlickable {
                 var isCurrentPage = (pIdx === root.settingsPageIndex)
                 var rawSubTabs = sp.subTabs || []
                 if (rawSubTabs.length > 0) {
+                    var matchedSubTab = false
+                    for (var cIdx = 0; cIdx < rawSubTabs.length; cIdx++) {
+                        if (rawSubTabs[cIdx] && String(rawSubTabs[cIdx].value || "") === curTaskVal) {
+                            matchedSubTab = true
+                            break
+                        }
+                    }
                     for (var stIdx = 0; stIdx < rawSubTabs.length; stIdx++) {
                         var st = rawSubTabs[stIdx]
                         if (!st) continue
                         var stVal = String(st.value || "")
                         var isStActive = isCurrentPage && (
                             curTaskVal === stVal
-                            || (curTaskVal.length === 0 && stIdx === 0)
+                            || ((!matchedSubTab || curTaskVal.length === 0) && stIdx === 0)
                         )
                         list.push({
                             kind: "pageSection",
@@ -273,6 +300,8 @@ StyledFlickable {
                             active: isStActive
                         })
                     }
+                } else if (isCurrentPage && root.effectiveSubTabSpecs.length > 1) {
+                    appendEffectiveSubTabs()
                 } else {
                     list.push({
                         kind: "siblingPage",
@@ -285,23 +314,7 @@ StyledFlickable {
                 }
             }
         } else if (root.effectiveSubTabSpecs.length > 1) {
-            for (var i = 0; i < root.effectiveSubTabSpecs.length; i++) {
-                var spec = root.effectiveSubTabSpecs[i]
-                if (!spec) continue
-                var sVal = String(spec.key || "")
-                var itemKind = root._hasTaskNavigatorTabs ? "task" : "cardPage"
-                var activeVal = root._hasTaskNavigatorTabs
-                    ? curTaskVal
-                    : (root.hasCardSubTabs ? root.activeCardSubTab : "")
-                list.push({
-                    kind: itemKind,
-                    title: String(spec.label || ""),
-                    icon: String(spec.icon || "tune"),
-                    value: sVal,
-                    pageIndex: root.settingsPageIndex,
-                    active: (activeVal === sVal || (activeVal.length === 0 && i === 0))
-                })
-            }
+            appendEffectiveSubTabs()
         }
         return list.length > 1 ? list : []
     }
@@ -537,12 +550,15 @@ StyledFlickable {
             if (root._isDestroying)
                 return
             root._cardTabsUpdateScheduled = false
-            root._updateCardTabs()
+            if (root.embedded)
+                root._syncPageBodyWrappers()
+            else
+                root._updateCardTabs()
         }
     }
 
     function _scheduleCardTabsUpdate() {
-        if (root._isDestroying || root.embedded || _cardTabsUpdateScheduled)
+        if (root._isDestroying || _cardTabsUpdateScheduled)
             return
         _cardTabsUpdateScheduled = true
         cardTabsUpdateTimer.restart()
@@ -822,7 +838,12 @@ StyledFlickable {
     }
 
     onVisibleChanged: {
-        if (visible && !embedded) {
+        if (!visible)
+            return
+        if (embedded) {
+            _syncPageBodyWrappers()
+            _scheduleCardTabsUpdate()
+        } else {
             _updateCardTabs()
             _scheduleCardTabsUpdate()
         }
@@ -1031,12 +1052,43 @@ StyledFlickable {
                             void subTabRepeater.delegateRevision
                             return subTabRepeater.itemAt(pillIndex)
                         }
-                        property bool animReady: true
+                        readonly property bool _btnPositioned: activeBtn !== null
+                            && activeBtn !== undefined
+                            && activeBtn.width > 0
+                            && (pillIndex === 0 || activeBtn.x > 0)
+                        property bool animReady: false
+
+                        function _syncAnimReady() {
+                            if (!root.visible || !subTabBarContainer.visible || !_btnPositioned) {
+                                animReady = false
+                                return
+                            }
+                            if (animReady)
+                                return
+                            Qt.callLater(function() {
+                                if (root.visible && subTabBarContainer.visible && activeSubTabPill._btnPositioned)
+                                    activeSubTabPill.animReady = true
+                            })
+                        }
+
+                        on_BtnPositionedChanged: _syncAnimReady()
+
+                        Connections {
+                            target: root
+                            function onVisibleChanged(): void {
+                                if (root.visible && subTabBarContainer.visible)
+                                    subTabRow.forceLayout()
+                                activeSubTabPill._syncAnimReady()
+                            }
+                        }
 
                         function snapFromIndex(fromIdx: int) {
+                            subTabRow.forceLayout()
                             var fromBtn = subTabRepeater.itemAt(fromIdx)
-                            if (!fromBtn)
+                            if (!fromBtn || (fromIdx > 0 && fromBtn.x <= 0)) {
+                                _syncAnimReady()
                                 return
+                            }
                             animReady = false
                             x = subTabRow.x + fromBtn.x
                             width = fromBtn.width
@@ -1048,7 +1100,7 @@ StyledFlickable {
                             }
                         }
 
-                        visible: activeBtn !== null && activeBtn !== undefined && width > 0
+                        visible: _btnPositioned && width > 0
                         x: activeBtn ? subTabRow.x + activeBtn.x : 0
                         y: (parent.height - height) / 2
                         width: activeBtn ? activeBtn.width : 0
@@ -1095,6 +1147,7 @@ StyledFlickable {
                         x: SettingsMaterialPreset.waffle ? 0 : Math.max(0, (subTabFlickable.width - implicitWidth) / 2)
                         height: parent.height
                         spacing: SettingsMaterialPreset.waffle ? 6 : 4
+                        onPositioningComplete: activeSubTabPill._syncAnimReady()
 
                         Repeater {
                             id: subTabRepeater

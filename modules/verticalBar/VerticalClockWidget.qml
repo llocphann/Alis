@@ -6,7 +6,7 @@ import QtQuick.Layouts
 
 Item {
     id: root
-    property bool borderless: Config.options.bar.borderless
+    property bool borderless: Config.options?.bar?.borderless ?? false
     implicitHeight: clockColumn.implicitHeight
     implicitWidth: Appearance.sizes.verticalBarWidth
 

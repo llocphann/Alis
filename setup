@@ -686,8 +686,10 @@ show_version_info() {
     # Shell running status (resolve symlinks so qs -p matches the running instance)
     if [[ -n "$runtime_dir" && -f "$runtime_dir/shell.qml" ]]; then
         local running_output resolved_runtime_dir
+        local -a qs_list_extra=()
+        [[ -z "${WAYLAND_DISPLAY:-}" ]] && qs_list_extra=(--any-display)
         resolved_runtime_dir="$(readlink -f "$runtime_dir" 2>/dev/null || printf '%s' "$runtime_dir")"
-        running_output="$(qs -p "$resolved_runtime_dir" list 2>/dev/null || true)"
+        running_output="$(qs -p "$resolved_runtime_dir" list "${qs_list_extra[@]}" 2>/dev/null || true)"
         if [[ -n "$running_output" && "$running_output" != No\ running\ instances* ]]; then
             tui_status_line "Shell:" "running" "ok"
         else
@@ -788,27 +790,40 @@ show_status_boot_timing() {
     [[ -z "$component_ms" || "$component_ms" == "0" ]] && return 0
 
     # Process & service start — these often dominate perceived startup time.
-    local service_start_ms=0 qs_start_ms=0
+    local service_start_ms=0 service_mono_ms=0 qs_start_ms=0 qs_mono_ms=0
+    local qs_pid=""
     if command -v systemctl >/dev/null 2>&1; then
-        local exec_start
+        local exec_start exec_mono_us main_pid
         exec_start=$(systemctl --user show alis.service -p ExecMainStartTimestamp --value 2>/dev/null)
         if [[ -n "$exec_start" && "$exec_start" != "n/a" ]]; then
             # systemctl prints "Tue 2026-05-19 11:38:37 -03"; date -d understands it.
             service_start_ms=$(date -d "$exec_start" +%s%3N 2>/dev/null || echo 0)
         fi
+        exec_mono_us=$(systemctl --user show alis.service -p ExecMainStartTimestampMonotonic --value 2>/dev/null || true)
+        if [[ "$exec_mono_us" =~ ^[0-9]+$ && "$exec_mono_us" -gt 0 ]]; then
+            service_mono_ms=$(( exec_mono_us / 1000 ))
+        fi
+        main_pid=$(systemctl --user show alis.service -p MainPID --value 2>/dev/null || true)
+        if [[ "$main_pid" =~ ^[0-9]+$ && "$main_pid" -gt 1 && -r "/proc/$main_pid/stat" ]]; then
+            qs_pid="$main_pid"
+        fi
     fi
     # qs process start time (best-effort: read /proc/<pid>/stat starttime if running)
-    local qs_pid
-    qs_pid=$(pgrep -u "$USER" -fn '/usr/bin/qs.*shell\.qml|/usr/bin/qs -n -p' 2>/dev/null | head -1)
+    [[ -z "$qs_pid" ]] && qs_pid=$(pgrep -u "$USER" -fn '/usr/bin/qs.*shell\.qml|/usr/bin/qs -n -p' 2>/dev/null | head -1)
     [[ -z "$qs_pid" ]] && qs_pid=$(pgrep -u "$USER" -fn 'qs -n' 2>/dev/null | head -1)
     if [[ -n "$qs_pid" && -r "/proc/$qs_pid/stat" ]]; then
-        # field 22 = starttime in clock ticks since boot
-        local starttime_ticks btime hz
-        starttime_ticks=$(awk '{print $22}' "/proc/$qs_pid/stat")
+        # field 22 overall (field 20 after closing ')') = starttime in clock ticks since boot
+        local starttime_ticks btime hz stat_tail
+        stat_tail=$(<"/proc/$qs_pid/stat")
+        stat_tail="${stat_tail##*) }"
+        starttime_ticks=$(awk '{print $20}' <<<"$stat_tail")
         btime=$(awk '/^btime / {print $2}' /proc/stat)
         hz=$(getconf CLK_TCK)
-        if [[ -n "$starttime_ticks" && -n "$btime" && -n "$hz" && "$hz" -gt 0 ]]; then
-            qs_start_ms=$(( btime * 1000 + (starttime_ticks * 1000 / hz) ))
+        if [[ "$starttime_ticks" =~ ^[0-9]+$ && "$hz" =~ ^[0-9]+$ && "$hz" -gt 0 ]]; then
+            qs_mono_ms=$(( starttime_ticks * 1000 / hz ))
+            if [[ "$btime" =~ ^[0-9]+$ && "$btime" -gt 0 ]]; then
+                qs_start_ms=$(( btime * 1000 + qs_mono_ms ))
+            fi
         fi
     fi
 
@@ -835,8 +850,14 @@ show_status_boot_timing() {
     if [[ "$config_ms" -gt 0 && "$config_ms" -lt "$cache_origin_ms" ]]; then
         cache_origin_ms=$config_ms
     fi
-    live_start_ms=$service_start_ms
-    [[ "$qs_start_ms" -gt "$live_start_ms" ]] && live_start_ms=$qs_start_ms
+    live_start_ms=0
+    if [[ "$service_start_ms" -gt 0 && "$qs_start_ms" -gt 0 ]]; then
+        live_start_ms=$(( service_start_ms < qs_start_ms ? service_start_ms : qs_start_ms ))
+    elif [[ "$service_start_ms" -gt 0 ]]; then
+        live_start_ms=$service_start_ms
+    elif [[ "$qs_start_ms" -gt 0 ]]; then
+        live_start_ms=$qs_start_ms
+    fi
     if [[ "${cache_shell_pid:-0}" -gt 0 && -n "$qs_pid" && "$cache_shell_pid" != "$qs_pid" ]]; then
         coherent=0
     elif [[ "$live_start_ms" -gt 0 ]]; then
@@ -863,7 +884,26 @@ show_status_boot_timing() {
         tui_table_row "systemd ExecStart" "$(_fmt_ms 0) (T+0)" 22 28
     fi
     if (( coherent )) && [[ "$qs_start_ms" -gt 0 && "$service_start_ms" -gt 0 ]]; then
-        tui_table_row "qs process started" "$(_fmt_ms $((qs_start_ms - origin)))" 22 28
+        local qs_delta_ms
+        if [[ "$service_mono_ms" -gt 0 && "$qs_mono_ms" -gt 0 ]]; then
+            # /proc/<pid>/stat field 22 uses CLOCK_BOOTTIME (includes suspend) while
+            # systemd ExecMainStartTimestampMonotonic uses CLOCK_MONOTONIC (excludes
+            # suspend). Only trust the sub-second monotonic delta when both clocks
+            # agree with the wall-clock delta (zero pre-start suspend skew).
+            local raw_mono_delta=$(( qs_mono_ms - service_mono_ms ))
+            local wall_delta=$(( qs_start_ms - service_start_ms ))
+            local clock_skew=$(( raw_mono_delta - wall_delta ))
+            (( clock_skew < 0 )) && clock_skew=$(( -clock_skew ))
+            if (( clock_skew <= 5000 )); then
+                qs_delta_ms=$raw_mono_delta
+                (( qs_delta_ms < 0 )) && qs_delta_ms=0
+            else
+                qs_delta_ms=$(( qs_start_ms - origin ))
+            fi
+        else
+            qs_delta_ms=$(( qs_start_ms - origin ))
+        fi
+        tui_table_row "qs process started" "$(_fmt_ms "$qs_delta_ms")" 22 28
     fi
     tui_table_row "QML evaluated" "$(_fmt_ms $((component_ms - origin)))" 22 28
     [[ "$config_ms" -gt 0 ]] && tui_table_row "Config ready" "$(_fmt_ms $((config_ms - origin)))" 22 28
@@ -953,9 +993,12 @@ show_status_environment() {
         local qs_pkg
         for cand in quickshell-git quickshell-bin quickshell; do
             if pacman -Qi "$cand" &>/dev/null; then
-                local ver origin=""
-                ver="$(LANG=C pacman -Qi "$cand" 2>/dev/null | awk -F': +' '/^Version/ {print $2; exit}')"
-                if pacman -Qmq "$cand" &>/dev/null; then
+                local qi_info ver origin=""
+                qi_info="$(LANG=C pacman -Qi "$cand" 2>/dev/null || true)"
+                ver="$(printf '%s\n' "$qi_info" | awk -F': +' '/^Version/ {print $2; exit}')"
+                if [[ "$qi_info" == *"Pinned Quickshell runtime for Alis"* ]] || [[ "${qs_version_line:-}" == *"Alis Pinned Runtime"* ]]; then
+                    origin="Alis pinned build"
+                elif pacman -Qmq "$cand" &>/dev/null; then
                     origin="AUR / locally built"
                 else
                     local repo
@@ -987,6 +1030,21 @@ show_status_environment() {
             qt_display="${qt_display}  ⚠ ABI mismatch"
         fi
         tui_table_row "Qt" "$qt_display" 22 42
+    fi
+
+    # Check if the live running qs process is still executing a replaced (" (deleted)") binary
+    local live_qs_pid="" live_qs_exe=""
+    if command -v systemctl >/dev/null 2>&1; then
+        local svc_pid
+        svc_pid="$(systemctl --user show alis.service -p MainPID --value 2>/dev/null || true)"
+        [[ "$svc_pid" =~ ^[0-9]+$ && "$svc_pid" -gt 1 ]] && live_qs_pid="$svc_pid"
+    fi
+    [[ -z "$live_qs_pid" ]] && live_qs_pid="$(pgrep -u "${USER:-$(id -un)}" -fn '(/qs|quickshell).*shell\.qml|(^|/)qs -n' 2>/dev/null | head -1 || true)"
+    if [[ "$live_qs_pid" =~ ^[0-9]+$ && "$live_qs_pid" -gt 1 && -e "/proc/$live_qs_pid/exe" ]]; then
+        live_qs_exe="$(readlink "/proc/$live_qs_pid/exe" 2>/dev/null || true)"
+        if [[ "$live_qs_exe" == *" (deleted)" ]]; then
+            tui_table_row "Running Binary" "⚠ PID ${live_qs_pid} replaced — run 'alis restart'" 22 42
+        fi
     fi
 
     # Active session details
@@ -1088,9 +1146,23 @@ show_status() {
     if [[ -n "$runtime_dir" && -f "$runtime_dir/shell.qml" ]]; then
         local resolved_runtime_dir
         resolved_runtime_dir="$(readlink -f "$runtime_dir" 2>/dev/null || printf '%s' "$runtime_dir")"
-        running_output="$(qs -p "$resolved_runtime_dir" list 2>/dev/null || true)"
+        local -a qs_list_extra=()
+        [[ -z "${WAYLAND_DISPLAY:-}" ]] && qs_list_extra=(--any-display)
+        running_output="$(qs -p "$resolved_runtime_dir" list "${qs_list_extra[@]}" 2>/dev/null || true)"
         if [[ -n "$running_output" && "$running_output" != No\ running\ instances* ]]; then
             tui_check_ok "Shell is running"
+            local health_qs_pid="" health_qs_exe=""
+            if command -v systemctl >/dev/null 2>&1; then
+                health_qs_pid="$(systemctl --user show alis.service -p MainPID --value 2>/dev/null || true)"
+                [[ "$health_qs_pid" =~ ^[0-9]+$ && "$health_qs_pid" -gt 1 ]] || health_qs_pid=""
+            fi
+            [[ -z "$health_qs_pid" ]] && health_qs_pid="$(pgrep -u "${USER:-$(id -un)}" -fn '(/qs|quickshell).*shell\.qml|(^|/)qs -n' 2>/dev/null | head -1 || true)"
+            if [[ "$health_qs_pid" =~ ^[0-9]+$ && "$health_qs_pid" -gt 1 && -e "/proc/$health_qs_pid/exe" ]]; then
+                health_qs_exe="$(readlink "/proc/$health_qs_pid/exe" 2>/dev/null || true)"
+                if [[ "$health_qs_exe" == *" (deleted)" ]]; then
+                    tui_check_warn "Running qs PID ${health_qs_pid} uses a replaced binary — run 'alis restart'"
+                fi
+            fi
         else
             tui_check_warn "Shell is not running"
         fi
@@ -1289,8 +1361,10 @@ show_info() {
     tui_subtitle "Quick Health"
     if [[ -n "$runtime_dir" && -f "$runtime_dir/shell.qml" ]]; then
         local running_output resolved_runtime_dir
+        local -a qs_list_extra=()
+        [[ -z "${WAYLAND_DISPLAY:-}" ]] && qs_list_extra=(--any-display)
         resolved_runtime_dir="$(readlink -f "$runtime_dir" 2>/dev/null || printf '%s' "$runtime_dir")"
-        running_output="$(qs -p "$resolved_runtime_dir" list 2>/dev/null || true)"
+        running_output="$(qs -p "$resolved_runtime_dir" list "${qs_list_extra[@]}" 2>/dev/null || true)"
         if [[ -n "$running_output" && "$running_output" != No\ running\ instances* ]]; then
             tui_check_ok "Shell is running"
         else

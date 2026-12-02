@@ -938,6 +938,7 @@ Scope {
                                 anchors.verticalCenterOffset: -20
                                 width: skewSlice.isCurrent ? 96 : 48
                                 height: width
+                                implicitSize: 96
                                 source: skewSlice.modelData?.icon || ""
                                 opacity: previewImage.visible ? 0.7 : 1.0
                                 visible: !!skewSlice.modelData?.icon
@@ -1168,6 +1169,7 @@ Scope {
                                 anchors.centerIn: parent
                                 width: 40
                                 height: 40
+                                implicitSize: 40
                                 source: modelData.icon || ""
                             }
 
@@ -1345,16 +1347,14 @@ Scope {
                                 colBackgroundHover: Appearance.alisEverywhere ? Appearance.alis.colLayer2Hover
                                     : Appearance.auroraEverywhere ? Appearance.colors.colLayer2Hover
                                     : ColorUtils.transparentize(Appearance.colors.colPrimary, 0.88)
-                                colBackgroundToggled: Appearance.alisEverywhere ? Appearance.alis.colPrimary
-                                    : Appearance.auroraEverywhere ? Appearance.colors.colPrimaryContainer
+                                colBackgroundToggled: Appearance.alisEverywhere ? Appearance.alis.colPrimaryContainer
                                     : Appearance.colors.colPrimaryContainer
-                                colBackgroundToggledHover: Appearance.alisEverywhere ? Appearance.alis.colPrimaryHover
-                                    : Appearance.auroraEverywhere ? Appearance.colors.colPrimaryContainerHover
-                                    : ColorUtils.mix(Appearance.colors.colPrimaryContainer, Appearance.colors.colPrimary, 0.9)
+                                colBackgroundToggledHover: Appearance.alisEverywhere ? Appearance.alis.colPrimaryContainerHover
+                                    : Appearance.colors.colPrimaryContainerHover
                                 colRipple: Appearance.alisEverywhere ? Appearance.alis.colLayer2Active
                                     : Appearance.auroraEverywhere ? Appearance.colors.colLayer2Active
                                     : ColorUtils.transparentize(Appearance.colors.colPrimary, 0.7)
-                                colRippleToggled: Appearance.alisEverywhere ? Appearance.alis.colPrimaryActive
+                                colRippleToggled: Appearance.alisEverywhere ? Appearance.alis.colPrimaryContainerActive
                                     : Appearance.auroraEverywhere ? Appearance.colors.colPrimaryContainerActive
                                     : ColorUtils.transparentize(Appearance.colors.colOnPrimaryContainer, 0.7)
 

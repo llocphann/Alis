@@ -21,16 +21,18 @@ Item {
     property bool activeNavigator: true
     readonly property bool abyssTaskStyle: Config.options?.panelFamily === "abyss"
     readonly property bool _hasVisibleContent: false
+    property var _hostedPage: null
+    readonly property bool _hostedByPage: root._hostedPage !== null
 
     signal selected(string value)
 
-    implicitWidth: 0
-    implicitHeight: 0
+    implicitWidth: root._hostedByPage ? 0 : taskBarHost.implicitWidth
+    implicitHeight: root._hostedByPage ? 0 : taskBarHost.implicitHeight
     Layout.fillWidth: true
-    Layout.preferredHeight: 0
-    Layout.maximumHeight: 0
-    opacity: 0
-    clip: true
+    Layout.preferredHeight: root._hostedByPage ? 0 : taskBarHost.implicitHeight
+    Layout.maximumHeight: root._hostedByPage ? 0 : Number.POSITIVE_INFINITY
+    opacity: root._hostedByPage ? 0 : 1
+    clip: root._hostedByPage
 
     function _normalizeSearchLabel(value): string {
         return String(value || "")
@@ -99,6 +101,7 @@ Item {
 
     Component.onCompleted: {
         const page = _findSettingsPage()
+        root._hostedPage = page
         if (!page)
             return
         const isTopLevel = root.parent === page.pageBodyColumn || root.parent === page.navigatorHeaderHost
@@ -112,12 +115,14 @@ Item {
     }
 
     Component.onDestruction: {
-        const page = _findSettingsPage()
+        const page = root._hostedPage ?? _findSettingsPage()
         if (page && page.settingsTaskNavigator === root)
             page.settingsTaskNavigator = null
+        root._hostedPage = null
     }
 
     Item {
+        id: taskBarHost
         visible: root.options.length > 0
         implicitWidth: root.width
         width: root.width

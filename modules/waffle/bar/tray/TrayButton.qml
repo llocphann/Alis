@@ -78,6 +78,7 @@ BarIconButton {
         anchors.centerIn: parent
         width: 16
         height: 16
+        implicitSize: 16
         source: root.resolvedIconSource
         onStatusChanged: {
             if (status === Image.Error && !root._iconLoadFailed)
@@ -97,6 +98,7 @@ BarIconButton {
                 id: tintedIcon
                 visible: false
                 anchors.fill: parent
+                implicitSize: 16
                 source: root.resolvedIconSource
                 onStatusChanged: {
                     if (status === Image.Error && !root._iconLoadFailed)

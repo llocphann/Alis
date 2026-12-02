@@ -12,12 +12,14 @@ def requires(path, *tokens):
 
 popup = "modules/abyss/content/AbyssUtilitiesPopup.qml"
 requires(popup,
-    'readonly property var pageTitles:', '"Monitor arrangement", "Project & Cast", "Sound", "Eye protection"',
+    'readonly property var pageTitles:',
+    'Translation.tr("Monitor arrangement")', 'Translation.tr("Project & Cast")',
+    'Translation.tr("Sound")', 'Translation.tr("Eye protection")',
     'readonly property var pageIcons:', '"monitor", "present_to_all", "volume_up", "nightlight"',
-    'text: root.pageIcons[pages.currentIndex] ?? "widgets"', 'color: AbyssStyle.accent',
+    'text: root.pageIcons[tabBtn.index] ?? "widgets"', 'objectName: "utilitiesTabBar"',
     'SwipeView {', 'interactive: true', 'active: Math.abs(SwipeView.index - pages.currentIndex) <= 1',
-    'model: pages.count', 'TapHandler {', 'pages.currentIndex = pageIndicator.index',
-    'width: 24', 'height: 24', 'Accessible.role: Accessible.Button',
+    'model: utilitiesTabBar.tabCount', 'TapHandler {', 'pages.currentIndex = tabBtn.index',
+    'Accessible.role: Accessible.Button',
     'Keys.onReturnPressed: pages.currentIndex = index',
     'id: audioScroll', 'contentHeight: audioColumn.implicitHeight',
     'embeddedArrangementOnly: true', 'activeSection: "outputs"',

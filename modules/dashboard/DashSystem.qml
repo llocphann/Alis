@@ -38,6 +38,7 @@ DashCard {
 
     property QtObject resourceMonitor: ResourceUsageMonitor {
         network: false
+        disk: true
         target: root
     }
     onVisibleChanged: {

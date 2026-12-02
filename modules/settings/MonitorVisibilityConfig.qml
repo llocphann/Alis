@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import qs.services
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import "MonitorArrangementViewport.js" as ArrangementViewport
 
@@ -158,7 +159,7 @@ ContentPage {
             ? monitorLayoutSnapshot : (NiriService.outputs ?? ({}))
         return Object.keys(source).filter(name => {
             const entry = source[name]
-            return entry?.logical !== undefined || entry?.width !== undefined
+            return Boolean(entry?.logical) || entry?.width !== undefined
         })
             .sort((a, b) => {
                 const ao = niriLogicalRect(a)
@@ -1272,9 +1273,14 @@ ContentPage {
                 implicitHeight: root.embeddedArrangementOnly
                     ? root.arrangementCanvasHeight
                     : root.settingsArrangementCanvasHeight
-                radius: Appearance.rounding.normal
-                color: root.settingsFormPreview ? Appearance.colors.colLayer0 : Appearance.colors.colLayer1
-                border.width: 1
+                radius: root.embeddedArrangementOnly ? 14 : Appearance.rounding.normal
+                color: root.settingsFormPreview
+                    ? Appearance.colors.colLayer0
+                    : (root.embeddedArrangementOnly
+                        ? ColorUtils.tonalStep(Appearance.colors.colLayer0Base,
+                            Appearance.colors.colLayer0Base.hslLightness > 0.86 ? -0.022 : 0.022, 1.04)
+                        : Appearance.colors.colLayer1)
+                border.width: root.embeddedArrangementOnly ? 0 : 1
                 border.color: SettingsMaterialPreset.groupBorderColor
                 clip: true
 
@@ -1455,42 +1461,86 @@ ContentPage {
                     }
                 }
 
-                Row {
+                Rectangle {
                     anchors.top: parent.top
                     anchors.right: parent.right
                     anchors.margins: Appearance.sizes.spacingSmall
-                    spacing: 2
                     z: 30
-                    Repeater {
-                        model: ["zoom_out", "fit_screen", "zoom_in"]
-                        delegate: RippleButton {
-                            id: viewportAction
-                            required property int index
-                            required property string modelData
-                            objectName: "monitorViewportAction" + index
-                            implicitWidth: root.embeddedArrangementOnly ? 30 : 34
-                            implicitHeight: implicitWidth
-                            buttonRadius: Appearance.rounding.full
-                            colBackground: Appearance.colors.colLayer1
-                            colBackgroundHover: Appearance.colors.colLayer1Hover
-                            colRipple: Appearance.colors.colLayer1Active
-                            enabled: monitorLayoutCanvas.viewportEditable
-                                && (index === 1 || (index === 0 ? monitorLayoutCanvas.zoomFactor > 1 : monitorLayoutCanvas.zoomFactor < 8))
-                            onClicked: {
-                                if (index === 1) monitorLayoutCanvas.fitOutputs()
-                                else monitorLayoutCanvas.zoomAt(index === 0 ? 1 / 1.4 : 1.4,
-                                    monitorLayoutCanvas.width / 2, monitorLayoutCanvas.height / 2)
+                    implicitWidth: viewportControlsRow.implicitWidth + (root.embeddedArrangementOnly ? 6 : 0)
+                    implicitHeight: viewportControlsRow.implicitHeight + (root.embeddedArrangementOnly ? 6 : 0)
+                    radius: Appearance.rounding.full
+                    color: root.embeddedArrangementOnly
+                        ? Appearance.colors.colLayer0Base
+                        : "transparent"
+
+                    Row {
+                        id: viewportControlsRow
+                        anchors.centerIn: parent
+                        spacing: 2
+                        Repeater {
+                            model: ["zoom_out", "fit_screen", "zoom_in"]
+                            delegate: RippleButton {
+                                id: viewportAction
+                                required property int index
+                                required property string modelData
+                                objectName: "monitorViewportAction" + index
+                                implicitWidth: root.embeddedArrangementOnly ? 30 : 34
+                                implicitHeight: implicitWidth
+                                buttonRadius: Appearance.rounding.full
+                                colBackground: root.embeddedArrangementOnly ? "transparent" : Appearance.colors.colLayer1
+                                colBackgroundHover: Appearance.colors.colLayer1Hover
+                                colRipple: Appearance.colors.colLayer1Active
+                                enabled: monitorLayoutCanvas.viewportEditable
+                                    && (index === 1 || (index === 0 ? monitorLayoutCanvas.zoomFactor > 1 : monitorLayoutCanvas.zoomFactor < 8))
+                                onClicked: {
+                                    if (index === 1) monitorLayoutCanvas.fitOutputs()
+                                    else monitorLayoutCanvas.zoomAt(index === 0 ? 1 / 1.4 : 1.4,
+                                        monitorLayoutCanvas.width / 2, monitorLayoutCanvas.height / 2)
+                                }
+                                contentItem: MaterialSymbol {
+                                    anchors.centerIn: parent
+                                    text: viewportAction.modelData
+                                    iconSize: root.embeddedArrangementOnly ? 17 : Appearance.font.pixelSize.normal
+                                    color: Appearance.colors.colOnLayer1
+                                }
+                                StyledToolTip {
+                                    text: index === 0 ? Translation.tr("Zoom out")
+                                        : index === 1 ? Translation.tr("Recenter monitor layout") : Translation.tr("Zoom in")
+                                }
                             }
-                            contentItem: MaterialSymbol {
-                                anchors.centerIn: parent
-                                text: viewportAction.modelData
-                                iconSize: Appearance.font.pixelSize.normal
-                                color: Appearance.colors.colOnLayer1
-                            }
-                            StyledToolTip {
-                                text: index === 0 ? Translation.tr("Zoom out")
-                                    : index === 1 ? Translation.tr("Recenter monitor layout") : Translation.tr("Zoom in")
-                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    anchors.margins: Appearance.sizes.spacingSmall
+                    z: 25
+                    visible: root.embeddedArrangementOnly && !root.monitorLayoutBusy
+                    implicitWidth: embeddedSummaryRow.implicitWidth + 14
+                    implicitHeight: 24
+                    radius: 12
+                    color: Appearance.colors.colLayer0Base
+
+                    RowLayout {
+                        id: embeddedSummaryRow
+                        anchors.centerIn: parent
+                        spacing: 5
+                        MaterialSymbol {
+                            text: root.niriOutputNames().length > 1 ? "drag_pan" : "monitor"
+                            iconSize: 13
+                            color: Appearance.colors.colPrimary
+                        }
+                        StyledText {
+                            readonly property int countOutputs: root.niriOutputNames().length
+                            text: countOutputs > 1
+                                ? Translation.tr("%1 displays · Drag to arrange").arg(countOutputs)
+                                : (root.primaryScreenName().length > 0
+                                    ? Translation.tr("1 display · %1").arg(root.primaryScreenName())
+                                    : Translation.tr("1 display connected."))
+                            font.pixelSize: Appearance.font.pixelSize.smallest
+                            color: Appearance.colors.colOnLayer0
                         }
                     }
                 }

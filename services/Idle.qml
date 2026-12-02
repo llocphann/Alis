@@ -11,9 +11,12 @@ import qs.services
 Singleton {
     id: root
 
+    signal prepareForSleep(bool goingToSleep)
     signal resumed()
 
     property bool inhibit: false
+    property bool sleeping: false
+    readonly property bool _isStandaloneWindow: Quickshell.env("ALIS_STANDALONE_WINDOW") === "1"
 
     function _nonNegativeInt(value, fallback: int): int {
         const parsed = Number(value)
@@ -47,12 +50,19 @@ Singleton {
     onBatteryProfileActiveChanged: _restartSwayidle()
 
     function toggleInhibit(active = null): void {
-        if (active !== null) {
-            inhibit = active;
-        } else {
-            inhibit = !inhibit;
-        }
-        Persistent.states.idle.inhibit = inhibit;
+        const next = active !== null ? Boolean(active) : !inhibit;
+        if (inhibit !== next)
+            inhibit = next;
+        if (Persistent.states?.idle && Persistent.states.idle.inhibit !== next)
+            Persistent.states.idle.inhibit = next;
+    }
+
+    function _syncInhibitFromPersistent(): void {
+        if (!Persistent.ready)
+            return
+        const persisted = Boolean(Persistent.states?.idle?.inhibit)
+        if (root.inhibit !== persisted)
+            root.inhibit = persisted
     }
 
     function notifyResumed(): void {
@@ -61,7 +71,7 @@ Singleton {
 
     function _restartSwayidle() {
         _stopSwayidle()
-        if (!inhibit) _startSwayidleDelayed.start()
+        if (!root._isStandaloneWindow && !inhibit) _startSwayidleDelayed.start()
     }
 
     function _stopSwayidle() {
@@ -72,7 +82,7 @@ Singleton {
     }
 
     function _startSwayidle() {
-        if (inhibit) return
+        if (root._isStandaloneWindow || inhibit) return
 
         const cmd = [Quickshell.shellPath("scripts/native-dispatch"), "idle", "-w"]
 
@@ -165,17 +175,81 @@ Singleton {
     Connections {
         target: Persistent
         function onReadyChanged() {
-            if (Persistent.ready && Persistent.states?.idle?.inhibit)
-                root.inhibit = true
+            root._syncInhibitFromPersistent()
+        }
+    }
+
+    Connections {
+        target: Persistent.states?.idle ?? null
+        function onInhibitChanged() {
+            root._syncInhibitFromPersistent()
         }
     }
 
     Component.onCompleted: {
-        if (Persistent.ready && (Persistent.states?.idle?.inhibit ?? false))
-            root.inhibit = true
-        else if (Config.ready)
+        root._syncInhibitFromPersistent()
+        if (Config.ready && !root.inhibit)
             root._restartSwayidle()
     }
 
-    Component.onDestruction: _stopSwayidle()
+    readonly property bool _sleepMonitorEnabled: !root._isStandaloneWindow
+        && Quickshell.env("QT_QPA_PLATFORM") !== "offscreen"
+        && Quickshell.env("ALIS_TEST_SILENT") !== "1"
+
+    Process {
+        id: logindSleepMonitor
+        property bool awaitingSleepArg: false
+        property bool binaryMissing: false
+        running: root._sleepMonitorEnabled && !logindSleepMonitor.binaryMissing
+        command: [
+            "/bin/sh", "-c",
+            "command -v dbus-monitor >/dev/null 2>&1 || exit 127; exec dbus-monitor --system \"type='signal',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'\""
+        ]
+        stdout: SplitParser {
+            onRead: data => {
+                const line = String(data ?? "").trim()
+                if (line.includes("member=PrepareForSleep")) {
+                    logindSleepMonitor.awaitingSleepArg = true
+                    return
+                }
+                if (!logindSleepMonitor.awaitingSleepArg)
+                    return
+                if (line === "boolean true") {
+                    logindSleepMonitor.awaitingSleepArg = false
+                    root.sleeping = true
+                    root.prepareForSleep(true)
+                } else if (line === "boolean false") {
+                    logindSleepMonitor.awaitingSleepArg = false
+                    root.sleeping = false
+                    root.prepareForSleep(false)
+                    root.notifyResumed()
+                }
+            }
+        }
+        onExited: (exitCode, _exitStatus) => {
+            logindSleepMonitor.awaitingSleepArg = false
+            if (exitCode === 127) {
+                logindSleepMonitor.binaryMissing = true
+                return
+            }
+            if (root._sleepMonitorEnabled)
+                logindSleepRestartTimer.restart()
+        }
+    }
+
+    Timer {
+        id: logindSleepRestartTimer
+        interval: 10000
+        repeat: false
+        onTriggered: {
+            if (root._sleepMonitorEnabled && !logindSleepMonitor.running && !logindSleepMonitor.binaryMissing)
+                logindSleepMonitor.running = true
+        }
+    }
+
+    Component.onDestruction: {
+        _stopSwayidle()
+        logindSleepRestartTimer.stop()
+        logindSleepMonitor.running = false
+    }
 }

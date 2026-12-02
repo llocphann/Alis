@@ -19,6 +19,9 @@ Singleton {
     property double _historyTransientUntilMs: 0
     property int _networkConsumers: 0
     property double _networkTransientUntilMs: 0
+    property int _diskConsumers: 0
+    property double _diskTransientUntilMs: 0
+    property bool _diskPrimed: false
 
     // Auto-stop polling when nothing requested it recently.
     // This prevents the service from running forever after briefly opening a panel.
@@ -52,12 +55,18 @@ Singleton {
     property real swapUsedPercentage: swapTotal > 0 ? (swapUsed / swapTotal) : 0
     property real cpuUsage: 0
     property var previousCpuStats
+    property double _lastCpuSampleMs: 0
+    property double _statLoadedAtMs: 0
+    property bool _statReloadPending: false
+    property double _statReloadRequestedAtMs: 0
+    property bool _statNeedsFreshBaseline: false
     property real gpuUsage: 0
     property real networkRxBytesPerSec: 0
     property real networkTxBytesPerSec: 0
     property real _lastNetworkRxBytes: 0
     property real _lastNetworkTxBytes: 0
     property real _lastNetworkSampleMs: 0
+    property bool _networkSampleReady: false
 
     // Temperature properties (in Celsius)
     property int cpuTemp: 0
@@ -83,16 +92,23 @@ Singleton {
     property list<real> gpuTempHistory: []
     property list<real> memoryUsageHistory: []
     property list<real> swapUsageHistory: []
+    property list<real> networkRxHistory: []
+    property list<real> networkTxHistory: []
 
     function kbToGbString(kb) {
         return (kb / (1024 * 1024)).toFixed(1) + " GB";
     }
 
+    function _appendHistory(series, value: real): var {
+        const cap = Math.max(0, root.historyLength);
+        if (cap === 0)
+            return [];
+        const next = [...series, value];
+        return next.length > cap ? next.slice(next.length - cap) : next;
+    }
+
     function updateMemoryUsageHistory() {
-        memoryUsageHistory = [...memoryUsageHistory, memoryUsedPercentage];
-        if (memoryUsageHistory.length > historyLength) {
-            memoryUsageHistory.shift();
-        }
+        memoryUsageHistory = _appendHistory(memoryUsageHistory, memoryUsedPercentage);
     }
 
     Process {
@@ -224,30 +240,24 @@ Singleton {
         }
     }
     function updateSwapUsageHistory() {
-        swapUsageHistory = [...swapUsageHistory, swapUsedPercentage];
-        if (swapUsageHistory.length > historyLength) {
-            swapUsageHistory.shift();
-        }
+        swapUsageHistory = _appendHistory(swapUsageHistory, swapUsedPercentage);
     }
     function updateCpuUsageHistory() {
-        cpuUsageHistory = [...cpuUsageHistory, cpuUsage];
-        if (cpuUsageHistory.length > historyLength) {
-            cpuUsageHistory.shift();
-        }
+        cpuUsageHistory = _appendHistory(cpuUsageHistory, cpuUsage);
     }
     function updateGpuUsageHistory() {
-        gpuUsageHistory = [...gpuUsageHistory, gpuUsage];
-        if (gpuUsageHistory.length > historyLength) {
-            gpuUsageHistory.shift();
-        }
+        gpuUsageHistory = _appendHistory(gpuUsageHistory, gpuUsage);
     }
     function updateGpuTempHistory() {
-        gpuTempHistory = [...gpuTempHistory, gpuTempPercentage];
-        if (gpuTempHistory.length > historyLength) {
-            gpuTempHistory.shift();
-        }
+        gpuTempHistory = _appendHistory(gpuTempHistory, gpuTempPercentage);
+    }
+    function updateNetworkUsageHistory() {
+        networkRxHistory = _appendHistory(networkRxHistory, networkRxBytesPerSec);
+        networkTxHistory = _appendHistory(networkTxHistory, networkTxBytesPerSec);
     }
     function updateHistories() {
+        if (root._networkSampleReady && (root._networkConsumers > 0 || Date.now() < root._networkTransientUntilMs))
+            updateNetworkUsageHistory();
         if (root._historyConsumers <= 0 && Date.now() >= root._historyTransientUntilMs)
             return
         updateMemoryUsageHistory();
@@ -271,14 +281,17 @@ Singleton {
         console.warn("[ResourceUsage] Failed to start " + stage + " probe; initialization can retry on the next consumer request")
     }
 
-    function ensureRunning(withHistory, withNetwork): void {
+    function ensureRunning(withHistory, withNetwork, withDisk): void {
         const historyWanted = withHistory === undefined ? true : !!withHistory
         const networkWanted = withNetwork === undefined ? true : !!withNetwork
+        const diskWanted = withDisk === undefined ? true : !!withDisk
         const nowMs = Date.now()
         if (historyWanted)
             root._historyTransientUntilMs = nowMs + root._autoStopDelayMs
         if (networkWanted)
             root._networkTransientUntilMs = nowMs + root._autoStopDelayMs
+        if (diskWanted)
+            root._diskTransientUntilMs = nowMs + root._autoStopDelayMs
         root._runningRequested = true;
         if (!root._initRequested) {
             root._initRequested = true;
@@ -297,6 +310,9 @@ Singleton {
         if (!root._primed) {
             root._primed = true;
             root._pollSensors();
+            if (root._diskConsumers > 0 || diskWanted)
+                root._pollDisk();
+        } else if (diskWanted && !root._diskPrimed) {
             root._pollDisk();
         }
     }
@@ -305,24 +321,33 @@ Singleton {
 
     // Register a persistent consumer (always-visible panel like bar).
     // While any persistent consumer is registered, auto-stop is disabled.
-    function keepAlive(withHistory, withNetwork): void {
+    function keepAlive(withHistory, withNetwork, withDisk): void {
         const historyWanted = withHistory === undefined ? true : !!withHistory
         const networkWanted = withNetwork === undefined ? true : !!withNetwork
+        const diskWanted = withDisk === undefined ? false : !!withDisk
+        const wasDiskDemanded = root._diskConsumers > 0
         root._persistentConsumers++
         if (historyWanted)
             root._historyConsumers++
         if (networkWanted) {
-            if (root._networkConsumers === 0)
+            if (root._networkConsumers === 0) {
                 root._lastNetworkSampleMs = 0
+                root._networkSampleReady = false
+            }
             root._networkConsumers++
         }
+        if (diskWanted)
+            root._diskConsumers++
         autoStopTimer.stop()
-        ensureRunning(false, false)
+        ensureRunning(false, false, false)
+        if (diskWanted && !wasDiskDemanded)
+            root._pollDisk()
     }
 
-    function releaseKeepAlive(withHistory, withNetwork): void {
+    function releaseKeepAlive(withHistory, withNetwork, withDisk): void {
         const historyWanted = withHistory === undefined ? true : !!withHistory
         const networkWanted = withNetwork === undefined ? true : !!withNetwork
+        const diskWanted = withDisk === undefined ? false : !!withDisk
         root._persistentConsumers = Math.max(0, root._persistentConsumers - 1)
         if (historyWanted)
             root._historyConsumers = Math.max(0, root._historyConsumers - 1)
@@ -330,10 +355,13 @@ Singleton {
             root._networkConsumers = Math.max(0, root._networkConsumers - 1)
             if (root._networkConsumers === 0 && Date.now() >= root._networkTransientUntilMs) {
                 root._lastNetworkSampleMs = 0
+                root._networkSampleReady = false
                 root.networkRxBytesPerSec = 0
                 root.networkTxBytesPerSec = 0
             }
         }
+        if (diskWanted)
+            root._diskConsumers = Math.max(0, root._diskConsumers - 1)
         if (root._persistentConsumers === 0 && root._runningRequested)
             autoStopTimer.restart()
     }
@@ -341,14 +369,91 @@ Singleton {
     function stop(): void {
         root._runningRequested = false;
         root._primed = false;
+        root._diskPrimed = false;
+        root.previousCpuStats = null;
+        root._lastCpuSampleMs = 0;
+        root._statLoadedAtMs = 0;
+        // Preserve _statReloadPending across stop() so an immediate resume cannot
+        // launch a colliding FileView.reload() while an async read is still in flight.
+        root._statNeedsFreshBaseline = true;
         root._lastNetworkSampleMs = 0;
+        root._networkSampleReady = false;
         root._historyTransientUntilMs = 0;
         root._networkTransientUntilMs = 0;
+        root._diskTransientUntilMs = 0;
         root.networkRxBytesPerSec = 0;
         root.networkTxBytesPerSec = 0;
         pollTimer.stop();
         diskPollTimer.stop();
         autoStopTimer.stop();
+    }
+
+    function _applyCpuStatText(textStat: string, sampleMs: real): void {
+        const cpuLine = String(textStat ?? "").match(/^cpu\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)(?:\s+(\d+))?/);
+        if (!cpuLine)
+            return;
+
+        // Avoid slice/map/reduce allocations in the regular sensor poll.
+        // /proc/stat fields here are user,nice,system,idle,iowait,irq,softirq[,steal].
+        const user = Number(cpuLine[1]) || 0
+        const nice = Number(cpuLine[2]) || 0
+        const system = Number(cpuLine[3]) || 0
+        const idleRaw = Number(cpuLine[4]) || 0
+        const iowait = Number(cpuLine[5]) || 0
+        const irq = Number(cpuLine[6]) || 0
+        const softirq = Number(cpuLine[7]) || 0
+        const total = user + nice + system + idleRaw + iowait + irq + softirq
+        const steal = Number(cpuLine[8]) || 0
+        const totalTicks = total + steal
+        // idle + iowait = not working
+        const idle = idleRaw + iowait
+        const nowMs = (Number.isFinite(sampleMs) && sampleMs > 0) ? sampleMs : Date.now()
+
+        if (previousCpuStats) {
+            const totalDiff = totalTicks - previousCpuStats.total;
+            const idleDiff = idle - previousCpuStats.idle;
+            if (totalDiff === 0) {
+                // Async reload has not delivered a newer /proc/stat snapshot yet;
+                // keep the last valid measurement instead of flickering to 0%.
+                return;
+            }
+            if (totalDiff < 0) {
+                // Counter reset/wrap: re-anchor cleanly without emitting a spike.
+                previousCpuStats = { total: totalTicks, idle };
+                root._lastCpuSampleMs = nowMs;
+                return;
+            }
+            if (root._lastCpuSampleMs > 0 && nowMs < root._lastCpuSampleMs) {
+                // Wall-clock stepped backwards (e.g. NTP adjustment): re-anchor cleanly
+                // rather than bypassing minWindowMs with a synthetic interval.
+                previousCpuStats = { total: totalTicks, idle };
+                root._lastCpuSampleMs = nowMs;
+                return;
+            }
+            // Reject collapsed micro-windows (e.g. a delayed async FileView read
+            // landing right before the next tick) where a few busy jiffies with
+            // zero idle jiffies would otherwise flash a bogus 100% spike.
+            // Cap minTotalTicks at 20 to stay consistent with the 150ms window cap
+            // on 1-2 core systems and across lowPower / long updateInterval settings.
+            const minTotalTicks = Math.max(4, Math.min(20, Math.floor(root._effectiveUpdateIntervalMs / 50)));
+            const minWindowMs = Math.min(150, Math.floor(root._effectiveUpdateIntervalMs * 0.15));
+            const elapsedMs = root._lastCpuSampleMs > 0
+                ? (nowMs - root._lastCpuSampleMs)
+                : root._effectiveUpdateIntervalMs;
+            if (totalDiff < minTotalTicks || elapsedMs < minWindowMs) {
+                return;
+            }
+            // Clamp idleDiff to [0, totalDiff] because Linux NO_HZ_IDLE iowait
+            // accounting is not strictly monotonic across consecutive reads.
+            const clampedIdleDiff = Math.max(0, Math.min(totalDiff, idleDiff));
+            cpuUsage = root.clampPercentToUnit(1 - clampedIdleDiff / totalDiff);
+        }
+
+        previousCpuStats = {
+            total: totalTicks,
+            idle
+        };
+        root._lastCpuSampleMs = nowMs;
     }
 
     Timer {
@@ -371,34 +476,30 @@ Singleton {
         // prevents the discrete GPU from entering runtime suspend, wasting ~9-10W at idle.
         // Reading runtime_status is a pure kernel sysfs read — it does NOT wake the hardware.
         const gpuMonitorEnabled = Config.options?.resources?.monitorGpu ?? true;
-        let skipGpu = !gpuMonitorEnabled;
+        let skipGpu = !gpuMonitorEnabled || !root._hybridDetectDone;
+        let dGpuStatusText = "";
         if (!skipGpu && root._dGpuRuntimeStatusPath !== "") {
-            if (fileDGpuRuntimeStatus.text() !== "")
-                fileDGpuRuntimeStatus.reload();
-            skipGpu = fileDGpuRuntimeStatus.text().trim() === "suspended";
+            dGpuStatusText = fileDGpuRuntimeStatus.text().trim();
+            if (dGpuStatusText !== "" && root._dGpuRuntimeStatusText !== dGpuStatusText)
+                root._dGpuRuntimeStatusText = dGpuStatusText;
+            skipGpu = dGpuStatusText === "" || dGpuStatusText === "suspended" || dGpuStatusText === "suspending";
         }
 
         const networkDemanded = root._networkConsumers > 0
             || Date.now() < root._networkTransientUntilMs
 
-        // Reload files once their initial FileView read has completed.
-        if (fileMeminfo.text() !== "")
-            fileMeminfo.reload();
-        if (fileStat.text() !== "")
-            fileStat.reload();
-        if (networkDemanded && fileNetDev.text() !== "")
-            fileNetDev.reload();
-        if (root._cpuTempPath !== "" && fileCpuTemp.text() !== "")
-            fileCpuTemp.reload();
-        if (!skipGpu) {
-            if (root._gpuUsageSource !== "nvidia-smi" && root._gpuTempPath !== "" && fileGpuTemp.text() !== "")
-                fileGpuTemp.reload();
-            if (root._gpuUsageSource === "sysfs" && root._gpuUsagePath !== "" && fileGpuUsage.text() !== "")
-                fileGpuUsage.reload();
-        }
-
+        // Capture completed FileView snapshots BEFORE scheduling the next async
+        // reload so an in-flight worker completion cannot race mid-parse.
         // Empty text() on first call collapses to 0% via the percentage guards.
         const textMeminfo = fileMeminfo.text();
+        const textStat = fileStat.text();
+        const textNetDev = networkDemanded ? fileNetDev.text() : "";
+        const textCpuTemp = root._cpuTempPath !== "" ? fileCpuTemp.text() : "";
+        const textGpuTemp = (!skipGpu && root._gpuUsageSource !== "nvidia-smi" && root._gpuTempPath !== "")
+            ? fileGpuTemp.text() : "";
+        const textGpuUsage = (!skipGpu && root._gpuUsageSource === "sysfs" && root._gpuUsagePath !== "")
+            ? fileGpuUsage.text() : "";
+
         let nextMemoryTotal = 0
         let nextMemoryFree = 0
         let nextSwapTotal = 0
@@ -429,7 +530,6 @@ Singleton {
 
         // /proc/net/dev is only reloaded and parsed when a consumer displays throughput.
         if (networkDemanded) {
-            const textNetDev = fileNetDev.text();
             let totalRx = 0;
             let totalTx = 0;
             // Match one interface row directly instead of splitting the whole
@@ -452,6 +552,7 @@ Singleton {
                         0, (totalRx - root._lastNetworkRxBytes) / elapsedSeconds);
                     root.networkTxBytesPerSec = Math.max(
                         0, (totalTx - root._lastNetworkTxBytes) / elapsedSeconds);
+                    root._networkSampleReady = true;
                 }
             }
             root._lastNetworkRxBytes = totalRx;
@@ -459,41 +560,18 @@ Singleton {
             root._lastNetworkSampleMs = networkNowMs;
         }
 
-        // Parse CPU usage
-        const textStat = fileStat.text();
-        const cpuLine = textStat.match(/^cpu\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)/);
-        if (cpuLine) {
-            // Avoid slice/map/reduce allocations in the regular sensor poll.
-            // /proc/stat fields here are user,nice,system,idle,iowait,irq,softirq.
-            const user = Number(cpuLine[1]) || 0
-            const nice = Number(cpuLine[2]) || 0
-            const system = Number(cpuLine[3]) || 0
-            const idleRaw = Number(cpuLine[4]) || 0
-            const iowait = Number(cpuLine[5]) || 0
-            const irq = Number(cpuLine[6]) || 0
-            const softirq = Number(cpuLine[7]) || 0
-            const total = user + nice + system + idleRaw + iowait + irq + softirq
-            // idle + iowait = not working
-            const idle = idleRaw + iowait
-
-            if (previousCpuStats) {
-                const totalDiff = total - previousCpuStats.total;
-                const idleDiff = idle - previousCpuStats.idle;
-                cpuUsage = totalDiff > 0 ? (1 - idleDiff / totalDiff) : 0;
-            }
-
-            previousCpuStats = {
-                total,
-                idle
-            };
-        }
+        // Apply completed async /proc/stat snapshot synchronously inside _pollSensors()
+        // so CPU usage updates in the same frame as RAM/temp/GPU instead of triggering
+        // a second redraw a few milliseconds later.
+        if (!root._statNeedsFreshBaseline && root._statLoadedAtMs > 0 && textStat !== "")
+            root._applyCpuStatText(textStat, root._statLoadedAtMs);
 
         // Parse temperatures (millidegrees to degrees)
-        const cpuTempRaw = parseInt(fileCpuTemp.text()) || 0;
+        const cpuTempRaw = parseInt(textCpuTemp) || 0;
         cpuTemp = Math.round(cpuTempRaw / 1000);
         // GPU temp: skip when suspended/disabled to avoid hwmon reads waking a suspended dGPU
         if (!skipGpu && root._gpuUsageSource !== "nvidia-smi") {
-            const gpuTempRaw = parseInt(fileGpuTemp.text()) || 0;
+            const gpuTempRaw = parseInt(textGpuTemp) || 0;
             gpuTemp = Math.round(gpuTempRaw / 1000);
         }
 
@@ -501,7 +579,7 @@ Singleton {
         if (skipGpu) {
             gpuUsage = 0;
         } else if (root._gpuUsageSource === "sysfs") {
-            const gpuBusyPercent = parseInt(fileGpuUsage.text());
+            const gpuBusyPercent = parseInt(textGpuUsage);
             if (isNaN(gpuBusyPercent)) {
                 gpuUsage = 0;
             } else {
@@ -523,34 +601,88 @@ Singleton {
             gpuUsage = 0;
         }
 
+        // Reload files once their initial FileView read has completed, ready for the next cycle.
+        if (dGpuStatusText !== "")
+            fileDGpuRuntimeStatus.reload();
+        if (textMeminfo !== "")
+            fileMeminfo.reload();
+        const statPendingStale = root._statReloadPending
+            && root._statReloadRequestedAtMs > 0
+            && (Date.now() - root._statReloadRequestedAtMs) >= Math.max(5000, root._effectiveUpdateIntervalMs * 3);
+        if ((!root._statReloadPending || statPendingStale) && (fileStat.loaded || textStat !== "")) {
+            root._statReloadPending = true;
+            root._statReloadRequestedAtMs = Date.now();
+            fileStat.reload();
+        }
+        if (networkDemanded && textNetDev !== "")
+            fileNetDev.reload();
+        if (textCpuTemp !== "")
+            fileCpuTemp.reload();
+        if (!skipGpu) {
+            if (textGpuTemp !== "")
+                fileGpuTemp.reload();
+            if (textGpuUsage !== "")
+                fileGpuUsage.reload();
+        }
+
         root.updateHistories();
 
     }
 
     function _pollDisk(): void {
+        root._diskPrimed = true;
         if (!diskProc.running)
             diskProc.running = true;
     }
+
+    function _syncPollTimerPhase(): void {
+        const baseMs = root._effectiveUpdateIntervalMs;
+        if (baseMs === 1000 && (Config.options?.time?.secondPrecision ?? false)) {
+            const msIntoSec = Date.now() % 1000;
+            if (msIntoSec > 35 && msIntoSec < 965) {
+                pollTimer.interval = Math.max(50, 1000 - msIntoSec);
+                return;
+            }
+        }
+        pollTimer.interval = baseMs;
+    }
+
+    on_RunningRequestedChanged: {
+        if (root._runningRequested)
+            root._syncPollTimerPhase();
+    }
+
+    on_EffectiveUpdateIntervalMsChanged: root._syncPollTimerPhase()
 
     Timer {
         id: pollTimer
         interval: root._effectiveUpdateIntervalMs
         running: root._runningRequested
         repeat: true
-        onTriggered: root._pollSensors()
+        onTriggered: {
+            root._pollSensors();
+            root._syncPollTimerPhase();
+        }
     }
 
     Timer {
         id: diskPollTimer
         interval: root._diskUpdateIntervalMs
-        running: root._runningRequested
+        running: root._runningRequested && (root._diskConsumers > 0 || root._diskTransientUntilMs > 0)
         repeat: true
-        onTriggered: root._pollDisk()
+        onTriggered: {
+            if (root._diskConsumers <= 0 && Date.now() >= root._diskTransientUntilMs) {
+                root._diskTransientUntilMs = 0;
+                return;
+            }
+            root._pollDisk();
+        }
     }
 
     FileView {
         id: fileMeminfo
         path: "/proc/meminfo"
+        printErrors: false
         onLoaded: {
             if (root._runningRequested && root.memoryTotal <= 0)
                 root._pollSensors()
@@ -559,16 +691,37 @@ Singleton {
     FileView {
         id: fileStat
         path: "/proc/stat"
+        printErrors: false
+        onLoaded: {
+            root._statReloadPending = false
+            root._statReloadRequestedAtMs = 0
+            if (!root._runningRequested) {
+                root._statNeedsFreshBaseline = true
+                return
+            }
+            root._statNeedsFreshBaseline = false
+            root._statLoadedAtMs = Date.now()
+            // Only prime the initial cold/post-stop baseline here (keeps cpuUsage
+            // unchanged so no extra redraw fires); steady-state updates apply in _pollSensors().
+            if (!root.previousCpuStats)
+                root._applyCpuStatText(fileStat.text(), root._statLoadedAtMs)
+        }
+        onLoadFailed: {
+            root._statReloadPending = false
+            root._statReloadRequestedAtMs = 0
+        }
     }
     FileView {
         id: fileNetDev
         path: "/proc/net/dev"
+        printErrors: false
     }
     // Temperature sensors - k10temp for AMD CPU, amdgpu for AMD GPU
     // These paths are auto-detected at startup
     FileView {
         id: fileCpuTemp
         path: root._cpuTempPath
+        printErrors: false
         onLoaded: {
             if (root._runningRequested && root.cpuTemp <= 0) {
                 const cpuTempRaw = parseInt(fileCpuTemp.text()) || 0
@@ -576,9 +729,16 @@ Singleton {
             }
         }
     }
+    readonly property bool _gpuSysfsReadAllowed: (Config.options?.resources?.monitorGpu ?? true)
+        && root._hybridDetectDone
+        && (root._dGpuRuntimeStatusPath === ""
+            || (root._dGpuRuntimeStatusText !== ""
+                && root._dGpuRuntimeStatusText !== "suspended"
+                && root._dGpuRuntimeStatusText !== "suspending"))
     FileView {
         id: fileGpuTemp
-        path: root._gpuTempPath
+        path: root._gpuSysfsReadAllowed ? root._gpuTempPath : ""
+        printErrors: false
         onLoaded: {
             if (root._runningRequested && root.gpuTemp <= 0 && root._gpuUsageSource !== "nvidia-smi") {
                 const gpuTempRaw = parseInt(fileGpuTemp.text()) || 0
@@ -588,12 +748,16 @@ Singleton {
     }
     FileView {
         id: fileGpuUsage
-        path: root._gpuUsagePath
+        path: root._gpuSysfsReadAllowed ? root._gpuUsagePath : ""
+        printErrors: false
     }
     // Hybrid GPU: runtime PM status of the discrete GPU (kernel-only read, never wakes hardware)
     FileView {
         id: fileDGpuRuntimeStatus
         path: root._dGpuRuntimeStatusPath
+        printErrors: false
+        onLoaded: root._dGpuRuntimeStatusText = fileDGpuRuntimeStatus.text().trim()
+        onLoadFailed: root._dGpuRuntimeStatusText = ""
     }
 
     // Auto-detect temperature sensor paths
@@ -605,6 +769,8 @@ Singleton {
     property string _intelGpuTopPath: ""
     // Hybrid GPU: path to dGPU power/runtime_status (empty = not hybrid or detection pending)
     property string _dGpuRuntimeStatusPath: ""
+    property string _dGpuRuntimeStatusText: ""
+    property bool _hybridDetectDone: false
 
     Component.onCompleted: {
         // Lazy: only start monitoring when a panel/widget requests it.
@@ -765,6 +931,9 @@ Singleton {
             onRead: line => {
                 if (line.startsWith("dgpu:"))
                     root._dGpuRuntimeStatusPath = line.slice(5);
+                else if (line.trim() === "none")
+                    root._dGpuRuntimeStatusPath = "";
+                root._hybridDetectDone = true;
             }
         }
         onRunningChanged: {
@@ -772,10 +941,13 @@ Singleton {
                 detectHybridGpu.startObserved = false
                 return
             }
-            if (detectHybridGpu.startObserved)
+            if (detectHybridGpu.startObserved) {
+                root._hybridDetectDone = true
                 return
+            }
 
             root._dGpuRuntimeStatusPath = ""
+            root._hybridDetectDone = true
             root._releaseInitRequest("hybrid GPU")
         }
         onStarted: detectHybridGpu.startObserved = true

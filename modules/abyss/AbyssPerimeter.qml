@@ -9,6 +9,7 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets as Widgets
+import qs.modules.settings
 import qs.modules.abyss.bar
 import qs.modules.abyss.looks
 import "looks/AbyssGeometry.js" as Geometry
@@ -59,7 +60,12 @@ Scope {
         else if (utilityKind === "cheatsheet") GlobalStates.cheatsheetOpen = false
         else ShellUpdates.closeOverlay()
     }
-    onUtilityKindChanged: if (utilityKind) largeTargetOutput = GlobalStates.resolveOutputName("",[])
+    onUtilityKindChanged: {
+        if (utilityKind)
+            largeTargetOutput = GlobalStates.resolveOutputName("",[])
+        if (utilityKind === "cheatsheet")
+            root.closeOtherHeavyOverlays("utility")
+    }
     property var revealedBars: ({})
     function setBarRevealed(name, value): void {
         const next = Object.assign({},revealedBars)
@@ -68,9 +74,13 @@ Scope {
         revealedBars = next
     }
     readonly property string barEdge: Geometry.edge(Config.options?.bar?.vertical ?? false, Config.options?.bar?.bottom ?? false)
-    function barOnOutput(name): bool {
+    function barEnabledOnOutput(name): bool {
         return (Config.options?.enabledPanels ?? []).includes("abyssBar")
             && GlobalStates.barOpen
+            && Geometry.targets(name, Config.options?.bar?.screenList ?? [], Quickshell.screens.map(s => s.name))
+    }
+    function barOnOutput(name): bool {
+        return root.barEnabledOnOutput(name)
             && (!(Config.options?.bar?.autoHide?.enable ?? false)
                 || root.revealedBars[name]
                 || GlobalStates.barPopupHoverHeld(name)
@@ -83,16 +93,22 @@ Scope {
                     && GlobalStates.notificationCenterPresentationOutput === name
                     && ModuleLayout.hasEnabledModule(
                         Config.options?.abyss?.modules,name,"notificationActivity"))
-                || (GlobalStates.superDown && (Config.options?.bar?.autoHide?.showWhenPressingSuper ?? true))
+                || (GlobalStates.superDown && (Config.options?.bar?.autoHide?.showWhenPressingSuper?.enable ?? true))
                 || (GlobalStates.abyssPopupKind.length > 0
                     && GlobalStates.resolveOutputName(GlobalStates.abyssPopupTargetOutput,[]) === name))
-            && Geometry.targets(name, Config.options?.bar?.screenList ?? [], Quickshell.screens.map(s => s.name))
     }
     function outputInsets(name, reservation = false) {
         const live=outputWindows.instances.find(window=>window?.outputName===name)?.widthModuleLayer
-        const options=live?.layoutOptions ?? Object.assign({},ModuleLayout.optionsForOutput(Config.options?.abyss?.modules,name),{edgeThickness:AbyssStyle.perimeterThickness})
+        const legacyAutoHide = Boolean(Config.options?.bar?.autoHide?.enable ?? false)
+        const legacyPush = Boolean(Config.options?.bar?.autoHide?.pushWindows ?? false)
+        const baseOpts = live?.layoutOptions ?? Object.assign({},ModuleLayout.optionsForOutput(Config.options?.abyss?.modules,name),{edgeThickness:AbyssStyle.perimeterThickness})
+        const options = Object.assign({}, baseOpts, {
+            legacyBarAutoHide: legacyAutoHide,
+            legacyBarAutoHidePushWindows: legacyPush,
+            autoHideRevealedById: live?.autoHideRevealedById ?? ({})
+        })
         const result = ModuleLayout.edgeInsetsForModules([],options,Appearance.fontSizeScale,AbyssStyle.perimeterThickness,AbyssStyle.barThickness,false)
-        if (!root.barOnOutput(name) || (reservation && (Config.options?.bar?.autoHide?.enable ?? false))) return result
+        if (!root.barEnabledOnOutput(name)) return result
         const screen = Quickshell.screens.find(s => s.name === name)
         const vertical = !Geometry.horizontal(root.barEdge)
         const zones = Geometry.barZones((vertical ? Config.options?.bar?.verticalLayout : Config.options?.bar?.layout) ?? {},vertical,Config.options?.bar?.modules ?? {})
@@ -135,6 +151,8 @@ Scope {
                 GlobalStates.controlPanelOpen = false
             if (exceptKind !== "overview" && GlobalStates.overviewOpen)
                 GlobalStates.overviewOpen = false
+            if (exceptKind !== "utility" && GlobalStates.cheatsheetOpen)
+                GlobalStates.cheatsheetOpen = false
             if (exceptKind !== "nexus" && AlisIntergration.nexus?.isOpen && (AlisIntergration.nexus?.overlayMode ?? true))
                 AlisIntergration.nexus.close()
             if (exceptKind !== "files" && AlisIntergration.alisFiles?.isOpen && (AlisIntergration.alisFiles?.overlayMode ?? true))
@@ -946,11 +964,11 @@ Scope {
                 return 168
             }
             property real latchedStageDockWidth: 960
-            property real latchedStageDockHeight: 218
-            property real latchedStageLeftDockWidth: 248
-            property real latchedStageLeftDockHeight: 460
-            property real latchedStageRightDockWidth: 248
-            property real latchedStageRightDockHeight: 460
+            property real latchedStageDockHeight: 209
+            property real latchedStageLeftDockWidth: 244
+            property real latchedStageLeftDockHeight: 252
+            property real latchedStageRightDockWidth: 262
+            property real latchedStageRightDockHeight: 394
             readonly property bool widgetManagerRightOpen: window.editStageMode === "widgets"
             readonly property real rawStageLeftDockWidth: {
                 const mode = window.displayEditStageMode
@@ -1208,6 +1226,7 @@ Scope {
                 DesktopEditStage.setHost(window.outputName, window.stageHostActive)
             }
             Component.onDestruction: {
+                window._disposeTypeCacheComponents()
                 DesktopEditStage.setHost(window.outputName, false)
                 DesktopEditStage.clearStage(window.outputName)
                 if (DesktopEditStage.parkedOutput === window.outputName)
@@ -1218,7 +1237,12 @@ Scope {
             readonly property Item stageLeftDashboardDockHost: DesktopEditStage.stageEnabled ? stageLeftDashboardDockContainer : null
             readonly property Item stageRightDashboardDockHost: DesktopEditStage.stageEnabled ? stageRightDashboardDockContainer : null
             readonly property Item stageSettingsDockHost: DesktopEditStage.stageEnabled ? stageSettingsDockContainer : null
-            onPresentedChanged: if (!presented && editorOpen) GlobalStates.abyssEditing = false
+            onPresentedChanged: {
+                if (!presented) {
+                    window.clearScreenEdgeHoverBridge()
+                    if (editorOpen) GlobalStates.abyssEditing = false
+                }
+            }
             screen: modelData
             // Keep the Top surface mapped across fullscreen and behind WlSessionLock so cold boot completes while locked.
             visible: Config.ready && !window._probeUnmapped
@@ -1236,10 +1260,10 @@ Scope {
             readonly property bool abyssOwnsPolkit: Config.ready
                 && (Config.options?.enabledPanels ?? []).includes("abyssPolkit")
             WlrLayershell.layer: GlobalStates.settingsNativeDialogOpen ? WlrLayer.Bottom : (PolkitService.active && !polkitBody.open) ? WlrLayer.Top : (window.physicalOsdResident || window.physicalPolkitResident || (CompositorService.isNiri && window.presented) || window.editorOpen || Boolean(window.editStageVisible) || wallpaperBody.open || (keyboardBody.open && (Config.options?.osk?.keepOnTop ?? false)) || utility.open || liquid.popupsOpen || toastBody.open || polkitBody.open || dialogBody.open || companionExtension.editing || settings.open || dashboardBody.open || Boolean(window.nexusOpen) || Boolean(window.filesOpen) || controls.open || (window.fullscreenCovered && window.presented)) ? WlrLayer.Overlay : WlrLayer.Top
-            WlrLayershell.keyboardFocus: !(window.presented || polkitBody.open) || !field.ready || GlobalStates.regionSelectorOpen || GlobalStates.settingsNativeDialogOpen || (PolkitService.active && !polkitBody.open) || window.overviewDragging || companionExtension.curiosityOwned
+            WlrLayershell.keyboardFocus: !(window.presented || polkitBody.open) || !field.ready || GlobalStates.regionSelectorOpen || GlobalStates.settingsNativeDialogOpen || (PolkitService.active && !polkitBody.open) || window.overviewDragging || (companionExtension.curiosityOwned && !filesBody.presented)
                 ? WlrKeyboardFocus.None
                 : (window.editorOpen || window.wallpaperStageEditing || (utility.presented && (utility.ready || utility.loadingPresentationActive)) || liquid.popupExclusiveFocus || (popup.presented && (popup.contentItem.item?.keyboardFocus ?? false)) || (polkitBody.presented && (polkitBody.ready || polkitBody.loadingPresentationActive)) || (dialogBody.presented && dialogBody.ready) || (aux.presented && (aux.ready || aux.loadingPresentationActive)) || (wallpaperBody.presented && (wallpaperBody.ready || wallpaperBody.loadingPresentationActive)) || (clipboardBody.presented && (clipboardBody.ready || clipboardBody.loadingPresentationActive)) || (settings.presented && (settings.ready || settings.loadingPresentationActive)) || (dashboardBody.presented && (dashboardBody.ready || dashboardBody.loadingPresentationActive)) || (nexusBody.presented && (nexusBody.ready || nexusBody.loadingPresentationActive)) || (filesBody.presented && (filesBody.ready || filesBody.loadingPresentationActive)) || (controls.presented && (controls.ready || controls.loadingPresentationActive)) || (companionExtension.editing && !companionExtension.keyboardFocusOnDemand)) ? WlrKeyboardFocus.Exclusive
-                : (window.widgetStageEditing || companionExtension.keyboardFocusOnDemand || liquid.popupOnDemandFocus || (leftPanel.presented && (leftPanel.ready || leftPanel.loadingPresentationActive)) || (rightPanel.presented && (rightPanel.ready || rightPanel.loadingPresentationActive)) || (popup.presented && popup.ready && popup.activeKind !== "dockAppMenu") || (notification.presented && notification.ready && notification.contentKind === "center"))
+                : (window.widgetStageEditing || companionExtension.keyboardFocusOnDemand || liquid.popupOnDemandFocus || (leftPanel.presented && (leftPanel.ready || leftPanel.loadingPresentationActive)) || (rightPanel.presented && (rightPanel.ready || rightPanel.loadingPresentationActive)) || (popup.presented && popup.ready && !(popup.activeKind === "dockAppMenu" && (GlobalStates.abyssPopupTransient || !popup.requestedOpen))) || (notification.presented && notification.ready && notification.contentKind === "center"))
                     ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
             anchors { top: true; bottom: true; left: true; right: true }
             Item { id: emptyInput; width: 0; height: 0 }
@@ -1273,6 +1297,7 @@ Scope {
             readonly property Region nativeInputMask: Region {
                 Region { x: window.overlayPopupBounds.x; y: window.overlayPopupBounds.y; width: window.presented && field.ready && window.overlayPopupActive ? window.overlayPopupBounds.width : 0; height: window.overlayPopupBounds.height }
                 Region { regions: window.presented && field.ready && bar.visible ? bar.inputRegions : [] }
+                Region { regions: window.presented && field.ready && bar.visible && !window.editStageVisible && !window.editorOpen ? bar.autoHideTriggerRegions : [] }
                 Region { regions: companionExtension.inputRegions }
                 Region { regions: window.presented && field.ready && (editorLoader.item?.visible ?? false) ? (editorLoader.item?.regions ?? []) : [] }
                 Region { item: window.presented && revealTrigger.visible ? revealTrigger : emptyInput }
@@ -1336,8 +1361,19 @@ Scope {
             function closePopup(): void {
                 // Semantic "close all" remains reserved for Escape/backdrop
                 // and explicit global transitions.
+                window._suppressEdgeSessionBridge = true
+                window.clearScreenEdgeHoverBridge()
                 liquid.dismissPopups()
                 window.closeGenericPopup()
+                Qt.callLater(() => { window._suppressEdgeSessionBridge = false })
+            }
+            function _popupHosts(): var {
+                const hosts = []
+                for (let i = 0; i < liquid.popupCapacity; ++i) {
+                    const h = liquid.popupHosts[String(i)]
+                    if (h) hosts.push(h)
+                }
+                return hosts
             }
             // An edit Escape must be handled by the active Window, not by an
             // editor sub-item: Quick Notes, drag handles and toolbar buttons
@@ -1407,9 +1443,8 @@ Scope {
             function presentedBodyHostForItem(item: Item): var {
                 if (!item || item === window.contentItem || item === perimeterEscapeFallback)
                     return null
-                const popupHosts = ["0", "1", "2", "3"]
-                    .map(k => liquid.popupHosts[k])
-                    .filter(h => Boolean(h && h.presented))
+                const popupHosts = window._popupHosts()
+                    .filter(h => h.presented)
                 const activeRoots = [
                     polkitBody.presented ? polkitBody : null,
                     aux.presented ? aux : null,
@@ -1489,9 +1524,8 @@ Scope {
                     if (window.isFocusInsidePresentedBody(window.activeWindowFocusItem))
                         return
                 }
-                const interactivePopupHosts = ["0", "1", "2", "3"]
-                    .map(k => liquid.popupHosts[k])
-                    .filter(h => Boolean(h && h.presented && h.acceptsInput && h.ready
+                const interactivePopupHosts = window._popupHosts()
+                    .filter(h => Boolean(h.presented && h.acceptsInput && h.ready
                         && ((h.hostedPopup?.keyboardFocus ?? false)
                             || (h.hostedPopup?.keyboardFocusOnDemand ?? false))))
                 const sidebarAndPopupPeers = interactivePopupHosts
@@ -1622,6 +1656,20 @@ Scope {
                         window.ensureEscapeFocus()
                         return
                     }
+                    if (leftPanel.presented
+                            && typeof leftPanel.contentItem?.item?.handleEscape === "function"
+                            && leftPanel.contentItem.item.handleEscape()) {
+                        if (event) event.accepted = true
+                        window.ensureEscapeFocus()
+                        return
+                    }
+                    if (rightPanel.presented
+                            && typeof rightPanel.contentItem?.item?.handleEscape === "function"
+                            && rightPanel.contentItem.item.handleEscape()) {
+                        if (event) event.accepted = true
+                        window.ensureEscapeFocus()
+                        return
+                    }
                     if (nexusBody.presented
                             && typeof nexusBody.contentItem?.item?.handleEscape === "function"
                             && nexusBody.contentItem.item.handleEscape()) {
@@ -1673,6 +1721,13 @@ Scope {
                             window.ensureEscapeFocus()
                         return
                     }
+                    if (utility.presented
+                            && typeof utility.contentItem?.item?.handleEscape === "function"
+                            && utility.contentItem.item.handleEscape()) {
+                        if (event) event.accepted = true
+                        window.ensureEscapeFocus()
+                        return
+                    }
                     if (editorLoader.item?.visible ?? false) {
                         if (editorLoader.item.handleEscape)
                             editorLoader.item.handleEscape()
@@ -1681,15 +1736,28 @@ Scope {
                         if (event) event.accepted = true
                         return
                     }
+                    if (window.editorOpen) {
+                        GlobalStates.abyssEditing = false
+                        if (event) event.accepted = true
+                        return
+                    }
                     if (window.widgetStageEditing) {
                         GlobalStates.cancelWidgetEditMode()
                         if (event) event.accepted = true
                         return
                     }
+                    const closingDockAppMenu = popup.activeKind === "dockAppMenu"
                     window.closePopup()
                     if (root.utilityKind) root.closeUtility()
                     GlobalStates.closeSidebarLeft()
                     GlobalStates.closeSidebarRight()
+                    if ((dock.fifoAutoClosable
+                            || (closingDockAppMenu && Boolean(Config.options?.dock?.hoverToReveal ?? false)))
+                        && !window.dockDirectInteracting) {
+                        dockClose.stop()
+                        window.dockHovered = false
+                        liquid.clearHoverSurface("dock")
+                    }
                     GlobalStates.dashboardOpen = false
                     GlobalStates.controlPanelOpen = false
                     GlobalStates.settingsOverlayOpen = false
@@ -1707,15 +1775,27 @@ Scope {
                 }
             }
             readonly property var edgeEditor: editorLoader.item
+            property bool _editorOpenedOnce: false
+            property bool _editorWarmEvicted: false
+            readonly property bool _editorRetainedForClose: window._editorOpenedOnce
+                && window.displayEditStageMode === "abyss" && window.editStageVisible
+            onEditorOpenChanged: {
+                if (editorOpen) {
+                    window._editorOpenedOnce = true
+                    window._editorWarmEvicted = false
+                }
+            }
             Loader {
                 id: editorLoader
                 z: 30
                 anchors.fill: parent
-                asynchronous: !window.editorOpen
-                active: window.editorOpen || window._keepPanelsWarm
+                asynchronous: (Quickshell.env("QT_QUICK_BACKEND") !== "software") && !item
+                active: window.editorOpen || window._editorRetainedForClose
+                    || (window._keepPanelsWarm && window._editorOpenedOnce && !window._editorWarmEvicted)
                 function _syncEditor(): void {
                     if (active) {
-                        if (!item) {
+                        if (!item && status !== Loader.Loading) {
+                            asynchronous = (Quickshell.env("QT_QUICK_BACKEND") !== "software") && !item
                             setSource("AbyssEdgeEditor.qml", {
                                 outputName: window.outputName,
                                 moduleLayer: bar,
@@ -1733,6 +1813,7 @@ Scope {
                 }
                 Component.onCompleted: _syncEditor()
                 onActiveChanged: _syncEditor()
+                onLoaded: if (window.editorOpen) Qt.callLater(() => { if (typeof window !== "undefined" && window) window.ensureEscapeFocus() })
                 Binding { target: editorLoader.item; when: editorLoader.item !== null; property: "visible"; value: window.editorOpen && window.presented && field.ready }
                 Binding { target: editorLoader.item; when: editorLoader.item !== null; property: "outputName"; value: window.outputName }
                 Binding { target: editorLoader.item; when: editorLoader.item !== null; property: "edgeInsets"; value: window.nativeInsets }
@@ -1750,12 +1831,15 @@ Scope {
                 popupObstacleRects: window.popupObstacleRects
                 basePaintInsets: window.paintInsets
                 edge: root.barEdge
-                editing: (editorLoader.item?.visible ?? false) || window.widgetStageEditing
+                editing: window.editorOpen || (editorLoader.item?.visible ?? false) || window.widgetStageEditing
                 edgebarBlocked: corners.blocked
+                edgeHoverSessionActive: window.screenEdgeHoverSessionActive
+                forceRevealAll: Boolean(root.revealedBars[window.outputName])
                 draggedIds: (editorLoader.item?._dragging ?? false) ? (editorLoader.item?.targetIds ?? []) : []
                 draftPlacements: (editorLoader.item?.visible ?? false) ? (editorLoader.item?.draft ?? null) : null
                 draftOptions: (editorLoader.item?.visible ?? false) ? (editorLoader.item?.draftOptions ?? null) : null
-                visible: window.presented && field.ready && (window.editorOpen || root.barOnOutput(window.outputName))
+                visible: window.presented && field.ready && (window.editorOpen || root.barEnabledOnOutput(window.outputName))
+                deferModules: GlobalStates.abyssColdPerimeterRecreatePending
                 opacity: GlobalStates.abyssColdPerimeterRecreatePending ? 0 : 1
                 anchors.fill: parent
                 HoverHandler {
@@ -1768,10 +1852,13 @@ Scope {
                             liquid.cancelHoverSurfaceClose("abyssBar")
                             if (autoHideEnabled) liquid.noteHoverSurfaceActive("abyssBar", true)
                             root.setBarRevealed(window.outputName, true)
-                        } else {
-                            if (autoHideEnabled && !revealHover.hovered)
-                                liquid.noteHoverSurfaceLeave("abyssBar", true)
-                            barClose.restart()
+                        } else if (!revealHover.hovered) {
+                            if (window.screenEdgeHoverSessionActive) {
+                                if (autoHideEnabled) liquid.noteHoverSurfaceActive("abyssBar", true)
+                            } else {
+                                if (autoHideEnabled) liquid.noteHoverSurfaceLeave("abyssBar", true)
+                                barClose.restart()
+                            }
                         }
                     }
                 }
@@ -1807,7 +1894,8 @@ Scope {
                     if (GlobalStates.abyssPopupKind.length > 0 && !GlobalStates.abyssPopupTransient
                             && GlobalStates.abyssPopupTargetOutput === window.outputName)
                         return
-                    window.closeGenericPopup()
+                    if (GlobalStates.abyssPopupKind === "dockAppMenu" || !liquid.sharedEdgeHoverEnabled)
+                        window.closeGenericPopup()
                     GlobalStates.abyssPopupTargetOutput = window.outputName
                     GlobalStates.abyssPopupAlong = along
                     GlobalStates.abyssPopupEdge = edge
@@ -1842,6 +1930,7 @@ Scope {
             Item {
                 id: revealTrigger
                 visible: window.presented && field.ready && !window.editStageVisible && (Config.options?.bar?.autoHide?.enable ?? false)
+                    && bar.hasAnyAutoHideModule
                     && GlobalStates.barOpen && (Config.options?.enabledPanels ?? []).includes("abyssBar")
                     && Geometry.targets(window.outputName,Config.options?.bar?.screenList ?? [],Quickshell.screens.map(s => s.name))
                 x: root.barEdge === "right" ? window.width-width : 0
@@ -1857,10 +1946,13 @@ Scope {
                             liquid.cancelHoverSurfaceClose("abyssBar")
                             if (autoHideEnabled) liquid.noteHoverSurfaceActive("abyssBar", true)
                             root.setBarRevealed(window.outputName, true)
-                        } else {
-                            if (autoHideEnabled && !barHover.hovered)
-                                liquid.noteHoverSurfaceLeave("abyssBar", true)
-                            barClose.restart()
+                        } else if (!barHover.hovered) {
+                            if (window.screenEdgeHoverSessionActive) {
+                                if (autoHideEnabled) liquid.noteHoverSurfaceActive("abyssBar", true)
+                            } else {
+                                if (autoHideEnabled) liquid.noteHoverSurfaceLeave("abyssBar", true)
+                                barClose.restart()
+                            }
                         }
                     }
                 }
@@ -1871,11 +1963,11 @@ Scope {
                 // Route auto-hide retraction through the shared FIFO close queue so
                 // an earlier-hovered Bar retracts before later-hovered peer surfaces.
                 onTriggered: {
-                    if (barHover.hovered || revealHover.hovered) return
+                    if (barHover.hovered || revealHover.hovered || window.screenEdgeHoverSessionActive) return
                     const autoHideEnabled = Boolean(Config.options?.bar?.autoHide?.enable ?? false)
                     if (autoHideEnabled) {
                         liquid.requestHoverSurfaceClose("abyssBar", () => {
-                            if (!barHover.hovered && !revealHover.hovered) {
+                            if (!barHover.hovered && !revealHover.hovered && !window.screenEdgeHoverSessionActive) {
                                 root.setBarRevealed(window.outputName, false)
                                 liquid.clearHoverSurface("abyssBar")
                             }
@@ -1885,7 +1977,8 @@ Scope {
                     }
                 }
             }
-            property real barProgress: root.barOnOutput(window.outputName) ? 1 : 0
+            property real barProgress: root.barEnabledOnOutput(window.outputName)
+                && (!bar.hasAnyAutoHideModule || bar.anyAutoHideModuleRevealed || root.barOnOutput(window.outputName)) ? 1 : 0
             Behavior on barProgress {
                 enabled: AbyssStyle.motionEnabled
                 NumberAnimation { duration: AbyssStyle.motionNormal; easing.type: Easing.OutCubic }
@@ -1905,6 +1998,8 @@ Scope {
                 outputName: window.outputName
                 outputWidth: window.width
                 outputHeight: window.height
+                sharedEdgeHoverEnabled: true
+                sharedEdgeHoverActive: window.screenEdgeHoverSessionActive
                 fifoWaitCapMs: Math.max(850, (Config.options?.notificationCenter?.closeGraceMs ?? 280) * 2 + 260)
                 presented: window.presented
                 presentationItem: field
@@ -1934,9 +2029,8 @@ Scope {
             }
             readonly property var popupObstacleRects: {
                 const rects = []
-                for (const k of ["0", "1", "2", "3"]) {
-                    const h = liquid.popupHosts[k]
-                    if (h && h.progress > 0.001 && h.record?.surface)
+                for (const h of window._popupHosts()) {
+                    if (h.progress > 0.001 && h.record?.surface)
                         rects.push(h.record.surface)
                 }
                 if (popup.progress > 0.001 && popup.record?.surface)
@@ -1953,10 +2047,9 @@ Scope {
                 if (popup.requestedOpen && popup.activeKind !== "dockAppMenu"
                         && genericSurface && liquid._rectsOverlap(genericSurface, dockSurface, 10))
                     return true
-                for (const k of ["0", "1", "2", "3"]) {
-                    const h = liquid.popupHosts[k]
-                    const hostSurface = h?.requestedRecord?.surface ?? h?.targetRecord?.surface ?? h?.record?.surface ?? null
-                    if (h && h.open && hostSurface && liquid._rectsOverlap(hostSurface, dockSurface, 10))
+                for (const h of window._popupHosts()) {
+                    const hostSurface = h.requestedRecord?.surface ?? h.targetRecord?.surface ?? h.record?.surface ?? null
+                    if (h.open && hostSurface && liquid._rectsOverlap(hostSurface, dockSurface, 10))
                         return true
                 }
                 return false
@@ -1975,9 +2068,8 @@ Scope {
                 && !PolkitService.active && !GlobalStates.regionSelectorOpen
             function edgebarLocation(role): var {
                 const targetRole = String(role ?? "")
-                for (const k of ["0", "1", "2", "3"]) {
-                    const h = liquid.popupHosts[k]
-                    if (h && h.open && h.vacancyRole === targetRole) {
+                for (const h of window._popupHosts()) {
+                    if (h.open && h.vacancyRole === targetRole) {
                         const e = String(h.edge ?? "")
                         const horiz = Geometry.horizontal(e)
                         const sp = Math.max(1, Number(h.span ?? 420))
@@ -2063,15 +2155,9 @@ Scope {
             readonly property bool notificationCenterPairsLeft: window.edgebarLocationPairsWithEdge(window.notificationCenterLocation, leftPanel.edge, leftPanel.depth)
             readonly property bool notificationCenterPairsRight: window.edgebarLocationPairsWithEdge(window.notificationCenterLocation, rightPanel.edge, rightPanel.depth)
             readonly property bool quickNotesPopupOpen: corners.notesOpen
-                || ["0","1","2","3"].some(k => {
-                    const h = liquid.popupHosts[k]
-                    return Boolean(h && h.open && h.vacancyRole === "quickNotes")
-                })
+                || window._popupHosts().some(h => h.open && h.vacancyRole === "quickNotes")
             readonly property bool notificationCenterPopupOpen: corners.centerOpen
-                || ["0","1","2","3"].some(k => {
-                    const h = liquid.popupHosts[k]
-                    return Boolean(h && h.open && h.vacancyRole === "notificationCenter")
-                })
+                || window._popupHosts().some(h => h.open && h.vacancyRole === "notificationCenter")
             readonly property bool leftEdgebarPopupOpen:
                 (window.quickNotesPairsLeft && window.quickNotesPopupOpen)
                 || (window.notificationCenterPairsLeft && window.notificationCenterPopupOpen)
@@ -2079,29 +2165,20 @@ Scope {
                 (window.quickNotesPairsRight && window.quickNotesPopupOpen)
                 || (window.notificationCenterPairsRight && window.notificationCenterPopupOpen)
             readonly property bool overviewPopupOpen: (aux.open && GlobalStates.overviewMode === "taskview")
-                || ["0","1","2","3"].some(k => {
-                    const h = liquid.popupHosts[k]
-                    return Boolean(h && h.open && h.presentationKind === "workspaces")
-                })
+                || window._popupHosts().some(h => h.open && h.presentationKind === "workspaces")
             readonly property bool quickNotesDirectInteracting: corners.notesDirectInteracting
                 || Boolean(bar.hoveredModuleKinds["notesTimers"])
-                || ["0","1","2","3"].some(k => {
-                    const h = liquid.popupHosts[k]
-                    return Boolean(h && h.open && h.vacancyRole === "quickNotes"
-                        && (h.directHovered || h.contentFocused
-                            || Boolean(h.hostedPopup?.entryBridgeHeld)
-                            || Boolean(h.hostedPopup?.popupPinned)
-                            || Boolean(h.hostedPopup?.editorFocused)))
-                })
+                || window._popupHosts().some(h => Boolean(h.hostedPopup?._lingerVisible) && h.vacancyRole === "quickNotes"
+                    && (h.directHovered || h.contentFocused
+                        || Boolean(h.hostedPopup?.entryBridgeHeld)
+                        || Boolean(h.hostedPopup?.popupPinned)
+                        || Boolean(h.hostedPopup?.editorFocused)))
             readonly property bool notificationCenterDirectInteracting: corners.centerDirectInteracting
                 || Boolean(bar.hoveredModuleKinds["notificationActivity"])
-                || ["0","1","2","3"].some(k => {
-                    const h = liquid.popupHosts[k]
-                    return Boolean(h && h.open && h.vacancyRole === "notificationCenter"
-                        && (h.directHovered || h.contentFocused
-                            || Boolean(h.hostedPopup?.entryBridgeHeld)
-                            || Boolean(h.hostedPopup?.exitGraceHeld)))
-                })
+                || window._popupHosts().some(h => Boolean(h.hostedPopup?._lingerVisible) && h.vacancyRole === "notificationCenter"
+                    && (h.directHovered || h.contentFocused
+                        || Boolean(h.hostedPopup?.entryBridgeHeld)
+                        || Boolean(h.hostedPopup?.exitGraceHeld)))
             readonly property bool leftEdgebarDirectInteracting:
                 (window.quickNotesPairsLeft && window.quickNotesDirectInteracting)
                 || (window.notificationCenterPairsLeft && window.notificationCenterDirectInteracting)
@@ -2110,16 +2187,121 @@ Scope {
                 || (window.notificationCenterPairsRight && window.notificationCenterDirectInteracting)
             readonly property bool overviewDirectInteracting: Boolean(bar.hoveredModuleKinds["workspaces"])
                 || (aux.open && GlobalStates.overviewMode === "taskview" && (aux.vacancyHovered || aux.contentFocused))
-                || ["0","1","2","3"].some(k => {
-                    const h = liquid.popupHosts[k]
-                    return Boolean(h && h.open && h.presentationKind === "workspaces" && (h.directHovered || h.contentFocused))
-                })
+                || window._popupHosts().some(h => Boolean(h.hostedPopup?._lingerVisible) && h.presentationKind === "workspaces" && (h.directHovered || h.contentFocused))
             readonly property bool leftSidebarDirectInteracting: leftReveal.edgeHovered
                 || leftReveal.bodyHovered
                 || (leftPanel.open && leftPanel.contentFocused)
             readonly property bool rightSidebarDirectInteracting: rightReveal.edgeHovered
                 || rightReveal.bodyHovered
                 || (rightPanel.open && rightPanel.contentFocused)
+            // Acyclic direct-hover union for the shared per-output Screen Edge session.
+            // Must never read derived holds (peerHovered, _sharedPeerHeld, exitGraceHeld,
+            // effectiveContentHovered, h.open, or edgeSessionBridgeHeld).
+            readonly property bool anyBarModuleDirectHovered:
+                Object.keys(bar.hoveredModuleKinds ?? ({})).some(k => Boolean(bar.hoveredModuleKinds[k]))
+            readonly property bool anyStyledPopupDirectInteracting: window._popupHosts().some(h =>
+                Boolean(h.hostedPopup?._lingerVisible) && (h.directHovered
+                    || h.contentFocused
+                    || Boolean(h.hostedPopup?.entryBridgeHeld)
+                    || Boolean(h.hostedPopup?.editorFocused)))
+            readonly property bool genericPopupDirectInteracting: window.transientPopupHoverKind.length > 0
+                || (popup.open && (popup.bodyHovered || popup.triggerHovered || popup.contentFocused))
+            readonly property bool dockDirectInteracting: dockHover.hovered || dockRevealHover.hovered
+            readonly property bool companionDirectInteracting: Boolean(companionExtension.directInteracting)
+            readonly property bool barSurfaceDirectInteracting: revealHover.hovered
+                || bar.anyAutoHideTriggerHovered
+                || bar.anyAutoHideModuleHovered
+                || (Boolean(Config.options?.bar?.autoHide?.enable ?? false) && barHover.hovered)
+            readonly property bool screenEdgeDirectHoverActive:
+                window.anyBarModuleDirectHovered
+                || window.anyStyledPopupDirectInteracting
+                || window.leftSidebarDirectInteracting
+                || window.rightSidebarDirectInteracting
+                || corners.notesHoverDirectInteracting
+                || corners.centerHoverDirectInteracting
+                || window.overviewDirectInteracting
+                || window.genericPopupDirectInteracting
+                || window.dockDirectInteracting
+                || window.companionDirectInteracting
+                || window.barSurfaceDirectInteracting
+            readonly property bool edgeOverlayBlocked: !window.presented || !field.ready || window.editorOpen || window.editStageVisible
+                || settings.open || dashboardBody.open || nexusBody.open || filesBody.open
+                || utility.open || controls.open || aux.open || clipboardBody.open
+                || GlobalStates.settingsNativeDialogOpen || PolkitService.active || GlobalStates.regionSelectorOpen
+            readonly property bool hasHoverableEdgeSurfaceOpen:
+                window.dockHovered
+                || Boolean(root.revealedBars[window.outputName])
+                || bar.anyHoverAutoHideModuleRevealed
+                || leftPanel.open || rightPanel.open
+                || popup.open || corners.notesOpen || corners.centerOpen
+                || window._popupHosts().some(h => Boolean(h.hostedPopup?._lingerVisible))
+            property bool _edgeSessionBridgeLatch: false
+            property bool _suppressEdgeSessionBridge: false
+            readonly property bool edgeSessionBridgeHeld:
+                window._edgeSessionBridgeLatch
+                && !window.screenEdgeDirectHoverActive
+                && !window.edgeOverlayBlocked
+            readonly property bool screenEdgeHoverSessionActive:
+                !window.edgeOverlayBlocked
+                && (window.screenEdgeDirectHoverActive || window._edgeSessionBridgeLatch)
+            function clearScreenEdgeHoverBridge(): void {
+                edgeSessionBridgeTimer.stop()
+                window._edgeSessionBridgeLatch = false
+            }
+            Timer {
+                id: edgeSessionBridgeTimer
+                interval: 180
+                repeat: false
+                onTriggered: window._edgeSessionBridgeLatch = false
+            }
+            onScreenEdgeDirectHoverActiveChanged: {
+                if (window.screenEdgeDirectHoverActive) {
+                    edgeSessionBridgeTimer.stop()
+                    if (!window._suppressEdgeSessionBridge && !window.edgeOverlayBlocked)
+                        window._edgeSessionBridgeLatch = true
+                    return
+                }
+                if (window._suppressEdgeSessionBridge || window.edgeOverlayBlocked || !window.hasHoverableEdgeSurfaceOpen) {
+                    window.clearScreenEdgeHoverBridge()
+                    return
+                }
+                window._edgeSessionBridgeLatch = true
+                edgeSessionBridgeTimer.restart()
+            }
+            onEdgeOverlayBlockedChanged: {
+                if (window.edgeOverlayBlocked)
+                    window.clearScreenEdgeHoverBridge()
+            }
+            onHasHoverableEdgeSurfaceOpenChanged: {
+                if (!window.hasHoverableEdgeSurfaceOpen)
+                    window.clearScreenEdgeHoverBridge()
+            }
+            onScreenEdgeHoverSessionActiveChanged: {
+                const autoHideEnabled = Boolean(Config.options?.bar?.autoHide?.enable ?? false)
+                if (window.screenEdgeHoverSessionActive) {
+                    if (autoHideEnabled && Boolean(root.revealedBars[window.outputName])) {
+                        barClose.stop()
+                        liquid.cancelHoverSurfaceClose("abyssBar")
+                        liquid.noteHoverSurfaceActive("abyssBar", true)
+                    }
+                    if (window.dockHovered && dock.fifoAutoClosable) {
+                        dockClose.stop()
+                        liquid.cancelHoverSurfaceClose("dock")
+                        liquid.noteHoverSurfaceActive("dock", true)
+                    }
+                    return
+                }
+                if (Boolean(root.revealedBars[window.outputName]) && !barHover.hovered && !revealHover.hovered) {
+                    if (autoHideEnabled)
+                        liquid.noteHoverSurfaceLeave("abyssBar", true)
+                    barClose.restart()
+                }
+                if (window.dockHovered && !dockHover.hovered && !dockRevealHover.hovered) {
+                    if (dock.fifoAutoClosable)
+                        liquid.noteHoverSurfaceLeave("dock", true)
+                    dockClose.restart()
+                }
+            }
             readonly property int earliestSidebarOrder: {
                 const l = leftPanel.open && leftPanel.activationOrder > 0 ? leftPanel.activationOrder : 0
                 const r = rightPanel.open && rightPanel.activationOrder > 0 ? rightPanel.activationOrder : 0
@@ -2129,9 +2311,8 @@ Scope {
             readonly property int earliestOverviewOrder: {
                 let minOrder = aux.open && GlobalStates.overviewMode === "taskview" && aux.activationOrder > 0
                     ? aux.activationOrder : 0
-                for (const k of ["0", "1", "2", "3"]) {
-                    const h = liquid.popupHosts[k]
-                    if (h && h.open && h.presentationKind === "workspaces" && h.activationOrder > 0)
+                for (const h of window._popupHosts()) {
+                    if (h.open && h.presentationKind === "workspaces" && h.activationOrder > 0)
                         minOrder = minOrder > 0 ? Math.min(minOrder, h.activationOrder) : h.activationOrder
                 }
                 return minOrder
@@ -2184,7 +2365,7 @@ Scope {
                 transientOpen: GlobalStates.sidebarLeftTransient
                 bodyItem: leftPanel.hoverParent
                 peerOpen: window.leftEdgebarPopupOpen || window.overviewPopupOpen
-                peerHovered: window.leftEdgebarDirectInteracting || window.overviewDirectInteracting
+                peerHovered: window.screenEdgeHoverSessionActive
                 onRevealRequested: GlobalStates.openSidebarLeft(window.outputName, true)
                 onHideRequested: if (GlobalStates.sidebarLeftPresentationOutput===window.outputName) GlobalStates.closeSidebarLeft()
                 onEdgeHoveredChanged: if (edgeHovered && !leftPanel.backgroundPreload) leftPanel.backgroundPreload = true
@@ -2198,7 +2379,7 @@ Scope {
                 transientOpen: GlobalStates.sidebarRightTransient
                 bodyItem: rightPanel.hoverParent
                 peerOpen: window.rightEdgebarPopupOpen || window.overviewPopupOpen
-                peerHovered: window.rightEdgebarDirectInteracting || window.overviewDirectInteracting
+                peerHovered: window.screenEdgeHoverSessionActive
                 onRevealRequested: GlobalStates.openSidebarRight(window.outputName, true)
                 onHideRequested: if (GlobalStates.sidebarRightPresentationOutput===window.outputName) GlobalStates.closeSidebarRight()
                 onEdgeHoveredChanged: if (edgeHovered && !rightPanel.backgroundPreload) rightPanel.backgroundPreload = true
@@ -2403,6 +2584,7 @@ Scope {
                 sourceModuleHovered: Boolean(window.popupSourceModule(
                     activeKind,activeFallbackEdge,activeAlongCenter)?.hovered)
                 companionVisitActive: companionExtension.utilitiesVisitActive
+                peerHovered: window.screenEdgeHoverSessionActive
                 bodyInsetsResolver: (edge,along,span) =>
                     window.bodyInsets(edge,along,span)
 
@@ -2663,8 +2845,12 @@ Scope {
                         open && ((pairsWithLeftSidebar && window.leftSidebarDirectInteracting)
                             || (pairsWithRightSidebar && window.rightSidebarDirectInteracting)
                             || (presentationKind === "workspaces" && (window.leftSidebarDirectInteracting || window.rightSidebarDirectInteracting)))
-                    readonly property bool effectiveContentHovered:
+                    readonly property bool sharedPeerHovered:
+                        open && window.screenEdgeHoverSessionActive
+                    readonly property bool _directContentHovered:
                         popupContentHover.hovered || pairedSidebarHovered
+                    readonly property bool effectiveContentHovered:
+                        _directContentHovered || sharedPeerHovered
                     function _syncFifoHover(): void {
                         if (!liquid) return
                         if (directHovered || (open && effectiveContentHovered)) {
@@ -2678,21 +2864,21 @@ Scope {
                     onDirectHoveredChanged: _syncFifoHover()
                     onPopupFifoAutoClosableChanged: if (open) _syncFifoHover()
                     onOpenChanged: _syncFifoHover()
-                    onEffectiveContentHoveredChanged: {
+                    on_DirectContentHoveredChanged: {
                         if (hostedPopup)
-                            hostedPopup._contentHovered = effectiveContentHovered
-                        _syncFifoHover()
+                            hostedPopup._contentHovered = _directContentHovered
                     }
+                    onEffectiveContentHoveredChanged: _syncFifoHover()
                     onHostedPopupChanged: {
                         styledPopupHost._syncPopupEvictionState()
                         if (hostedPopup)
-                            hostedPopup._contentHovered = effectiveContentHovered
+                            hostedPopup._contentHovered = _directContentHovered
                         _syncFifoHover()
                     }
                     HoverHandler {
                         id: popupContentHover
                         parent: styledPopupHost.hoverParent
-                        enabled: styledPopupHost.open
+                        enabled: Boolean(styledPopupHost.hostedPopup?._lingerVisible)
                     }
                 }
             }
@@ -2728,15 +2914,20 @@ Scope {
                     if (_rawRequestDockShow === latchedRequestDockShow)
                         return
                     const nextReq = _rawRequestDockShow
-                    Qt.callLater(() => { dock.latchedRequestDockShow = nextReq })
+                    Qt.callLater(() => {
+                        if (dock)
+                            dock.latchedRequestDockShow = nextReq
+                    })
                 }
                 readonly property bool attachedPopupHold:
                     liquid.hasPopupAnchoredTo(dock)
+                readonly property bool dockAppMenuRetractHold:
+                    popup.resident && popup.activeKind === "dockAppMenu"
                 onMeasuredSpanChanged: {
                     if (contentItem.item && measuredSpan > 0 && Math.abs(cachedSpan - measuredSpan) > 0.5) {
                         const nextSpan = measuredSpan
                         Qt.callLater(() => {
-                            if (nextSpan > 0)
+                            if (dock && nextSpan > 0)
                                 dock.cachedSpan = nextSpan
                         })
                     }
@@ -2753,6 +2944,8 @@ Scope {
                 anchors.fill: parent
                 edge: window.dockEdge
                 outputName: window.outputName
+                placementPriority: window.dockHovered ? 2 : -1
+                placementIntent: window.dockHovered ? "explicit" : "hover"
                 open: window.presented && field.ready && GlobalStates.shellEntryReady && (!GlobalStates.widgetEditMode || DesktopEditStage.hosted(window.outputName))
                     && (Config.options?.enabledPanels ?? []).includes("abyssDock") && (Config.options?.dock?.enable ?? true)
                     && Geometry.targets(window.outputName,Config.options?.dock?.screenList ?? [],Quickshell.screens.map(s => s.name))
@@ -2762,10 +2955,12 @@ Scope {
                         || popup.activeKind === "dockAppMenu"
                         || attachedPopupHold
                         || latchedRequestDockShow
+                        || window.dockHovered
                         || !window.dockBlockedByPopups(popupCheckSurface))
                     && (((Config.options?.dock?.pinnedOnStartup ?? false) && !(Config.options?.dock?.hoverToReveal ?? false)) || window.dockHovered
                         || (!window.desktopHasApps && companionExtension.dockHeld)
                         || attachedPopupHold
+                        || dockAppMenuRetractHold
                         || latchedRequestDockShow
                         || (GlobalStates.widgetEditMode && DesktopEditStage.hosted(window.outputName))
                         || ((Config.options?.dock?.showOnDesktop ?? true) && !window.desktopHasApps && !ToplevelManager.activeToplevel?.activated))
@@ -2784,6 +2979,7 @@ Scope {
                 readonly property bool fifoAutoClosable:
                     Boolean(Config.options?.dock?.hoverToReveal ?? false)
                     && !dock.attachedPopupHold
+                    && !dock.dockAppMenuRetractHold
                     && !dock.latchedRequestDockShow
                     && !((Config.options?.dock?.showOnDesktop ?? true) && !window.desktopHasApps && !ToplevelManager.activeToplevel?.activated)
                     && !(GlobalStates.widgetEditMode && DesktopEditStage.hosted(window.outputName))
@@ -2804,10 +3000,15 @@ Scope {
                                 liquid.noteHoverSurfaceActive("dock", true)
                             else
                                 liquid.clearHoverSurface("dock")
-                        } else {
-                            if (!dockRevealHover.hovered && dock.fifoAutoClosable)
-                                liquid.noteHoverSurfaceLeave("dock", true)
-                            dockClose.restart()
+                        } else if (!dockRevealHover.hovered) {
+                            if (window.screenEdgeHoverSessionActive) {
+                                if (dock.fifoAutoClosable)
+                                    liquid.noteHoverSurfaceActive("dock", true)
+                            } else {
+                                if (dock.fifoAutoClosable)
+                                    liquid.noteHoverSurfaceLeave("dock", true)
+                                dockClose.restart()
+                            }
                         }
                     }
                 }
@@ -2832,10 +3033,15 @@ Scope {
                                 liquid.noteHoverSurfaceActive("dock", true)
                             else
                                 liquid.clearHoverSurface("dock")
-                        } else {
-                            if (!dockHover.hovered && dock.fifoAutoClosable)
-                                liquid.noteHoverSurfaceLeave("dock", true)
-                            dockClose.restart()
+                        } else if (!dockHover.hovered) {
+                            if (window.screenEdgeHoverSessionActive) {
+                                if (dock.fifoAutoClosable)
+                                    liquid.noteHoverSurfaceActive("dock", true)
+                            } else {
+                                if (dock.fifoAutoClosable)
+                                    liquid.noteHoverSurfaceLeave("dock", true)
+                                dockClose.restart()
+                            }
                         }
                     }
                 }
@@ -2845,11 +3051,11 @@ Scope {
                 interval: 260
                 repeat: false
                 onTriggered: {
-                    if (dockRevealHover.hovered || dockHover.hovered)
+                    if (dockRevealHover.hovered || dockHover.hovered || window.screenEdgeHoverSessionActive)
                         return
                     if (dock.fifoAutoClosable) {
                         liquid.requestHoverSurfaceClose("dock", () => {
-                            if (!dockRevealHover.hovered && !dockHover.hovered) {
+                            if (!dockRevealHover.hovered && !dockHover.hovered && !window.screenEdgeHoverSessionActive) {
                                 window.dockHovered = false
                                 liquid.clearHoverSurface("dock")
                             }
@@ -2864,7 +3070,7 @@ Scope {
                 id:keyboardBody;identity:"keyboard"
                 stableContentSize:true
                 controller:liquid;anchors.fill:parent;outputName:window.outputName
-                z:(Config.options?.osk?.keepOnTop ?? false) ? 10000 : 0
+                z:(Config.options?.osk?.keepOnTop ?? false) ? 10000 : defaultStackZ
                 property string draftEdge:""
                 property real draftAlong:NaN
                 property real dragOriginX:0
@@ -2911,6 +3117,7 @@ Scope {
                 // Reveal clips the customization dock instead of resizing its cards and search row.
                 stableContentSize:true
                 showLoadingSurface:true
+                monotonicNotificationReveal:true
                 loadingTitle:Translation.tr("Wallpaper")
                 loadingIcon:"wallpaper"
                 controller:liquid;anchors.fill:parent;outputName:window.outputName
@@ -2934,6 +3141,7 @@ Scope {
                 id: clipboardBody
                 stableContentSize: true
                 showLoadingSurface: true
+                monotonicNotificationReveal: true
                 loadingTitle: Translation.tr("Clipboard")
                 loadingIcon: "content_paste"
                 identity: "clipboard"
@@ -2958,6 +3166,7 @@ Scope {
                 id: aux
                 stableContentSize: true
                 showLoadingSurface: true
+                monotonicNotificationReveal: true
                 loadingTitle: GlobalStates.overviewMode === "taskview"
                     ? Translation.tr("Task View")
                     : Translation.tr("Overview")
@@ -2966,7 +3175,7 @@ Scope {
                 retainAfterFirstOpen: true
                 idleUnloadEnabled: !window._keepPanelsWarm
                 evictOnMemoryPressure: true
-                warmIdleUnloadMs: 900000
+                warmIdleUnloadMs: 1800000
                 identity: "aux"
                 controller: liquid
                 anchors.fill: parent
@@ -3009,7 +3218,7 @@ Scope {
                 retainAfterFirstOpen: true
                 idleUnloadEnabled: !window._keepPanelsWarm
                 evictOnMemoryPressure: true
-                warmIdleUnloadMs: 900000
+                warmIdleUnloadMs: 1800000
                 monotonicNotificationReveal: true
                 identity: "settings"
                 controller: liquid
@@ -3064,7 +3273,7 @@ Scope {
                 retainAfterFirstOpen: true
                 idleUnloadEnabled: !window._keepPanelsWarm
                 evictOnMemoryPressure: true
-                warmIdleUnloadMs: 900000
+                warmIdleUnloadMs: 1800000
                 monotonicNotificationReveal: true
                 identity: "dashboard"
                 controller: liquid
@@ -3093,13 +3302,14 @@ Scope {
                 id: nexusBody
                 stableContentSize: true
                 showLoadingSurface: true
+                syncWrapperLoad: true
                 loadingTitle: Translation.tr("Nexus")
                 loadingIcon: "hub"
                 warmContent: Boolean(AlisIntergration.nexusEnabled)
                 retainAfterFirstOpen: Boolean(AlisIntergration.nexusEnabled)
                 idleUnloadEnabled: !window._keepPanelsWarm
                 evictOnMemoryPressure: true
-                warmIdleUnloadMs: 900000
+                warmIdleUnloadMs: 1800000
                 monotonicNotificationReveal: true
                 identity: "nexus"
                 controller: liquid
@@ -3131,13 +3341,14 @@ Scope {
                 id: filesBody
                 stableContentSize: true
                 showLoadingSurface: true
+                syncWrapperLoad: true
                 loadingTitle: Translation.tr("Files")
                 loadingIcon: "folder_open"
                 warmContent: Boolean(AlisIntergration.alisFilesEnabled)
                 retainAfterFirstOpen: Boolean(AlisIntergration.alisFilesEnabled)
                 idleUnloadEnabled: !window._keepPanelsWarm
                 evictOnMemoryPressure: true
-                warmIdleUnloadMs: 900000
+                warmIdleUnloadMs: 1800000
                 monotonicNotificationReveal: true
                 identity: "files"
                 controller: liquid
@@ -3169,12 +3380,13 @@ Scope {
                 id: controls
                 stableContentSize: true
                 showLoadingSurface: true
+                monotonicNotificationReveal: true
                 loadingTitle: Translation.tr("Control Panel")
                 loadingIcon: "tune"
                 retainAfterFirstOpen: true
                 idleUnloadEnabled: !window._keepPanelsWarm
                 evictOnMemoryPressure: true
-                warmIdleUnloadMs: 900000
+                warmIdleUnloadMs: 1800000
                 identity: "controls"
                 controller: liquid
                 anchors.fill: parent
@@ -3269,12 +3481,14 @@ Scope {
                 anchors.fill: parent
                 edge: "top"
                 joinedEdge: "right"
+                stackPolicy: "pyramid"
                 outputName: window.outputName
                 open: window.presented && field.ready
                     && (GlobalStates.toastManager?.useAbyssPresentation ?? false)
                     && !(GlobalStates.toastManager?.suppressOnScreenToasts ?? false)
                     && (GlobalStates.toastManager?.toasts?.length ?? 0) > 0
                     && GlobalStates.toastManager?.presentationOutputName === window.outputName
+                semanticOpenOverride: open && (GlobalStates.toastManager?._pendingSurfaceRemovalId ?? null) === null
                 animatePresentation: false
                 externalProgress: GlobalStates.toastManager?.surfaceRevealProgress ?? 0
                 placementPriority: 1
@@ -3338,10 +3552,21 @@ Scope {
             AbyssBodyHost {
                 id: utility
                 stableContentSize: true
+                monotonicNotificationReveal: true
                 showLoadingSurface: true
-                loadingTitle: Translation.tr("Utilities")
-                loadingIcon: "widgets"
+                loadingTitle: contentKind === "cheatsheet"
+                    ? ((Persistent.states?.cheatsheet?.tabIndex ?? 0) === 1 ? Translation.tr("Elements") : Translation.tr("Keybinds"))
+                    : contentKind === "session" ? Translation.tr("Session")
+                    : contentKind === "update" ? Translation.tr("Updates")
+                    : Translation.tr("Utilities")
+                loadingIcon: contentKind === "cheatsheet"
+                    ? ((Persistent.states?.cheatsheet?.tabIndex ?? 0) === 1 ? "experiment" : "keyboard")
+                    : contentKind === "session" ? "power_settings_new"
+                    : contentKind === "update" ? "system_update"
+                    : "widgets"
                 property string retainedKind: "session"
+                readonly property real fallbackWidth: contentKind === "cheatsheet" ? 1100 : contentKind === "session" ? 550 : 640
+                readonly property real fallbackHeight: contentKind === "cheatsheet" ? 750 : contentKind === "session" ? 600 : 700
                 z: 15
                 identity: "utility"
                 controller: liquid
@@ -3353,13 +3578,14 @@ Scope {
                     && (Config.options?.enabledPanels ?? []).includes(root.utilityIdentifier)
                 largeSurface: true
                 edgeInsets: window.bodyInsets(edge,along,span)
-                span: (Geometry.horizontal(edge) ? (contentItem.item?.desiredWidth ?? 640) : (contentItem.item?.desiredHeight ?? 700))+padding*2
+                span: (Geometry.horizontal(edge) ? (contentItem.item?.desiredWidth ?? fallbackWidth) : (contentItem.item?.desiredHeight ?? fallbackHeight))+padding*2
                 along: window.positionAlong(contentKind,edge,span,((Geometry.horizontal(edge) ? window.width : window.height)-span)/2)
-                depth: (Geometry.horizontal(edge) ? (contentItem.item?.desiredHeight ?? 700) : (contentItem.item?.desiredWidth ?? 640))+padding*2
+                depth: (Geometry.horizontal(edge) ? (contentItem.item?.desiredHeight ?? fallbackHeight) : (contentItem.item?.desiredWidth ?? fallbackWidth))+padding*2
                 // A closing host still paints its previous feature. Empty
                 // utilityKind must not select the Update fallback mid-slide.
                 contentKind: root.utilityKind || retainedKind
                 onContentKindChanged: if(contentKind) retainedKind=contentKind
+                onReadyChanged: if (ready && presented && typeof contentItem?.item?.focusPrimarySurface === "function") Qt.callLater(() => utility?.contentItem?.item?.focusPrimarySurface?.())
                 source: "content/AbyssUtilityContent.qml"
                 onCloseRequested: root.closeUtility()
             }
@@ -3455,13 +3681,18 @@ Scope {
                     window._editStageWarmReady = false
                 }
             }
+            property bool _warmupMemoryRefreshRequested: false
+            property int _warmupMemoryProbeCursor: -1
+            property int _warmupMemoryProbeBaseRev: -1
+            readonly property bool _heavyWarmupWithinBudget: !MemoryPressureService.enabled
+                || MemoryPressureService.currentCommittedAnonMb < 650
             readonly property var _warmupQueue: [
                 { host: leftPanel, enabled: (Config.options?.enabledPanels ?? []).includes("abyssSidebarLeft") },
                 { host: rightPanel, enabled: (Config.options?.enabledPanels ?? []).includes("abyssSidebarRight") },
-                { host: dashboardBody, enabled: window._keepPanelsWarm && (Config.options?.enabledPanels ?? []).includes("iiDashboard") },
-                { host: settings, enabled: window._keepPanelsWarm },
-                { host: nexusBody, enabled: window._keepPanelsWarm && Boolean(AlisIntergration.nexusEnabled) },
-                { host: filesBody, enabled: window._keepPanelsWarm && Boolean(AlisIntergration.alisFilesEnabled) }
+                { host: dashboardBody, enabled: window._keepPanelsWarm && window._heavyWarmupWithinBudget && (Config.options?.enabledPanels ?? []).includes("iiDashboard") },
+                { host: settings, enabled: window._keepPanelsWarm && window._heavyWarmupWithinBudget },
+                { host: nexusBody, enabled: window._keepPanelsWarm && window._heavyWarmupWithinBudget && Boolean(AlisIntergration.nexusEnabled) },
+                { host: filesBody, enabled: window._keepPanelsWarm && window._heavyWarmupWithinBudget && Boolean(AlisIntergration.alisFilesEnabled) }
             ]
             Connections {
                 target: AlisIntergration
@@ -3487,13 +3718,155 @@ Scope {
                         wallpaperBody.backgroundPreload = false
                 }
             }
+            // Zero-RSS .qmlc type-cache pre-compilation: compiles heavy panel
+            // QML files asynchronously while idle without instantiating any
+            // QQuickItem (so !body.ready and zero hidden leases are preserved).
+            property var _typeCacheComponents: ({})
+            property var _typeCacheAttempted: ({})
+            property var _typeCachePendingComp: null
+            property string _typeCachePendingUrl: ""
+            property int _typeCacheRevision: 0
+            property bool _typeCacheEvicted: false
+            function _normalizeLocalQmlUrl(pathOrUrl): string {
+                const s = String(pathOrUrl ?? "").trim()
+                if (s.length === 0)
+                    return ""
+                return s.startsWith("/") ? ("file://" + s) : s
+            }
+            readonly property var _typeCacheUrls: {
+                void window._typeCacheRevision
+                const urls = []
+                if ((Config.options?.enabledPanels ?? []).includes("iiDashboard")
+                        && !dashboardBody.backgroundPreload && !dashboardBody.ready)
+                    urls.push(String(Qt.resolvedUrl("../dashboard/DashboardContent.qml")))
+                if (!settings.backgroundPreload && !settings.ready) {
+                    urls.push(String(Qt.resolvedUrl("content/AbyssSettingsContent.qml")))
+                    const settingsIdx = SettingsPageRegistry.safePageIndex(Persistent.states?.settings?.iiPage ?? 0)
+                    const settingsComp = String(SettingsPageRegistry.pages?.[settingsIdx]?.component ?? "")
+                    if (settingsComp.length > 0)
+                        urls.push(window._normalizeLocalQmlUrl(Quickshell.shellPath(settingsComp)))
+                }
+                if (!aux.backgroundPreload && !aux.ready) {
+                    urls.push(String(Qt.resolvedUrl("content/AbyssOverviewContent.qml")))
+                    urls.push(String(Qt.resolvedUrl("../overview/OverviewDashboard.qml")))
+                }
+                if (!utility.backgroundPreload && !utility.ready)
+                    urls.push(String(Qt.resolvedUrl("content/AbyssUtilityContent.qml")))
+                if (!controls.backgroundPreload && !controls.ready)
+                    urls.push(String(Qt.resolvedUrl("content/AbyssControlContent.qml")))
+                if (!wallpaperBody.backgroundPreload && !wallpaperBody.ready)
+                    urls.push(String(Qt.resolvedUrl("content/AbyssWallpaperContent.qml")))
+                if (!clipboardBody.backgroundPreload && !clipboardBody.ready)
+                    urls.push(String(Qt.resolvedUrl("content/AbyssClipboardContent.qml")))
+                if (!editorLoader.item)
+                    urls.push(String(Qt.resolvedUrl("AbyssEdgeEditor.qml")))
+                if (AlisIntergration.nexusEnabled
+                        && !nexusBody.backgroundPreload && !nexusBody.ready) {
+                    const nexusUrl = window._normalizeLocalQmlUrl(AlisIntergration.nexusWorkspaceSource())
+                    if (nexusUrl.length > 0)
+                        urls.push(nexusUrl)
+                }
+                if (AlisIntergration.alisFilesEnabled
+                        && !filesBody.backgroundPreload && !filesBody.ready) {
+                    const filesUrl = window._normalizeLocalQmlUrl(AlisIntergration.alisFilesWorkspaceSource())
+                    if (filesUrl.length > 0)
+                        urls.push(filesUrl)
+                }
+                return urls
+            }
+            readonly property bool _typeCachePending: {
+                void window._typeCacheRevision
+                if (window._typeCacheEvicted)
+                    return false
+                if (window._typeCachePendingComp !== null)
+                    return true
+                const urls = window._typeCacheUrls
+                for (let i = 0; i < urls.length; ++i) {
+                    if (!window._typeCacheAttempted[urls[i]])
+                        return true
+                }
+                return false
+            }
+            function _finalizePendingTypeCacheComp(): void {
+                const comp = window._typeCachePendingComp
+                const url = window._typeCachePendingUrl
+                if (!comp)
+                    return
+                if (comp.status === Component.Loading)
+                    return
+                window._typeCachePendingComp = null
+                window._typeCachePendingUrl = ""
+                if (comp.status === Component.Ready)
+                    window._typeCacheComponents[url] = comp
+                else if (typeof comp.destroy === "function")
+                    comp.destroy()
+                window._typeCacheRevision++
+            }
+            function _stepTypeCachePrecompile(): bool {
+                if (window._typeCachePendingComp !== null) {
+                    window._finalizePendingTypeCacheComp()
+                    if (window._typeCachePendingComp !== null)
+                        return true
+                }
+                const urls = window._typeCacheUrls
+                for (let i = 0; i < urls.length; ++i) {
+                    const url = urls[i]
+                    if (window._typeCacheAttempted[url])
+                        continue
+                    window._typeCacheAttempted[url] = true
+                    const comp = Qt.createComponent(url, Component.Asynchronous)
+                    if (!comp) {
+                        window._typeCacheRevision++
+                        return true
+                    }
+                    if (comp.status === Component.Ready) {
+                        window._typeCacheComponents[url] = comp
+                        window._typeCacheRevision++
+                        return true
+                    }
+                    if (comp.status === Component.Loading) {
+                        window._typeCachePendingComp = comp
+                        window._typeCachePendingUrl = url
+                        comp.statusChanged.connect(() => {
+                            if (typeof window !== "undefined" && window && window._typeCachePendingComp === comp)
+                                window._finalizePendingTypeCacheComp()
+                        })
+                        window._typeCacheRevision++
+                        return true
+                    }
+                    if (typeof comp.destroy === "function")
+                        comp.destroy()
+                    window._typeCacheRevision++
+                    return true
+                }
+                return false
+            }
+            function _disposeTypeCacheComponents(): void {
+                if (window._typeCachePendingComp) {
+                    const pending = window._typeCachePendingComp
+                    window._typeCachePendingComp = null
+                    window._typeCachePendingUrl = ""
+                    if (typeof pending.destroy === "function")
+                        pending.destroy()
+                }
+                const cache = window._typeCacheComponents
+                window._typeCacheComponents = ({})
+                for (const key in cache) {
+                    if (cache[key] && typeof cache[key].destroy === "function")
+                        cache[key].destroy()
+                }
+            }
             Timer {
                 id: backgroundWarmupTimer
-                interval: window._warmupCursor === 0 ? 350
-                    : (window._warmupCursor === 1 ? 450 : 1200)
+                interval: window._warmupCursor >= window._warmupQueue.length ? 350
+                    : (window._keepPanelsWarm && window._warmupCursor >= 2 ? 500
+                        : (window._warmupCursor === 0 ? 350
+                            : (window._warmupCursor === 1 ? 450 : 1200)))
                 repeat: true
                 running: (window._warmupSidebarsPending ? window.sidebarWarmupIdle : window.warmupIdle)
-                    && (window._warmupCursor < window._warmupQueue.length || (window._keepPanelsWarm && !window._editStageWarmReady && !window._editStageWarmEvicted))
+                    && (window._warmupCursor < window._warmupQueue.length
+                        || window._typeCachePending
+                        || (window._keepPanelsWarm && window._heavyWarmupWithinBudget && !window._editStageWarmReady && !window._editStageWarmEvicted))
                 onTriggered: {
                     if (!(window._warmupSidebarsPending ? window.sidebarWarmupIdle : window.warmupIdle))
                         return
@@ -3501,8 +3874,26 @@ Scope {
                         const entry = window._warmupQueue[window._warmupCursor]
                         const host = entry?.host ?? null
                         if (!host || !entry.enabled || host._idleEvicted) {
+                            window._warmupMemoryProbeCursor = -1
                             window._warmupCursor++
                             continue
+                        }
+                        if ((host === dashboardBody || host === settings || host === nexusBody || host === filesBody)
+                                && MemoryPressureService.enabled) {
+                            if (window._warmupMemoryProbeCursor !== window._warmupCursor) {
+                                window._warmupMemoryProbeCursor = window._warmupCursor
+                                window._warmupMemoryProbeBaseRev = MemoryPressureService.smapsRevision
+                                window._warmupMemoryRefreshRequested = true
+                                MemoryPressureService.refreshStats()
+                                return
+                            }
+                            if (MemoryPressureService.smapsRevision === window._warmupMemoryProbeBaseRev)
+                                return
+                            if (!window._heavyWarmupWithinBudget) {
+                                window._warmupMemoryProbeCursor = -1
+                                window._warmupCursor++
+                                continue
+                            }
                         }
                         if (!host.backgroundPreload) {
                             host.backgroundPreload = true
@@ -3511,10 +3902,15 @@ Scope {
                         if (host.contentItem.status === Loader.Loading || !host._rawContentReady) {
                             return
                         }
+                        window._warmupMemoryProbeCursor = -1
                         window._warmupCursor++
                         continue
                     }
-                    if (window._keepPanelsWarm && !window._editStageWarmEvicted)
+                    if (window._typeCachePending) {
+                        window._stepTypeCachePrecompile()
+                        return
+                    }
+                    if (window._keepPanelsWarm && !window._editStageWarmEvicted && window._heavyWarmupWithinBudget)
                         window._editStageWarmReady = true
                 }
             }
@@ -3926,6 +4322,10 @@ Scope {
                 target: MemoryPressureService
                 function onPressureExceeded(): void {
                     let evicted = false
+                    if (Object.keys(window._typeCacheComponents).length > 0 || window._typeCachePendingComp !== null) {
+                        window._disposeTypeCacheComponents()
+                        evicted = true
+                    }
                     if (window._stageWallpaperOpenedOnce && !window.wallpaperStageEditing) {
                         window._stageWallpaperOpenedOnce = false
                         evicted = true
@@ -3933,6 +4333,10 @@ Scope {
                     if (window._editStageWarmReady && !window.editStageVisible) {
                         window._editStageWarmEvicted = true
                         window._editStageWarmReady = false
+                        evicted = true
+                    }
+                    if (!window.editorOpen && !window._editorRetainedForClose && editorLoader.active) {
+                        window._editorWarmEvicted = true
                         evicted = true
                     }
                     if (evicted)
@@ -4024,7 +4428,7 @@ Scope {
                             && GlobalStates.deferredPanelsReady
                             && (window._stageWallpaperOpenedOnce
                                 || ((window.wallpaperStageEditing || (window.displayEditStageMode === "wallpaper" && window.editStageVisible))
-                                    && (window.editStageProgress >= 0.85 || !AbyssStyle.motionEnabled || Quickshell.env("QT_QUICK_BACKEND") === "software")))
+                                    && (window.editStageProgress >= 0.10 || !AbyssStyle.motionEnabled || Quickshell.env("QT_QUICK_BACKEND") === "software")))
                         source: "content/AbyssWallpaperContent.qml"
                         onLoaded: {
                             window._stageWallpaperOpenedOnce = true
@@ -4056,7 +4460,7 @@ Scope {
         readonly property real thickness: root.outputInsets(modelData?.name ?? "",true)[edge]
             + (persistentDock && edge === dockEdge ? AbyssStyle.dockThickness : 0)
         screen: modelData
-        visible: mapped
+        visible: mapped && thickness > 0
         color: "transparent"
         exclusiveZone: mapped ? thickness : 0
         implicitWidth: horizontal ? 1 : thickness

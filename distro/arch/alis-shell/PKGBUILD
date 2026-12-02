@@ -8,7 +8,7 @@ license=('GPL-3.0-only')
 install=alis-shell.install
 # Alis does not publish version tags/releases. Keep the package pointing at the
 # reviewed branch snapshot unless ALIS_SOURCE_REF is explicitly overridden.
-_source_ref="${ALIS_SOURCE_REF:-dev}"
+_source_ref="${ALIS_SOURCE_REF:-stable}"
 _default_source_archive="https://github.com/llocphann/Alis/archive/${_source_ref}.tar.gz"
 _source_archive="${ALIS_SOURCE_ARCHIVE:-${_default_source_archive}}"
 _source_dir="${ALIS_SOURCE_DIR:-Alis-${_source_ref}}"
@@ -232,11 +232,6 @@ PY
   for doc in ARCHITECTURE.md STRUCTURE.md CONTRIBUTING.md CHANGELOG.md; do
     [[ -f "$srcroot/$doc" ]] && install -Dm644 "$srcroot/$doc" "$docroot/$doc"
   done
-  if [[ -d "$srcroot/docs" ]]; then
-    for doc in "$srcroot"/docs/*.md; do
-      [[ -f "$doc" ]] && install -Dm644 "$doc" "$docroot/${doc##*/}"
-    done
-  fi
 
   cat > "$shellroot/version.json" <<EOF
 {

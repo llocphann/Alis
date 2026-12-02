@@ -809,6 +809,8 @@ Item {
                         progress: focusDial.displayProgress
                         running: TimerService.pomodoroRunning
                         paused: TimerService.pomodoroPaused
+                        resting: !TimerService.pomodoroRunning && !TimerService.pomodoroPaused
+                            && TimerService.pomodoroSecondsLeft >= TimerService.pomodoroLapDuration
                         isBreak: TimerService.pomodoroBreak
                         accentColor: root._colAccent
                         textColor: root._colText
@@ -1235,7 +1237,6 @@ Item {
 
                     onClicked: {
                         TimerService.resetPomodoro()
-                        pomodoroHourglass.triggerFlip()
                     }
                     enabled: (TimerService.pomodoroSecondsLeft < TimerService.pomodoroLapDuration) || TimerService.pomodoroCycle > 0 || TimerService.pomodoroBreak
 
@@ -1289,7 +1290,8 @@ Item {
                     colBackgroundHover: root._colLayerHover
                     onClicked: {
                         TimerService.skipPomodoroPhase()
-                        pomodoroHourglass.triggerFlip()
+                        if (TimerService.pomodoroRunning)
+                            pomodoroHourglass.triggerFlip()
                     }
 
                     contentItem: Item {

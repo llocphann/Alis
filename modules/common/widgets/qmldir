@@ -3,10 +3,10 @@ AbyssCustomizationDock 1.0 AbyssCustomizationDock.qml
 AbyssCustomizationTile 1.0 AbyssCustomizationTile.qml
 AddressBar 1.0 AddressBar.qml
 AddressBreadcrumb 1.0 AddressBreadcrumb.qml
-AgendaTodoLink 1.0 AgendaTodoLink.qml
 AlisLoadingScreen 1.0 AlisLoadingScreen.qml
 AngelPartialBorder 1.0 AngelPartialBorder.qml
 BarModuleOrderEditor 1.0 BarModuleOrderEditor.qml
+BatteryHealthHistoryCard 1.0 BatteryHealthHistoryCard.qml
 ButtonGroup 1.0 ButtonGroup.qml
 CalendarView 1.0 CalendarView.qml
 CavaProcess 1.0 CavaProcess.qml

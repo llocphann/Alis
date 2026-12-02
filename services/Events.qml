@@ -113,6 +113,7 @@ Singleton {
         id: eventsFileView
         path: Qt.resolvedUrl(root.filePath)
         watchChanges: true
+        printErrors: false
         onLoaded: {
             if (root._reloadAfterSaveFailure) {
                 // Refresh FileView's failed-write cache without replacing
@@ -212,6 +213,7 @@ Singleton {
         id:uncachedEventWriter
         FileView {
             preload:false
+            printErrors: false
             onSaved:root._finishUncachedSave(this,"")
             onSaveFailed:error=>root._finishUncachedSave(this,String(error))
         }

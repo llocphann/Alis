@@ -45,8 +45,11 @@ ContentPage {
             root._syncingManagedAppsFromService = true
             root.managedApps = AppLauncher.apps
             root._syncingManagedAppsFromService = false
+            root.confirmingRemoveAppId = ""
         }
         function onBusyChanged(): void {
+            if (AppLauncher.busy)
+                root.confirmingRemoveAppId = ""
             if (!AppLauncher.busy && root._localPickerLockHeld) {
                 root._localPickerLockHeld = false
                 GlobalStates.setSettingsNativeDialogVisible("applicationsFilePicker", false)
@@ -92,6 +95,15 @@ ContentPage {
     readonly property string statusError: AppLauncher.statusError
     readonly property string statusMessage: AppLauncher.statusMessage
     property string searchQuery: ""
+    property string confirmingRemoveAppId: ""
+    onSearchQueryChanged: {
+        if (root.searchQuery === "" && portableSearchField.text !== "")
+            portableSearchField.text = Qt.binding(() => root.searchQuery)
+        if (root.confirmingRemoveAppId.length > 0
+                && !root.filteredApps.some(item => String(item?.id ?? "") === root.confirmingRemoveAppId)) {
+            root.confirmingRemoveAppId = ""
+        }
+    }
     readonly property string helperScript: AppLauncher.portableManageScript
     readonly property int supportedAppsCount: (root.managedApps ?? []).filter(item => Boolean(item?.updateSupported || item?.hasZsync)).length
     readonly property int updatableAppsCount: (root.managedApps ?? []).filter(item => Boolean(item?.updateAvailable)).length
@@ -167,6 +179,7 @@ ContentPage {
     }
 
     function removeApplication(appId: string): void {
+        root.confirmingRemoveAppId = ""
         AppLauncher.removeApplication(appId)
     }
 
@@ -331,6 +344,7 @@ ContentPage {
             rowSpacing: 8
 
             MaterialTextField {
+                id: portableSearchField
                 objectName: "applicationsSearchField"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
@@ -620,6 +634,56 @@ ContentPage {
                     }
                 }
 
+                Rectangle {
+                    id: emptySearchCard
+                    objectName: "portableAppsEmptySearchCard"
+                    Layout.fillWidth: true
+                    visible: (root.managedApps ?? []).length > 0 && root.filteredApps.length === 0
+                    implicitHeight: emptySearchCol.implicitHeight + 28
+                    radius: Appearance.rounding.normal
+                    color: SettingsMaterialPreset.controlSurface
+                    border.width: 1
+                    border.color: SettingsMaterialPreset.controlBorderColor
+
+                    ColumnLayout {
+                        id: emptySearchCol
+                        anchors {
+                            left: parent.left
+                            right: parent.right
+                            verticalCenter: parent.verticalCenter
+                            margins: 14
+                        }
+                        spacing: 8
+
+                        MaterialSymbol {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: "search_off"
+                            iconSize: 26
+                            color: Appearance.colors.colSubtext
+                        }
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                            text: Translation.tr("No portable applications match \"%1\"").arg(root.searchQuery.trim())
+                            font.pixelSize: Appearance.font.pixelSize.small
+                            font.weight: Font.Medium
+                            color: Appearance.colors.colOnLayer1
+                        }
+
+                        DialogButton {
+                            objectName: "clearPortableSearchButton"
+                            Layout.alignment: Qt.AlignHCenter
+                            buttonText: Translation.tr("Clear search")
+                            colEnabled: SettingsMaterialPreset.pillSelectedTextColor
+                            colBackground: SettingsMaterialPreset.pillSelectedColor
+                            colBackgroundHover: SettingsMaterialPreset.pillSelectedHoverColor
+                            onClicked: root.searchQuery = ""
+                        }
+                    }
+                }
+
                 ColumnLayout {
                     Layout.fillWidth: true
                     visible: root.filteredApps.length > 0
@@ -633,10 +697,11 @@ ContentPage {
                             required property var modelData
                             required property int index
                             readonly property string appIdStr: String(modelData?.id ?? "")
+                            readonly property bool confirmDelete: appRow.appIdStr.length > 0 && root.confirmingRemoveAppId === appRow.appIdStr
                             objectName: "portableAppCard_" + (appIdStr.length > 0 ? appIdStr : String(index))
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            implicitHeight: 48
+                            implicitHeight: appRowMainColumn.implicitHeight
                             clip: true
                             radius: Appearance.rounding.small
                             color: Appearance.colors.colLayer1
@@ -676,14 +741,23 @@ ContentPage {
                                 return p.startsWith("file://") ? p : ("file://" + p)
                             }
 
-                            RowLayout {
-                                id: rowLayout
+                            ColumnLayout {
+                                id: appRowMainColumn
                                 anchors {
-                                    fill: parent
-                                    leftMargin: 10
-                                    rightMargin: 10
+                                    left: parent.left
+                                    right: parent.right
+                                    top: parent.top
                                 }
-                                spacing: 10
+                                spacing: 0
+
+                                RowLayout {
+                                    id: rowLayout
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: 10
+                                    Layout.rightMargin: 10
+                                    Layout.preferredHeight: 48
+                                    Layout.minimumHeight: 48
+                                    spacing: 10
 
                                 Item {
                                     Layout.preferredWidth: 28
@@ -896,10 +970,76 @@ ContentPage {
                                             danger: true
                                             enabled: !root.busy
                                             tooltipText: Translation.tr("Remove application")
-                                            onClicked: root.removeApplication(appRow.appIdStr)
+                                            onClicked: root.confirmingRemoveAppId = (root.confirmingRemoveAppId === appRow.appIdStr ? "" : appRow.appIdStr)
                                         }
                                     }
                                 }
+                            }
+
+                            Loader {
+                                id: confirmRemoveLoader
+                                active: appRow.confirmDelete
+                                visible: active
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 10
+                                Layout.rightMargin: 10
+                                Layout.bottomMargin: 8
+
+                                sourceComponent: Component {
+                                    GridLayout {
+                                        id: confirmRemoveGrid
+                                        readonly property bool stacked: width > 0 && width < Math.round(420 * Appearance.fontSizeScale)
+                                        columns: stacked ? 1 : 2
+                                        columnSpacing: 8
+                                        rowSpacing: 8
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            spacing: 8
+
+                                            MaterialSymbol {
+                                                text: "warning"
+                                                iconSize: Appearance.font.pixelSize.normal
+                                                color: Appearance.colors.colError
+                                            }
+
+                                            StyledText {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                text: Translation.tr("Remove \"%1\"?").arg(String(appRow.modelData?.name ?? appRow.appIdStr))
+                                                font.pixelSize: Appearance.font.pixelSize.small
+                                                color: Appearance.colors.colOnLayer1
+                                                wrapMode: Text.WordWrap
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                                            spacing: 8
+
+                                            DialogButton {
+                                                objectName: "confirmRemoveApplicationBtn_" + appRow.appIdStr
+                                                buttonText: Translation.tr("Remove")
+                                                colEnabled: Appearance.colors.colOnErrorContainer
+                                                colBackground: Appearance.colors.colErrorContainer
+                                                colBackgroundHover: Qt.alpha(Appearance.colors.colError, 0.28)
+                                                enabled: !root.busy
+                                                onClicked: root.removeApplication(appRow.appIdStr)
+                                            }
+
+                                            DialogButton {
+                                                objectName: "cancelRemoveApplicationBtn_" + appRow.appIdStr
+                                                buttonText: Translation.tr("Cancel")
+                                                colEnabled: SettingsMaterialPreset.textColor
+                                                colBackground: SettingsMaterialPreset.controlSurface
+                                                colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
+                                                onClicked: root.confirmingRemoveAppId = ""
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             }
 
                             Rectangle {

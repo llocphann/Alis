@@ -238,9 +238,9 @@ ContentPage {
 
             SettingsDrillDownRow {
                 iconName: "keyboard"
-                title: Translation.tr("Keyboard Shortcuts")
-                description: Translation.tr("Browse and customize Niri & shell keybindings")
-                onClicked: SettingsPageRegistry.navigateToKey("shortcuts", "")
+                title: Translation.tr("Keybinds")
+                description: Translation.tr("Browse and edit Niri & shell keybinds")
+                onClicked: SettingsPageRegistry.navigateToKey("keybinds", "")
             }
 
             SettingsDivider {}

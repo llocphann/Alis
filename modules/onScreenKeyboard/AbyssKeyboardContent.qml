@@ -51,8 +51,8 @@ Item {
                     buttonRadius: Appearance.rounding.small
                     colBackground: root._railBase
                     colBackgroundHover: root._railHover
-                    colBackgroundToggled: Appearance.colors.colPrimary
-                    colBackgroundToggledHover: Appearance.colors.colPrimaryHover
+                    colBackgroundToggled: Appearance.colors.colPrimaryContainer
+                    colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
                     Accessible.name: Translation.tr("Pin position")
                     onClicked: root.pinned = !root.pinned
                     altAction: () => Config.setNestedValue("osk.keepOnTop", !(Config.options?.osk?.keepOnTop ?? false))
@@ -70,7 +70,9 @@ Item {
                             anchors.centerIn: parent
                             text: root.pinned ? "lock" : "keep"
                             iconSize: 17
-                            color: pinButton.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
+                            color: pinButton.toggled
+                                ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
+                                : Appearance.colors.colOnLayer1
                         }
                         Rectangle {
                             visible: Config.options?.osk?.keepOnTop ?? false
@@ -80,7 +82,9 @@ Item {
                             width: 4
                             height: 4
                             radius: 2
-                            color: pinButton.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colPrimary
+                            color: pinButton.toggled
+                                ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
+                                : Appearance.colors.colPrimary
                         }
                     }
 

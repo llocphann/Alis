@@ -127,9 +127,10 @@ Bar.StyledPopup {
         || (contentLoader.item?.dragActive ?? false)
     fifoAutoClosable: root.hoverAllowed && !root.explicitForThisOutput
         && !root.keyboardInteraction && !(contentLoader.item?.dragActive ?? false)
-    keyboardFocus: root.keyboardInteraction
+    keyboardFocus: root.keyboardAllowed && (root.explicitForThisOutput || root.keyboardInteraction)
     closeOnOutsideClick: root.explicitForThisOutput || root.keyboardInteraction
     popupBackgroundMargin: 0
+    property bool _destroyed: false
 
     function enterKeyboardMode(): void {
         if (!root.presentationActive || !root.keyboardAllowed)
@@ -138,6 +139,8 @@ Bar.StyledPopup {
             return
         root.keyboardInteraction = true
         Qt.callLater(() => {
+            if (typeof root === "undefined" || !root || root._destroyed)
+                return
             if (contentLoader.item)
                 contentLoader.item.focusSearch()
         })
@@ -249,6 +252,8 @@ Bar.StyledPopup {
     onPresentationActiveChanged: {
         if (presentationActive) {
             Qt.callLater(() => {
+                if (typeof root === "undefined" || !root || root._destroyed)
+                    return
                 if (root.presentationActive && !root.explicitForThisOutput) {
                     root.entryBridgeHeld = true
                     entryBridgeTimer.restart()
@@ -269,8 +274,12 @@ Bar.StyledPopup {
             root.hoverSessionArmed = true
     }
 
-    Component.onDestruction:
+    Component.onDestruction: {
+        root._destroyed = true
+        entryBridgeTimer.stop()
+        exitGraceTimer.stop()
         GlobalStates.setNotificationCenterHoverOutput(root.outputName, false)
+    }
 
     property QtObject _entryBridgeTimer: Timer {
         id: entryBridgeTimer

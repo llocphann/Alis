@@ -53,6 +53,7 @@ Singleton {
         termBackgroundBrightness: terminalAdjCfg?.backgroundBrightness ?? 0.5,
         softenColors: Config.options?.appearance?.softenColors ?? true,
         autoDarkLightMode: wallpaperThemingCfg?.autoDarkLightMode ?? false,
+        colorStrength: wallpaperThemingCfg?.colorStrength ?? 1.0,
     })
     property string _lastLiveRegenSignature: ""
     property string _lastPanelFamily: ""

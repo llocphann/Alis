@@ -103,10 +103,9 @@ fn write_if_changed_bytes(path: &Path, bytes: &[u8]) -> Result<bool> {
 
 pub fn run_opencode_theme(args: &[String]) -> Result<()> {
     let home = user_home();
-    let scss_path = args
-        .first()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".local/state/quickshell/user/generated/material_colors.scss"));
+    let scss_path = args.first().map(PathBuf::from).unwrap_or_else(|| {
+        home.join(".local/state/quickshell/user/generated/material_colors.scss")
+    });
     let palette_path = args
         .get(1)
         .map(PathBuf::from)
@@ -120,8 +119,8 @@ pub fn run_opencode_theme(args: &[String]) -> Result<()> {
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".config/opencode/themes"));
 
-    let mut colors = parse_scss(&scss_path)
-        .map_err(|_| anyhow!("Error: {} not found", scss_path.display()))?;
+    let mut colors =
+        parse_scss(&scss_path).map_err(|_| anyhow!("Error: {} not found", scss_path.display()))?;
     if let Ok(pal) = read_string_map_json(&palette_path) {
         colors.extend(pal);
     }
@@ -154,7 +153,11 @@ pub fn run_opencode_theme(args: &[String]) -> Result<()> {
         pick(&colors, "tertiary_container", "#958bb1"),
     );
     let surface = pick(&colors, "surface", "#0f1417");
-    let surface_dim = pick(&colors, "surfaceDim", pick(&colors, "surface_dim", "#0f1417"));
+    let surface_dim = pick(
+        &colors,
+        "surfaceDim",
+        pick(&colors, "surface_dim", "#0f1417"),
+    );
     let surface_bright = pick(
         &colors,
         "surfaceBright",
@@ -379,10 +382,18 @@ const VSCODE_FORKS: &[(&str, &str, &str)] = &[
     ("code", "Code", ".vscode/extensions"),
     ("codium", "VSCodium", ".vscode-oss/extensions"),
     ("code-oss", "Code - OSS", ".vscode-oss/extensions"),
-    ("code-insiders", "Code - Insiders", ".vscode-insiders/extensions"),
+    (
+        "code-insiders",
+        "Code - Insiders",
+        ".vscode-insiders/extensions",
+    ),
     ("cursor", "Cursor", ".cursor/extensions"),
     ("windsurf", "Windsurf", ".windsurf/extensions"),
-    ("windsurf-next", "Windsurf - Next", ".windsurf-next/extensions"),
+    (
+        "windsurf-next",
+        "Windsurf - Next",
+        ".windsurf-next/extensions",
+    ),
     ("qoder", "Qoder", ".qoder/extensions"),
     ("antigravity", "Antigravity", ".antigravity/extensions"),
     ("positron", "Positron", ".positron/extensions"),
@@ -402,7 +413,11 @@ struct Hsl {
 fn hex_to_hsl_deg(hex: &str) -> Hsl {
     let hex = hex.strip_prefix('#').unwrap_or(hex);
     if hex.len() < 6 {
-        return Hsl { h: 0.0, s: 0.0, l: 0.0 };
+        return Hsl {
+            h: 0.0,
+            s: 0.0,
+            l: 0.0,
+        };
     }
     let r = hex_byte(&hex[0..2]) as f64 / 255.0;
     let g = hex_byte(&hex[2..4]) as f64 / 255.0;
@@ -543,11 +558,21 @@ fn syntax_color(
     if dark {
         let boosted = saturate_color(raw, 2.1, 0.50);
         let blended = blend(&boosted, primary, 0.28);
-        with_contrast(&adjust_lightness_bounds(&blended, 0.50, 0.88), bg, 4.5, true)
+        with_contrast(
+            &adjust_lightness_bounds(&blended, 0.50, 0.88),
+            bg,
+            4.5,
+            true,
+        )
     } else {
         let boosted = saturate_color(raw, 1.2, 0.45);
         let blended = blend(&boosted, primary, 0.20);
-        with_contrast(&adjust_lightness_bounds(&blended, 0.22, 0.46), bg, 4.5, false)
+        with_contrast(
+            &adjust_lightness_bounds(&blended, 0.22, 0.46),
+            bg,
+            4.5,
+            false,
+        )
     }
 }
 
@@ -652,8 +677,12 @@ fn vscode_ext_base(fork_key: &str) -> PathBuf {
 
 fn vscode_settings_path(fork_name: &str) -> PathBuf {
     if fork_name == "Antigravity" {
-        let p1 = xdg_config_dir().join("Antigravity").join("User/settings.json");
-        let p2 = xdg_config_dir().join("Antigravity IDE").join("User/settings.json");
+        let p1 = xdg_config_dir()
+            .join("Antigravity")
+            .join("User/settings.json");
+        let p2 = xdg_config_dir()
+            .join("Antigravity IDE")
+            .join("User/settings.json");
         if !p1.exists() && (p2.exists() || xdg_config_dir().join("Antigravity IDE").is_dir()) {
             return p2;
         }
@@ -851,16 +880,28 @@ fn build_vscode_colors(
     set("input.background", surface_low);
     set("input.border", transparent);
     set("input.foreground", on_surface);
-    set("input.placeholderForeground", &format!("{on_surface_variant}80"));
+    set(
+        "input.placeholderForeground",
+        &format!("{on_surface_variant}80"),
+    );
     set("inputOption.activeBackground", &format!("{primary}40"));
     set("inputOption.activeBorder", primary);
     set("inputOption.activeForeground", on_surface);
     set("inputValidation.errorBackground", &format!("{error_col}20"));
     set("inputValidation.errorBorder", error_col);
     set("scrollbar.shadow", "#00000040");
-    set("scrollbarSlider.activeBackground", &format!("{on_surface_variant}80"));
-    set("scrollbarSlider.background", &format!("{on_surface_variant}40"));
-    set("scrollbarSlider.hoverBackground", &format!("{on_surface_variant}60"));
+    set(
+        "scrollbarSlider.activeBackground",
+        &format!("{on_surface_variant}80"),
+    );
+    set(
+        "scrollbarSlider.background",
+        &format!("{on_surface_variant}40"),
+    );
+    set(
+        "scrollbarSlider.hoverBackground",
+        &format!("{on_surface_variant}60"),
+    );
     set("badge.background", primary_container);
     set("badge.foreground", on_primary_container);
     set("progressBar.background", primary);
@@ -911,7 +952,10 @@ fn build_vscode_colors(
     set("tab.inactiveBackground", surface_lowest);
     set("tab.inactiveForeground", on_surface_variant);
     set("tab.unfocusedActiveForeground", on_surface_variant);
-    set("tab.unfocusedInactiveForeground", &format!("{on_surface_variant}80"));
+    set(
+        "tab.unfocusedInactiveForeground",
+        &format!("{on_surface_variant}80"),
+    );
     set("tab.hoverBackground", surface_low);
     set("tab.unfocusedHoverBackground", surface_low);
     set("tab.hoverForeground", on_surface);
@@ -927,30 +971,72 @@ fn build_vscode_colors(
     set("editorLineNumber.foreground", on_surface_variant);
     set("editorLineNumber.activeForeground", on_surface);
     set("editorCursor.foreground", primary);
-    set("editor.selectionBackground", &format!("{primary_container}66"));
-    set("editor.inactiveSelectionBackground", &format!("{primary_container}33"));
-    set("editor.selectionHighlightBackground", &format!("{primary_container}4d"));
+    set(
+        "editor.selectionBackground",
+        &format!("{primary_container}66"),
+    );
+    set(
+        "editor.inactiveSelectionBackground",
+        &format!("{primary_container}33"),
+    );
+    set(
+        "editor.selectionHighlightBackground",
+        &format!("{primary_container}4d"),
+    );
     set("editor.wordHighlightBackground", &format!("{secondary}30"));
-    set("editor.wordHighlightStrongBackground", &format!("{secondary}50"));
+    set(
+        "editor.wordHighlightStrongBackground",
+        &format!("{secondary}50"),
+    );
     set("editor.findMatchBackground", &format!("{tertiary}40"));
-    set("editor.findMatchHighlightBackground", &format!("{tertiary}30"));
-    set("editor.findRangeHighlightBackground", &format!("{primary}20"));
+    set(
+        "editor.findMatchHighlightBackground",
+        &format!("{tertiary}30"),
+    );
+    set(
+        "editor.findRangeHighlightBackground",
+        &format!("{primary}20"),
+    );
     set("editor.hoverHighlightBackground", &format!("{primary}20"));
-    set("editor.lineHighlightBackground", &format!("{surface_low}80"));
-    set("editor.lineHighlightBorder", &format!("{outline_variant}00"));
+    set(
+        "editor.lineHighlightBackground",
+        &format!("{surface_low}80"),
+    );
+    set(
+        "editor.lineHighlightBorder",
+        &format!("{outline_variant}00"),
+    );
     set("editorLink.activeForeground", primary);
-    set("editor.rangeHighlightBackground", &format!("{surface_std}40"));
-    set("editorWhitespace.foreground", &format!("{on_surface_variant}40"));
+    set(
+        "editor.rangeHighlightBackground",
+        &format!("{surface_std}40"),
+    );
+    set(
+        "editorWhitespace.foreground",
+        &format!("{on_surface_variant}40"),
+    );
     set("editorIndentGuide.background", outline_variant);
     set("editorIndentGuide.activeBackground", outline);
     set("editorRuler.foreground", outline_variant);
     set("editorCodeLens.foreground", on_surface_variant);
     set("editorBracketMatch.background", &format!("{primary}20"));
     set("editorBracketMatch.border", primary);
-    set("diffEditor.insertedTextBackground", &format!("{tertiary}20"));
-    set("diffEditor.removedTextBackground", &format!("{error_col}20"));
-    set("diffEditor.insertedLineBackground", &format!("{tertiary}15"));
-    set("diffEditor.removedLineBackground", &format!("{error_col}15"));
+    set(
+        "diffEditor.insertedTextBackground",
+        &format!("{tertiary}20"),
+    );
+    set(
+        "diffEditor.removedTextBackground",
+        &format!("{error_col}20"),
+    );
+    set(
+        "diffEditor.insertedLineBackground",
+        &format!("{tertiary}15"),
+    );
+    set(
+        "diffEditor.removedLineBackground",
+        &format!("{error_col}15"),
+    );
     set("diffEditor.diagonalFill", &format!("{outline_variant}80"));
     set("diffEditor.border", transparent);
     set("editorWidget.background", surface_high);
@@ -966,11 +1052,17 @@ fn build_vscode_colors(
     set("peekView.border", primary);
     set("peekViewEditor.background", surface_low);
     set("peekViewEditorGutter.background", surface_low);
-    set("peekViewEditor.matchHighlightBackground", &format!("{primary}40"));
+    set(
+        "peekViewEditor.matchHighlightBackground",
+        &format!("{primary}40"),
+    );
     set("peekViewResult.background", surface_std);
     set("peekViewResult.fileForeground", on_surface);
     set("peekViewResult.lineForeground", on_surface_variant);
-    set("peekViewResult.matchHighlightBackground", &format!("{primary}40"));
+    set(
+        "peekViewResult.matchHighlightBackground",
+        &format!("{primary}40"),
+    );
     set("peekViewResult.selectionBackground", surface_high);
     set("peekViewResult.selectionForeground", on_surface);
     set("peekViewTitle.background", surface_std);
@@ -1001,7 +1093,10 @@ fn build_vscode_colors(
     set("statusBarItem.hoverBackground", surface_std);
     set("statusBarItem.prominentBackground", primary_container);
     set("statusBarItem.prominentForeground", on_primary_container);
-    set("statusBarItem.prominentHoverBackground", &format!("{primary_container}dd"));
+    set(
+        "statusBarItem.prominentHoverBackground",
+        &format!("{primary_container}dd"),
+    );
     set("titleBar.activeBackground", surface_lowest);
     set("titleBar.activeForeground", on_surface);
     set("titleBar.inactiveBackground", surface_lowest);
@@ -1025,7 +1120,10 @@ fn build_vscode_colors(
     set("notificationLink.foreground", primary);
     set("extensionButton.prominentForeground", on_primary);
     set("extensionButton.prominentBackground", primary);
-    set("extensionButton.prominentHoverBackground", &format!("{primary}dd"));
+    set(
+        "extensionButton.prominentHoverBackground",
+        &format!("{primary}dd"),
+    );
     set("pickerGroup.border", outline);
     set("pickerGroup.foreground", primary);
     set("quickInput.background", surface_high);
@@ -1053,13 +1151,25 @@ fn build_vscode_colors(
     set("terminalCursor.foreground", primary);
     set("debugToolBar.background", surface_high);
     set("debugToolBar.border", outline);
-    set("editor.stackFrameHighlightBackground", &format!("{tertiary}30"));
-    set("editor.focusedStackFrameHighlightBackground", &format!("{tertiary}50"));
+    set(
+        "editor.stackFrameHighlightBackground",
+        &format!("{tertiary}30"),
+    );
+    set(
+        "editor.focusedStackFrameHighlightBackground",
+        &format!("{tertiary}50"),
+    );
     set("gitDecoration.addedResourceForeground", tertiary);
     set("gitDecoration.modifiedResourceForeground", secondary);
     set("gitDecoration.deletedResourceForeground", error_col);
-    set("gitDecoration.untrackedResourceForeground", &format!("{tertiary}cc"));
-    set("gitDecoration.ignoredResourceForeground", &format!("{on_surface_variant}80"));
+    set(
+        "gitDecoration.untrackedResourceForeground",
+        &format!("{tertiary}cc"),
+    );
+    set(
+        "gitDecoration.ignoredResourceForeground",
+        &format!("{on_surface_variant}80"),
+    );
     set("gitDecoration.conflictingResourceForeground", error_col);
     set("gitDecoration.submoduleResourceForeground", secondary);
     set("settings.headerForeground", on_surface);
@@ -1081,9 +1191,15 @@ fn build_vscode_colors(
     set("breadcrumb.focusForeground", on_surface);
     set("breadcrumb.activeSelectionForeground", primary);
     set("breadcrumbPicker.background", surface_high);
-    set("editor.snippetTabstopHighlightBackground", &format!("{primary}30"));
+    set(
+        "editor.snippetTabstopHighlightBackground",
+        &format!("{primary}30"),
+    );
     set("editor.snippetTabstopHighlightBorder", primary);
-    set("editor.snippetFinalTabstopHighlightBackground", &format!("{tertiary}30"));
+    set(
+        "editor.snippetFinalTabstopHighlightBackground",
+        &format!("{tertiary}30"),
+    );
     set("editor.snippetFinalTabstopHighlightBorder", tertiary);
     set("symbolIcon.arrayForeground", secondary);
     set("symbolIcon.booleanForeground", tertiary);
@@ -1180,12 +1296,7 @@ fn build_vscode_syntax_and_semantic(
     let col_type = syntax_color(term_colors, primary, editor_bg, 6);
     let col_constant = syntax_color(term_colors, primary, editor_bg, 3);
     let col_tag = syntax_color(term_colors, primary, editor_bg, 1);
-    let col_property = with_contrast(
-        &blend(&col_function, &col_type, 0.5),
-        editor_bg,
-        4.5,
-        dark,
-    );
+    let col_property = with_contrast(&blend(&col_function, &col_type, 0.5), editor_bg, 4.5, dark);
     let comment_aa = muted_ink(on_surface_variant, editor_bg, 0xaa, dark);
     let comment_cc = muted_ink(on_surface_variant, editor_bg, 0xcc, dark);
 
@@ -1404,7 +1515,12 @@ pub fn run_vscode_theme(raw_args: &[String]) -> Result<()> {
                 {
                     let curr = s.get("workbench.colorTheme").and_then(Value::as_str);
                     if curr == Some(VSCODE_THEME_NAME) || curr == Some(VSCODE_THEME_NAME_LIGHT) {
-                        if let Some(prev) = s.get(VSCODE_PREV_KEY).and_then(Value::as_str).filter(|p| !p.is_empty()).map(str::to_owned) {
+                        if let Some(prev) = s
+                            .get(VSCODE_PREV_KEY)
+                            .and_then(Value::as_str)
+                            .filter(|p| !p.is_empty())
+                            .map(str::to_owned)
+                        {
                             s.insert("workbench.colorTheme".into(), Value::String(prev));
                         } else {
                             s.remove("workbench.colorTheme");
@@ -1413,7 +1529,9 @@ pub fn run_vscode_theme(raw_args: &[String]) -> Result<()> {
                         let _ = write_vscode_settings(&alt_settings, &s);
                     }
                 }
-                let alt_ext = user_home().join(".antigravity-ide/extensions").join(VSCODE_EXTENSION_ID);
+                let alt_ext = user_home()
+                    .join(".antigravity-ide/extensions")
+                    .join(VSCODE_EXTENSION_ID);
                 if alt_ext.is_dir() {
                     let _ = fs::remove_dir_all(&alt_ext);
                 }
@@ -1471,9 +1589,7 @@ pub fn run_vscode_theme(raw_args: &[String]) -> Result<()> {
                         .parent()
                         .and_then(Path::parent)
                         .is_some_and(Path::is_dir)
-                    || vscode_ext_base(key)
-                        .parent()
-                        .is_some_and(Path::is_dir)
+                    || vscode_ext_base(key).parent().is_some_and(Path::is_dir)
             })
             .map(|&(k, n, _)| (k, n))
             .collect()
@@ -1572,13 +1688,23 @@ pub fn run_vscode_theme(raw_args: &[String]) -> Result<()> {
                     && let Ok(mut s) = load_vscode_settings(&alt_settings)
                 {
                     let mut ch = false;
-                    let curr = s.get("workbench.colorTheme").and_then(Value::as_str).unwrap_or_default().to_owned();
-                    if !curr.is_empty() && curr != VSCODE_THEME_NAME && curr != VSCODE_THEME_NAME_LIGHT {
+                    let curr = s
+                        .get("workbench.colorTheme")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned();
+                    if !curr.is_empty()
+                        && curr != VSCODE_THEME_NAME
+                        && curr != VSCODE_THEME_NAME_LIGHT
+                    {
                         s.insert(VSCODE_PREV_KEY.into(), Value::String(curr.clone()));
                         ch = true;
                     }
                     if curr != active_name {
-                        s.insert("workbench.colorTheme".into(), Value::String(active_name.to_owned()));
+                        s.insert(
+                            "workbench.colorTheme".into(),
+                            Value::String(active_name.to_owned()),
+                        );
                         ch = true;
                     }
                     if ch {
@@ -1590,9 +1716,14 @@ pub fn run_vscode_theme(raw_args: &[String]) -> Result<()> {
                     let alt_theme_dir = alt_ext.join(VSCODE_EXTENSION_ID).join("themes");
                     if fs::create_dir_all(&alt_theme_dir).is_ok() {
                         let _ = write_vscode_manifest(&alt_ext.join(VSCODE_EXTENSION_ID));
-                        let _ = write_if_changed_bytes(&alt_theme_dir.join(active_file), &theme_bytes);
-                        let _ = write_if_changed_bytes(&alt_theme_dir.join(other_file), &theme_bytes);
-                        let _ = ensure_vscode_registered("antigravity", &alt_ext.join(VSCODE_EXTENSION_ID));
+                        let _ =
+                            write_if_changed_bytes(&alt_theme_dir.join(active_file), &theme_bytes);
+                        let _ =
+                            write_if_changed_bytes(&alt_theme_dir.join(other_file), &theme_bytes);
+                        let _ = ensure_vscode_registered(
+                            "antigravity",
+                            &alt_ext.join(VSCODE_EXTENSION_ID),
+                        );
                     }
                 }
             }
@@ -1629,7 +1760,11 @@ fn normalize_hex6(v: &str) -> String {
 }
 
 fn hex_with_alpha(hex_color: &str, alpha: &str) -> String {
-    format!("{}{}", normalize_hex6(hex_color), alpha.to_ascii_lowercase())
+    format!(
+        "{}{}",
+        normalize_hex6(hex_color),
+        alpha.to_ascii_lowercase()
+    )
 }
 
 fn zed_adjust_lightness(hex_color: &str, factor: f64) -> String {
@@ -1987,8 +2122,14 @@ pub fn run_zed_theme(raw_args: &[String]) -> Result<()> {
     ds("border.focused", &hex_with_alpha(&dk_surface, "40"));
     ds("border.selected", &hex_with_alpha(&dk_surface, "ff"));
     ds("border.transparent", &hex_with_alpha(&dk_surface, "20"));
-    ds("border.disabled", &hex_with_alpha(&dk_outline_variant, "60"));
-    ds("elevated_surface.background", &hex_with_alpha(&dk_surface_low, "ff"));
+    ds(
+        "border.disabled",
+        &hex_with_alpha(&dk_outline_variant, "60"),
+    );
+    ds(
+        "elevated_surface.background",
+        &hex_with_alpha(&dk_surface_low, "ff"),
+    );
     ds("surface.background", &hex_with_alpha(&dk_surface_low, "ff"));
     ds("background", &hex_with_alpha(&dk_surface, "ff"));
     ds("element.background", &hex_with_alpha(&dk_surface_low, "ff"));
@@ -1998,116 +2139,310 @@ pub fn run_zed_theme(raw_args: &[String]) -> Result<()> {
     ds("element.disabled", &hex_with_alpha(&dk_surface_low, "ff"));
     ds("drop_target.background", &hex_with_alpha(&primary, "80"));
     ds("ghost_element.background", "#00000000");
-    ds("ghost_element.hover", &hex_with_alpha(&dk_surface_std, "ff"));
-    ds("ghost_element.active", &hex_with_alpha(&dk_surface_high, "ff"));
-    ds("ghost_element.selected", &hex_with_alpha(&dk_surface_high, "ff"));
-    ds("ghost_element.disabled", &hex_with_alpha(&dk_surface_low, "ff"));
+    ds(
+        "ghost_element.hover",
+        &hex_with_alpha(&dk_surface_std, "ff"),
+    );
+    ds(
+        "ghost_element.active",
+        &hex_with_alpha(&dk_surface_high, "ff"),
+    );
+    ds(
+        "ghost_element.selected",
+        &hex_with_alpha(&dk_surface_high, "ff"),
+    );
+    ds(
+        "ghost_element.disabled",
+        &hex_with_alpha(&dk_surface_low, "ff"),
+    );
     ds("text", &hex_with_alpha(&dk_on_surface, "ff"));
     ds("text.muted", &hex_with_alpha(&dk_on_surface_variant, "ff"));
-    ds("text.placeholder", &hex_with_alpha(&zed_adjust_lightness(&dk_on_surface_variant, 0.7), "ff"));
-    ds("text.disabled", &hex_with_alpha(&zed_adjust_lightness(&dk_on_surface_variant, 0.6), "ff"));
+    ds(
+        "text.placeholder",
+        &hex_with_alpha(&zed_adjust_lightness(&dk_on_surface_variant, 0.7), "ff"),
+    );
+    ds(
+        "text.disabled",
+        &hex_with_alpha(&zed_adjust_lightness(&dk_on_surface_variant, 0.6), "ff"),
+    );
     ds("text.accent", &hex_with_alpha(&primary, "ff"));
     ds("icon", &hex_with_alpha(&dk_on_surface, "ff"));
     ds("icon.muted", &hex_with_alpha(&dk_on_surface_variant, "ff"));
-    ds("icon.disabled", &hex_with_alpha(&zed_adjust_lightness(&dk_on_surface_variant, 0.6), "ff"));
-    ds("icon.placeholder", &hex_with_alpha(&dk_on_surface_variant, "ff"));
+    ds(
+        "icon.disabled",
+        &hex_with_alpha(&zed_adjust_lightness(&dk_on_surface_variant, 0.6), "ff"),
+    );
+    ds(
+        "icon.placeholder",
+        &hex_with_alpha(&dk_on_surface_variant, "ff"),
+    );
     ds("icon.accent", &hex_with_alpha(&primary, "ff"));
     ds("status_bar.background", &hex_with_alpha(&dk_surface, "ff"));
     ds("title_bar.background", &hex_with_alpha(&dk_surface, "ff"));
-    ds("title_bar.inactive_background", &hex_with_alpha(&dk_surface_low, "ff"));
+    ds(
+        "title_bar.inactive_background",
+        &hex_with_alpha(&dk_surface_low, "ff"),
+    );
     ds("toolbar.background", &hex_with_alpha(&dk_surface_low, "ff"));
     ds("tab_bar.background", &hex_with_alpha(&dk_surface_low, "ff"));
-    ds("tab.inactive_background", &hex_with_alpha(&dk_surface_low, "ff"));
-    ds("tab.active_background", &hex_with_alpha(&zed_adjust_lightness(&dk_surface, 0.9), "ff"));
+    ds(
+        "tab.inactive_background",
+        &hex_with_alpha(&dk_surface_low, "ff"),
+    );
+    ds(
+        "tab.active_background",
+        &hex_with_alpha(&zed_adjust_lightness(&dk_surface, 0.9), "ff"),
+    );
     ds("search.match_background", &hex_with_alpha(&primary, "66"));
-    ds("search.active_match_background", &hex_with_alpha(&tertiary, "66"));
+    ds(
+        "search.active_match_background",
+        &hex_with_alpha(&tertiary, "66"),
+    );
     ds("panel.background", &hex_with_alpha(&dk_surface_low, "ff"));
-    ds("scrollbar.thumb.background", &hex_with_alpha(&dk_on_surface_variant, "4c"));
-    ds("scrollbar.thumb.hover_background", &hex_with_alpha(&dk_surface_high, "ff"));
-    ds("scrollbar.thumb.border", &hex_with_alpha(&dk_surface_std, "ff"));
+    ds(
+        "scrollbar.thumb.background",
+        &hex_with_alpha(&dk_on_surface_variant, "4c"),
+    );
+    ds(
+        "scrollbar.thumb.hover_background",
+        &hex_with_alpha(&dk_surface_high, "ff"),
+    );
+    ds(
+        "scrollbar.thumb.border",
+        &hex_with_alpha(&dk_surface_std, "ff"),
+    );
     ds("scrollbar.track.background", "#00000000");
-    ds("scrollbar.track.border", &hex_with_alpha(&dk_surface_std, "ff"));
+    ds(
+        "scrollbar.track.border",
+        &hex_with_alpha(&dk_surface_std, "ff"),
+    );
     ds("editor.foreground", &hex_with_alpha(&dk_on_surface, "ff"));
     ds("editor.background", &hex_with_alpha(&dk_surface, "ff"));
-    ds("editor.gutter.background", &hex_with_alpha(&dk_surface, "ff"));
-    ds("editor.subheader.background", &hex_with_alpha(&dk_surface_low, "ff"));
-    ds("editor.active_line.background", &hex_with_alpha(&dk_surface_low, "bf"));
-    ds("editor.highlighted_line.background", &hex_with_alpha(&dk_surface_std, "ff"));
-    ds("editor.line_number", &hex_with_alpha(&dk_on_surface_variant, "ff"));
-    ds("editor.active_line_number", &hex_with_alpha(&dk_on_surface, "ff"));
-    ds("editor.hover_line_number", &hex_with_alpha(&zed_adjust_lightness(&dk_on_surface, 1.1), "ff"));
-    ds("editor.invisible", &hex_with_alpha(&dk_on_surface_variant, "ff"));
-    ds("editor.wrap_guide", &hex_with_alpha(&dk_on_surface_variant, "0d"));
-    ds("editor.active_wrap_guide", &hex_with_alpha(&dk_on_surface_variant, "1a"));
-    ds("editor.document_highlight.read_background", &hex_with_alpha(&primary, "1a"));
-    ds("editor.document_highlight.write_background", &hex_with_alpha(&dk_surface_std, "66"));
+    ds(
+        "editor.gutter.background",
+        &hex_with_alpha(&dk_surface, "ff"),
+    );
+    ds(
+        "editor.subheader.background",
+        &hex_with_alpha(&dk_surface_low, "ff"),
+    );
+    ds(
+        "editor.active_line.background",
+        &hex_with_alpha(&dk_surface_low, "bf"),
+    );
+    ds(
+        "editor.highlighted_line.background",
+        &hex_with_alpha(&dk_surface_std, "ff"),
+    );
+    ds(
+        "editor.line_number",
+        &hex_with_alpha(&dk_on_surface_variant, "ff"),
+    );
+    ds(
+        "editor.active_line_number",
+        &hex_with_alpha(&dk_on_surface, "ff"),
+    );
+    ds(
+        "editor.hover_line_number",
+        &hex_with_alpha(&zed_adjust_lightness(&dk_on_surface, 1.1), "ff"),
+    );
+    ds(
+        "editor.invisible",
+        &hex_with_alpha(&dk_on_surface_variant, "ff"),
+    );
+    ds(
+        "editor.wrap_guide",
+        &hex_with_alpha(&dk_on_surface_variant, "0d"),
+    );
+    ds(
+        "editor.active_wrap_guide",
+        &hex_with_alpha(&dk_on_surface_variant, "1a"),
+    );
+    ds(
+        "editor.document_highlight.read_background",
+        &hex_with_alpha(&primary, "1a"),
+    );
+    ds(
+        "editor.document_highlight.write_background",
+        &hex_with_alpha(&dk_surface_std, "66"),
+    );
     ds("terminal.background", &hex_with_alpha(&dk_surface, "ff"));
     ds("terminal.foreground", &hex_with_alpha(&dk_on_surface, "ff"));
-    ds("terminal.bright_foreground", &hex_with_alpha(&dk_on_surface, "ff"));
-    ds("terminal.dim_foreground", &hex_with_alpha(&zed_adjust_lightness(&dk_on_surface, 0.6), "ff"));
+    ds(
+        "terminal.bright_foreground",
+        &hex_with_alpha(&dk_on_surface, "ff"),
+    );
+    ds(
+        "terminal.dim_foreground",
+        &hex_with_alpha(&zed_adjust_lightness(&dk_on_surface, 0.6), "ff"),
+    );
     ds("link_text.hover", &hex_with_alpha(&primary, "ff"));
     ds("version_control.added", &hex_with_alpha(&tertiary, "ff"));
-    ds("version_control.modified", &hex_with_alpha(&zed_adjust_lightness(&primary, 0.8), "ff"));
-    ds("version_control.word_added", &hex_with_alpha(&tertiary, "59"));
-    ds("version_control.word_deleted", &hex_with_alpha(&error_col, "cc"));
+    ds(
+        "version_control.modified",
+        &hex_with_alpha(&zed_adjust_lightness(&primary, 0.8), "ff"),
+    );
+    ds(
+        "version_control.word_added",
+        &hex_with_alpha(&tertiary, "59"),
+    );
+    ds(
+        "version_control.word_deleted",
+        &hex_with_alpha(&error_col, "cc"),
+    );
     ds("version_control.deleted", &hex_with_alpha(&error_col, "ff"));
-    ds("version_control.conflict_marker.ours", &hex_with_alpha(&tertiary, "1a"));
-    ds("version_control.conflict_marker.theirs", &hex_with_alpha(&primary, "1a"));
-    ds("conflict", &hex_with_alpha(&zed_adjust_lightness(&tertiary, 0.8), "ff"));
-    ds("conflict.background", &hex_with_alpha(&zed_adjust_lightness(&tertiary, 0.8), "1a"));
-    ds("conflict.border", &hex_with_alpha(&zed_adjust_lightness(&tertiary, 0.6), "ff"));
+    ds(
+        "version_control.conflict_marker.ours",
+        &hex_with_alpha(&tertiary, "1a"),
+    );
+    ds(
+        "version_control.conflict_marker.theirs",
+        &hex_with_alpha(&primary, "1a"),
+    );
+    ds(
+        "conflict",
+        &hex_with_alpha(&zed_adjust_lightness(&tertiary, 0.8), "ff"),
+    );
+    ds(
+        "conflict.background",
+        &hex_with_alpha(&zed_adjust_lightness(&tertiary, 0.8), "1a"),
+    );
+    ds(
+        "conflict.border",
+        &hex_with_alpha(&zed_adjust_lightness(&tertiary, 0.6), "ff"),
+    );
     ds("created", &hex_with_alpha(&tertiary, "ff"));
     ds("created.background", &hex_with_alpha(&tertiary, "1a"));
-    ds("created.border", &hex_with_alpha(&zed_adjust_lightness(&tertiary, 0.6), "ff"));
+    ds(
+        "created.border",
+        &hex_with_alpha(&zed_adjust_lightness(&tertiary, 0.6), "ff"),
+    );
     ds("deleted", &hex_with_alpha(&error_col, "ff"));
     ds("deleted.background", &hex_with_alpha(&error_col, "1a"));
-    ds("deleted.border", &hex_with_alpha(&zed_adjust_lightness(&error_col, 0.6), "ff"));
+    ds(
+        "deleted.border",
+        &hex_with_alpha(&zed_adjust_lightness(&error_col, 0.6), "ff"),
+    );
     ds("error", &hex_with_alpha(&error_col, "ff"));
     ds("error.background", &hex_with_alpha(&error_col, "1a"));
-    ds("error.border", &hex_with_alpha(&zed_adjust_lightness(&error_col, 0.6), "ff"));
+    ds(
+        "error.border",
+        &hex_with_alpha(&zed_adjust_lightness(&error_col, 0.6), "ff"),
+    );
     ds("hidden", &hex_with_alpha(&dk_on_surface_variant, "ff"));
-    ds("hidden.background", &hex_with_alpha(&zed_adjust_lightness(&dk_on_surface_variant, 0.3), "1a"));
+    ds(
+        "hidden.background",
+        &hex_with_alpha(&zed_adjust_lightness(&dk_on_surface_variant, 0.3), "1a"),
+    );
     ds("hidden.border", &hex_with_alpha(&dk_outline, "ff"));
-    ds("hint", &hex_with_alpha(&zed_adjust_lightness(&primary, 0.7), "ff"));
-    ds("hint.background", &hex_with_alpha(&zed_adjust_lightness(&primary, 0.7), "1a"));
-    ds("hint.border", &hex_with_alpha(&zed_adjust_lightness(&primary, 0.6), "ff"));
+    ds(
+        "hint",
+        &hex_with_alpha(&zed_adjust_lightness(&primary, 0.7), "ff"),
+    );
+    ds(
+        "hint.background",
+        &hex_with_alpha(&zed_adjust_lightness(&primary, 0.7), "1a"),
+    );
+    ds(
+        "hint.border",
+        &hex_with_alpha(&zed_adjust_lightness(&primary, 0.6), "ff"),
+    );
     ds("ignored", &hex_with_alpha(&dk_on_surface_variant, "ff"));
-    ds("ignored.background", &hex_with_alpha(&zed_adjust_lightness(&dk_on_surface_variant, 0.3), "1a"));
+    ds(
+        "ignored.background",
+        &hex_with_alpha(&zed_adjust_lightness(&dk_on_surface_variant, 0.3), "1a"),
+    );
     ds("ignored.border", &hex_with_alpha(&dk_outline, "ff"));
     ds("info", &hex_with_alpha(&primary, "ff"));
     ds("info.background", &hex_with_alpha(&primary, "1a"));
-    ds("info.border", &hex_with_alpha(&zed_adjust_lightness(&primary, 0.6), "ff"));
-    ds("modified.background", &hex_with_alpha(&zed_adjust_lightness(&primary, 0.8), "1a"));
+    ds(
+        "info.border",
+        &hex_with_alpha(&zed_adjust_lightness(&primary, 0.6), "ff"),
+    );
+    ds(
+        "modified.background",
+        &hex_with_alpha(&zed_adjust_lightness(&primary, 0.8), "1a"),
+    );
     ds("modified.border", &hex_with_alpha(&primary, "ff"));
-    ds("predictive", &hex_with_alpha(&zed_adjust_lightness(&secondary, 0.8), "ff"));
-    ds("predictive.background", &hex_with_alpha(&zed_adjust_lightness(&secondary, 0.8), "1a"));
+    ds(
+        "predictive",
+        &hex_with_alpha(&zed_adjust_lightness(&secondary, 0.8), "ff"),
+    );
+    ds(
+        "predictive.background",
+        &hex_with_alpha(&zed_adjust_lightness(&secondary, 0.8), "1a"),
+    );
     ds("predictive.border", &hex_with_alpha(&secondary, "ff"));
     ds("renamed", &hex_with_alpha(&primary, "ff"));
     ds("renamed.background", &hex_with_alpha(&primary, "1a"));
-    ds("renamed.border", &hex_with_alpha(&zed_adjust_lightness(&primary, 0.6), "ff"));
+    ds(
+        "renamed.border",
+        &hex_with_alpha(&zed_adjust_lightness(&primary, 0.6), "ff"),
+    );
     ds("success", &hex_with_alpha(&tertiary, "ff"));
     ds("success.background", &hex_with_alpha(&tertiary, "1a"));
-    ds("success.border", &hex_with_alpha(&zed_adjust_lightness(&tertiary, 0.6), "ff"));
+    ds(
+        "success.border",
+        &hex_with_alpha(&zed_adjust_lightness(&tertiary, 0.6), "ff"),
+    );
     ds("unreachable", &hex_with_alpha(&dk_on_surface_variant, "ff"));
-    ds("unreachable.background", &hex_with_alpha(&zed_adjust_lightness(&dk_on_surface_variant, 0.3), "1a"));
+    ds(
+        "unreachable.background",
+        &hex_with_alpha(&zed_adjust_lightness(&dk_on_surface_variant, 0.3), "1a"),
+    );
     ds("unreachable.border", &hex_with_alpha(&dk_outline, "ff"));
-    ds("warning", &hex_with_alpha(&zed_adjust_lightness(&tertiary, 0.9), "ff"));
-    ds("warning.background", &hex_with_alpha(&zed_adjust_lightness(&tertiary, 0.9), "1a"));
-    ds("warning.border", &hex_with_alpha(&zed_adjust_lightness(&tertiary, 0.9), "ff"));
-    ds("terminal.ansi.black", &hex_with_alpha(&zed_term_color(&term_colors, 0), "ff"));
-    ds("terminal.ansi.bright_black", &hex_with_alpha(&zed_term_color(&term_colors, 8), "ff"));
-    ds("terminal.ansi.dim_black", &hex_with_alpha(&zed_adjust_lightness(&zed_term_color(&term_colors, 0), 0.6), "ff"));
+    ds(
+        "warning",
+        &hex_with_alpha(&zed_adjust_lightness(&tertiary, 0.9), "ff"),
+    );
+    ds(
+        "warning.background",
+        &hex_with_alpha(&zed_adjust_lightness(&tertiary, 0.9), "1a"),
+    );
+    ds(
+        "warning.border",
+        &hex_with_alpha(&zed_adjust_lightness(&tertiary, 0.9), "ff"),
+    );
+    ds(
+        "terminal.ansi.black",
+        &hex_with_alpha(&zed_term_color(&term_colors, 0), "ff"),
+    );
+    ds(
+        "terminal.ansi.bright_black",
+        &hex_with_alpha(&zed_term_color(&term_colors, 8), "ff"),
+    );
+    ds(
+        "terminal.ansi.dim_black",
+        &hex_with_alpha(
+            &zed_adjust_lightness(&zed_term_color(&term_colors, 0), 0.6),
+            "ff",
+        ),
+    );
     dark_style.insert("panel.focused_border".into(), Value::Null);
     dark_style.insert("pane.focused_border".into(), Value::Null);
 
     for (name, idx) in [
-        ("red", 1), ("bright_red", 9), ("dim_red", 1),
-        ("green", 2), ("bright_green", 10), ("dim_green", 2),
-        ("yellow", 3), ("bright_yellow", 11), ("dim_yellow", 3),
-        ("blue", 4), ("bright_blue", 12), ("dim_blue", 4),
-        ("magenta", 5), ("bright_magenta", 13), ("dim_magenta", 5),
-        ("cyan", 6), ("bright_cyan", 14), ("dim_cyan", 6),
-        ("white", 7), ("bright_white", 15), ("dim_white", 7),
+        ("red", 1),
+        ("bright_red", 9),
+        ("dim_red", 1),
+        ("green", 2),
+        ("bright_green", 10),
+        ("dim_green", 2),
+        ("yellow", 3),
+        ("bright_yellow", 11),
+        ("dim_yellow", 3),
+        ("blue", 4),
+        ("bright_blue", 12),
+        ("dim_blue", 4),
+        ("magenta", 5),
+        ("bright_magenta", 13),
+        ("dim_magenta", 5),
+        ("cyan", 6),
+        ("bright_cyan", 14),
+        ("dim_cyan", 6),
+        ("white", 7),
+        ("bright_white", 15),
+        ("dim_white", 7),
     ] {
         let base = zed_term_color(&term_colors, idx);
         let c = if name.contains("bright") {
@@ -2154,128 +2489,311 @@ pub fn run_zed_theme(raw_args: &[String]) -> Result<()> {
     ls("border.focused", &hex_with_alpha(&lt_surface, "40"));
     ls("border.selected", &hex_with_alpha(&lt_surface, "ff"));
     ls("border.transparent", &hex_with_alpha(&lt_surface, "20"));
-    ls("border.disabled", &hex_with_alpha(&lt_outline_variant, "60"));
-    ls("elevated_surface.background", &hex_with_alpha(&lt_surface_low, "ff"));
+    ls(
+        "border.disabled",
+        &hex_with_alpha(&lt_outline_variant, "60"),
+    );
+    ls(
+        "elevated_surface.background",
+        &hex_with_alpha(&lt_surface_low, "ff"),
+    );
     ls("surface.background", &hex_with_alpha(&lt_surface_low, "ff"));
     ls("background", &hex_with_alpha(&lt_surface, "ff"));
     ls("element.background", &hex_with_alpha(&lt_surface_std, "ff"));
     ls("element.hover", &hex_with_alpha(&lt_surface_high, "ff"));
     ls("element.active", &hex_with_alpha(&lt_surface_highest, "ff"));
-    ls("element.selected", &hex_with_alpha(&lt_surface_highest, "ff"));
+    ls(
+        "element.selected",
+        &hex_with_alpha(&lt_surface_highest, "ff"),
+    );
     ls("element.disabled", &hex_with_alpha(&lt_surface_low, "ff"));
     ls("drop_target.background", &hex_with_alpha(&primary, "30"));
     ls("ghost_element.background", "#00000000");
-    ls("ghost_element.hover", &hex_with_alpha(&lt_surface_high, "ff"));
-    ls("ghost_element.active", &hex_with_alpha(&lt_surface_highest, "ff"));
-    ls("ghost_element.selected", &hex_with_alpha(&lt_surface_highest, "ff"));
-    ls("ghost_element.disabled", &hex_with_alpha(&lt_surface_low, "ff"));
+    ls(
+        "ghost_element.hover",
+        &hex_with_alpha(&lt_surface_high, "ff"),
+    );
+    ls(
+        "ghost_element.active",
+        &hex_with_alpha(&lt_surface_highest, "ff"),
+    );
+    ls(
+        "ghost_element.selected",
+        &hex_with_alpha(&lt_surface_highest, "ff"),
+    );
+    ls(
+        "ghost_element.disabled",
+        &hex_with_alpha(&lt_surface_low, "ff"),
+    );
     ls("text", &hex_with_alpha(&lt_on_surface, "ff"));
     ls("text.muted", &hex_with_alpha(&lt_on_surface_variant, "ff"));
-    ls("text.placeholder", &hex_with_alpha(&zed_adjust_lightness(&lt_on_surface_variant, 1.3), "ff"));
-    ls("text.disabled", &hex_with_alpha(&zed_adjust_lightness(&lt_on_surface_variant, 1.5), "ff"));
+    ls(
+        "text.placeholder",
+        &hex_with_alpha(&zed_adjust_lightness(&lt_on_surface_variant, 1.3), "ff"),
+    );
+    ls(
+        "text.disabled",
+        &hex_with_alpha(&zed_adjust_lightness(&lt_on_surface_variant, 1.5), "ff"),
+    );
     ls("text.accent", &hex_with_alpha(&primary, "ff"));
     ls("icon", &hex_with_alpha(&lt_on_surface, "ff"));
     ls("icon.muted", &hex_with_alpha(&lt_on_surface_variant, "ff"));
-    ls("icon.disabled", &hex_with_alpha(&zed_adjust_lightness(&lt_on_surface_variant, 1.5), "ff"));
-    ls("icon.placeholder", &hex_with_alpha(&lt_on_surface_variant, "ff"));
+    ls(
+        "icon.disabled",
+        &hex_with_alpha(&zed_adjust_lightness(&lt_on_surface_variant, 1.5), "ff"),
+    );
+    ls(
+        "icon.placeholder",
+        &hex_with_alpha(&lt_on_surface_variant, "ff"),
+    );
     ls("icon.accent", &hex_with_alpha(&primary, "ff"));
     ls("status_bar.background", &hex_with_alpha(&lt_surface, "ff"));
     ls("title_bar.background", &hex_with_alpha(&lt_surface, "ff"));
-    ls("title_bar.inactive_background", &hex_with_alpha(&lt_surface_low, "ff"));
+    ls(
+        "title_bar.inactive_background",
+        &hex_with_alpha(&lt_surface_low, "ff"),
+    );
     ls("toolbar.background", &hex_with_alpha(&lt_surface_low, "ff"));
     ls("tab_bar.background", &hex_with_alpha(&lt_surface_low, "ff"));
-    ls("tab.inactive_background", &hex_with_alpha(&lt_surface_low, "ff"));
+    ls(
+        "tab.inactive_background",
+        &hex_with_alpha(&lt_surface_low, "ff"),
+    );
     ls("tab.active_background", &hex_with_alpha(&lt_surface, "ff"));
     ls("search.match_background", &hex_with_alpha(&primary, "40"));
-    ls("search.active_match_background", &hex_with_alpha(&tertiary, "40"));
+    ls(
+        "search.active_match_background",
+        &hex_with_alpha(&tertiary, "40"),
+    );
     ls("panel.background", &hex_with_alpha(&lt_surface_low, "ff"));
-    ls("scrollbar.thumb.background", &hex_with_alpha(&lt_on_surface_variant, "4c"));
-    ls("scrollbar.thumb.hover_background", &hex_with_alpha(&lt_on_surface_variant, "80"));
-    ls("scrollbar.thumb.border", &hex_with_alpha(&lt_on_surface_variant, "60"));
+    ls(
+        "scrollbar.thumb.background",
+        &hex_with_alpha(&lt_on_surface_variant, "4c"),
+    );
+    ls(
+        "scrollbar.thumb.hover_background",
+        &hex_with_alpha(&lt_on_surface_variant, "80"),
+    );
+    ls(
+        "scrollbar.thumb.border",
+        &hex_with_alpha(&lt_on_surface_variant, "60"),
+    );
     ls("scrollbar.track.background", "#00000000");
-    ls("scrollbar.track.border", &hex_with_alpha(&lt_outline_variant, "ff"));
+    ls(
+        "scrollbar.track.border",
+        &hex_with_alpha(&lt_outline_variant, "ff"),
+    );
     ls("editor.foreground", &hex_with_alpha(&lt_on_surface, "ff"));
     ls("editor.background", &hex_with_alpha(&lt_surface, "ff"));
-    ls("editor.gutter.background", &hex_with_alpha(&lt_surface, "ff"));
-    ls("editor.subheader.background", &hex_with_alpha(&lt_surface_low, "ff"));
-    ls("editor.active_line.background", &hex_with_alpha(&lt_surface_std, "bf"));
-    ls("editor.highlighted_line.background", &hex_with_alpha(&lt_surface_high, "ff"));
-    ls("editor.line_number", &hex_with_alpha(&lt_on_surface_variant, "ff"));
-    ls("editor.active_line_number", &hex_with_alpha(&lt_on_surface, "ff"));
-    ls("editor.hover_line_number", &hex_with_alpha(&zed_adjust_lightness(&lt_on_surface, 0.8), "ff"));
-    ls("editor.invisible", &hex_with_alpha(&zed_adjust_lightness(&lt_on_surface_variant, 1.3), "ff"));
-    ls("editor.wrap_guide", &hex_with_alpha(&lt_on_surface_variant, "0d"));
-    ls("editor.active_wrap_guide", &hex_with_alpha(&lt_on_surface_variant, "1a"));
-    ls("editor.document_highlight.read_background", &hex_with_alpha(&primary, "20"));
-    ls("editor.document_highlight.write_background", &hex_with_alpha(&lt_on_surface_variant, "66"));
+    ls(
+        "editor.gutter.background",
+        &hex_with_alpha(&lt_surface, "ff"),
+    );
+    ls(
+        "editor.subheader.background",
+        &hex_with_alpha(&lt_surface_low, "ff"),
+    );
+    ls(
+        "editor.active_line.background",
+        &hex_with_alpha(&lt_surface_std, "bf"),
+    );
+    ls(
+        "editor.highlighted_line.background",
+        &hex_with_alpha(&lt_surface_high, "ff"),
+    );
+    ls(
+        "editor.line_number",
+        &hex_with_alpha(&lt_on_surface_variant, "ff"),
+    );
+    ls(
+        "editor.active_line_number",
+        &hex_with_alpha(&lt_on_surface, "ff"),
+    );
+    ls(
+        "editor.hover_line_number",
+        &hex_with_alpha(&zed_adjust_lightness(&lt_on_surface, 0.8), "ff"),
+    );
+    ls(
+        "editor.invisible",
+        &hex_with_alpha(&zed_adjust_lightness(&lt_on_surface_variant, 1.3), "ff"),
+    );
+    ls(
+        "editor.wrap_guide",
+        &hex_with_alpha(&lt_on_surface_variant, "0d"),
+    );
+    ls(
+        "editor.active_wrap_guide",
+        &hex_with_alpha(&lt_on_surface_variant, "1a"),
+    );
+    ls(
+        "editor.document_highlight.read_background",
+        &hex_with_alpha(&primary, "20"),
+    );
+    ls(
+        "editor.document_highlight.write_background",
+        &hex_with_alpha(&lt_on_surface_variant, "66"),
+    );
     ls("terminal.background", &hex_with_alpha(&lt_surface, "ff"));
     ls("terminal.foreground", &hex_with_alpha(&lt_on_surface, "ff"));
-    ls("terminal.bright_foreground", &hex_with_alpha(&lt_on_surface, "ff"));
-    ls("terminal.dim_foreground", &hex_with_alpha(&lt_on_surface_variant, "ff"));
+    ls(
+        "terminal.bright_foreground",
+        &hex_with_alpha(&lt_on_surface, "ff"),
+    );
+    ls(
+        "terminal.dim_foreground",
+        &hex_with_alpha(&lt_on_surface_variant, "ff"),
+    );
     ls("link_text.hover", &hex_with_alpha(&primary, "ff"));
-    ls("version_control.added", &hex_with_alpha(&sat(&tertiary, 1.3), "ff"));
-    ls("version_control.modified", &hex_with_alpha(&sat(&primary, 1.3), "ff"));
-    ls("version_control.word_added", &hex_with_alpha(&tertiary, "40"));
-    ls("version_control.word_deleted", &hex_with_alpha(&error_col, "40"));
-    ls("version_control.deleted", &hex_with_alpha(&sat(&error_col, 1.3), "ff"));
-    ls("version_control.conflict_marker.ours", &hex_with_alpha(&tertiary, "25"));
-    ls("version_control.conflict_marker.theirs", &hex_with_alpha(&primary, "25"));
+    ls(
+        "version_control.added",
+        &hex_with_alpha(&sat(&tertiary, 1.3), "ff"),
+    );
+    ls(
+        "version_control.modified",
+        &hex_with_alpha(&sat(&primary, 1.3), "ff"),
+    );
+    ls(
+        "version_control.word_added",
+        &hex_with_alpha(&tertiary, "40"),
+    );
+    ls(
+        "version_control.word_deleted",
+        &hex_with_alpha(&error_col, "40"),
+    );
+    ls(
+        "version_control.deleted",
+        &hex_with_alpha(&sat(&error_col, 1.3), "ff"),
+    );
+    ls(
+        "version_control.conflict_marker.ours",
+        &hex_with_alpha(&tertiary, "25"),
+    );
+    ls(
+        "version_control.conflict_marker.theirs",
+        &hex_with_alpha(&primary, "25"),
+    );
     ls("conflict", &hex_with_alpha(&sat(&tertiary, 1.3), "ff"));
     ls("conflict.background", &hex_with_alpha(&tertiary, "18"));
-    ls("conflict.border", &hex_with_alpha(&sat(&tertiary, 1.5), "ff"));
+    ls(
+        "conflict.border",
+        &hex_with_alpha(&sat(&tertiary, 1.5), "ff"),
+    );
     ls("created", &hex_with_alpha(&sat(&tertiary, 1.3), "ff"));
     ls("created.background", &hex_with_alpha(&tertiary, "18"));
-    ls("created.border", &hex_with_alpha(&sat(&tertiary, 1.5), "ff"));
+    ls(
+        "created.border",
+        &hex_with_alpha(&sat(&tertiary, 1.5), "ff"),
+    );
     ls("deleted", &hex_with_alpha(&sat(&error_col, 1.3), "ff"));
     ls("deleted.background", &hex_with_alpha(&error_col, "18"));
-    ls("deleted.border", &hex_with_alpha(&sat(&error_col, 1.5), "ff"));
+    ls(
+        "deleted.border",
+        &hex_with_alpha(&sat(&error_col, 1.5), "ff"),
+    );
     ls("error", &hex_with_alpha(&sat(&error_col, 1.3), "ff"));
     ls("error.background", &hex_with_alpha(&error_col, "18"));
     ls("error.border", &hex_with_alpha(&sat(&error_col, 1.5), "ff"));
     ls("hidden", &hex_with_alpha(&lt_on_surface_variant, "ff"));
-    ls("hidden.background", &hex_with_alpha(&lt_on_surface_variant, "18"));
+    ls(
+        "hidden.background",
+        &hex_with_alpha(&lt_on_surface_variant, "18"),
+    );
     ls("hidden.border", &hex_with_alpha(&lt_outline_variant, "ff"));
     ls("hint", &hex_with_alpha(&sat(&primary, 1.3), "ff"));
     ls("hint.background", &hex_with_alpha(&primary, "18"));
     ls("hint.border", &hex_with_alpha(&sat(&primary, 1.5), "ff"));
     ls("ignored", &hex_with_alpha(&lt_on_surface_variant, "ff"));
-    ls("ignored.background", &hex_with_alpha(&lt_on_surface_variant, "18"));
+    ls(
+        "ignored.background",
+        &hex_with_alpha(&lt_on_surface_variant, "18"),
+    );
     ls("ignored.border", &hex_with_alpha(&lt_outline_variant, "ff"));
     ls("info", &hex_with_alpha(&sat(&primary, 1.3), "ff"));
     ls("info.background", &hex_with_alpha(&primary, "18"));
     ls("info.border", &hex_with_alpha(&sat(&primary, 1.5), "ff"));
     ls("modified", &hex_with_alpha(&sat(&primary, 1.3), "ff"));
     ls("modified.background", &hex_with_alpha(&primary, "18"));
-    ls("modified.border", &hex_with_alpha(&sat(&primary, 1.5), "ff"));
+    ls(
+        "modified.border",
+        &hex_with_alpha(&sat(&primary, 1.5), "ff"),
+    );
     ls("predictive", &hex_with_alpha(&sat(&secondary, 1.3), "ff"));
     ls("predictive.background", &hex_with_alpha(&secondary, "18"));
-    ls("predictive.border", &hex_with_alpha(&sat(&secondary, 1.5), "ff"));
+    ls(
+        "predictive.border",
+        &hex_with_alpha(&sat(&secondary, 1.5), "ff"),
+    );
     ls("renamed", &hex_with_alpha(&sat(&primary, 1.3), "ff"));
     ls("renamed.background", &hex_with_alpha(&primary, "18"));
     ls("renamed.border", &hex_with_alpha(&sat(&primary, 1.5), "ff"));
     ls("success", &hex_with_alpha(&sat(&tertiary, 1.3), "ff"));
     ls("success.background", &hex_with_alpha(&tertiary, "18"));
-    ls("success.border", &hex_with_alpha(&sat(&tertiary, 1.5), "ff"));
+    ls(
+        "success.border",
+        &hex_with_alpha(&sat(&tertiary, 1.5), "ff"),
+    );
     ls("unreachable", &hex_with_alpha(&lt_on_surface_variant, "ff"));
-    ls("unreachable.background", &hex_with_alpha(&lt_on_surface_variant, "18"));
-    ls("unreachable.border", &hex_with_alpha(&lt_outline_variant, "ff"));
+    ls(
+        "unreachable.background",
+        &hex_with_alpha(&lt_on_surface_variant, "18"),
+    );
+    ls(
+        "unreachable.border",
+        &hex_with_alpha(&lt_outline_variant, "ff"),
+    );
     ls("warning", &hex_with_alpha(&sat(&tertiary, 1.3), "ff"));
     ls("warning.background", &hex_with_alpha(&tertiary, "18"));
-    ls("warning.border", &hex_with_alpha(&sat(&tertiary, 1.5), "ff"));
-    ls("terminal.ansi.black", &hex_with_alpha(&zed_term_color(&term_colors, 0), "ff"));
-    ls("terminal.ansi.white", &hex_with_alpha(&zed_adjust_lightness(&zed_term_color(&term_colors, 7), 0.5), "ff"));
-    ls("terminal.ansi.bright_black", &hex_with_alpha(&zed_adjust_lightness(&zed_term_color(&term_colors, 8), 0.6), "ff"));
-    ls("terminal.ansi.bright_white", &hex_with_alpha(&zed_adjust_lightness(&zed_term_color(&term_colors, 15), 0.3), "ff"));
+    ls(
+        "warning.border",
+        &hex_with_alpha(&sat(&tertiary, 1.5), "ff"),
+    );
+    ls(
+        "terminal.ansi.black",
+        &hex_with_alpha(&zed_term_color(&term_colors, 0), "ff"),
+    );
+    ls(
+        "terminal.ansi.white",
+        &hex_with_alpha(
+            &zed_adjust_lightness(&zed_term_color(&term_colors, 7), 0.5),
+            "ff",
+        ),
+    );
+    ls(
+        "terminal.ansi.bright_black",
+        &hex_with_alpha(
+            &zed_adjust_lightness(&zed_term_color(&term_colors, 8), 0.6),
+            "ff",
+        ),
+    );
+    ls(
+        "terminal.ansi.bright_white",
+        &hex_with_alpha(
+            &zed_adjust_lightness(&zed_term_color(&term_colors, 15), 0.3),
+            "ff",
+        ),
+    );
     light_style.insert("panel.focused_border".into(), Value::Null);
     light_style.insert("pane.focused_border".into(), Value::Null);
 
     for (name, idx) in [
-        ("red", 1), ("bright_red", 9), ("dim_red", 1),
-        ("green", 2), ("bright_green", 10), ("dim_green", 2),
-        ("yellow", 3), ("bright_yellow", 11), ("dim_yellow", 3),
-        ("blue", 4), ("bright_blue", 12), ("dim_blue", 4),
-        ("magenta", 5), ("bright_magenta", 13), ("dim_magenta", 5),
-        ("cyan", 6), ("bright_cyan", 14), ("dim_cyan", 6),
+        ("red", 1),
+        ("bright_red", 9),
+        ("dim_red", 1),
+        ("green", 2),
+        ("bright_green", 10),
+        ("dim_green", 2),
+        ("yellow", 3),
+        ("bright_yellow", 11),
+        ("dim_yellow", 3),
+        ("blue", 4),
+        ("bright_blue", 12),
+        ("dim_blue", 4),
+        ("magenta", 5),
+        ("bright_magenta", 13),
+        ("dim_magenta", 5),
+        ("cyan", 6),
+        ("bright_cyan", 14),
+        ("dim_cyan", 6),
     ] {
         let base = zed_term_color(&term_colors, idx);
         let c = if name.contains("bright") {
@@ -2446,41 +2964,158 @@ pub fn build_codex_tmtheme(
     let selection = blend(bg, primary, if dark { 0.28 } else { 0.22 });
 
     let scopes: &[(&str, &str, &str, Option<&str>)] = &[
-        ("Comment", "comment, punctuation.definition.comment", &comment_aa, Some("italic")),
-        ("Keyword", "keyword, storage, storage.type, storage.modifier, keyword.control, keyword.operator", &col_keyword, None),
-        ("Constant", "constant, constant.numeric, constant.language, constant.character, keyword.other.unit", &col_constant, None),
-        ("String", "string, string.quoted, string.template, punctuation.definition.string", &col_string, None),
-        ("Escape & Regexp", "string.regexp, constant.character.escape, string.escape", &col_tag, None),
-        ("Function", "entity.name.function, support.function, meta.function-call, entity.name.function.call", &col_function, None),
-        ("Type & Class", "entity.name.type, entity.name.class, support.type, support.class, entity.other.inherited-class", &col_type, None),
-        ("Variable", "variable, variable.other, variable.parameter", on_surface, None),
-        ("Language Variable", "variable.language", &col_tag, Some("italic")),
-        ("Property & Attribute", "variable.other.property, support.variable.property, entity.other.attribute-name, meta.object-literal.key, support.type.property-name", &col_property, None),
-        ("Tag", "entity.name.tag, punctuation.definition.tag", &col_tag, None),
-        ("Punctuation", "punctuation, punctuation.separator, punctuation.terminator", on_surface_variant, None),
-        ("Markdown Heading", "markup.heading, entity.name.section", &col_function, Some("bold")),
+        (
+            "Comment",
+            "comment, punctuation.definition.comment",
+            &comment_aa,
+            Some("italic"),
+        ),
+        (
+            "Keyword",
+            "keyword, storage, storage.type, storage.modifier, keyword.control, keyword.operator",
+            &col_keyword,
+            None,
+        ),
+        (
+            "Constant",
+            "constant, constant.numeric, constant.language, constant.character, keyword.other.unit",
+            &col_constant,
+            None,
+        ),
+        (
+            "String",
+            "string, string.quoted, string.template, punctuation.definition.string",
+            &col_string,
+            None,
+        ),
+        (
+            "Escape & Regexp",
+            "string.regexp, constant.character.escape, string.escape",
+            &col_tag,
+            None,
+        ),
+        (
+            "Function",
+            "entity.name.function, support.function, meta.function-call, entity.name.function.call",
+            &col_function,
+            None,
+        ),
+        (
+            "Type & Class",
+            "entity.name.type, entity.name.class, support.type, support.class, entity.other.inherited-class",
+            &col_type,
+            None,
+        ),
+        (
+            "Variable",
+            "variable, variable.other, variable.parameter",
+            on_surface,
+            None,
+        ),
+        (
+            "Language Variable",
+            "variable.language",
+            &col_tag,
+            Some("italic"),
+        ),
+        (
+            "Property & Attribute",
+            "variable.other.property, support.variable.property, entity.other.attribute-name, meta.object-literal.key, support.type.property-name",
+            &col_property,
+            None,
+        ),
+        (
+            "Tag",
+            "entity.name.tag, punctuation.definition.tag",
+            &col_tag,
+            None,
+        ),
+        (
+            "Punctuation",
+            "punctuation, punctuation.separator, punctuation.terminator",
+            on_surface_variant,
+            None,
+        ),
+        (
+            "Markdown Heading",
+            "markup.heading, entity.name.section",
+            &col_function,
+            Some("bold"),
+        ),
         ("Markdown Bold", "markup.bold", on_surface, Some("bold")),
-        ("Markdown Italic", "markup.italic", on_surface, Some("italic")),
-        ("Markdown Link", "markup.underline.link, string.other.link", &col_function, Some("underline")),
-        ("Markdown Code", "markup.inline.raw, markup.fenced_code, markup.raw", &col_string, None),
-        ("Markdown Quote", "markup.quote", on_surface_variant, Some("italic")),
+        (
+            "Markdown Italic",
+            "markup.italic",
+            on_surface,
+            Some("italic"),
+        ),
+        (
+            "Markdown Link",
+            "markup.underline.link, string.other.link",
+            &col_function,
+            Some("underline"),
+        ),
+        (
+            "Markdown Code",
+            "markup.inline.raw, markup.fenced_code, markup.raw",
+            &col_string,
+            None,
+        ),
+        (
+            "Markdown Quote",
+            "markup.quote",
+            on_surface_variant,
+            Some("italic"),
+        ),
         ("Markdown List", "markup.list", &col_keyword, None),
-        ("Diff Inserted", "markup.inserted, diff.inserted", &col_string, None),
-        ("Diff Deleted", "markup.deleted, diff.deleted", &error_col, None),
-        ("Diff Changed", "markup.changed, diff.changed", &col_constant, None),
-        ("Diff Header", "meta.diff, meta.diff.header", secondary, None),
+        (
+            "Diff Inserted",
+            "markup.inserted, diff.inserted",
+            &col_string,
+            None,
+        ),
+        (
+            "Diff Deleted",
+            "markup.deleted, diff.deleted",
+            &error_col,
+            None,
+        ),
+        (
+            "Diff Changed",
+            "markup.changed, diff.changed",
+            &col_constant,
+            None,
+        ),
+        (
+            "Diff Header",
+            "meta.diff, meta.diff.header",
+            secondary,
+            None,
+        ),
         ("Invalid", "invalid, invalid.deprecated", &error_col, None),
     ];
 
     let mut rules_xml = String::new();
     for (name, scope, fg, font_style) in scopes {
         rules_xml.push_str("    <dict>\n");
-        rules_xml.push_str(&format!("      <key>name</key>\n      <string>{}</string>\n", xml_escape(name)));
-        rules_xml.push_str(&format!("      <key>scope</key>\n      <string>{}</string>\n", xml_escape(scope)));
+        rules_xml.push_str(&format!(
+            "      <key>name</key>\n      <string>{}</string>\n",
+            xml_escape(name)
+        ));
+        rules_xml.push_str(&format!(
+            "      <key>scope</key>\n      <string>{}</string>\n",
+            xml_escape(scope)
+        ));
         rules_xml.push_str("      <key>settings</key>\n      <dict>\n");
-        rules_xml.push_str(&format!("        <key>foreground</key>\n        <string>{}</string>\n", xml_escape(fg)));
+        rules_xml.push_str(&format!(
+            "        <key>foreground</key>\n        <string>{}</string>\n",
+            xml_escape(fg)
+        ));
         if let Some(style) = font_style {
-            rules_xml.push_str(&format!("        <key>fontStyle</key>\n        <string>{}</string>\n", xml_escape(style)));
+            rules_xml.push_str(&format!(
+                "        <key>fontStyle</key>\n        <string>{}</string>\n",
+                xml_escape(style)
+            ));
         }
         rules_xml.push_str("      </dict>\n    </dict>\n");
     }
@@ -2681,8 +3316,7 @@ pub fn strip_codex_config_toml(
                 && parse_toml_string_value(v).as_deref() == Some(theme_slug)
             {
                 if let Some(prev) = restore_theme.filter(|s| !s.is_empty()) {
-                    let indent: String =
-                        line.chars().take_while(|c| c.is_whitespace()).collect();
+                    let indent: String = line.chars().take_while(|c| c.is_whitespace()).collect();
                     out_lines.push(format!("{indent}{key} = \"{prev}\""));
                 }
                 continue;
@@ -2868,12 +3502,28 @@ pub fn build_claude_theme_json(
     let primary_shimmer = blend(primary, on_surface, 0.35);
     let warning_shimmer = blend(&col_type, on_surface, 0.30);
     let fast_shimmer = blend(&col_constant, on_surface, 0.35);
-    let diff_added = blend(surface_container, &col_string, if dark { 0.22 } else { 0.18 });
-    let diff_removed = blend(surface_container, &error_col, if dark { 0.22 } else { 0.18 });
+    let diff_added = blend(
+        surface_container,
+        &col_string,
+        if dark { 0.22 } else { 0.18 },
+    );
+    let diff_removed = blend(
+        surface_container,
+        &error_col,
+        if dark { 0.22 } else { 0.18 },
+    );
     let diff_added_dim = blend(surface_container, &col_string, 0.12);
     let diff_removed_dim = blend(surface_container, &error_col, 0.12);
-    let diff_added_word = blend(surface_container, &col_string, if dark { 0.42 } else { 0.32 });
-    let diff_removed_word = blend(surface_container, &error_col, if dark { 0.42 } else { 0.32 });
+    let diff_added_word = blend(
+        surface_container,
+        &col_string,
+        if dark { 0.42 } else { 0.32 },
+    );
+    let diff_removed_word = blend(
+        surface_container,
+        &error_col,
+        if dark { 0.42 } else { 0.32 },
+    );
     let selection_bg = blend(bg, primary, if dark { 0.30 } else { 0.22 });
 
     let payload = json!({
@@ -2989,28 +3639,45 @@ fn write_claude_json(path: &Path, value: &Value) -> Result<()> {
     Ok(())
 }
 
-fn manage_claude_setting(path: &Path, legacy: &Path, key: &str, desired: Option<&str>) -> Result<()> {
+fn manage_claude_setting(
+    path: &Path,
+    legacy: &Path,
+    key: &str,
+    desired: Option<&str>,
+) -> Result<()> {
     let journal = legacy.with_extension("json");
     let mut settings = load_vscode_settings(path)?;
     let current = json!({"present": settings.contains_key(key), "value": settings.get(key)});
     let state: Option<Value> = if journal.is_file() {
         Some(serde_json::from_slice(&fs::read(&journal)?)?)
-    } else { None };
+    } else {
+        None
+    };
     if let Some(s) = &state
         && (s["version"] != 1 || s["path"] != path.to_string_lossy().as_ref() || s["key"] != key)
     {
-        return Err(anyhow!("Unsupported theme recovery state: {}", journal.display()));
+        return Err(anyhow!(
+            "Unsupported theme recovery state: {}",
+            journal.display()
+        ));
     }
     if let Some(value) = desired {
         let mut previous = match &state {
             Some(s) if current == s["applied"] => s["previous"].clone(),
             _ => current.clone(),
         };
-        if state.is_none() && key == "theme" && current["value"] == CLAUDE_THEME_REF && legacy.is_file() {
+        if state.is_none()
+            && key == "theme"
+            && current["value"] == CLAUDE_THEME_REF
+            && legacy.is_file()
+        {
             previous = json!({"present": true, "value": fs::read_to_string(legacy)?.trim()});
         }
         let applied = json!({"present": true, "value": value});
-        write_claude_json(&journal, &json!({"version":1,"path":path,"key":key,"previous":previous,"applied":applied}))?;
+        write_claude_json(
+            &journal,
+            &json!({"version":1,"path":path,"key":key,"previous":previous,"applied":applied}),
+        )?;
         settings.insert(key.into(), Value::String(value.into()));
     } else if let Some(s) = &state {
         if current != s["applied"] {
@@ -3023,16 +3690,28 @@ fn manage_claude_setting(path: &Path, legacy: &Path, key: &str, desired: Option<
             settings.remove(key);
         }
     } else if key == "theme" && current["value"] == CLAUDE_THEME_REF {
-        let old = if legacy.is_file() { fs::read_to_string(legacy)?.trim().to_owned() } else { String::new() };
-        if old.is_empty() { settings.remove(key); } else { settings.insert(key.into(), Value::String(old)); }
+        let old = if legacy.is_file() {
+            fs::read_to_string(legacy)?.trim().to_owned()
+        } else {
+            String::new()
+        };
+        if old.is_empty() {
+            settings.remove(key);
+        } else {
+            settings.insert(key.into(), Value::String(old));
+        }
     } else {
         // Legacy Desktop metadata has no last-applied value; preserve unknown ownership.
         return Ok(());
     }
     write_claude_json(path, &Value::Object(settings))?;
     if desired.is_none() {
-        if journal.is_file() { fs::remove_file(&journal)?; }
-        if key == "theme" && legacy.is_file() { fs::remove_file(legacy)?; }
+        if journal.is_file() {
+            fs::remove_file(&journal)?;
+        }
+        if key == "theme" && legacy.is_file() {
+            fs::remove_file(legacy)?;
+        }
     }
     Ok(())
 }
@@ -3079,8 +3758,15 @@ pub fn run_claude_theme(raw_args: &[String]) -> Result<()> {
 
     if strip_mode {
         manage_claude_setting(&settings_path, &prev_state_path, "theme", None)?;
-        manage_claude_setting(&desktop_config_path, &prev_desktop_state_path, "userThemeMode", None)?;
-        if theme_path.is_file() { fs::remove_file(&theme_path)?; }
+        manage_claude_setting(
+            &desktop_config_path,
+            &prev_desktop_state_path,
+            "userThemeMode",
+            None,
+        )?;
+        if theme_path.is_file() {
+            fs::remove_file(&theme_path)?;
+        }
         println!("[claude] Stripped Alis theme ({CLAUDE_THEME_SLUG})");
         return Ok(());
     }
@@ -3103,11 +3789,21 @@ pub fn run_claude_theme(raw_args: &[String]) -> Result<()> {
         || (!desktop_dir.is_dir() && !desktop_config_path.is_file());
 
     if claude_cli_targetable {
-        manage_claude_setting(&settings_path, &prev_state_path, "theme", Some(CLAUDE_THEME_REF))?;
+        manage_claude_setting(
+            &settings_path,
+            &prev_state_path,
+            "theme",
+            Some(CLAUDE_THEME_REF),
+        )?;
         write_if_changed_bytes(&theme_path, &theme_bytes)?;
     }
     if desktop_dir.is_dir() || desktop_config_path.is_file() {
-        manage_claude_setting(&desktop_config_path, &prev_desktop_state_path, "userThemeMode", Some(if is_dark { "dark" } else { "light" }))?;
+        manage_claude_setting(
+            &desktop_config_path,
+            &prev_desktop_state_path,
+            "userThemeMode",
+            Some(if is_dark { "dark" } else { "light" }),
+        )?;
     }
 
     println!("[claude] Theme generated: {}", theme_path.display());
@@ -3230,7 +3926,8 @@ command = "demo"
         assert!(updated.contains("[tui]\ntheme = \"alis\"\n"));
         assert!(updated.contains("[[mcp_servers]]\nname = \"alpha\"\ntheme = \"keep_me\"\n"));
 
-        let src_with_existing = "[tui]\ntheme = \"alis\"\n\n[[mcp_servers]]\nname = \"beta\"\ntheme = \"alis\"\n";
+        let src_with_existing =
+            "[tui]\ntheme = \"alis\"\n\n[[mcp_servers]]\nname = \"beta\"\ntheme = \"alis\"\n";
         let stripped = strip_codex_config_toml(src_with_existing, "alis", None);
         assert!(!stripped.starts_with("[tui]\ntheme = \"alis\""));
         assert!(stripped.contains("[[mcp_servers]]\nname = \"beta\"\ntheme = \"alis\"\n"));

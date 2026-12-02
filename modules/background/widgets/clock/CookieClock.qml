@@ -118,6 +118,7 @@ Item {
         id: categoryFileView
         path: ""
         watchChanges: true
+        printErrors: false
         onFileChanged: reload()
         onLoaded: {
             root.setClockPreset(categoryFileView.text().trim())

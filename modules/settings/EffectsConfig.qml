@@ -5,7 +5,6 @@ import Quickshell
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-import "../common/widgets/SettingsLayoutPolicy.js" as LayoutPolicy
 
 ContentPage {
     id: root
@@ -39,17 +38,21 @@ ContentPage {
         ]
     }
 
-    readonly property var backendOptions: [
-        { displayName: Translation.tr("Style default"), value: "auto" },
-        { displayName: Translation.tr("Wallpaper glass"), value: "wallpaper" },
-        { displayName: Translation.tr("Compositor blur"), value: "compositor" },
-        { displayName: Translation.tr("Off"), value: "off" }
-    ]
-    readonly property var areaDescriptors: (Config.options?.panelFamily ?? "abyss") === "ii"
+    readonly property var backendOptions: {
+        const opts = [
+            { displayName: Translation.tr("Style default"), value: "auto" },
+            { displayName: Translation.tr("Wallpaper glass"), value: "wallpaper" },
+            { displayName: Translation.tr("Compositor blur"), value: "compositor" },
+            { displayName: Translation.tr("Off"), value: "off" }
+        ]
+        return Appearance.nativeBlurSupported ? opts : opts.filter(o => o.value !== "compositor")
+    }
+    readonly property var areaDescriptors: root.isIiActive
         ? [
             { key: "bar", icon: "toast", label: Translation.tr("Bars") },
             { key: "dock", icon: "dock_to_bottom", label: Translation.tr("Dock") },
             { key: "panels", icon: "side_navigation", label: Translation.tr("Popups") },
+            { key: "islands", icon: "rounded_corner", label: Translation.tr("Islands") },
             { key: "widgets", icon: "widgets", label: Translation.tr("Desktop widgets") }
         ]
         : [
@@ -59,6 +62,7 @@ ContentPage {
 
     SettingsCardSection {
         _preventBentoReparent: true
+        settingsTaskSection: "glass"
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         visible: true
@@ -111,8 +115,9 @@ ContentPage {
                 visible: Appearance.nativeBlurSupported
                 buttonIcon: "blur_on"
                 text: Translation.tr("Allow compositor blur")
+                autoToggle: false
                 checked: Config.options?.performance?.compositorBlur ?? true
-                onCheckedChanged: Config.setNestedValue("performance.compositorBlur", checked)
+                onToggledByUser: nextChecked => Config.setNestedValue("performance.compositorBlur", nextChecked)
             }
 
             SettingsDivider {}
@@ -130,8 +135,9 @@ ContentPage {
                     Layout.minimumWidth: 0
                     buttonIcon: "animation"
                     text: Translation.tr("Reduce animations")
+                    autoToggle: false
                     checked: Config.options?.performance?.reduceAnimations ?? false
-                    onCheckedChanged: Config.setNestedValue("performance.reduceAnimations", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("performance.reduceAnimations", nextChecked)
                 }
                 SettingsSwitch {
                     Layout.fillWidth: true
@@ -139,8 +145,9 @@ ContentPage {
                     Layout.minimumWidth: 0
                     buttonIcon: "energy_savings_leaf"
                     text: Translation.tr("Low power effects")
+                    autoToggle: false
                     checked: Config.options?.performance?.lowPower ?? false
-                    onCheckedChanged: Config.setNestedValue("performance.lowPower", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("performance.lowPower", nextChecked)
                 }
             }
         }
@@ -148,6 +155,7 @@ ContentPage {
 
     SettingsCardSection {
         _preventBentoReparent: true
+        settingsTaskSection: "glass"
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         visible: true
@@ -200,6 +208,7 @@ ContentPage {
 
     SettingsCardSection {
         _preventBentoReparent: true
+        settingsTaskSection: "glass"
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         visible: root.isIiActive
@@ -212,10 +221,7 @@ ContentPage {
                 id: wallpaperEffectFlags
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                readonly property bool _showIiRipple: (Config.options?.panelFamily ?? "abyss") === "ii"
-                columns: _showIiRipple
-                    ? (width >= 660 * Appearance.fontSizeScale ? 3 : 1)
-                    : (width >= 460 * Appearance.fontSizeScale ? 2 : 1)
+                columns: width >= 460 * Appearance.fontSizeScale ? 2 : 1
                 uniformCellWidths: columns > 1
                 columnSpacing: 14
                 rowSpacing: 8
@@ -227,19 +233,9 @@ ContentPage {
                     buttonIcon: "blur_on"
                     text: Translation.tr("Blur behind windows")
                     // contract: Translation.tr("Blur wallpaper behind windows")
+                    autoToggle: false
                     checked: Config.options?.background?.effects?.enableBlur ?? false
-                    onCheckedChanged: Config.setNestedValue("background.effects.enableBlur", checked)
-                }
-
-                SettingsSwitch {
-                    visible: wallpaperEffectFlags._showIiRipple
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    Layout.minimumWidth: 0
-                    buttonIcon: "water_drop"
-                    text: Translation.tr("Wallpaper ripple")
-                    checked: Config.options?.background?.effects?.ripple?.enable ?? false
-                    onCheckedChanged: Config.setNestedValue("background.effects.ripple.enable", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("background.effects.enableBlur", nextChecked)
                 }
 
                 SettingsSwitch {
@@ -249,8 +245,9 @@ ContentPage {
                     buttonIcon: "opacity"
                     text: Translation.tr("Transparency")
                     // contract: Translation.tr("Surface transparency")
+                    autoToggle: false
                     checked: Config.options?.appearance?.transparency?.enable ?? false
-                    onCheckedChanged: Config.setNestedValue("appearance.transparency.enable", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("appearance.transparency.enable", nextChecked)
                 }
             }
 
@@ -276,7 +273,7 @@ ContentPage {
                     from: 0
                     to: 100
                     stepSize: 2
-                    onValueChanged: Config.setNestedValue("background.effects.blurRadius", value)
+                    onValueModified: value => Config.setNestedValue("background.effects.blurRadius", value)
                 }
 
                 ConfigSpinBox {
@@ -290,7 +287,7 @@ ContentPage {
                     from: 0
                     to: 100
                     stepSize: 5
-                    onValueChanged: Config.setNestedValue("background.effects.dim", value)
+                    onValueModified: value => Config.setNestedValue("background.effects.dim", value)
                 }
 
                 ConfigSpinBox {
@@ -304,7 +301,7 @@ ContentPage {
                     from: 0
                     to: 100
                     stepSize: 5
-                    onValueChanged: Config.setNestedValue("background.effects.dynamicDim", value)
+                    onValueModified: value => Config.setNestedValue("background.effects.dynamicDim", value)
                 }
             }
         }
@@ -312,6 +309,7 @@ ContentPage {
 
     SettingsCardSection {
         _preventBentoReparent: true
+        settingsTaskSection: "glass"
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         visible: root.isIiActive
@@ -323,8 +321,9 @@ ContentPage {
             SettingsSwitch {
                 buttonIcon: "texture"
                 text: Translation.tr("Enable backdrop layer for overview")
+                autoToggle: false
                 checked: Config.options?.background?.backdrop?.enable ?? true
-                onCheckedChanged: Config.setNestedValue("background.backdrop.enable", checked)
+                onToggledByUser: nextChecked => Config.setNestedValue("background.backdrop.enable", nextChecked)
             }
 
             GridLayout {
@@ -342,9 +341,10 @@ ContentPage {
                     buttonIcon: "palette"
                     text: Translation.tr("Backdrop theme colors")
                     // contract: Translation.tr("Derive theme colors from backdrop")
+                    autoToggle: false
                     checked: Config.options?.appearance?.wallpaperTheming?.useBackdropForColors ?? false
-                    onCheckedChanged: {
-                        Config.setNestedValue("appearance.wallpaperTheming.useBackdropForColors", checked)
+                    onToggledByUser: nextChecked => {
+                        Config.setNestedValue("appearance.wallpaperTheming.useBackdropForColors", nextChecked)
                         if (!(Config.options?.background?.backdrop?.useMainWallpaper ?? true)) {
                             Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, "--noswitch"])
                         }
@@ -358,10 +358,11 @@ ContentPage {
                     Layout.minimumWidth: 0
                     buttonIcon: "image"
                     text: Translation.tr("Use main wallpaper")
+                    autoToggle: false
                     checked: Config.options?.background?.backdrop?.useMainWallpaper ?? true
-                    onCheckedChanged: {
-                        Config.setNestedValue("background.backdrop.useMainWallpaper", checked)
-                        if (checked) {
+                    onToggledByUser: nextChecked => {
+                        Config.setNestedValue("background.backdrop.useMainWallpaper", nextChecked)
+                        if (nextChecked) {
                             Config.setNestedValue("background.backdrop.wallpaperPath", "")
                         }
                     }
@@ -402,7 +403,7 @@ ContentPage {
                     from: 0
                     to: 100
                     stepSize: 2
-                    onValueChanged: Config.setNestedValue("background.backdrop.blurRadius", value)
+                    onValueModified: value => Config.setNestedValue("background.backdrop.blurRadius", value)
                 }
 
                 ConfigSpinBox {
@@ -415,7 +416,7 @@ ContentPage {
                     from: 0
                     to: 100
                     stepSize: 5
-                    onValueChanged: Config.setNestedValue("background.backdrop.dim", value)
+                    onValueModified: value => Config.setNestedValue("background.backdrop.dim", value)
                 }
             }
         }
@@ -424,6 +425,7 @@ ContentPage {
     SettingsCardSection {
         id: surfaceContrastCard
         _preventBentoReparent: true
+        settingsTaskSection: "glass"
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         visible: true
@@ -434,7 +436,7 @@ ContentPage {
         SettingsGroup {
             GridLayout {
                 Layout.fillWidth: true
-                readonly property bool _showIiDesat: (Config.options?.panelFamily ?? "abyss") === "ii"
+                readonly property bool _showIiDesat: root.isIiActive
                 columns: (_showIiDesat && width >= 440) ? 2 : 1
                 uniformCellWidths: columns === 2
                 columnSpacing: 12
@@ -447,8 +449,9 @@ ContentPage {
                     Layout.minimumWidth: 0
                     buttonIcon: "tonality"
                     text: Translation.tr("Desaturate surfaces")
+                    autoToggle: false
                     checked: Config.options?.appearance?.desaturation?.enable ?? false
-                    onCheckedChanged: Config.setNestedValue("appearance.desaturation.enable", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("appearance.desaturation.enable", nextChecked)
                 }
 
                 SettingsSwitch {
@@ -457,8 +460,9 @@ ContentPage {
                     Layout.minimumWidth: 0
                     buttonIcon: "format_color_fill"
                     text: Translation.tr("Extra surface tint")
+                    autoToggle: false
                     checked: Config.options?.appearance?.extraBackgroundTint ?? true
-                    onCheckedChanged: Config.setNestedValue("appearance.extraBackgroundTint", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("appearance.extraBackgroundTint", nextChecked)
                 }
             }
         }

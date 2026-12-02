@@ -28,6 +28,10 @@ Item {
     readonly property bool curiosityOwned: extension?.curiosityOwned ?? false
     readonly property bool utilitiesVisitActive: extension?.utilitiesVisitActive ?? false
     readonly property bool dockHeld: extension?.dockHeld ?? false
+    readonly property bool directInteracting: Boolean(
+        extension?.talkCloudHovered
+        || extension?.pocketPaneHovered
+        || extension?.actor?.hovered)
     readonly property var waterLink: extension?.waterLink ?? null
     readonly property var talkCloudItem: extension?.talkCloudItem ?? null
     readonly property var pocketPaneItem: extension?.pocketPaneItem ?? null

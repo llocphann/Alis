@@ -1,5 +1,6 @@
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.common.functions
 import QtQuick
 import QtQuick.Layouts
 
@@ -34,11 +35,22 @@ GroupButton {
         : Appearance.angelEverywhere ? Appearance.angel.colGlassCardActive
         : Appearance.alisEverywhere ? Appearance.alis.colLayer2Active
         : Appearance.auroraEverywhere ? Appearance.aurora.colSubSurfaceActive : Appearance.colors.colLayer2Active
+    colBackgroundToggled: Appearance.zzzEverywhere ? Appearance.zzz.sticker
+        : Appearance.alisEverywhere ? Appearance.alis.colPrimaryContainer
+        : Appearance.colors.colPrimaryContainer
+    colBackgroundToggledHover: Appearance.zzzEverywhere ? Appearance.zzz.sticker
+        : Appearance.alisEverywhere ? Appearance.alis.colPrimaryContainerHover
+        : Appearance.colors.colPrimaryContainerHover
+    colBackgroundToggledActive: Appearance.zzzEverywhere ? Appearance.zzz.sticker
+        : Appearance.alisEverywhere ? Appearance.alis.colPrimaryContainerActive
+        : Appearance.colors.colPrimaryContainerActive
     property color colText: Appearance.zzzEverywhere
         ? (toggled ? Appearance.zzz.onSticker : Appearance.zzz.ink)
         : Appearance.alisEverywhere
         ? (toggled ? Appearance.alis.colOnPrimaryContainer : Appearance.alis.colText)
-        : (toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1)
+        : (toggled
+            ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
+            : Appearance.colors.colOnLayer2)
 
     contentItem: Item {
         id: content

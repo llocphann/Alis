@@ -52,7 +52,7 @@ case "$OS_GROUP_ID" in
   nixos)
     printf "${STY_YELLOW}NixOS requires declarative configuration${STY_RST}\n"
     echo ""
-    echo "For the experimental Nix package/module path, follow docs/NIXOS.md."
+    echo "For the experimental Nix package/module path, follow flake.nix and README.md."
     echo "The source installer cannot provision Nix-managed dependencies for you."
     echo ""
     echo "If you continue with this source installer, dependency installation will be skipped."

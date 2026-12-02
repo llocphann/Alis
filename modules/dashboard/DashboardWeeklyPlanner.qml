@@ -935,6 +935,7 @@ Item {
                             colBackground:"transparent"
                             colBackgroundHover:Qt.alpha(root.headerAccent,.14)
                             colBackgroundToggled:Qt.alpha(root.headerAccent,.20)
+                            colBackgroundToggledHover:Qt.alpha(root.headerAccent,.28)
                             toggled:root.expandAllDay
                             onClicked:root.expandAllDay=!root.expandAllDay
                         }

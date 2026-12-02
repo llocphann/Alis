@@ -100,13 +100,13 @@ QtObject {
         return `${value}${separator}alis_art=${Qt.md5(root.metadataKey + ":" + root._generation)}`;
     }
 
-    function _setReadySource(url: string): void {
+    function _setReadySource(url: string, skipStabilityCheck = false): void {
         root._generation += 1;
         const generation = root._generation;
         const value = url.toString();
         const nextSource = root._cacheBust(value);
 
-        if (value.startsWith("file://")) {
+        if (value.startsWith("file://") && !skipStabilityCheck) {
             root._pendingDisplaySource = nextSource;
             root._pendingDisplayGeneration = generation;
             root._pendingDisplayChecksLeft = 5;
@@ -122,6 +122,15 @@ QtObject {
 
         root.ready = true;
         root.displaySource = nextSource;
+    }
+
+    function _triggerCacheMaintenance(forceSweep = false): void {
+        if (!root.cacheDirectory || !root.cacheDirectory.length)
+            return;
+        if (cacheMaintenanceProc.running)
+            return;
+        cacheMaintenanceProc.forceSweep = forceSweep;
+        cacheMaintenanceProc.running = true;
     }
 
     function _stopWorkers(): void {
@@ -156,7 +165,7 @@ QtObject {
 
     function _publishLocalFile(): void {
         if (root.localFileInCache || !root.localCachedArtFilePath.length) {
-            root._setReadySource(root.normalizedSourceUrl);
+            root._setReadySource(root.normalizedSourceUrl, root.localFileInCache);
             return;
         }
 
@@ -234,6 +243,7 @@ QtObject {
     Component.onCompleted: {
         root._completed = true;
         root._localReloadsLeft = root.localReloadPasses;
+        root._triggerCacheMaintenance(false);
         root._refreshNow();
     }
 
@@ -364,8 +374,9 @@ QtObject {
             /usr/bin/file -b --mime-type -- "$src" 2>/dev/null | /usr/bin/grep -q '^image/' || { /usr/bin/rm -f -- "$out"; exit 2; }
             mkdir -p "$dir"
             tmp="$out.tmp.$$"
+            trap 'rm -f "$tmp"' EXIT
             /usr/bin/cp -f -- "$src" "$tmp" && \
-            [ -s "$tmp" ] && /usr/bin/mv -f "$tmp" "$out" || { rm -f "$tmp"; exit 1; }
+            [ -s "$tmp" ] && /usr/bin/mv -f "$tmp" "$out" || exit 1
         `, "_", sourceFilePath, artFilePath, root.cacheDirectory]
 
         onExited: (exitCode) => {
@@ -373,7 +384,8 @@ QtObject {
                 return;
 
             if (exitCode === 0) {
-                root._setReadySource(Qt.resolvedUrl(artFilePath));
+                root._setReadySource(Qt.resolvedUrl(artFilePath), true);
+                root._triggerCacheMaintenance(false);
             } else if (exitCode === 2) {
                 const displayedPath = root._pathFromFileUrl(root.displaySource);
                 if (displayedPath === artFilePath) {
@@ -398,7 +410,7 @@ QtObject {
                 return;
 
             if (exitCode === 0) {
-                root._setReadySource(Qt.resolvedUrl(artFilePath));
+                root._setReadySource(Qt.resolvedUrl(artFilePath), true);
             } else if (root.isBase64DataUri) {
                 dataUriWriter.payload = root.normalizedSourceUrl.split(";base64,")[1] ?? "";
                 dataUriWriter.artFilePath = artFilePath;
@@ -425,9 +437,10 @@ QtObject {
             if [ -s "$out" ]; then exit 0; fi
             mkdir -p "$dir"
             tmp="$out.tmp.$$"
+            trap 'rm -f "$tmp"' EXIT
             printf '%s' "$b64" | /usr/bin/base64 -d > "$tmp" 2>/dev/null && \
             /usr/bin/file -b --mime-type "$tmp" | /usr/bin/grep -q '^image/' && \
-            /usr/bin/mv -f "$tmp" "$out" || { rm -f "$tmp"; exit 1; }
+            /usr/bin/mv -f "$tmp" "$out" || exit 1
         `, "_", payload, artFilePath, root.cacheDirectory]
 
         onExited: (exitCode) => {
@@ -435,7 +448,8 @@ QtObject {
                 return;
 
             if (exitCode === 0) {
-                root._setReadySource(Qt.resolvedUrl(artFilePath));
+                root._setReadySource(Qt.resolvedUrl(artFilePath), true);
+                root._triggerCacheMaintenance(false);
             } else {
                 // Undecodable payload: let Image try the raw data URI.
                 root._setReadySource(root.normalizedSourceUrl);
@@ -455,9 +469,10 @@ QtObject {
             if [ -s "$out" ]; then exit 0; fi
             mkdir -p "$dir"
             tmp="$out.tmp.$$"
+            trap 'rm -f "$tmp"' EXIT
             /usr/bin/curl -fsSL --connect-timeout 4 --max-time 12 "$target" -o "$tmp" && \
             [ -s "$tmp" ] && /usr/bin/file -b --mime-type "$tmp" | /usr/bin/grep -q '^image/' && \
-            /usr/bin/mv -f "$tmp" "$out" || { rm -f "$tmp"; exit 1; }
+            /usr/bin/mv -f "$tmp" "$out" || exit 1
         `, "_", targetFile, artFilePath, root.cacheDirectory]
 
         onExited: (exitCode) => {
@@ -466,7 +481,8 @@ QtObject {
 
             if (exitCode === 0) {
                 root._retryCount = 0;
-                root._setReadySource(Qt.resolvedUrl(artFilePath));
+                root._setReadySource(Qt.resolvedUrl(artFilePath), true);
+                root._triggerCacheMaintenance(false);
             } else if (root._retryCount < root._maxRetries) {
                 root._retryCount += 1;
                 retryTimer.restart();
@@ -475,5 +491,44 @@ QtObject {
                 root.displaySource = "";
             }
         }
+    }
+
+    property var cacheMaintenanceProc: Process {
+        property bool forceSweep: false
+
+        command: ["/usr/bin/bash", "-c", `
+            dir="$1"
+            force="$2"
+            [ -d "$dir" ] || exit 0
+            stamp="$dir/.alis_coverart_prune_stamp"
+            now=$(/usr/bin/date +%s)
+            if [ "$force" != "1" ] && [ -f "$stamp" ]; then
+                last=$(/usr/bin/stat -c%Y -- "$stamp" 2>/dev/null || echo 0)
+                if [ $((now - last)) -lt 300 ]; then
+                    exit 0
+                fi
+            fi
+            /usr/bin/touch "$stamp" 2>/dev/null || true
+            # Sweep stale atomic temp files (older than 2 minutes) so interrupted downloads never leak.
+            /usr/bin/find "$dir" -maxdepth 1 -type f -name '*.tmp.*' -mmin +2 -delete 2>/dev/null || true
+            # Bounded LRU-by-mtime eviction: keep at most 256 files and 64 MiB.
+            /usr/bin/find "$dir" -maxdepth 1 -type f ! -name '.alis_coverart_prune_stamp' ! -name '*.tmp.*' -printf '%T@ %s %p\n' 2>/dev/null \
+                | /usr/bin/sort -rn \
+                | /usr/bin/awk '
+                    BEGIN { count = 0; bytes = 0; max_files = 256; max_bytes = 67108864 }
+                    {
+                        sz = $2 + 0
+                        sub(/^[^ ]+ [^ ]+ /, "")
+                        count += 1
+                        bytes += sz
+                        if (count > max_files || bytes > max_bytes) {
+                            print $0
+                        }
+                    }
+                ' \
+                | while IFS= read -r victim; do
+                    [ -n "$victim" ] && /usr/bin/rm -f -- "$victim"
+                done
+        `, "_", root.cacheDirectory, forceSweep ? "1" : "0"]
     }
 }

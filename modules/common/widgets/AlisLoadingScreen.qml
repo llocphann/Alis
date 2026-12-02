@@ -80,7 +80,6 @@ Item {
             Item {
                 id: arcSpinner
                 anchors.fill: parent
-                property real arcSweep: 88
 
                 RotationAnimation on rotation {
                     running: root.activeAnimation
@@ -89,23 +88,6 @@ Item {
                     duration: 1250
                     loops: Animation.Infinite
                     easing.type: Easing.Linear
-                }
-
-                SequentialAnimation on arcSweep {
-                    running: root.activeAnimation
-                    loops: Animation.Infinite
-                    NumberAnimation {
-                        from: 56
-                        to: 126
-                        duration: 820
-                        easing.type: Easing.InOutSine
-                    }
-                    NumberAnimation {
-                        from: 126
-                        to: 56
-                        duration: 820
-                        easing.type: Easing.InOutSine
-                    }
                 }
 
                 Shape {
@@ -123,7 +105,7 @@ Item {
                             radiusX: arcSpinner.width * 0.5 - 2
                             radiusY: arcSpinner.height * 0.5 - 2
                             startAngle: -90
-                            sweepAngle: arcSpinner.arcSweep
+                            sweepAngle: 96
                         }
                     }
                 }

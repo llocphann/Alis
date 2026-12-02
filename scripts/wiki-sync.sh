@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-source_dir="$repo_root/docs"
+source_dir="$repo_root"
 wiki_url="https://github.com/llocphann/Alis.wiki.git"
 
 usage() {
@@ -29,14 +29,13 @@ copy_docs() {
     }
 
     find "$target" -maxdepth 1 -type f -name '*.md' -delete
-    while IFS= read -r file; do
-        name="$(basename "$file")"
-        case "$name" in
-            AGENTS.md|CLAUDE.md) continue ;;
-            index.md) name="Home.md" ;;
-        esac
-        cp "$file" "$target/$name"
-    done < <(find "$source_dir" -maxdepth 1 -type f -name '*.md' | sort)
+    for name in README.md ARCHITECTURE.md STRUCTURE.md CONTRIBUTING.md CHANGELOG.md; do
+        file="$source_dir/$name"
+        [[ -f "$file" ]] || continue
+        dest="$name"
+        [[ "$name" == "README.md" ]] && dest="Home.md"
+        cp "$file" "$target/$dest"
+    done
 }
 
 command=${1:-}

@@ -77,13 +77,9 @@ pub enum ClipboardCommand {
         limit: usize,
     },
     /// Decode entry ID (or line read from stdin) to stdout.
-    Decode {
-        id: Option<String>,
-    },
+    Decode { id: Option<String> },
     /// Delete entry ID (or line read from stdin) from clipboard history.
-    Delete {
-        id: Option<String>,
-    },
+    Delete { id: Option<String> },
     /// Wipe all stored clipboard history entries.
     Wipe,
 }
@@ -254,27 +250,32 @@ fn save_index(dir: &Path, index: &StoreIndex) -> Result<()> {
 type DetectedImageMeta = (&'static str, &'static str, Option<(u32, u32)>);
 
 fn detect_image_meta(payload: &[u8]) -> Option<DetectedImageMeta> {
-    if payload.len() >= 24 && payload.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
+    if payload.len() >= 24 && payload.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a])
+    {
         let w = u32::from_be_bytes(payload[16..20].try_into().ok()?);
         let h = u32::from_be_bytes(payload[20..24].try_into().ok()?);
         return Some(("image/png", "png", Some((w, h))));
     }
     if payload.len() >= 3 && payload[0] == 0xff && payload[1] == 0xd8 && payload[2] == 0xff {
-        let dims = crate::accel::parse_image_dimensions_from_bytes(payload).ok().or_else(|| {
-            image::ImageReader::new(std::io::Cursor::new(payload))
-                .with_guessed_format()
-                .ok()
-                .and_then(|r| r.into_dimensions().ok())
-        });
+        let dims = crate::accel::parse_image_dimensions_from_bytes(payload)
+            .ok()
+            .or_else(|| {
+                image::ImageReader::new(std::io::Cursor::new(payload))
+                    .with_guessed_format()
+                    .ok()
+                    .and_then(|r| r.into_dimensions().ok())
+            });
         return Some(("image/jpeg", "jpeg", dims));
     }
     if payload.len() >= 12 && &payload[0..4] == b"RIFF" && &payload[8..12] == b"WEBP" {
-        let dims = crate::accel::parse_image_dimensions_from_bytes(payload).ok().or_else(|| {
-            image::ImageReader::new(std::io::Cursor::new(payload))
-                .with_guessed_format()
-                .ok()
-                .and_then(|r| r.into_dimensions().ok())
-        });
+        let dims = crate::accel::parse_image_dimensions_from_bytes(payload)
+            .ok()
+            .or_else(|| {
+                image::ImageReader::new(std::io::Cursor::new(payload))
+                    .with_guessed_format()
+                    .ok()
+                    .and_then(|r| r.into_dimensions().ok())
+            });
         return Some(("image/webp", "webp", dims));
     }
     if payload.len() >= 10 && (payload.starts_with(b"GIF87a") || payload.starts_with(b"GIF89a")) {
@@ -302,12 +303,13 @@ fn format_size(bytes: usize) -> String {
 
 fn build_preview(payload: &[u8], mime_hint: Option<&str>) -> (String, String) {
     if let Some((mime, ext, dims)) = detect_image_meta(payload) {
-        let dim_str = dims
-            .map(|(w, h)| format!(" {w}x{h}"))
-            .unwrap_or_default();
+        let dim_str = dims.map(|(w, h)| format!(" {w}x{h}")).unwrap_or_default();
         return (
             mime.to_string(),
-            format!("[[ binary data {} {ext}{dim_str} ]]", format_size(payload.len())),
+            format!(
+                "[[ binary data {} {ext}{dim_str} ]]",
+                format_size(payload.len())
+            ),
         );
     }
     if let Some(m) = mime_hint
@@ -323,9 +325,7 @@ fn build_preview(payload: &[u8], mime_hint: Option<&str>) -> (String, String) {
     let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let preview: String = collapsed.chars().take(100).collect();
     (
-        mime_hint
-            .unwrap_or("text/plain;charset=utf-8")
-            .to_string(),
+        mime_hint.unwrap_or("text/plain;charset=utf-8").to_string(),
         preview,
     )
 }
@@ -339,7 +339,11 @@ fn sha256_hex(data: &[u8]) -> String {
     out
 }
 
-pub fn store_native_entry(payload: Vec<u8>, mime_hint: Option<&str>, max_entries: usize) -> Result<()> {
+pub fn store_native_entry(
+    payload: Vec<u8>,
+    mime_hint: Option<&str>,
+    max_entries: usize,
+) -> Result<()> {
     let payload = if mime_hint.is_some_and(|m| m.starts_with("image/")) {
         payload
     } else {
@@ -487,12 +491,7 @@ fn bind_data_control(conn: &mut WlConnection) -> Result<(u32, u32)> {
         .or_else(|| globals.iter().find(|g| g.interface == "zwlr_data_control_manager_v1"))
         .ok_or_else(|| anyhow!("compositor advertises neither ext_data_control_manager_v1 nor zwlr_data_control_manager_v1"))?
         .clone();
-    let mgr_id = conn.bind_global(
-        registry,
-        mgr_g.name,
-        &mgr_g.interface,
-        mgr_g.version.min(2),
-    )?;
+    let mgr_id = conn.bind_global(registry, mgr_g.name, &mgr_g.interface, mgr_g.version.min(2))?;
     let dev_id = conn.next_id();
     let mut w = WlWriter::new();
     w.u32(dev_id).u32(seat_id);
@@ -587,20 +586,38 @@ fn pick_best_mime<'a>(offered: &'a [String], requested: Option<&str>) -> Option<
             return Some(exact.as_str());
         }
         if req == "text" {
-            for pref in ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING", "text/html"] {
+            for pref in [
+                "text/plain;charset=utf-8",
+                "text/plain",
+                "UTF8_STRING",
+                "STRING",
+                "text/html",
+            ] {
                 if let Some(found) = offered.iter().find(|m| m.as_str() == pref) {
                     return Some(found.as_str());
                 }
             }
-            return offered.iter().find(|m| m.starts_with("text/")).map(String::as_str);
+            return offered
+                .iter()
+                .find(|m| m.starts_with("text/"))
+                .map(String::as_str);
         }
         if req == "image" {
-            for pref in ["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"] {
+            for pref in [
+                "image/png",
+                "image/jpeg",
+                "image/webp",
+                "image/gif",
+                "image/bmp",
+            ] {
                 if let Some(found) = offered.iter().find(|m| m.as_str() == pref) {
                     return Some(found.as_str());
                 }
             }
-            return offered.iter().find(|m| m.starts_with("image/")).map(String::as_str);
+            return offered
+                .iter()
+                .find(|m| m.starts_with("image/"))
+                .map(String::as_str);
         }
         return None;
     }
@@ -697,7 +714,19 @@ fn serve_selection(data: Vec<u8>, mime: &str, primary: bool, signal_ready: bool)
 
     let mut offered_mimes: Vec<String> = vec![mime.to_string()];
     if mime.starts_with("text/plain") {
-        for alias in ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING", "TEXT"] {
+        for alias in [
+            "text/plain;charset=utf-8",
+            "text/plain",
+            "UTF8_STRING",
+            "STRING",
+            "TEXT",
+        ] {
+            if !offered_mimes.iter().any(|m| m == alias) {
+                offered_mimes.push(alias.to_string());
+            }
+        }
+    } else if mime == "text/uri-list" {
+        for alias in ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING"] {
             if !offered_mimes.iter().any(|m| m == alias) {
                 offered_mimes.push(alias.to_string());
             }
@@ -858,8 +887,14 @@ fn run_copy(args: CopyArgs) -> Result<i32> {
 fn run_watch(max_entries: usize) -> Result<i32> {
     STOP_REQUESTED.store(false, Ordering::SeqCst);
     unsafe {
-        libc::signal(libc::SIGTERM, handle_signal as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGINT, handle_signal as *const () as libc::sighandler_t);
+        libc::signal(
+            libc::SIGTERM,
+            handle_signal as *const () as libc::sighandler_t,
+        );
+        libc::signal(
+            libc::SIGINT,
+            handle_signal as *const () as libc::sighandler_t,
+        );
     }
 
     let mut conn = WlConnection::connect()?;
@@ -944,8 +979,14 @@ pub fn run_command(command: ClipboardCommand) -> Result<i32> {
         } => {
             STOP_REQUESTED.store(false, Ordering::SeqCst);
             unsafe {
-                libc::signal(libc::SIGTERM, handle_signal as *const () as libc::sighandler_t);
-                libc::signal(libc::SIGINT, handle_signal as *const () as libc::sighandler_t);
+                libc::signal(
+                    libc::SIGTERM,
+                    handle_signal as *const () as libc::sighandler_t,
+                );
+                libc::signal(
+                    libc::SIGINT,
+                    handle_signal as *const () as libc::sighandler_t,
+                );
             }
             let data = fs::read(&data_file).unwrap_or_default();
             let _ = fs::remove_file(&data_file);
@@ -1041,7 +1082,9 @@ mod tests {
 
     #[test]
     fn detects_png_dimensions_in_preview_and_selects_mime() {
-        let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
+        let mut png = vec![
+            0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, b'I', b'H', b'D', b'R',
+        ];
         png.extend_from_slice(&1920u32.to_be_bytes());
         png.extend_from_slice(&1080u32.to_be_bytes());
         let (mime, preview) = build_preview(&png, None);
@@ -1049,7 +1092,10 @@ mod tests {
         assert!(preview.contains("[[ binary data"));
         assert!(preview.contains("png 1920x1080"));
         let offers = vec!["text/html".into(), "text/plain;charset=utf-8".into()];
-        assert_eq!(pick_best_mime(&offers, None), Some("text/plain;charset=utf-8"));
+        assert_eq!(
+            pick_best_mime(&offers, None),
+            Some("text/plain;charset=utf-8")
+        );
     }
 
     #[test]
@@ -1060,10 +1106,10 @@ mod tests {
             0xff, 0xd8, // SOI
             0xff, 0xc0, // SOF0
             0x00, 0x0b, // length = 11
-            0x08,       // precision = 8
+            0x08, // precision = 8
             0x01, 0xe0, // height = 480
             0x02, 0x80, // width = 640
-            0x01,       // components = 1
+            0x01, // components = 1
             0x01, 0x11, 0x00, // comp spec
             0xff, 0xd9, // EOI
         ];

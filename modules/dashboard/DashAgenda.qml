@@ -193,6 +193,7 @@ DashCard {
             colBackgroundHover: Appearance.colors.colLayer1Hover
             colRipple: Appearance.colors.colLayer1Active
             onClicked: {
+                AlisIntergration.demandExercisesTracker()
                 if (AlisIntergration.exercisesTracker)
                     AlisIntergration.exercisesTracker.openDashboardTracker(card._todayKey)
                 else

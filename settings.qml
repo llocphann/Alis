@@ -291,15 +291,15 @@ ApplicationWindow {
         const settingsSearchIndex = SettingsPageRegistry.searchIndex();
         for (var i = 0; i < settingsSearchIndex.length; i++) {
             var entry = settingsSearchIndex[i];
-            if (!SettingsPageRegistry.isPageApplicable(entry.pageIndex)) continue;
+            if (!entry.actionKey && !SettingsPageRegistry.isPageApplicable(entry.pageIndex)) continue;
 
             // Skip Waffle Style page if waffle family is not active
-            if (wafflePageIndex >= 0 && entry.pageIndex === wafflePageIndex && !isWaffleActive) {
+            if (!entry.actionKey && wafflePageIndex >= 0 && entry.pageIndex === wafflePageIndex && !isWaffleActive) {
                 continue;
             }
 
             // Skip non-essential pages in easy mode
-            if (easyOn && entry.pageIndex >= 0 && entry.pageIndex < pages.length
+            if (!entry.actionKey && easyOn && entry.pageIndex >= 0 && entry.pageIndex < pages.length
                 && pages[entry.pageIndex].essential !== true) {
                 continue;
             }
@@ -311,6 +311,7 @@ ApplicationWindow {
             var kw = (entry.keywords || []).join(" ").toLowerCase();
 
             var matchCount = 0;
+            var allExact = true;
             var score = 0;
 
             for (var j = 0; j < terms.length; j++) {
@@ -322,19 +323,29 @@ ApplicationWindow {
                     else if (label.indexOf(term) > 0) score += 400;
                     if (kw.indexOf(term) >= 0) score += 300;
                     if (sect.indexOf(term) >= 0) score += 200;
+                } else if (SettingsSearchRegistry.fuzzyTokenMatch(term, label)) {
+                    allExact = false;
+                    matchCount++;
+                    score += 240;
+                } else if (SettingsSearchRegistry.fuzzyTokenMatch(term, sect + " " + kw)) {
+                    allExact = false;
+                    matchCount++;
+                    score += 120;
                 }
             }
 
             if (matchCount === terms.length) {
                 results.push({
                     pageIndex: entry.pageIndex,
+                    actionKey: entry.actionKey || "",
+                    icon: entry.icon || "",
                     pageName: entry.pageName,
                     section: entry.section,
                     label: entry.label,
                     labelHighlighted: SettingsSearchRegistry.highlightTerms(entry.label, terms),
                     description: entry.description,
                     descriptionHighlighted: SettingsSearchRegistry.highlightTerms(entry.description, terms),
-                    score: score + 500, // Bonus para secciones principales
+                    score: score + (allExact ? 500 : 0), // Bonus para secciones principales
                     isSection: true
                 });
             }
@@ -355,20 +366,21 @@ ApplicationWindow {
             }
             // Prefer real controls (dynamic registry entries with optionId)
             for (var wr = 0; wr < widgetResults.length; wr++) {
-                widgetResults[wr].score = (widgetResults[wr].score || 0) + 2000;
+                if (widgetResults[wr].allExact !== false)
+                    widgetResults[wr].score = (widgetResults[wr].score || 0) + 2000;
             }
             results = results.concat(widgetResults);
         }
 
         // 3. Ordenar por score y eliminar duplicados
-        results.sort((a, b) => b.score - a.score);
+        results.sort((a, b) => (b.score - a.score) || ((a.pageIndex ?? 9999) - (b.pageIndex ?? 9999)));
 
         // Eliminar duplicados por pageIndex+label, preferring entries with optionId
         var seen = {};
         var unique = [];
         for (var k = 0; k < results.length; k++) {
             var r = results[k];
-            var key = String(r.pageIndex) + "|" + String(r.label || "").toLowerCase();
+            var key = String(r.actionKey || r.pageIndex) + "|" + String(r.label || "").toLowerCase();
             if (!seen[key]) {
                 seen[key] = { index: unique.length, hasOptionId: r.optionId !== undefined };
                 unique.push(r);
@@ -384,12 +396,16 @@ ApplicationWindow {
     Connections {
         target: SettingsPageRegistry
         function onNavigateRequested(pageIndex, section) {
+            const targetPage = SettingsPageRegistry.isPageApplicable(pageIndex)
+                ? pageIndex
+                : SettingsPageRegistry.safePageIndex(pageIndex)
             if (section.length > 0)
-                root.openSearchResult({ pageIndex: pageIndex, section: section,
+                root.openSearchResult({ pageIndex: targetPage, section: section,
                     label: section, isSection: true })
             else
-                root.currentPage = pageIndex
+                root.navigateToArea(targetPage)
         }
+        function onHomeRequested() { root.showHomeView() }
     }
 
     // Pending search navigation target data
@@ -413,6 +429,11 @@ ApplicationWindow {
 
         // Reset existing search target state
         resetSearchTarget();
+
+        if (entry && entry.actionKey) {
+            SettingsPageRegistry.invokeSearchAction(entry.actionKey);
+            return;
+        }
 
         if (!entry || entry.pageIndex === undefined || entry.pageIndex < 0) {
             return;
@@ -473,7 +494,9 @@ ApplicationWindow {
         }
 
         var control = pendingSpotlightIsSection
-            ? SettingsSearchRegistry.findSectionControl(pendingSpotlightPageIndex,pendingSpotlightSection || pendingSpotlightLabel) : null;
+            ? (SettingsSearchRegistry.findSectionControl(pendingSpotlightPageIndex, pendingSpotlightLabel)
+               || SettingsSearchRegistry.findSectionControl(pendingSpotlightPageIndex, pendingSpotlightSection))
+            : null;
 
         // Try by optionId first
         if (pendingSpotlightOptionId >= 0) {
@@ -606,9 +629,11 @@ ApplicationWindow {
         var p = item ? item.parent : null;
         while (p) {
             // Check for Flickable properties (contentY, contentHeight, contentItem)
+            // Skip embedded ContentPages so search scrolls the outer scrollable page.
             if (p.hasOwnProperty("contentY") &&
                 p.hasOwnProperty("contentHeight") &&
-                p.hasOwnProperty("contentItem")) {
+                p.hasOwnProperty("contentItem") &&
+                p.embedded !== true) {
                 return p;
             }
             p = p.parent;
@@ -667,8 +692,10 @@ ApplicationWindow {
     Connections {
         target: Config.options ?? null
         function onPanelFamilyChanged() {
-            if (!SettingsPageRegistry.isPageApplicable(root.currentPage))
-                root.currentPage = 0
+            Qt.callLater(() => {
+                if (root && !SettingsPageRegistry.isPageApplicable(root.currentPage))
+                    root.currentPage = SettingsPageRegistry.safePageIndex(root.currentPage)
+            })
         }
     }
 
@@ -1383,7 +1410,7 @@ ApplicationWindow {
                     }
                 }
 
-                // ── Clean Centered Footer: Config + Overlay (Edit Layout & Edit Navigation removed) ──
+                // ── Clean Centered Footer: Overlay mode switch ──
                 ColumnLayout {
                     id: navBottomActions
                     visible: !SettingsMaterialPreset.waffle
@@ -1403,128 +1430,57 @@ ApplicationWindow {
                         color: SettingsMaterialPreset.plateDividerColor
                     }
 
-                    GridLayout {
+                    RippleButton {
+                        id: overlayToggleBtn
+                        objectName: "windowOverlayModeButton"
+                        Accessible.name: Translation.tr("Overlay")
                         Layout.fillWidth: true
-                        columns: navRailWrapper.compact ? 1 : 2
-                        uniformCellWidths: !navRailWrapper.compact
-                        columnSpacing: 6
-                        rowSpacing: 6
+                        implicitHeight: Math.round(34 * Appearance.fontSizeScale)
+                        buttonRadius: 10
+                        colBackground: SettingsMaterialPreset.controlSurface
+                        colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
 
-                        RippleButton {
-                            id: configFileBtn
-                            Accessible.name: configFileBtnLabel.text
-                            property bool justCopied: false
-                            Layout.fillWidth: true
-                            implicitHeight: Math.round(34 * Appearance.fontSizeScale)
-                            buttonRadius: 10
-                            colBackground: SettingsMaterialPreset.controlSurface
-                            colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
+                        onClicked: {
+                            Config.setNestedValue("settingsUi.overlayMode", true)
+                            settingsRestartTimer.restart()
+                        }
 
-                            onClicked: Qt.openUrlExternally(`${Directories.config}/alis/config.json`)
-                            altAction: () => {
-                                Quickshell.clipboardText = CF.FileUtils.trimFileProtocol(`${Directories.config}/alis/config.json`)
-                                configFileBtn.justCopied = true
-                                revertTextTimer.restart()
-                            }
+                        contentItem: Item {
+                            implicitWidth: overlayBtnRow.implicitWidth
+                            implicitHeight: overlayBtnRow.implicitHeight
 
-                            Timer {
-                                id: revertTextTimer
-                                interval: 1500
-                                onTriggered: configFileBtn.justCopied = false
-                            }
+                            Row {
+                                id: overlayBtnRow
+                                anchors.centerIn: parent
+                                spacing: navRailWrapper.compact ? 0 : 7
 
-                            contentItem: Item {
-                                implicitWidth: configBtnRow.implicitWidth
-                                implicitHeight: configBtnRow.implicitHeight
-
-                                Row {
-                                    id: configBtnRow
-                                    anchors.centerIn: parent
-                                    spacing: navRailWrapper.compact ? 0 : 6
-
-                                    MaterialSymbol {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                        text: configFileBtn.justCopied ? "check" : "code"
-                                        iconSize: 16
-                                        color: configFileBtn.justCopied
-                                            ? Appearance.colors.colPrimary
-                                            : SettingsMaterialPreset.secondaryTextColor
-                                    }
-
-                                    StyledText {
-                                        id: configFileBtnLabel
-                                        visible: !navRailWrapper.compact
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                        text: configFileBtn.justCopied ? Translation.tr("Copied") : Translation.tr("Config")
-                                        font.family: SettingsMaterialPreset.fontFamily
-                                        font.pixelSize: Appearance.font.pixelSize.smaller
-                                        font.weight: Font.Medium
-                                        color: SettingsMaterialPreset.textColor
-                                    }
+                                MaterialSymbol {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: "layers"
+                                    iconSize: 16
+                                    color: SettingsMaterialPreset.secondaryTextColor
                                 }
-                            }
 
-                            StyledToolTip {
-                                position: "top"
-                                text: Translation.tr("Open the shell config file\nRight-click to copy path")
+                                StyledText {
+                                    id: overlayToggleBtnLabel
+                                    visible: !navRailWrapper.compact
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: Translation.tr("Overlay")
+                                    font.family: SettingsMaterialPreset.fontFamily
+                                    font.pixelSize: Appearance.font.pixelSize.small
+                                    font.weight: Font.Medium
+                                    color: SettingsMaterialPreset.textColor
+                                }
                             }
                         }
 
-                        RippleButton {
-                            id: overlayToggleBtn
-                            Accessible.name: overlayToggleBtnLabel.text
-                            Layout.fillWidth: true
-                            implicitHeight: Math.round(34 * Appearance.fontSizeScale)
-                            buttonRadius: 10
-                            colBackground: SettingsMaterialPreset.controlSurface
-                            colBackgroundHover: SettingsMaterialPreset.controlSurfaceHover
-
-                            onClicked: {
-                                Config.setNestedValue("settingsUi.overlayMode", true)
-                                settingsRestartTimer.restart()
-                            }
-
-                            contentItem: Item {
-                                implicitWidth: overlayBtnRow.implicitWidth
-                                implicitHeight: overlayBtnRow.implicitHeight
-
-                                Row {
-                                    id: overlayBtnRow
-                                    anchors.centerIn: parent
-                                    spacing: navRailWrapper.compact ? 0 : 6
-
-                                    MaterialSymbol {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                        text: "layers"
-                                        iconSize: 16
-                                        color: SettingsMaterialPreset.secondaryTextColor
-                                    }
-
-                                    StyledText {
-                                        id: overlayToggleBtnLabel
-                                        visible: !navRailWrapper.compact
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                        text: Translation.tr("Overlay")
-                                        font.family: SettingsMaterialPreset.fontFamily
-                                        font.pixelSize: Appearance.font.pixelSize.smaller
-                                        font.weight: Font.Medium
-                                        color: SettingsMaterialPreset.textColor
-                                    }
-                                }
-                            }
-
-                            StyledToolTip {
-                                position: "top"
-                                text: Translation.tr("Switch to overlay mode")
-                            }
+                        StyledToolTip {
+                            position: "top"
+                            text: Translation.tr("Switch to overlay mode")
                         }
                     }
                 }
@@ -1597,8 +1553,10 @@ ApplicationWindow {
                         id: windowPageHeaderRow
                         visible: !SettingsMaterialPreset.waffle
                         anchors.fill: parent
-                        anchors.leftMargin: 16
-                        anchors.rightMargin: 16
+                        anchors.leftMargin: root.settingsSearchText.trim().length === 0
+                            ? Math.max(16, Number(windowPageHeader.activePageItem?._horizontalMargin ?? 16)) : 16
+                        anchors.rightMargin: root.settingsSearchText.trim().length === 0
+                            ? Math.max(16, Number(windowPageHeader.activePageItem?._horizontalMargin ?? 16)) : 16
                         anchors.topMargin: 4
                         anchors.bottomMargin: 6
                         spacing: 11
@@ -1801,6 +1759,7 @@ ApplicationWindow {
 
                                 RippleButton {
                                     visible: root.settingsSearchText.length > 0
+                                    Accessible.name: Translation.tr("Clear search")
                                     Layout.preferredWidth: 22
                                     Layout.preferredHeight: 22
                                     Layout.alignment: Qt.AlignVCenter
@@ -1811,6 +1770,7 @@ ApplicationWindow {
                                         root.openSearchResult({})
                                         compactSettingsSearchField.forceActiveFocus()
                                     }
+                                    StyledToolTip { text: Translation.tr("Clear search") }
                                     contentItem: MaterialSymbol {
                                         horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter

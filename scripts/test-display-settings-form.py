@@ -70,42 +70,50 @@ Window {
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[1])
-    p.add_argument('--out', type=Path, required=True)
+    p.add_argument('--out', type=Path, default=None)
     args = p.parse_args()
     src = args.root.resolve()
-    out = args.out.resolve()
-    out.mkdir(parents=True, exist_ok=False)
-    with tempfile.TemporaryDirectory(prefix='alis-display-') as tmp:
-        folder = Path(tmp)
-        for name in ('modules','services','defaults','translations','assets','GlobalStates.qml','qmldir'):
-            (folder/name).symlink_to(src/name)
-        (folder/'shell.qml').write_text(QML)
-        # The native backend is replaced before launching. No Niri command
-        # can reach a real output even when the fixture selects the Niri UI.
-        scripts=folder/'scripts'
-        scripts.mkdir()
-        for f in (src/'scripts').iterdir():
-            if f.name != 'native-dispatch': (scripts/f.name).symlink_to(f)
-        fake=scripts/'native-dispatch';fake.write_text('#!/bin/sh\necho "{}"\n');fake.chmod(0o755)
-        with private_wayland(folder) as env:
-            assert env and env.get('QT_QPA_PLATFORM')=='wayland'
-            config=json.loads((src/'defaults/config.json').read_text())
-            config['panelFamily']='abyss'
-            config.setdefault('weather',{})['enable']=False
-            for name in ('alis','illogical-impulse'):
-                path=folder/'config'/name/'config.json';path.parent.mkdir(parents=True,exist_ok=True);path.write_text(json.dumps(config))
-            res=run_qs(folder,dict(env, FORM_OUT=str(out)),timeout=55)
-    (out/'runtime.log').write_text(res.stdout)
-    lines=[l for l in res.stdout.splitlines() if 'DISPLAY_FORM ' in l]
-    assert not res.returncode and lines and 'DISPLAY_FORM_FAIL' not in res.stdout, res.stdout[-2500:]
-    m=json.loads(lines[-1].split('DISPLAY_FORM ',1)[1]);(out/'geometry.json').write_text(json.dumps(m,indent=2))
-    a,b,x,y,*_=m['1585'];n,k,*_=m['760']
-    assert abs(a[1]-b[1])<3 and b[0]>=a[0]+a[2], 'wide window rules remain stacked'
-    assert k[1]>=n[1]+n[3]-1, 'narrow window rules overlap'
-    assert x[2]>=270 and y[2]>=270 and m['mouse'][2]>=270, 'desktop tracks too short'
-    assert m['map1'][0][3] < m['map2'][0][3], 'multi-output arrangement canvas should grow taller'
-    assert m['map1'][0][2] >= 600, f"arrangement canvas should span full card width, got {m['map1'][0][2]}"
-    assert m['map1'][1][1] >= m['map1'][0][1] + m['map1'][0][3] - 1, 'primary monitor row should sit cleanly below arrangement canvas'
-    assert abs((m['map1'][1][0] + m['map1'][1][2]) - (m['map1'][0][0] + m['map1'][0][2])) <= 4, 'primary monitor row right edge must align flush with arrangement canvas'
-    print('PASS: window rules resize, mouse settings, single/multi-output arrangement and native zoom/reset')
+    auto_out = tempfile.TemporaryDirectory(prefix='alis-display-out-') if args.out is None else None
+    try:
+        out = Path(auto_out.name) if auto_out is not None else args.out.resolve()
+        if auto_out is None:
+            out.mkdir(parents=True, exist_ok=False)
+        with tempfile.TemporaryDirectory(prefix='alis-display-') as tmp:
+            folder = Path(tmp)
+            for name in ('modules','services','defaults','translations','assets','GlobalStates.qml','qmldir'):
+                (folder/name).symlink_to(src/name)
+            (folder/'shell.qml').write_text(QML)
+            # The native backend is replaced before launching. No Niri command
+            # can reach a real output even when the fixture selects the Niri UI.
+            scripts=folder/'scripts'
+            scripts.mkdir()
+            for f in (src/'scripts').iterdir():
+                if f.name != 'native-dispatch': (scripts/f.name).symlink_to(f)
+            fake=scripts/'native-dispatch';fake.write_text('#!/bin/sh\necho "{}"\n');fake.chmod(0o755)
+            with private_wayland(folder) as env:
+                if not env or env.get('QT_QPA_PLATFORM')!='wayland':
+                    print('SKIP: display settings form requires private Wayland')
+                    return
+                config=json.loads((src/'defaults/config.json').read_text())
+                config['panelFamily']='abyss'
+                config.setdefault('weather',{})['enable']=False
+                for name in ('alis','illogical-impulse'):
+                    path=folder/'config'/name/'config.json';path.parent.mkdir(parents=True,exist_ok=True);path.write_text(json.dumps(config))
+                res=run_qs(folder,dict(env, FORM_OUT=str(out)),timeout=55)
+        (out/'runtime.log').write_text(res.stdout)
+        lines=[l for l in res.stdout.splitlines() if 'DISPLAY_FORM ' in l]
+        assert not res.returncode and lines and 'DISPLAY_FORM_FAIL' not in res.stdout, res.stdout[-2500:]
+        m=json.loads(lines[-1].split('DISPLAY_FORM ',1)[1]);(out/'geometry.json').write_text(json.dumps(m,indent=2))
+        a,b,x,y,*_=m['1585'];n,k,*_=m['760']
+        assert abs(a[1]-b[1])<3 and b[0]>=a[0]+a[2], 'wide window rules remain stacked'
+        assert k[1]>=n[1]+n[3]-1, 'narrow window rules overlap'
+        assert x[2]>=270 and y[2]>=270 and m['mouse'][2]>=270, 'desktop tracks too short'
+        assert m['map1'][0][3] < m['map2'][0][3], 'multi-output arrangement canvas should grow taller'
+        assert m['map1'][0][2] >= 600, f"arrangement canvas should span full card width, got {m['map1'][0][2]}"
+        assert m['map1'][1][1] >= m['map1'][0][1] + m['map1'][0][3] - 1, 'primary monitor row should sit cleanly below arrangement canvas'
+        assert abs((m['map1'][1][0] + m['map1'][1][2]) - (m['map1'][0][0] + m['map1'][0][2])) <= 4, 'primary monitor row right edge must align flush with arrangement canvas'
+        print('PASS: window rules resize, mouse settings, single/multi-output arrangement and native zoom/reset')
+    finally:
+        if auto_out is not None:
+            auto_out.cleanup()
 if __name__ == '__main__': main()

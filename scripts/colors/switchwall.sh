@@ -436,12 +436,12 @@ extract_representative_frame() {
     local out_path="$2"
     mkdir -p "$(dirname "$out_path")"
 
-    if ffmpeg -y -i "$media_path" -vf "thumbnail=n=100" -frames:v 1 -update 1 -q:v 2 \
+    if nice -n 19 ffmpeg -y -threads 1 -i "$media_path" -threads 1 -vf "thumbnail=n=100" -frames:v 1 -update 1 -q:v 2 \
         "$out_path" >/dev/null 2>&1 && [ -s "$out_path" ]; then
         return 0
     fi
     # Very short or unusual clips can defeat the filter; fall back to frame 0.
-    ffmpeg -y -i "$media_path" -vframes 1 -update 1 -q:v 2 "$out_path" >/dev/null 2>&1
+    nice -n 19 ffmpeg -y -threads 1 -i "$media_path" -threads 1 -vframes 1 -update 1 -q:v 2 "$out_path" >/dev/null 2>&1
 }
 
 ensure_color_preview_for_media() {
@@ -463,7 +463,7 @@ ensure_color_preview_for_media() {
             return 0
         fi
         if command -v magick >/dev/null 2>&1; then
-            magick "$media_path[0]" "$out_path" >/dev/null 2>&1
+            MAGICK_THREAD_LIMIT=1 magick -limit thread 1 "$media_path[0]" "$out_path" >/dev/null 2>&1
             return $?
         fi
         if command -v ffmpeg >/dev/null 2>&1; then
@@ -739,7 +739,7 @@ except Exception: pass' 2>/dev/null)"
                 wp_lum=$("$SCRIPT_DIR/../native-dispatch" image luma "$lum_source" 2>/dev/null || true)
             fi
             if [[ -z "$wp_lum" ]] && command -v magick >/dev/null 2>&1; then
-                wp_lum=$(magick "${lum_source}[0]" -alpha off -resize 64x64\! -colorspace Gray -format '%[fx:mean]' info: 2>/dev/null)
+                wp_lum=$(MAGICK_THREAD_LIMIT=1 magick "${lum_source}[0]" -alpha off -resize 64x64\! -colorspace Gray -format '%[fx:mean]' info: 2>/dev/null)
             fi
             if [[ -n "$wp_lum" ]]; then
                 if awk -v l="$wp_lum" 'BEGIN { exit !(l > 0.5) }'; then mode_flag="light"; else mode_flag="dark"; fi

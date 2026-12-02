@@ -2038,6 +2038,7 @@ Scope {
                             && !editControlsOverlay._warmWidgetsReady
                             && GlobalStates.deferredPanelsReady
                             && !GlobalStates.screenLocked
+                            && (!MemoryPressureService.enabled || MemoryPressureService.currentCommittedAnonMb < 650)
                         onTriggered: editControlsOverlay._warmWidgetsReady = true
                     }
                     Connections {
@@ -2048,11 +2049,18 @@ Scope {
                                 editControlsOverlay._warmWidgetsReady = false
                         }
                     }
+                    Connections {
+                        target: MemoryPressureService
+                        function onPressureExceeded(): void {
+                            if (!GlobalStates.widgetEditMode && !widgetManagerPanel.shown)
+                                editControlsOverlay._warmWidgetsReady = false
+                        }
+                    }
 
                     Loader {
                         id: editToolbarLoader
                         asynchronous: !GlobalStates.widgetEditMode
-                        active: GlobalStates.widgetEditMode || editControlsOverlay.visible || bgRoot.editStageVisible || editControlsOverlay._warmWidgetsReady
+                        active: GlobalStates.widgetEditMode || editControlsOverlay.visible || editControlsOverlay._warmWidgetsReady
                         function _syncToolbar(): void {
                             if (active) {
                                 if (!item) {

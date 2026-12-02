@@ -1,10 +1,28 @@
 #!/usr/bin/env python3
 
 import argparse
+import os
+
+_MAX_COMPUTE_THREADS = max(1, min(4, (os.cpu_count() or 4) // 3))
+for _env_key in (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+    "OPENCV_FOR_THREADS_NUM",
+):
+    os.environ.setdefault(_env_key, str(_MAX_COMPUTE_THREADS))
+
 import cv2
 import json
 import numpy as np
 import sys
+
+try:
+    cv2.setNumThreads(_MAX_COMPUTE_THREADS)
+except Exception:
+    pass
 
 DEFAULT_IMAGE_PATH = '/tmp/quickshell/media/screenshot/image'
 

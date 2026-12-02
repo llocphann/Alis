@@ -259,17 +259,25 @@ Window {
                     leftPopup.selectedNotesTab = 1
                     settle(60)
 
-                    // 2. Switch to Timers tab -> Pomodoro (subtab 0)
+                    // 2. Switch to Timers tab -> auto-hide Timers sub-tab tray & Pomodoro (subtab 0)
                     leftPopup.selectedMainTab = 1
                     settle(80)
+                    const timersTraySlot = findByObjectName(leftContentHost, "quickTimersTraySlot")
+                    check(!!timersTraySlot && timersTraySlot.height < 0.5,
+                        p.name + ": quickTimersTraySlot should start hidden until hovered (h=" + (timersTraySlot ? timersTraySlot.height : -1) + ")")
+                    leftPopup.holdTimersTray()
+                    settle(70)
                     const modeBar = findByObjectName(leftContentHost, "timerModeTabBar")
-                    check(!!modeBar, p.name + ": timerModeTabBar missing")
+                    check(!!modeBar && timersTraySlot.height > 20, p.name + ": timerModeTabBar missing or collapsed when tray held")
                     const rModeBar = assertInside(modeBar, leftContentHost, p.name + " timerModeTabBar")
                     check(Math.abs((rModeBar.x + rModeBar.w / 2) - leftContentHost.width / 2) <= 2.0,
                         p.name + ": timerModeTabBar must stay centered")
+                    leftPopup.timersTrayOpen = false
+                    settle(60)
 
                     // Locate PomodoroWidget and set subtab 0
-                    const pomodoroWidget = modeBar.parent.parent.parent
+                    const pomodoroWidget = findByObjectName(leftContentHost, "quickNotesPomodoroWidget")
+                    check(!!pomodoroWidget, p.name + ": quickNotesPomodoroWidget missing")
                     pomodoroWidget.currentTab = 0
                     settle(80)
 
@@ -482,8 +490,8 @@ Window {
                 TimerService.pomodoroSecondsLeft = 890
                 TimerService.pomodoroLapDuration = 900
                 leftPopup.selectedMainTab = 1
-                const modeBarStress = findByObjectName(leftContentHost, "timerModeTabBar")
-                const pomoWidgetStress = modeBarStress.parent.parent.parent
+                const pomoWidgetStress = findByObjectName(leftContentHost, "quickNotesPomodoroWidget")
+                check(!!pomoWidgetStress, "stress quickNotesPomodoroWidget missing")
                 pomoWidgetStress.currentTab = 0
                 settle(90)
 
@@ -747,7 +755,12 @@ QtObject {
     property real popupBackgroundMargin: 0
     property bool connectAdjacentScreenEdge: false
     property bool presentationActive: true
+    property bool _live: true
+    property bool _lingerVisible: false
+    property bool _placementEvicted: false
+    property bool _anchorReady: true
     property bool _liquidDismissed: false
+    property var _liquidController: null
     property var _anchorHover: null
     readonly property real _contentPadding: 14
     signal requestClose()

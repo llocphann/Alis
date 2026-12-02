@@ -23,8 +23,11 @@ AbstractQuickPanel {
     property real spacing: 6
     property real padding: 6
     readonly property real baseCellWidth: {
-        const availableWidth = (scrollView?.availableWidth ?? root.width) - (root.padding * 2) - (root.spacing * (root.columns - 1))
-        return availableWidth / root.columns
+        const contentW = (scrollView && scrollView.availableWidth > 0)
+            ? scrollView.availableWidth
+            : Math.max(0, root.width - root.padding * 2)
+        const availableWidth = Math.max(0, contentW - (root.spacing * (root.columns - 1)))
+        return Math.floor(availableWidth / root.columns)
     }
     readonly property real baseCellHeight: 56
 

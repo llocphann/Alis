@@ -141,7 +141,7 @@ assert source_line.startswith(source_prefix) and source_line.endswith('}"'), (
     'Arch snapshot must pin a default source ref')
 source_ref = source_line[len(source_prefix):-2]
 is_sha = len(source_ref) == 40 and all(c in '0123456789abcdef' for c in source_ref)
-assert is_sha or source_ref in ('dev', 'main'), f'unexpected _source_ref: {source_ref}'
+assert is_sha or source_ref in ('stable', 'dev', 'main'), f'unexpected _source_ref: {source_ref}'
 assert source_ref != '8ca68efe423223bdf40059155748c53b38200de2', (
     'pre-gateway source snapshot cannot install the Polkit provisioner')
 srcinfo = (ROOT / 'distro/arch/alis-shell/.SRCINFO').read_text()

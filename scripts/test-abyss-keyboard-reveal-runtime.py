@@ -103,15 +103,23 @@ ShellRoot {
 with tempfile.TemporaryDirectory(prefix="alis-keyboard-reveal-") as temporary:
     folder = Path(temporary)
     for entry in ("modules", "services", "GlobalStates.qml", "qmldir", "assets",
-                  "scripts", "defaults", "translations"):
+                  "defaults", "translations"):
         (folder/entry).symlink_to(ROOT/entry)
+    scripts_dir = folder/"scripts"
+    scripts_dir.mkdir()
+    for entry in (ROOT/"scripts").iterdir():
+        if entry.name != "native-dispatch":
+            (scripts_dir/entry.name).symlink_to(entry)
+    dispatch_stub = scripts_dir/"native-dispatch"
+    dispatch_stub.write_text('#!/bin/sh\nif [ "$1" = "input-session" ]; then\n  while IFS= read -r line; do\n    printf "%s\\n" "$line" >> "$OSK_LOG"\n    [ "$line" = "quit" ] && break\n  done\n  exit 0\nfi\nprintf "%s\\n" "$*" >> "$OSK_LOG"\n')
+    dispatch_stub.chmod(0o700)
     (folder/"shell.qml").write_text(QML)
     binary = folder/"bin"
     binary.mkdir()
     stub = binary/"ydotool"
     stub.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$OSK_LOG"\n')
     stub.chmod(0o700)
-    with private_wayland(folder, capture_focus=args.focus) as env:
+    with private_wayland(folder, capture_focus=args.focus, need_niri=True) as env:
         if env is None:
             print("SKIP: keyboard reveal requires private Niri")
             raise SystemExit(0)

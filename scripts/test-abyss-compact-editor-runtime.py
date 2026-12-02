@@ -47,7 +47,7 @@ ShellRoot {
   function check(value,label){root.checks++;if(!value)throw new Error(label)}
   function centerY(target,ancestor){return target.mapToItem(ancestor,0,target.height/2).y}
   function item(name){const result=findChild(editor,name);check(!!result,"missing "+name);return result}
-  function frame(label){let done=false;check(scene.grabToImage(result=>{root.frames++;if(label&&Quickshell.env("ALIS_COMPACT_EDITOR_EVIDENCE"))check(result.saveToFile(Quickshell.env("ALIS_COMPACT_EDITOR_EVIDENCE")+"/"+label+".png"),"capture write");done=true}),"capture refused");tryVerify(()=>done,4000)}
+  function frame(label){let done=false;check(scene.grabToImage(result=>{root.frames++;if(label&&Quickshell.env("ALIS_COMPACT_EDITOR_EVIDENCE"))check(result.saveToFile(Quickshell.env("ALIS_COMPACT_EDITOR_EVIDENCE")+"/"+label+".png"),"capture write");done=true}),"capture refused");editor.Window.window?.update();tryVerify(()=>done,4000)}
   function settle(edge){wait(130);editor.toolbarEdge=edge;wait(100);check(waitForPolish(editor.Window.window,3000),"layout polish did not settle")}
   function control(name){
    const target=item(name),scroll=item("abyssEdgeEditorScroll")
@@ -184,7 +184,7 @@ ShellRoot {
       const ipcNote=findChild(placement,"abyssIpcPlacementHelpNote")
       check(!!ipcNote && !ipcNote.visible,"compact IPC explanatory text should not occupy layout space")
       check(outputPicker.visible && outputToggle.visible,"output scope should stay visible in Popups tab")
-      check(chooser.count===7,"quick IPC selector exposes popup relocation")
+      check(chooser.count===8,"quick IPC selector exposes popup relocation")
       control("abyssIpcEdgeDropdown");control("abyssIpcAlignmentDropdown")
       const ipcJoin=control("abyssIpcJoinCornerToggle")
       check(ipcJoin.checkable,"IPC join nearby corner must be a toggle")
@@ -392,7 +392,7 @@ ShellRoot {
           "compact IPC explanatory text should not occupy layout space")
       check(sharedOutput.visible && outputCheckbox.visible,
           "shared output scope should stay visible in IPC")
-      check(chooser.count===7,"quick IPC selector exposes popup relocation")
+      check(chooser.count===8,"quick IPC selector exposes popup relocation")
       const selectorRow=item("abyssIpcSelectorsRow")
       const edgeCombo=control("abyssIpcEdgeDropdown")
       const alignCombo=control("abyssIpcAlignmentDropdown")
@@ -496,6 +496,8 @@ ShellRoot {
         config.mkdir(parents=True, exist_ok=True)
         data = json.loads((ROOT / "defaults/config.json").read_text())
         data["abyss"]["companion"]["enabled"] = False
+        data.setdefault("bar", {}).setdefault("weather", {})["enable"] = False
+        data.setdefault("sidebar", {}).setdefault("news", {})["enable"] = False
         (config / "config.json").write_text(json.dumps(data))
         if OUTPUT:
             env["ALIS_COMPACT_EDITOR_EVIDENCE"] = str(OUTPUT)

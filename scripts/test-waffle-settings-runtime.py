@@ -9,6 +9,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from native_test_session import private_wayland, run_qs
 
@@ -342,10 +343,21 @@ def headless_mutter_wayland(folder: Path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--root', type=Path, default=ROOT)
-    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--output', type=Path, default=None)
     parser.add_argument('--scale', default='1')
     args = parser.parse_args()
-    folder = args.output.resolve(); folder.mkdir(parents=True, exist_ok=False)
+    auto_out = tempfile.TemporaryDirectory(prefix='alis-waffle-settings-out-') if args.output is None else None
+    try:
+        folder = Path(auto_out.name) if auto_out is not None else args.output.resolve()
+        if auto_out is None:
+            folder.mkdir(parents=True, exist_ok=False)
+        _run_waffle_settings(args, folder)
+    finally:
+        if auto_out is not None:
+            auto_out.cleanup()
+
+
+def _run_waffle_settings(args, folder):
     for name in ('modules', 'services', 'GlobalStates.qml', 'qmldir', 'assets', 'scripts', 'defaults', 'translations', 'settings.qml'):
         (folder/name).symlink_to(args.root.resolve()/name)
     (folder/'shell.qml').write_text(QML)

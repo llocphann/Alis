@@ -157,11 +157,64 @@ if [[ "$mode" == "current-repo" ]]; then
     source_sha="$(git -C "$source_repo" rev-parse HEAD)" || fatal 'could not resolve caller HEAD'
     git clone --quiet --no-local "$source_repo" "$checkout" >>"$log_path" 2>&1 || fatal 'clean local clone failed'
     git -C "$checkout" checkout --quiet --detach "$source_sha" >>"$log_path" 2>&1 || fatal "failed to detach clean clone at $source_sha"
+    if git -C "$source_repo" show-ref --verify --quiet refs/heads/stable; then
+        stable_sha="$(git -C "$source_repo" rev-parse refs/heads/stable)"
+        git -C "$checkout" branch -f stable "$stable_sha" >>"$log_path" 2>&1 || true
+    elif git -C "$source_repo" show-ref --verify --quiet refs/remotes/origin/stable; then
+        stable_sha="$(git -C "$source_repo" rev-parse refs/remotes/origin/stable)"
+        git -C "$checkout" branch -f stable "$stable_sha" >>"$log_path" 2>&1 || true
+    fi
+    if [[ -z "${ALIS_INTERGRATION_ROOT:-}" && -d "$source_repo/../Alis-Intergration" ]]; then
+        export ALIS_INTERGRATION_ROOT="$(cd -- "$source_repo/../Alis-Intergration" && pwd)"
+    fi
+    if [[ -z "${ALIS_COMPANION_ROOT:-}" && -d "$source_repo/../Alis-Companion" ]]; then
+        export ALIS_COMPANION_ROOT="$(cd -- "$source_repo/../Alis-Companion" && pwd)"
+    fi
 else
     git clone --quiet --single-branch --branch "$branch" "$repo_url" "$checkout" >>"$log_path" 2>&1 || fatal 'clean clone failed'
 fi
 
 cd "$checkout" || fatal 'could not enter clean checkout'
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$workspace/cargo-target}"
+has_qs=0
+command -v qs >/dev/null 2>&1 && has_qs=1
+
+prepare_native_runtime() {
+    local copied_bins=0
+    if [[ "$mode" == "current-repo" ]] \
+        && [[ -x "$source_repo/native/bin/alis-inputd" ]] \
+        && [[ -x "$source_repo/native/bin/alis-native" ]] \
+        && [[ -x "$source_repo/native/bin/alis-theme" ]]; then
+        mkdir -p "$checkout/native/bin"
+        install -m0755 \
+            "$source_repo/native/bin/alis-inputd" \
+            "$source_repo/native/bin/alis-native" \
+            "$source_repo/native/bin/alis-theme" \
+            "$checkout/native/bin/"
+        copied_bins=1
+        # Reuse local cargo target directory for make install-native checks without copying GBs to /tmp.
+        if [[ -d "$source_repo/native/target" && "$CARGO_TARGET_DIR" == "$workspace/cargo-target" ]]; then
+            export CARGO_TARGET_DIR="$source_repo/native/target"
+            export CARGO_NET_OFFLINE="${CARGO_NET_OFFLINE:-true}"
+        fi
+    fi
+    if (( copied_bins == 0 )) && command -v cargo >/dev/null 2>&1 && [[ -f "$checkout/native/Cargo.toml" ]]; then
+        bash "$checkout/native/scripts/install-runtime.sh" --dest "$checkout/native/bin"
+    fi
+    if [[ "$mode" == "current-repo" && -f "$source_repo/native/nd-screencast-fix/libalis_nd_screencast_fix.so" ]]; then
+        cp -f "$source_repo/native/nd-screencast-fix/libalis_nd_screencast_fix.so" \
+            "$checkout/native/nd-screencast-fix/libalis_nd_screencast_fix.so"
+    elif command -v gcc >/dev/null 2>&1 && command -v pkg-config >/dev/null 2>&1 \
+        && [[ -f "$checkout/native/nd-screencast-fix/alis_nd_screencast_fix.c" ]] \
+        && pkg-config --exists gstreamer-1.0 gstreamer-allocators-1.0 2>/dev/null; then
+        # shellcheck disable=SC2046
+        gcc -O2 -shared -fPIC \
+            $(pkg-config --cflags gstreamer-1.0 gstreamer-allocators-1.0) \
+            "$checkout/native/nd-screencast-fix/alis_nd_screencast_fix.c" \
+            -o "$checkout/native/nd-screencast-fix/libalis_nd_screencast_fix.so" \
+            $(pkg-config --libs gstreamer-1.0 gstreamer-allocators-1.0) -ldl
+    fi
+}
 validation_sha="$(git rev-parse HEAD)"
 short_sha="${validation_sha:0:9}"
 
@@ -237,14 +290,28 @@ classify_failure() {
 }
 record_skip() { skipped_checks+=("$1"); check_marked_skip=1; }
 
-is_heavy_runtime_check() {
+is_quickshell_runtime_check() {
     local label="$1" cmd_str="$2"
     [[ "$cmd_str" == *"-runtime.py"* || "$cmd_str" == *"-runtime.sh"* ]] && return 0
-    [[ "$cmd_str" == *"test-set-f01-default-apps.py"* || "$cmd_str" == *"test-make-install-lifecycle.sh"* || "$cmd_str" == *"test-prefix-install"* ]] && return 0
-    [[ "$label" == Native* || "$label" == "Make contract: prefix/path relocation" ]] && return 0
+    [[ "$cmd_str" == *"test-set-f01-default-apps.py"* ]] && return 0
+    [[ "$label" == Native* ]] && return 0
     if [[ "$cmd_str" =~ scripts/test-[A-Za-z0-9_.-]+\.(py|sh) ]]; then
         local script_file="${BASH_REMATCH[0]}"
-        if [[ -f "$script_file" ]] && grep -qE 'native_test_session|private_wayland|run_qs|dbus-run-session|make -s install' "$script_file" 2>/dev/null; then
+        if [[ -f "$script_file" ]] && grep -qE 'native_test_session|private_wayland|run_qs|dbus-run-session|["'\'' ]qs["'\'' ]|\bqs -p\b' "$script_file" 2>/dev/null; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
+is_heavy_runtime_check() {
+    local label="$1" cmd_str="$2"
+    is_quickshell_runtime_check "$label" "$cmd_str" && return 0
+    [[ "$cmd_str" == *"test-make-install-lifecycle.sh"* || "$cmd_str" == *"test-prefix-install"* ]] && return 0
+    [[ "$label" == "Make contract: prefix/path relocation" ]] && return 0
+    if [[ "$cmd_str" =~ scripts/test-[A-Za-z0-9_.-]+\.(py|sh) ]]; then
+        local script_file="${BASH_REMATCH[0]}"
+        if [[ -f "$script_file" ]] && grep -qE 'make -s install' "$script_file" 2>/dev/null; then
             return 0
         fi
     fi
@@ -302,6 +369,18 @@ run_check_group() {
     if (( list_only == 1 )); then
         checks=$((checks + 1))
         printf '[%03d] %-8s %s  (%s)\n' "$checks" "$group" "$label" "$cmd_str"
+        return 0
+    fi
+
+    if (( has_qs == 0 )) && is_quickshell_runtime_check "$label" "$cmd_str"; then
+        checks=$((checks + 1))
+        record_skip "$label (qs unavailable on host)"
+        log_line "---- CHECK [$checks] ($group): $label ----"
+        log_line "Result: SKIP (qs unavailable on host)"
+        record_json_check "$group" "$label" "SKIP" 77 0
+        local disp_skip="$label"
+        (( ${#disp_skip} > 56 )) && disp_skip="${disp_skip:0:53}..."
+        printf '[%03d] %-56s %bSKIP%b  %b%6s%b\n' "$checks" "$disp_skip" "$c_warn" "$c_rst" "$c_dim" "0.00s" "$c_rst"
         return 0
     fi
 
@@ -505,6 +584,10 @@ run_suite() {
     local suite_start_ms
     suite_start_ms="$(now_ms)"
 
+    if (( list_only == 0 )); then
+        prepare_native_runtime >>"$log_path" 2>&1 || fatal 'failed to prepare native runtime in clean checkout'
+    fi
+
     run_check_group syntax 'host tool preflight' require_host_tools || return $?
     run_check_group syntax 'build and baseline shell syntax' make build || return $?
     run_check_group syntax 'tracked shell/package syntax' tracked_shell_syntax || return $?
@@ -574,6 +657,21 @@ run_suite() {
     run_check_group unit 'Quick Notes Markdown preview, formatting and attachment safety regression' node scripts/test-quick-notes-markdown-policy.mjs || return $?
     run_check_group unit 'Quick Notes rail wheel sensitivity and modifier routing regression' node scripts/test-note-rail-wheel-policy.mjs || return $?
     run_check_group unit 'Abyss unified content opacity migration regression' node scripts/test-abyss-content-opacity-migration.mjs || return $?
+    run_check_group unit 'Abyss physical contacts policy' node scripts/test-abyss-physical-contacts.mjs || return $?
+    run_check_group unit 'Calendar agenda dots policy' node scripts/test-calendar-agenda-dots.mjs || return $?
+    run_check_group unit 'Quick Notes Markdown conversion regression' node scripts/test-quick-notes-markdown.mjs || return $?
+    run_check_group unit 'Weekly Planner batch operations regression' node scripts/test-weekly-planner-batch.mjs || return $?
+    run_check_group unit 'Weekly Planner selection regression' node scripts/test-weekly-planner-selection.mjs || return $?
+    run_check_group unit 'Yearly Planner policy regression' node scripts/test-yearly-planner-policy.mjs || return $?
+    run_check_group unit 'Abyss wave interaction parity regression' node scripts/test-abyss-wave-interaction-parity.cjs || return $?
+    run_check_group unit 'AI reasoning directive parsing regression' node scripts/test-ai-reasoning.cjs || return $?
+    run_check_group unit 'Dock running order parity regression' node scripts/test-dock-running-order-parity.cjs || return $?
+    run_check_group unit 'Nexus config migration parity regression' node scripts/test-nexus-config-migration.cjs || return $?
+    run_check_group unit 'Niri window event scan parity regression' node scripts/test-niri-window-event-scan-parity.cjs || return $?
+    run_check_group unit 'Power render quality parity regression' node scripts/test-power-render-quality.cjs || return $?
+    run_check_group unit 'Settings hierarchy structure regression' node scripts/test-settings-hierarchy.cjs || return $?
+    run_check_group unit 'Sidebar widget index parity regression' node scripts/test-sidebar-widget-index-parity.cjs || return $?
+    run_check_group unit 'Widget power output eligibility parity regression' node scripts/test-widget-power-output-eligibility-parity.cjs || return $?
 
     run_check_group docs 'translation catalog structure' python3 translations/tools/l10n.py audit-all || return $?
     run_check_group docs 'translation source parity' python3 translations/tools/source-parity.py || return $?

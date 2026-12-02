@@ -10,6 +10,10 @@ if ! command -v qs >/dev/null || [[ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; th
     printf 'SKIP: Abyss wave rendering (Quickshell/display unavailable)\n'
     exit 0
 fi
+if ! python3 -c 'import PIL' 2>/dev/null; then
+    printf 'SKIP: Abyss wave rendering (Pillow unavailable)\n'
+    exit 0
+fi
 wave_test_root="$(mktemp -d)"
 trap 'rm -rf -- "$wave_test_root"' EXIT
 for entry in modules services GlobalStates.qml qmldir assets scripts defaults translations; do

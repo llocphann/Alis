@@ -169,6 +169,7 @@ LazyLoader {
     }
     function retractPresentation(): void {
         companionLease = null
+        _sharedHoldEligible = false
         _gracefulDismissal = true
         _liquidDismissed = true
         _liquidSemanticHold = false
@@ -196,6 +197,7 @@ LazyLoader {
 
     function dismissPresentation(): void {
         companionLease = null
+        _sharedHoldEligible = false
         _gracefulDismissal = false
         _liquidDismissed = true
         _liquidSemanticHold = false
@@ -425,9 +427,32 @@ LazyLoader {
             root._liquidController.releasePopupHover(root)
         }
     }
+    property bool _sharedHoldEligible: false
+    function _armSharedHoldEligibility(): void {
+        Qt.callLater(() => {
+            if (root && root._live && root._lingerVisible
+                    && !retractTimer.running
+                    && !root._liquidDismissed && !root._gracefulDismissal
+                    && (root.requestedVisible || root._liquidSemanticHold))
+                root._sharedHoldEligible = true
+        })
+    }
+    on_LingerVisibleChanged: {
+        if (!root._lingerVisible)
+            root._sharedHoldEligible = false
+        else
+            root._armSharedHoldEligibility()
+    }
+    readonly property bool _sharedEdgeSessionHeld: Boolean(
+        root._sharedHoldEligible
+        && root._liquidController?.sharedEdgeHoverEnabled
+        && root._liquidController?.sharedEdgeHoverActive)
+    readonly property bool _sharedPeerHeld: root._sharedEdgeSessionHeld && root.hoverActivates
     readonly property bool humanVisibleRequest: root.alternativeVisibleCondition
+        || root._sharedPeerHeld
         || (root._hoverRequested
             && (!root._liquidController
+                || root._liquidController.sharedEdgeHoverEnabled
                 || root._liquidController.hoveredPopup === root))
     onHumanVisibleRequestChanged: if (humanVisibleRequest) companionLease = null
     readonly property bool _rawVisibleRequest: root.companionLease !== null || root.humanVisibleRequest
@@ -530,6 +555,7 @@ LazyLoader {
     }
 
     function _beginRetract(): void {
+        root._sharedHoldEligible = false
         if (!root._lingerVisible)
             return
         root.offsetScale = 1
@@ -552,6 +578,8 @@ LazyLoader {
                 if (fid.length > 0) root._liquidController.cancelHoverSurfaceClose(fid)
             }
             root._lingerVisible = true
+            if (alreadyResident && !root._sharedHoldEligible)
+                root._armSharedHoldEligibility()
             if (!Appearance.animationsEnabled) {
                 root.offsetScale = 0
                 return
@@ -579,7 +607,8 @@ LazyLoader {
         // all-false hover state cannot start a retract/reopen oscillation.
         if (root.hoverActivates
                 && !(root._liquidController?._claimingPopupHover ?? false)
-                && ((root._liquidController?.hoveredPopup ?? null) === null
+                && (root._liquidController?.sharedEdgeHoverEnabled
+                    || (root._liquidController?.hoveredPopup ?? null) === null
                     || root._liquidController?.hoveredPopup === root)) {
             root._liquidSemanticHold = true
             hoverTransferTimer.restart()

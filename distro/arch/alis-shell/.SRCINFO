@@ -70,7 +70,7 @@ pkgbase = alis-shell
 	conflicts = noctalia-qs
 	conflicts = noctalia-shell
 	conflicts = cachyos-niri-noctalia
-	source = alis-r0.g0000000-dev.tar.gz::https://github.com/llocphann/Alis/archive/dev.tar.gz
+	source = alis-r0.g0000000-stable.tar.gz::https://github.com/llocphann/Alis/archive/stable.tar.gz
 	sha256sums = SKIP
 
 pkgname = alis-shell

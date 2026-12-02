@@ -112,7 +112,8 @@ fn tokenize(input: &str) -> Result<Vec<Token>> {
                             while i < n && (chars[i].is_ascii_hexdigit() || chars[i] == '_') {
                                 i += 1;
                             }
-                            let s: String = chars[start..i].iter().filter(|&&ch| ch != '_').collect();
+                            let s: String =
+                                chars[start..i].iter().filter(|&&ch| ch != '_').collect();
                             let v = u128::from_str_radix(&s, 16)?;
                             tokens.push(Token::Num(v as f64));
                             continue;
@@ -123,7 +124,8 @@ fn tokenize(input: &str) -> Result<Vec<Token>> {
                             while i < n && (chars[i] == '0' || chars[i] == '1' || chars[i] == '_') {
                                 i += 1;
                             }
-                            let s: String = chars[start..i].iter().filter(|&&ch| ch != '_').collect();
+                            let s: String =
+                                chars[start..i].iter().filter(|&&ch| ch != '_').collect();
                             let v = u128::from_str_radix(&s, 2)?;
                             tokens.push(Token::Num(v as f64));
                             continue;
@@ -131,10 +133,12 @@ fn tokenize(input: &str) -> Result<Vec<Token>> {
                         'o' | 'O' => {
                             i += 2;
                             let start = i;
-                            while i < n && ((chars[i] >= '0' && chars[i] <= '7') || chars[i] == '_') {
+                            while i < n && ((chars[i] >= '0' && chars[i] <= '7') || chars[i] == '_')
+                            {
                                 i += 1;
                             }
-                            let s: String = chars[start..i].iter().filter(|&&ch| ch != '_').collect();
+                            let s: String =
+                                chars[start..i].iter().filter(|&&ch| ch != '_').collect();
                             let v = u128::from_str_radix(&s, 8)?;
                             tokens.push(Token::Num(v as f64));
                             continue;
@@ -144,7 +148,11 @@ fn tokenize(input: &str) -> Result<Vec<Token>> {
                 }
                 let start = i;
                 let mut seen_dot = false;
-                while i < n && (chars[i].is_ascii_digit() || chars[i] == '_' || (!seen_dot && chars[i] == '.')) {
+                while i < n
+                    && (chars[i].is_ascii_digit()
+                        || chars[i] == '_'
+                        || (!seen_dot && chars[i] == '.'))
+                {
                     if chars[i] == '.' {
                         seen_dot = true;
                     }
@@ -318,7 +326,13 @@ impl Parser {
                         left = (left / 100.0) * self.finish_pow_tail(r)?;
                     } else if matches!(
                         self.peek(),
-                        Some(Token::Num(_) | Token::Ident(_) | Token::LParen | Token::Minus | Token::Plus)
+                        Some(
+                            Token::Num(_)
+                                | Token::Ident(_)
+                                | Token::LParen
+                                | Token::Minus
+                                | Token::Plus
+                        )
                     ) {
                         let r = self.parse_unary()?;
                         let denom = self.finish_pow_tail(r)?;
@@ -761,7 +775,9 @@ pub fn evaluate_expression(raw: &str) -> Result<String> {
     }
     // Reject plain alphabetic words ("firefox", "settings") that are not constants
     let lower = trimmed.to_ascii_lowercase();
-    if trimmed.chars().all(|c| c.is_alphabetic() || c.is_whitespace() || c == '-')
+    if trimmed
+        .chars()
+        .all(|c| c.is_alphabetic() || c.is_whitespace() || c == '-')
         && !matches!(lower.as_str(), "pi" | "e" | "tau" | "phi")
     {
         bail!("not a math expression");
@@ -778,9 +794,27 @@ pub fn evaluate_expression(raw: &str) -> Result<String> {
             let v = eval_numeric_only(inner, true)?;
             let n = v.round() as i128;
             let out = match fmt_kind {
-                "hex" => if n < 0 { format!("-0x{:X}", -n) } else { format!("0x{:X}", n) },
-                "bin" => if n < 0 { format!("-0b{:b}", -n) } else { format!("0b{:b}", n) },
-                _ => if n < 0 { format!("-0o{:o}", -n) } else { format!("0o{:o}", n) },
+                "hex" => {
+                    if n < 0 {
+                        format!("-0x{:X}", -n)
+                    } else {
+                        format!("0x{:X}", n)
+                    }
+                }
+                "bin" => {
+                    if n < 0 {
+                        format!("-0b{:b}", -n)
+                    } else {
+                        format!("0b{:b}", n)
+                    }
+                }
+                _ => {
+                    if n < 0 {
+                        format!("-0o{:o}", -n)
+                    } else {
+                        format!("0o{:o}", n)
+                    }
+                }
             };
             return Ok(out);
         }

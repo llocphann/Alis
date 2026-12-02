@@ -90,7 +90,7 @@ QuickToggleModel {
     Process {
         id: fetchActiveState
         running: false
-        command: ["/bin/sh", "-c", root.warpCliPath + " status"]
+        command: ["/bin/sh", "-c", 'test -x "$1" || exit 127; "$1" status 2>&1', "sh", root.warpCliPath]
 
         stdout: StdioCollector {
             id: warpStatusCollector
@@ -118,12 +118,15 @@ QuickToggleModel {
         }
 
         onExited: (exitCode, exitStatus) => {
-            // If warp-cli doesn't exist, process fails silently
-            // Disable toggle in that case
-            if (exitCode !== 0) {
+            // Only hide the toggle when warp-cli itself is absent (127); if warp-svc
+            // is merely stopped, keep the toggle available so clicking starts warp-svc.
+            if (exitCode === 127) {
                 root.available = false
                 root._daemonRunning = false
+                root.toggled = false
+                return
             }
+            root.available = true
         }
     }
 

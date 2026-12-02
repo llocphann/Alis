@@ -108,7 +108,7 @@ SettingsGroup {
 
     Component.onCompleted: {
         sourcePath = resolveDefaultSourcePath()
-        if (GowallService.availableThemes.length > 0)
+        if (selectedTheme.length === 0 && GowallService.availableThemes.length > 0)
             selectedTheme = String(GowallService.availableThemes[0])
     }
 
@@ -372,7 +372,7 @@ SettingsGroup {
                             width: 20
                             height: 20
                             radius: 10
-                            color: Qt.color(String(modelData ?? "#888"))
+                            color: modelData ? Qt.color(String(modelData)) : Appearance.colors.colLayer2
                             border.width: 1
                             border.color: Appearance.colors.colOutline
                         }
@@ -417,7 +417,7 @@ SettingsGroup {
 
                         Rectangle {
                             width: 20; height: 20; radius: 10
-                            color: Qt.color(String(root.customColors[index] ?? "#888"))
+                            color: root.customColors[index] ? Qt.color(String(root.customColors[index])) : Appearance.colors.colLayer2
                             border.width: 1
                             border.color: Appearance.colors.colOutline
                         }
@@ -435,7 +435,7 @@ SettingsGroup {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             root.editingColorIndex = index
-                            colorDialog.selectedColor = Qt.color(String(root.customColors[index] ?? "#888"))
+                            colorDialog.selectedColor = root.customColors[index] ? Qt.color(String(root.customColors[index])) : Appearance.colors.colLayer2
                             colorDialog.open()
                         }
                     }
@@ -708,6 +708,7 @@ SettingsGroup {
                         anchors.margins: 2
                         fillMode: Image.PreserveAspectFit
                         source: root.sourceUrl
+                        sourceSize: Qt.size(Math.max(320, Math.round(width)), Math.max(180, Math.round(height)))
                         cache: false
                         asynchronous: true
                     }
@@ -738,6 +739,7 @@ SettingsGroup {
                         anchors.margins: 2
                         fillMode: Image.PreserveAspectFit
                         source: GowallService.previewUrl
+                        sourceSize: Qt.size(Math.max(320, Math.round(width)), Math.max(180, Math.round(height)))
                         cache: false
                         asynchronous: true
                         visible: GowallService.previewUrl.length > 0
@@ -803,7 +805,7 @@ SettingsGroup {
                     width: 22; height: 22; radius: 11
                     color: {
                         try { return Qt.color(String(modelData)) }
-                        catch(e) { return "#888" }
+                        catch(e) { return Appearance.colors.colLayer2 }
                     }
                     border.width: 1
                     border.color: Appearance.colors.colOutline

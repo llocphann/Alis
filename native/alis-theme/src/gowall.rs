@@ -20,29 +20,167 @@ fn open_image_guessed(path: &str) -> Result<DynamicImage> {
 }
 
 const BUILTIN_THEMES: &[(&str, &[&str])] = &[
-    ("catppuccin", &["#1e1e2e", "#181825", "#313244", "#45475a", "#cdd6f4", "#f5e0dc", "#f38ba8", "#fab387", "#f9e2af", "#a6e3a1", "#94e2d5", "#89b4fa", "#cba6f7"]),
-    ("catppuccin-latte", &["#eff1f5", "#e6e9ef", "#ccd0da", "#4c4f69", "#dc8a78", "#d20f39", "#fe640b", "#df8e1d", "#40a02b", "#179299", "#1e66f5", "#8839ef"]),
-    ("catppuccin-frappe", &["#303446", "#292c3c", "#414559", "#c6d0f5", "#e78284", "#ef9f76", "#e5c890", "#a6d189", "#81c8be", "#8caaee", "#ca9ee6"]),
-    ("catppuccin-macchiato", &["#24273a", "#1e2030", "#363a4f", "#cad3f5", "#ed8796", "#f5a97f", "#eed49f", "#a6da95", "#8bd5ca", "#8aadf4", "#c6a0f6"]),
-    ("dracula", &["#282a36", "#44475a", "#f8f8f2", "#6272a4", "#8be9fd", "#50fa7b", "#ffb86c", "#ff79c6", "#bd93f9", "#ff5555", "#f1fa8c"]),
-    ("everforest", &["#2d353b", "#343f44", "#3d484d", "#d3c6aa", "#e67e80", "#e69875", "#dbbc7f", "#a7c080", "#83c092", "#7fbbb3", "#d699b6"]),
-    ("gruvbox", &["#282828", "#3c3836", "#504945", "#ebdbb2", "#cc241d", "#98971a", "#d79921", "#458588", "#b16286", "#689d6a", "#d65d0e", "#fb4934", "#b8bb26", "#fabd2f", "#83a598", "#d3869b", "#8ec07c"]),
-    ("nord", &["#2e3440", "#3b4252", "#434c5e", "#4c566a", "#d8dee9", "#e5e9f0", "#eceff4", "#8fbcbb", "#88c0d0", "#81a1c1", "#5e81ac", "#bf616a", "#d08770", "#ebcb8b", "#a3be8c", "#b48ead"]),
-    ("onedark", &["#282c34", "#353b45", "#3e4451", "#abb2bf", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#d19a66"]),
-    ("rose-pine", &["#191724", "#1f1d2e", "#26233a", "#6e6a86", "#908caa", "#e0def4", "#eb6f92", "#f6c177", "#ebbcba", "#31748f", "#9ccfd8", "#c4a7e7"]),
-    ("solarized", &["#002b36", "#073642", "#586e75", "#657b83", "#839496", "#93a1a1", "#eee8d5", "#fdf6e3", "#b58900", "#cb4b16", "#dc322f", "#d33682", "#6c71c4", "#268bd2", "#2aa198", "#859900"]),
-    ("tokyo-night", &["#1a1b26", "#24283b", "#414868", "#a9b1d6", "#c0caf5", "#f7768e", "#ff9e64", "#e0af68", "#9ece6a", "#73daca", "#7dcfff", "#7aa2f7", "#bb9af7"]),
-    ("kanagawa", &["#1f1f28", "#2a2a37", "#363646", "#dcd7ba", "#c34043", "#76946a", "#c0a36e", "#7e9cd8", "#957fb8", "#6a9589", "#ffa066", "#d27e99"]),
-    ("monokai", &["#272822", "#3e3d32", "#75715e", "#f8f8f2", "#f92672", "#a6e22e", "#fd971f", "#66d9ef", "#ae81ff", "#e6db74"]),
-    ("synthwave84", &["#262335", "#241b2f", "#34294f", "#f92aad", "#fe4450", "#ff7edb", "#fede5d", "#72f1b8", "#36f9f6", "#ffffff"]),
-    ("ayu-dark", &["#0b0e14", "#131721", "#202229", "#bfbdb6", "#ff8f40", "#ffb454", "#aad94c", "#39bae6", "#59c2ff", "#d2a6ff", "#f07178"]),
-    ("material", &["#212121", "#303030", "#424242", "#eeffff", "#f07178", "#f78c6c", "#ffcb6b", "#c3e88d", "#89ddff", "#82aaff", "#c792ea"]),
-    ("cyberpunk", &["#0d0221", "#190041", "#2b0f54", "#ff007f", "#00f0ff", "#ffee00", "#8a2be2", "#00ff9f", "#ffffff"]),
-    ("vaporwave", &["#1b0b3b", "#2d1457", "#ff71ce", "#01cdfe", "#05ffa1", "#b967ff", "#fffb96", "#f4f1de"]),
-    ("monochrome", &["#0b0b0b", "#1c1c1c", "#333333", "#555555", "#7a7a7a", "#a3a3a3", "#cccccc", "#ededed", "#ffffff"]),
-    ("sunset", &["#1a1423", "#3d314a", "#684756", "#96705b", "#ab8476", "#ff6b6b", "#ffa06b", "#ffd166", "#fff1d0"]),
-    ("ocean", &["#03045e", "#023e8a", "#0077b6", "#0096c7", "#00b4d8", "#48cae4", "#90e0ef", "#ade8f4", "#caf0f8"]),
-    ("forest", &["#081c15", "#1b4332", "#2d6a4f", "#40916c", "#52b788", "#74c69d", "#95d5b2", "#b7e4c7", "#d8f3dc"]),
+    (
+        "catppuccin",
+        &[
+            "#1e1e2e", "#181825", "#313244", "#45475a", "#cdd6f4", "#f5e0dc", "#f38ba8", "#fab387",
+            "#f9e2af", "#a6e3a1", "#94e2d5", "#89b4fa", "#cba6f7",
+        ],
+    ),
+    (
+        "catppuccin-latte",
+        &[
+            "#eff1f5", "#e6e9ef", "#ccd0da", "#4c4f69", "#dc8a78", "#d20f39", "#fe640b", "#df8e1d",
+            "#40a02b", "#179299", "#1e66f5", "#8839ef",
+        ],
+    ),
+    (
+        "catppuccin-frappe",
+        &[
+            "#303446", "#292c3c", "#414559", "#c6d0f5", "#e78284", "#ef9f76", "#e5c890", "#a6d189",
+            "#81c8be", "#8caaee", "#ca9ee6",
+        ],
+    ),
+    (
+        "catppuccin-macchiato",
+        &[
+            "#24273a", "#1e2030", "#363a4f", "#cad3f5", "#ed8796", "#f5a97f", "#eed49f", "#a6da95",
+            "#8bd5ca", "#8aadf4", "#c6a0f6",
+        ],
+    ),
+    (
+        "dracula",
+        &[
+            "#282a36", "#44475a", "#f8f8f2", "#6272a4", "#8be9fd", "#50fa7b", "#ffb86c", "#ff79c6",
+            "#bd93f9", "#ff5555", "#f1fa8c",
+        ],
+    ),
+    (
+        "everforest",
+        &[
+            "#2d353b", "#343f44", "#3d484d", "#d3c6aa", "#e67e80", "#e69875", "#dbbc7f", "#a7c080",
+            "#83c092", "#7fbbb3", "#d699b6",
+        ],
+    ),
+    (
+        "gruvbox",
+        &[
+            "#282828", "#3c3836", "#504945", "#ebdbb2", "#cc241d", "#98971a", "#d79921", "#458588",
+            "#b16286", "#689d6a", "#d65d0e", "#fb4934", "#b8bb26", "#fabd2f", "#83a598", "#d3869b",
+            "#8ec07c",
+        ],
+    ),
+    (
+        "nord",
+        &[
+            "#2e3440", "#3b4252", "#434c5e", "#4c566a", "#d8dee9", "#e5e9f0", "#eceff4", "#8fbcbb",
+            "#88c0d0", "#81a1c1", "#5e81ac", "#bf616a", "#d08770", "#ebcb8b", "#a3be8c", "#b48ead",
+        ],
+    ),
+    (
+        "onedark",
+        &[
+            "#282c34", "#353b45", "#3e4451", "#abb2bf", "#e06c75", "#98c379", "#e5c07b", "#61afef",
+            "#c678dd", "#56b6c2", "#d19a66",
+        ],
+    ),
+    (
+        "rose-pine",
+        &[
+            "#191724", "#1f1d2e", "#26233a", "#6e6a86", "#908caa", "#e0def4", "#eb6f92", "#f6c177",
+            "#ebbcba", "#31748f", "#9ccfd8", "#c4a7e7",
+        ],
+    ),
+    (
+        "solarized",
+        &[
+            "#002b36", "#073642", "#586e75", "#657b83", "#839496", "#93a1a1", "#eee8d5", "#fdf6e3",
+            "#b58900", "#cb4b16", "#dc322f", "#d33682", "#6c71c4", "#268bd2", "#2aa198", "#859900",
+        ],
+    ),
+    (
+        "tokyo-night",
+        &[
+            "#1a1b26", "#24283b", "#414868", "#a9b1d6", "#c0caf5", "#f7768e", "#ff9e64", "#e0af68",
+            "#9ece6a", "#73daca", "#7dcfff", "#7aa2f7", "#bb9af7",
+        ],
+    ),
+    (
+        "kanagawa",
+        &[
+            "#1f1f28", "#2a2a37", "#363646", "#dcd7ba", "#c34043", "#76946a", "#c0a36e", "#7e9cd8",
+            "#957fb8", "#6a9589", "#ffa066", "#d27e99",
+        ],
+    ),
+    (
+        "monokai",
+        &[
+            "#272822", "#3e3d32", "#75715e", "#f8f8f2", "#f92672", "#a6e22e", "#fd971f", "#66d9ef",
+            "#ae81ff", "#e6db74",
+        ],
+    ),
+    (
+        "synthwave84",
+        &[
+            "#262335", "#241b2f", "#34294f", "#f92aad", "#fe4450", "#ff7edb", "#fede5d", "#72f1b8",
+            "#36f9f6", "#ffffff",
+        ],
+    ),
+    (
+        "ayu-dark",
+        &[
+            "#0b0e14", "#131721", "#202229", "#bfbdb6", "#ff8f40", "#ffb454", "#aad94c", "#39bae6",
+            "#59c2ff", "#d2a6ff", "#f07178",
+        ],
+    ),
+    (
+        "material",
+        &[
+            "#212121", "#303030", "#424242", "#eeffff", "#f07178", "#f78c6c", "#ffcb6b", "#c3e88d",
+            "#89ddff", "#82aaff", "#c792ea",
+        ],
+    ),
+    (
+        "cyberpunk",
+        &[
+            "#0d0221", "#190041", "#2b0f54", "#ff007f", "#00f0ff", "#ffee00", "#8a2be2", "#00ff9f",
+            "#ffffff",
+        ],
+    ),
+    (
+        "vaporwave",
+        &[
+            "#1b0b3b", "#2d1457", "#ff71ce", "#01cdfe", "#05ffa1", "#b967ff", "#fffb96", "#f4f1de",
+        ],
+    ),
+    (
+        "monochrome",
+        &[
+            "#0b0b0b", "#1c1c1c", "#333333", "#555555", "#7a7a7a", "#a3a3a3", "#cccccc", "#ededed",
+            "#ffffff",
+        ],
+    ),
+    (
+        "sunset",
+        &[
+            "#1a1423", "#3d314a", "#684756", "#96705b", "#ab8476", "#ff6b6b", "#ffa06b", "#ffd166",
+            "#fff1d0",
+        ],
+    ),
+    (
+        "ocean",
+        &[
+            "#03045e", "#023e8a", "#0077b6", "#0096c7", "#00b4d8", "#48cae4", "#90e0ef", "#ade8f4",
+            "#caf0f8",
+        ],
+    ),
+    (
+        "forest",
+        &[
+            "#081c15", "#1b4332", "#2d6a4f", "#40916c", "#52b788", "#74c69d", "#95d5b2", "#b7e4c7",
+            "#d8f3dc",
+        ],
+    ),
 ];
 
 fn parse_hex_rgb(raw: &str) -> Result<[u8; 3]> {
@@ -68,8 +206,8 @@ fn parse_hex_rgb(raw: &str) -> Result<[u8; 3]> {
 fn load_palette(theme_arg: &str) -> Result<Vec<[u8; 3]>> {
     let p = Path::new(theme_arg);
     if p.is_file() {
-        let text = fs::read_to_string(p)
-            .with_context(|| format!("read custom theme {}", p.display()))?;
+        let text =
+            fs::read_to_string(p).with_context(|| format!("read custom theme {}", p.display()))?;
         let val: Value = serde_json::from_str(&text)?;
         let arr = val
             .get("colors")
@@ -182,9 +320,15 @@ fn replace_color(img: &DynamicImage, from: [u8; 3], to: [u8; 3]) -> DynamicImage
         let dist = color_dist_sq([px[0], px[1], px[2]], from).sqrt() / 2.2;
         if dist < threshold {
             let t = (1.0 - dist / threshold).powf(1.3);
-            px[0] = (px[0] as f32 * (1.0 - t) + to[0] as f32 * t).round().clamp(0.0, 255.0) as u8;
-            px[1] = (px[1] as f32 * (1.0 - t) + to[1] as f32 * t).round().clamp(0.0, 255.0) as u8;
-            px[2] = (px[2] as f32 * (1.0 - t) + to[2] as f32 * t).round().clamp(0.0, 255.0) as u8;
+            px[0] = (px[0] as f32 * (1.0 - t) + to[0] as f32 * t)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            px[1] = (px[1] as f32 * (1.0 - t) + to[1] as f32 * t)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            px[2] = (px[2] as f32 * (1.0 - t) + to[2] as f32 * t)
+                .round()
+                .clamp(0.0, 255.0) as u8;
         }
     }
     DynamicImage::ImageRgba8(rgba)
@@ -262,8 +406,11 @@ pub fn run_gowall(raw_args: &[String]) -> Result<()> {
             Ok(())
         }
         "convert" => {
-            let src = first_positional(rest, &["--theme", "-t", "--replace", "--output", "-o", "--format"])
-                .ok_or_else(|| anyhow!("convert requires source image"))?;
+            let src = first_positional(
+                rest,
+                &["--theme", "-t", "--replace", "--output", "-o", "--format"],
+            )
+            .ok_or_else(|| anyhow!("convert requires source image"))?;
             let out = parse_flag_value(rest, "--output")
                 .or_else(|| parse_flag_value(rest, "-o"))
                 .ok_or_else(|| anyhow!("convert requires --output"))?;
@@ -274,7 +421,9 @@ pub fn run_gowall(raw_args: &[String]) -> Result<()> {
                     .split_once(',')
                     .ok_or_else(|| anyhow!("--replace expects #from,#to"))?;
                 replace_color(&img, parse_hex_rgb(from_s)?, parse_hex_rgb(to_s)?)
-            } else if let Some(theme) = parse_flag_value(rest, "--theme").or_else(|| parse_flag_value(rest, "-t")) {
+            } else if let Some(theme) =
+                parse_flag_value(rest, "--theme").or_else(|| parse_flag_value(rest, "-t"))
+            {
                 let pal = load_palette(&theme)?;
                 recolor_to_palette(&img, &pal)
             } else {
@@ -364,7 +513,15 @@ pub fn run_gowall(raw_args: &[String]) -> Result<()> {
             let draw_args = &rest[1..];
             let src = first_positional(
                 draw_args,
-                &["--color", "--borderThickness", "--size", "--thickness", "--output", "-o", "--format"],
+                &[
+                    "--color",
+                    "--borderThickness",
+                    "--size",
+                    "--thickness",
+                    "--output",
+                    "-o",
+                    "--format",
+                ],
             )
             .ok_or_else(|| anyhow!("draw requires source image"))?;
             let out = parse_flag_value(draw_args, "--output")
@@ -384,8 +541,14 @@ pub fn run_gowall(raw_args: &[String]) -> Result<()> {
                         .unwrap_or(16)
                         .min(512);
                     let (w, h) = img.dimensions();
-                    let mut canvas = RgbaImage::from_pixel(w + thickness * 2, h + thickness * 2, rgba_col);
-                    image::imageops::overlay(&mut canvas, &img.to_rgba8(), thickness as i64, thickness as i64);
+                    let mut canvas =
+                        RgbaImage::from_pixel(w + thickness * 2, h + thickness * 2, rgba_col);
+                    image::imageops::overlay(
+                        &mut canvas,
+                        &img.to_rgba8(),
+                        thickness as i64,
+                        thickness as i64,
+                    );
                     DynamicImage::ImageRgba8(canvas)
                 }
                 "grid" => {
@@ -515,9 +678,7 @@ fn pixelate_image(img: &DynamicImage, scale: f32) -> DynamicImage {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        BUILTIN_THEMES, load_palette, parse_hex_rgb, pixelate_image, recolor_to_palette,
-    };
+    use super::{BUILTIN_THEMES, load_palette, parse_hex_rgb, pixelate_image, recolor_to_palette};
     use image::{DynamicImage, GenericImageView, Rgb, RgbImage};
     use std::collections::HashSet;
 
@@ -544,7 +705,11 @@ mod tests {
     fn pixelate_smaller_scale_is_blockier() {
         let mut raw = RgbImage::new(100, 100);
         for (x, y, px) in raw.enumerate_pixels_mut() {
-            *px = Rgb([((x * 7) % 256) as u8, ((y * 11) % 256) as u8, (((x + y) * 5) % 256) as u8]);
+            *px = Rgb([
+                ((x * 7) % 256) as u8,
+                ((y * 11) % 256) as u8,
+                (((x + y) * 5) % 256) as u8,
+            ]);
         }
         let img = DynamicImage::ImageRgb8(raw);
         let strong = pixelate_image(&img, 1.0);
@@ -558,7 +723,10 @@ mod tests {
         assert_ne!(strong_bytes, finer_bytes);
 
         let unique_colors = |buf: &DynamicImage| -> usize {
-            buf.pixels().map(|(_, _, p)| p.0).collect::<HashSet<_>>().len()
+            buf.pixels()
+                .map(|(_, _, p)| p.0)
+                .collect::<HashSet<_>>()
+                .len()
         };
         assert!(unique_colors(&strong) < unique_colors(&finer));
     }

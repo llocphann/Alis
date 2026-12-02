@@ -641,10 +641,12 @@ const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:a
 const source = fs.readFileSync(process.argv[1], 'utf8');
 const body = source.match(/function navigateToKey\([^)]*\):\s*bool\s*\{([\s\S]*?)\n    \}/)[1];
 const events = [];
+let keybindsOpened = 0;
 const root = {
     abyssFamily: true,
     pageIndexForKey: key => ({'default-apps': 39, compositor: 12, modules: 10, integrations: 38}[key] ?? -1),
-    navigateRequested: (...args) => events.push(args)
+    navigateRequested: (...args) => events.push(args),
+    openKeybindsPopup: () => { keybindsOpened++; return true; }
 };
 const policy = vm.createContext({});
 vm.runInContext(fs.readFileSync(process.argv[2], 'utf8').replace(/^\.pragma library\s*$/m, ''), policy);
@@ -661,6 +663,9 @@ assert.equal(navigate('modules', 'Default Terminal'), true);
 assert.deepEqual(events.pop(), [39, '']);
 assert.equal(navigate('compositor', 'Displays'), true);
 assert.deepEqual(events.pop(), [12, 'Displays']);
+assert.equal(navigate('shortcuts', ''), true);
+assert.equal(navigate('keybinds', ''), true);
+assert.equal(keybindsOpened, 2);
 """,
             str(ROOT / "modules" / "settings" / "SettingsPageRegistry.qml"),
             str(ROOT / "modules" / "common" / "PanelFamilyPolicy.js"),
@@ -734,7 +739,7 @@ Scope {
     }
     Loader {
         id: shortcutsLoader
-        source: "modules/settings/CheatsheetConfig.qml"
+        source: "modules/cheatsheet/CheatsheetKeybinds.qml"
     }
     Timer {
         interval: 400
@@ -790,6 +795,11 @@ Scope {
                 return
             }
             AppLauncher.prepareShortcutForSlot("browser")
+            if (!shortcutsLoader.item.addKeybindExpanded) {
+                console.error("SET_F01_SHORTCUT_HANDOFF_FAIL", shortcutsLoader.item.addKeybindExpanded)
+                Qt.quit()
+                return
+            }
             function findObj(node, name) {
                 if (!node) return null
                 if (node.objectName === name) return node

@@ -183,7 +183,9 @@ Singleton {
     }
 
     function applyPomodoroPreset(presetKey: string): void {
-        const preset = root.pomodoroPresets[presetKey]
+        const rawKey = String(presetKey ?? "").trim().toLowerCase()
+        const normKey = (rawKey === "classic" || rawKey === "") ? "standard" : rawKey
+        const preset = root.pomodoroPresets[normKey]
         if (!preset) return
         Config.setNestedValues({
             "time.pomodoro.focus": preset.focusMinutes * 60,
@@ -193,6 +195,12 @@ Singleton {
         })
         if (root.pomodoroRunning) {
             root.resetPomodoro()
+        } else {
+            root.focusTime = preset.focusMinutes * 60
+            root.breakTime = preset.breakMinutes * 60
+            root.longBreakTime = preset.longBreakMinutes * 60
+            root.cyclesBeforeLongBreak = preset.cycles
+            root.pomodoroSecondsLeft = root.pomodoroLongBreak ? root.longBreakTime : (root.pomodoroBreak ? root.breakTime : root.focusTime)
         }
     }
 

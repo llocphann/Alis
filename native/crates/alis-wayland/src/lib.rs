@@ -69,7 +69,9 @@ impl WlWriter {
     }
 
     pub fn fixed(&mut self, value: f64) -> &mut Self {
-        let scaled = (value * 256.0).round().clamp(i32::MIN as f64, i32::MAX as f64) as i32;
+        let scaled = (value * 256.0)
+            .round()
+            .clamp(i32::MIN as f64, i32::MAX as f64) as i32;
         self.i32(scaled)
     }
 
@@ -282,7 +284,8 @@ impl WlConnection {
         msg.msg_controllen = cmsg_buf.len() as _;
 
         loop {
-            let rc = unsafe { libc::recvmsg(self.stream.as_raw_fd(), &mut msg, libc::MSG_CMSG_CLOEXEC) };
+            let rc =
+                unsafe { libc::recvmsg(self.stream.as_raw_fd(), &mut msg, libc::MSG_CMSG_CLOEXEC) };
             if rc < 0 {
                 let err = std::io::Error::last_os_error();
                 if err.kind() == std::io::ErrorKind::Interrupted {

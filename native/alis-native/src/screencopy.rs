@@ -150,7 +150,10 @@ fn bytes_per_pixel(fmt: u32) -> u32 {
     }
 }
 
-fn select_output_for_region(outputs: &[OutputInfo], region: Option<(i32, i32, i32, i32)>) -> Option<OutputInfo> {
+fn select_output_for_region(
+    outputs: &[OutputInfo],
+    region: Option<(i32, i32, i32, i32)>,
+) -> Option<OutputInfo> {
     if let Some((gx, gy, gw, gh)) = region {
         let mut best: Option<(i64, &OutputInfo)> = None;
         for out in outputs {
@@ -160,7 +163,11 @@ fn select_output_for_region(outputs: &[OutputInfo], region: Option<(i32, i32, i3
             let oy2 = out.y + out.eff_logical_height();
             let ix = (gx + gw).min(ox2) - gx.max(ox1);
             let iy = (gy + gh).min(oy2) - gy.max(oy1);
-            let area = if ix > 0 && iy > 0 { (ix as i64) * (iy as i64) } else { 0 };
+            let area = if ix > 0 && iy > 0 {
+                (ix as i64) * (iy as i64)
+            } else {
+                0
+            };
             if best.is_none_or(|(b_area, _)| area > b_area) {
                 best = Some((area, out));
             }
@@ -323,7 +330,9 @@ fn capture_via_wlr(
                     let cand_w = r.u32()?;
                     let cand_h = r.u32()?;
                     let cand_s = r.u32()?;
-                    if !got_buf || (!is_supported_shm_format(fmt) && is_supported_shm_format(cand_fmt)) {
+                    if !got_buf
+                        || (!is_supported_shm_format(fmt) && is_supported_shm_format(cand_fmt))
+                    {
                         fmt = cand_fmt;
                         width = cand_w;
                         height = cand_h;
@@ -663,7 +672,14 @@ pub fn run(args: ScreencopyArgs) -> Result<i32> {
             "zwlr_screencopy_manager_v1",
             bound_ver,
         )?;
-        capture_via_wlr(&mut conn, shm_id, mgr_id, bound_ver, selected.id, local_region)?
+        capture_via_wlr(
+            &mut conn,
+            shm_id,
+            mgr_id,
+            bound_ver,
+            selected.id,
+            local_region,
+        )?
     } else if let (Some(cap_g), Some(src_g)) = (
         globals
             .iter()
@@ -674,7 +690,8 @@ pub fn run(args: ScreencopyArgs) -> Result<i32> {
             .find(|g| g.interface == "ext_output_image_capture_source_manager_v1")
             .cloned(),
     ) {
-        let cap_id = conn.bind_global(registry, cap_g.name, "ext_image_copy_capture_manager_v1", 1)?;
+        let cap_id =
+            conn.bind_global(registry, cap_g.name, "ext_image_copy_capture_manager_v1", 1)?;
         let src_id = conn.bind_global(
             registry,
             src_g.name,
@@ -685,16 +702,30 @@ pub fn run(args: ScreencopyArgs) -> Result<i32> {
         if let Some((lx, ly, lw, lh)) = local_region {
             let sx = full.width() as f64 / selected.eff_logical_width().max(1) as f64;
             let sy = full.height() as f64 / selected.eff_logical_height().max(1) as f64;
-            let rx = ((lx as f64) * sx).round().clamp(0.0, full.width().saturating_sub(1) as f64) as u32;
-            let ry = ((ly as f64) * sy).round().clamp(0.0, full.height().saturating_sub(1) as f64) as u32;
-            let rw = ((lw as f64) * sx).round().max(1.0).min(full.width().saturating_sub(rx).max(1) as f64) as u32;
-            let rh = ((lh as f64) * sy).round().max(1.0).min(full.height().saturating_sub(ry).max(1) as f64) as u32;
-            DynamicImage::ImageRgba8(full).crop_imm(rx, ry, rw, rh).to_rgba8()
+            let rx = ((lx as f64) * sx)
+                .round()
+                .clamp(0.0, full.width().saturating_sub(1) as f64) as u32;
+            let ry = ((ly as f64) * sy)
+                .round()
+                .clamp(0.0, full.height().saturating_sub(1) as f64) as u32;
+            let rw = ((lw as f64) * sx)
+                .round()
+                .max(1.0)
+                .min(full.width().saturating_sub(rx).max(1) as f64) as u32;
+            let rh = ((lh as f64) * sy)
+                .round()
+                .max(1.0)
+                .min(full.height().saturating_sub(ry).max(1) as f64) as u32;
+            DynamicImage::ImageRgba8(full)
+                .crop_imm(rx, ry, rw, rh)
+                .to_rgba8()
         } else {
             full
         }
     } else {
-        bail!("compositor supports neither zwlr_screencopy_manager_v1 nor ext_image_copy_capture_manager_v1");
+        bail!(
+            "compositor supports neither zwlr_screencopy_manager_v1 nor ext_image_copy_capture_manager_v1"
+        );
     };
 
     if let Some(scale) = args.scale
@@ -714,7 +745,11 @@ pub fn run(args: ScreencopyArgs) -> Result<i32> {
         for px in rgba.pixels() {
             sum += (0.2126 * px[0] as f64 + 0.7152 * px[1] as f64 + 0.0722 * px[2] as f64) / 255.0;
         }
-        let pct = if count > 0.0 { (sum / count) * 100.0 } else { 0.0 };
+        let pct = if count > 0.0 {
+            (sum / count) * 100.0
+        } else {
+            0.0
+        };
         println!("{pct:.4}");
         return Ok(0);
     }
@@ -766,7 +801,10 @@ mod tests {
 
     #[test]
     fn parses_slurp_geometry_and_decodes_xrgb() {
-        assert_eq!(parse_slurp_geometry("10,20 300x200").unwrap(), (10, 20, 300, 200));
+        assert_eq!(
+            parse_slurp_geometry("10,20 300x200").unwrap(),
+            (10, 20, 300, 200)
+        );
         // XRGB8888 in little-endian memory: B, G, R, X
         let raw = vec![10, 20, 30, 0, 40, 50, 60, 0];
         let img = decode_shm_to_rgba(&raw, 2, 1, 8, WL_SHM_FORMAT_XRGB8888, false).unwrap();

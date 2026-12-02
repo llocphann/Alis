@@ -14,16 +14,23 @@ Item { // Notification item area
     property var notificationObject
     property bool expanded: false
     property bool popup: false
+    property bool animateHeight: !popup
     property bool modernLayout: false
     property bool compactActions: false
+    property bool inlineHeaderControls: false
     signal externalLinkOpened()
     signal notificationActionInvoked()
     property bool onlyNotification: false
     property real fontSize: Appearance.font.pixelSize.small
     property real padding: modernLayout
-        ? (compactActions ? 8 : 10)
+        ? (onlyNotification ? 0 : (compactActions ? 7 : 9))
         : (onlyNotification ? 0 : 8)
     property real summaryElideRatio: 0.85
+
+    readonly property color _tonalBase: Appearance.colors.colLayer1Base
+    readonly property real _tonalDir: _tonalBase.hslLightness > 0.86 ? -1.0 : 1.0
+    readonly property color _itemSurface: ColorUtils.tonalStep(_tonalBase, _tonalDir * 0.044, 1.07)
+    readonly property color _itemSurfaceHover: ColorUtils.tonalStep(_tonalBase, _tonalDir * 0.064, 1.08)
 
     // Animation tokens — use fast timing for dismiss in all modes
     readonly property QtObject _contentAnim: Appearance.animation.elementMoveFast
@@ -147,7 +154,8 @@ Item { // Notification item area
         width: parent.width
         anchors.left: parent.left
         radius: root.modernLayout
-            ? Appearance.rounding.normal : Appearance.rounding.small
+            ? (root.onlyNotification ? 0 : Appearance.rounding.small)
+            : Appearance.rounding.small
         anchors.leftMargin: root.xOffset
 
         Behavior on radius {
@@ -165,10 +173,13 @@ Item { // Notification item area
         }
 
         color: root.modernLayout
-            ? (root.notificationCritical
-                ? ColorUtils.mix(Appearance.colors.colSecondaryContainer,
-                    Appearance.colors.colLayer2, 0.35)
-                : Appearance.colors.colLayer3)
+            ? (root.onlyNotification
+                ? "transparent"
+                : (root.notificationCritical
+                    ? ColorUtils.mix(
+                        Appearance.colors.colErrorContainer ?? Appearance.colors.colSecondaryContainer,
+                        root._itemSurface, 0.30)
+                    : (itemHover.hovered ? root._itemSurfaceHover : root._itemSurface)))
             : ((expanded && !onlyNotification)
                 ? (root.notificationCritical
                     ? ColorUtils.mix(Appearance.colors.colSecondaryContainer,
@@ -191,12 +202,14 @@ Item { // Notification item area
             ColorAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
         }
 
+        HoverHandler { id: itemHover }
+
         implicitHeight: (expanded || root.modernLayout)
             ? (contentColumn.implicitHeight + root.padding * 2)
             : summaryRow.implicitHeight
         Behavior on implicitHeight {
-            // Sidebar: subtle fast transition; Popup: instant (window resize handled by parent)
-            enabled: !root.popup && Appearance.animationsEnabled
+            // Scrollable / fixed window: smooth transition; Transient Wayland banner: instant
+            enabled: root.animateHeight && Appearance.animationsEnabled
             NumberAnimation {
                 duration: root._contentAnim.duration / 2
                 easing.type: root._contentAnim.type
@@ -210,24 +223,28 @@ Item { // Notification item area
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.margins: (root.modernLayout || expanded) ? root.padding : 0
-            spacing: 3
+            spacing: root.modernLayout ? (root.expanded ? 5 : 2) : 3
 
             Behavior on anchors.margins {
-                // Sidebar: smooth margin transition; Popup: instant
-                enabled: !root.popup && Appearance.animationsEnabled
+                // Scrollable / fixed window: smooth margin transition; Transient banner: instant
+                enabled: root.animateHeight && Appearance.animationsEnabled
                 animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
             }
 
             RowLayout { // Summary row
                 id: summaryRow
-                visible: !root.onlyNotification || !root.expanded
+                visible: (!root.onlyNotification || !root.expanded)
+                    && !(root.onlyNotification && root.modernLayout && !root.expanded && root.processedNotificationBodyText.trim().length === 0)
                 Layout.fillWidth: true
-                implicitHeight: summaryText.implicitHeight
+                spacing: 6
+                implicitHeight: Math.max(summaryText.implicitHeight, bodyPreviewText.implicitHeight, itemInlineControls.visible ? itemInlineControls.implicitHeight : 0)
                 StyledText {
                     id: summaryText
-                    Layout.fillWidth: summaryTextMetrics.width >= contentColumn.width * root.summaryElideRatio
+                    Layout.fillWidth: root.expanded || summaryTextMetrics.width >= contentColumn.width * root.summaryElideRatio
+                    Layout.minimumWidth: 0
                     visible: !root.onlyNotification
                     font.pixelSize: root.fontSize
+                    font.weight: root.modernLayout && root.expanded ? Font.DemiBold : Font.Normal
                     color: Appearance.colors.colOnLayer3
                     Behavior on color {
                         enabled: Appearance.animationsEnabled
@@ -237,14 +254,17 @@ Item { // Notification item area
                     text: root.notificationSummaryText
                 }
                 StyledText {
-                    opacity: !root.expanded ? 1 : 0
-                    visible: opacity > 0
+                    id: bodyPreviewText
+                    opacity: !root.expanded ? (root.modernLayout ? 0.78 : 1) : 0
+                    visible: opacity > 0 && root.processedNotificationBodyText.trim().length > 0
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     Behavior on opacity {
                         enabled: Appearance.animationsEnabled
                         animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
                     }
-                    font.pixelSize: root.fontSize
+                    font.pixelSize: root.modernLayout && root.onlyNotification
+                        ? Appearance.font.pixelSize.smaller : root.fontSize
                     color: root.modernLayout
                         ? Appearance.colors.colOnLayer3
                         : Appearance.colors.colSubtext
@@ -258,16 +278,83 @@ Item { // Notification item area
                     textFormat: Text.StyledText
                     text: root.processedNotificationBodyText
                 }
+
+                // Inline per-item Copy + Dismiss buttons for multi-notification groups
+                RowLayout {
+                    id: itemInlineControls
+                    visible: root.inlineHeaderControls && root.expanded && !root.onlyNotification
+                        && (itemHover.hovered || !root.popup)
+                    spacing: 4
+
+                    RippleButton {
+                        implicitWidth: 22
+                        implicitHeight: 22
+                        buttonRadius: 11
+                        colBackground: Appearance.colors.colLayer4
+                        colBackgroundHover: Appearance.colors.colSecondaryContainerHover
+                        colRipple: Appearance.colors.colSecondaryContainerActive
+                        onClicked: {
+                            const copyText = String(notificationObject?.body ?? "").length > 0
+                                ? String(notificationObject?.body ?? "")
+                                : String(notificationObject?.summary ?? "")
+                            Quickshell.execDetached([Quickshell.shellPath("scripts/native-dispatch"), "clipboard", "copy", "--", copyText])
+                            inlineCopyIcon.text = "check"
+                            inlineCopyResetTimer.restart()
+                        }
+                        Timer {
+                            id: inlineCopyResetTimer
+                            interval: 1500
+                            repeat: false
+                            onTriggered: inlineCopyIcon.text = "content_copy"
+                        }
+                        contentItem: Item {
+                            MaterialSymbol {
+                                id: inlineCopyIcon
+                                anchors.centerIn: parent
+                                iconSize: 13
+                                color: Appearance.colors.colOnLayer3
+                                text: "content_copy"
+                            }
+                        }
+                        StyledToolTip { text: Translation.tr("Copy") }
+                    }
+
+                    RippleButton {
+                        id: inlineDismissBtn
+                        implicitWidth: 22
+                        implicitHeight: 22
+                        buttonRadius: 11
+                        colBackground: Appearance.colors.colLayer4
+                        colBackgroundHover: Appearance.colors.colErrorContainer
+                            ?? Appearance.colors.colSecondaryContainerHover
+                        colRipple: Appearance.colors.colErrorContainerActive
+                            ?? Appearance.colors.colSecondaryContainerActive
+                        onClicked: root.destroyWithAnimation()
+                        contentItem: Item {
+                            MaterialSymbol {
+                                anchors.centerIn: parent
+                                iconSize: 13
+                                color: inlineDismissBtn.hovered
+                                    ? (Appearance.colors.colOnErrorContainer ?? Appearance.colors.colOnLayer3)
+                                    : Appearance.colors.colOnLayer3
+                                text: "close"
+                            }
+                        }
+                        StyledToolTip { text: Translation.tr("Dismiss") }
+                    }
+                }
             }
 
             ColumnLayout { // Expanded content
                 id: expandedContentColumn
                 Layout.fillWidth: true
+                spacing: 6
                 opacity: root.expanded ? 1 : 0
-                visible: opacity > 0
+                visible: root.expanded
 
                 StyledText { // Notification body (expanded)
                     id: notificationBodyText
+                    visible: root.processedNotificationBodyText.trim().length > 0
                     Behavior on opacity {
                         enabled: Appearance.animationsEnabled
                         animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
@@ -297,9 +384,10 @@ Item { // Notification item area
                 }
 
                 Item {
+                    visible: !root.inlineHeaderControls || root.hasNotificationActions
                     Layout.fillWidth: true
                     implicitWidth: actionsFlickable.implicitWidth
-                    implicitHeight: actionsFlickable.implicitHeight
+                    implicitHeight: visible ? actionsFlickable.implicitHeight : 0
 
                     layer.enabled: !root.modernLayout
                     layer.effect: OpacityMask {
@@ -347,7 +435,9 @@ Item { // Notification item area
                             }
 
                             NotificationActionButton {
+                                visible: !root.inlineHeaderControls
                                 Layout.fillWidth: !root.modernLayout
+                                pillStyle: root.modernLayout
                                 buttonText: Translation.tr("Close")
                                 urgency: root.notificationObject?.urgency ?? NotificationUrgency.Normal
                                 implicitWidth: root.modernLayout
@@ -383,6 +473,7 @@ Item { // Notification item area
                                 NotificationActionButton {
                                     required property var modelData
                                     Layout.fillWidth: !root.modernLayout
+                                    pillStyle: root.modernLayout
                                     implicitHeight: root.modernLayout
                                         && root.compactActions ? 28 : 34
                                     buttonText: String(modelData?.text ?? "")
@@ -397,7 +488,9 @@ Item { // Notification item area
                             }
 
                             NotificationActionButton {
+                                visible: !root.inlineHeaderControls
                                 Layout.fillWidth: !root.modernLayout
+                                pillStyle: root.modernLayout
                                 buttonText: Translation.tr("Copy notification")
                                 urgency: root.notificationObject?.urgency ?? NotificationUrgency.Normal
                                 implicitWidth: root.modernLayout

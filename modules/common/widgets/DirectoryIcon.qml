@@ -10,7 +10,10 @@ Image {
     id: root
     required property var fileModelData
     asynchronous: true
+    cache: false
     fillMode: Image.PreserveAspectFit
+    sourceSize.width: width > 0 ? Math.min(512, Math.round(width)) : 256
+    sourceSize.height: height > 0 ? Math.min(512, Math.round(height)) : 256
 
     function _extension(fileName): string {
         const name = String(fileName ?? "")

@@ -109,6 +109,17 @@ Item {
         swipeView.currentItem?.forceActiveFocus()
     }
 
+    function handleEscape(): bool {
+        if (root.tabEditMode) {
+            root.tabEditMode = false
+            return true
+        }
+        const activeContent = swipeView.currentItem?.item ?? null
+        if (activeContent && typeof activeContent.handleEscape === "function" && activeContent.handleEscape())
+            return true
+        return false
+    }
+
     function persistTabMove(fromIndex: int, toIndex: int): void {
         if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return
         const movedTab = root.tabButtonList[fromIndex]
@@ -505,12 +516,12 @@ Item {
 
         Keys.onPressed: (event) => {
             if (event.key === Qt.Key_Escape) {
-                if (root.tabEditMode) {
-                    root.tabEditMode = false
+                if (root.handleEscape()) {
                     event.accepted = true
                     return
                 }
                 GlobalStates.sidebarLeftOpen = false
+                event.accepted = true
             }
             if (event.modifiers === Qt.ControlModifier) {
                 if (event.key === Qt.Key_PageDown) {

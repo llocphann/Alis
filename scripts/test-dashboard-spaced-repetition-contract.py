@@ -5,12 +5,13 @@ automated zero-markup syntax parser, and English/German CEFR (A1-C2) lexicon."""
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-INTERGRATION_ROOT = ROOT.parent / "Alis-Intergration"
+INTERGRATION_ROOT = Path(os.environ.get("ALIS_INTERGRATION_ROOT", str(ROOT.parent / "Alis-Intergration"))).resolve()
 PLUGIN_SR = INTERGRATION_ROOT / "plugins" / "spaced_repetition"
 
 
@@ -242,16 +243,18 @@ assert.ok(step2Hard.interval < step2Good.interval && step2Good.interval < step2E
 const step2Boosted = sandbox.scheduleReview(step1Good, "good", boostedOpts, {}, nowMs);
 assert.ok(step2Boosted.interval > step2Good.interval, "Boost multiplier 1.5x must increase scheduled interval");
 
-// Mature card lapse retention (50% of 20d = 10d instead of resetting to 1d)
+// Mature card lapse retention: 10-minute relearning step (0.01d) preserving 50% lapseReturnInterval (10d)
 const matureCard = Object.assign({}, step2Good, { interval: 20, reps: 5, lapses: 2, state: "mature", ease: 250 });
 const lapsedCard = sandbox.scheduleReview(matureCard, "again", baseOpts, {}, nowMs);
-assert.strictEqual(lapsedCard.interval, 10, `Expected 50% lapse retention (10d), got ${lapsedCard.interval}`);
+assert.strictEqual(lapsedCard.interval, 0.01, `Expected 10-minute relearning step (0.01d), got ${lapsedCard.interval}`);
+assert.strictEqual(lapsedCard.lapseReturnInterval, 10, `Expected 50% lapseReturnInterval (10d), got ${lapsedCard.lapseReturnInterval}`);
+assert.strictEqual(lapsedCard.state, "relearning");
 assert.strictEqual(lapsedCard.lapses, 3);
 assert.strictEqual(lapsedCard.isLeech, true, "Card reaching leechThreshold (3) must be flagged as leech");
 
-// Subsequent 'good' review on a relearning card with retained interval (10d) must scale up from 10d, not reset to 1d
+// Subsequent 'good' review graduates relearning back to the retained 10d interval, not 1d/2d
 const recoveredCard = sandbox.scheduleReview(lapsedCard, "good", baseOpts, {}, nowMs);
-assert.ok(recoveredCard.interval > lapsedCard.interval, `Expected recovered interval > ${lapsedCard.interval}, got ${recoveredCard.interval}`);
+assert.strictEqual(recoveredCard.interval, 10, `Expected recovered interval 10d from lapseReturnInterval, got ${recoveredCard.interval}`);
 
 // 6. Test Study Queue Builder & Boost Modes (ahead / hard / cram)
 const futureDate = sandbox.addDaysKey(sandbox.todayKey(nowMs), 2, nowMs);
@@ -446,10 +449,11 @@ assert.strictEqual(parsedUnitCards[0].phonetics, "/ˌmaɪ.kroʊ.baɪˈɑː.lə.d
 assert.strictEqual(parsedUnitCards[0].definitionEn, "the scientific study of microorganisms such as bacteria, viruses, and fungi");
 assert.strictEqual(parsedUnitCards[0].back, "the scientific study of microorganisms such as bacteria, viruses, and fungi");
 assert.ok(parsedUnitCards[0].meaningVi.includes("ngành vi sinh vật học"));
-assert.strictEqual(parsedUnitCards[0].state, "new");
-assert.strictEqual(parsedUnitCards[0].reps, 0);
-assert.strictEqual(parsedUnitCards[0].interval, 0);
-assert.strictEqual(parsedUnitCards[0].ease, 250);
+assert.strictEqual(parsedUnitCards[0].state, "review");
+assert.ok(parsedUnitCards[0].reps >= 1, `Expected preserved SM-2+ reps >= 1, got ${parsedUnitCards[0].reps}`);
+assert.strictEqual(parsedUnitCards[0].interval, 16);
+assert.strictEqual(parsedUnitCards[0].ease, 290);
+assert.strictEqual(parsedUnitCards[0].dueDate, "2026-10-08");
 assert.strictEqual(parsedUnitCards[0].collocations.length, 2);
 assert.ok(parsedUnitCards[0].clozeText.includes("{{c1::microbiology::noun — ngành vi sinh vật học}}"));
 
@@ -835,7 +839,11 @@ def verify_qml_and_config_contracts() -> None:
     defaults_json = json.loads((ROOT / "defaults" / "config.json").read_text(encoding="utf-8"))
     dash_content = (ROOT / "modules" / "dashboard" / "DashboardContent.qml").read_text(encoding="utf-8")
     dash_header = (ROOT / "modules" / "dashboard" / "DashboardHeader.qml").read_text(encoding="utf-8")
-    sr_qml = (PLUGIN_SR / "modules" / "dashboard" / "DashboardSpacedRepetition.qml").read_text(encoding="utf-8")
+    sr_dash_dir = PLUGIN_SR / "modules" / "dashboard"
+    sr_qml = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in sorted(sr_dash_dir.rglob("*.qml"))
+    )
     sr_settings = (PLUGIN_SR / "modules" / "settings" / "DashboardSpacedRepetitionSettings.qml").read_text(encoding="utf-8")
     dash_config = (ROOT / "modules" / "settings" / "DashboardConfig.qml").read_text(encoding="utf-8")
 
@@ -906,7 +914,7 @@ def verify_qml_and_config_contracts() -> None:
         'objectName: "srStudyCardMeaningVi"',
         'objectName: "srStudyMorphologyStrip"',
         'objectName: "srComposerMorphologyStrip"',
-        'component MorphologyStrip: Rectangle {',
+        'SrMorphologyStripBase',
         'cursorVisible: activeFocus',
         'selectByMouse: true',
         'id: answerScrollView',
@@ -950,7 +958,7 @@ def verify_qml_and_config_contracts() -> None:
     assert "readonly property bool spacedRepetitionEnabled:" in alis_intergration_qml
     assert "function spacedRepetitionDashboardSource(): string" in alis_intergration_qml
     assert 'objectName: "srOpenSettingsButton"' in sr_qml
-    assert 'component DetailTag: Rectangle {' in sr_qml
+    assert 'SrDetailTagBase' in sr_qml
     for emoji in ("🇻🇳", "🔗", "🌱"):
         assert emoji not in sr_qml, f"Emoji {emoji} must not appear in DashboardSpacedRepetition.qml"
 
@@ -978,6 +986,9 @@ def verify_qml_and_config_contracts() -> None:
 
 
 def main() -> None:
+    if not PLUGIN_SR.is_dir():
+        print(f"SKIP: Alis-Intergration spaced_repetition plugin unavailable at {PLUGIN_SR}")
+        return
     run_node_engine_tests()
     run_cli_lookup_tests()
     verify_qml_and_config_contracts()

@@ -337,6 +337,7 @@ Singleton {
         id: currentThemePaletteReader
         path: Qt.resolvedUrl(root._generatedThemePath)
         watchChanges: true
+        printErrors: false
         onFileChanged: {
             this.reload()
         }

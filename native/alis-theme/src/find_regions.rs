@@ -182,46 +182,74 @@ pub fn run_find_regions(raw_args: &[String]) -> Result<()> {
         match raw_args[i].as_str() {
             "-i" | "--image" => {
                 i += 1;
-                image_path = PathBuf::from(raw_args.get(i).ok_or_else(|| anyhow!("missing --image"))?);
+                image_path =
+                    PathBuf::from(raw_args.get(i).ok_or_else(|| anyhow!("missing --image"))?);
             }
             "-do" | "--debug-output" => {
                 i += 1;
                 debug_output = Some(PathBuf::from(
-                    raw_args.get(i).ok_or_else(|| anyhow!("missing --debug-output"))?,
+                    raw_args
+                        .get(i)
+                        .ok_or_else(|| anyhow!("missing --debug-output"))?,
                 ));
             }
             "--min-width" => {
                 i += 1;
-                min_width = raw_args.get(i).ok_or_else(|| anyhow!("missing --min-width"))?.parse()?;
+                min_width = raw_args
+                    .get(i)
+                    .ok_or_else(|| anyhow!("missing --min-width"))?
+                    .parse()?;
             }
             "--min-height" => {
                 i += 1;
-                min_height = raw_args.get(i).ok_or_else(|| anyhow!("missing --min-height"))?.parse()?;
+                min_height = raw_args
+                    .get(i)
+                    .ok_or_else(|| anyhow!("missing --min-height"))?
+                    .parse()?;
             }
             "--max-width" => {
                 i += 1;
-                max_width = Some(raw_args.get(i).ok_or_else(|| anyhow!("missing --max-width"))?.parse()?);
+                max_width = Some(
+                    raw_args
+                        .get(i)
+                        .ok_or_else(|| anyhow!("missing --max-width"))?
+                        .parse()?,
+                );
             }
             "--max-height" => {
                 i += 1;
-                max_height = Some(raw_args.get(i).ok_or_else(|| anyhow!("missing --max-height"))?.parse()?);
+                max_height = Some(
+                    raw_args
+                        .get(i)
+                        .ok_or_else(|| anyhow!("missing --max-height"))?
+                        .parse()?,
+                );
             }
             "--single" => single = true,
             "--quality" => quality = true,
             "--k" => {
                 i += 1;
-                k = raw_args.get(i).ok_or_else(|| anyhow!("missing --k"))?.parse()?;
+                k = raw_args
+                    .get(i)
+                    .ok_or_else(|| anyhow!("missing --k"))?
+                    .parse()?;
             }
             "--min-size" => {
                 i += 1;
-                min_size = raw_args.get(i).ok_or_else(|| anyhow!("missing --min-size"))?.parse()?;
+                min_size = raw_args
+                    .get(i)
+                    .ok_or_else(|| anyhow!("missing --min-size"))?
+                    .parse()?;
             }
             "--sigma" => {
                 i += 1; // parsed for CLI compatibility
             }
             "--resize-factor" => {
                 i += 1;
-                resize_factor = raw_args.get(i).ok_or_else(|| anyhow!("missing --resize-factor"))?.parse()?;
+                resize_factor = raw_args
+                    .get(i)
+                    .ok_or_else(|| anyhow!("missing --resize-factor"))?
+                    .parse()?;
             }
             "--hyprctl" => hyprctl = true,
             _ => {}
@@ -268,7 +296,12 @@ pub fn run_find_regions(raw_args: &[String]) -> Result<()> {
             && max_width.is_none_or(|mw| w < mw)
             && max_height.is_none_or(|mh| h < mh)
         {
-            regions.push(Rect { x, y, width: w, height: h });
+            regions.push(Rect {
+                x,
+                y,
+                width: w,
+                height: h,
+            });
         }
     }
 
@@ -325,16 +358,35 @@ mod tests {
             }
         }
         let rects = segment_regions(&img, 100.0, 20);
-        assert!(rects.iter().any(|r| r.x >= 8 && r.x <= 12 && r.width >= 30 && r.height >= 20));
+        assert!(
+            rects
+                .iter()
+                .any(|r| r.x >= 8 && r.x <= 12 && r.width >= 30 && r.height >= 20)
+        );
     }
 
     #[test]
     fn nms_drops_duplicate_overlapping_boxes() {
         let kept = non_max_suppression(
             vec![
-                Rect { x: 0, y: 0, width: 100, height: 100 },
-                Rect { x: 2, y: 2, width: 98, height: 98 },
-                Rect { x: 200, y: 200, width: 50, height: 50 },
+                Rect {
+                    x: 0,
+                    y: 0,
+                    width: 100,
+                    height: 100,
+                },
+                Rect {
+                    x: 2,
+                    y: 2,
+                    width: 98,
+                    height: 98,
+                },
+                Rect {
+                    x: 200,
+                    y: 200,
+                    width: 50,
+                    height: 50,
+                },
             ],
             0.7,
         );

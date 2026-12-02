@@ -19,14 +19,14 @@ Rectangle {
     readonly property var firstVisibleChild: {
         for (let i = 0; i < rowLayout.children.length; ++i) {
             const child = rowLayout.children[i];
-            if (child.visible) return child;
+            if (child.visible && typeof child.itemAt !== "function") return child;
         }
         return null;
     }
     readonly property var lastVisibleChild: {
         for (let i = rowLayout.children.length - 1; i >= 0; --i) {
             const child = rowLayout.children[i];
-            if (child.visible) return child;
+            if (child.visible && typeof child.itemAt !== "function") return child;
         }
         return null;
     }
@@ -36,7 +36,7 @@ Rectangle {
         let visibleCount = 0;
         for (let i = 0; i < rowLayout.children.length; ++i) {
             const child = rowLayout.children[i];
-            if (!child.visible) continue;
+            if (!child.visible || typeof child.itemAt === "function") continue;
             total += child.baseWidth ?? child.implicitWidth ?? child.width;
             visibleCount += 1;
         }

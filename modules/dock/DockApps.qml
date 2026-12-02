@@ -18,6 +18,7 @@ Item {
 
     property bool vertical: false
     property string dockPosition: "bottom"
+    property string outputName: ""
     property var parentWindow: null
     readonly property string surfaceDialect: Appearance.surfaceDialectFor("")
     readonly property bool zzzStyle: surfaceDialect === "zzz"
@@ -69,7 +70,7 @@ Item {
         const ownerId = String(button.appToplevel?.uniqueId
             ?? button.appToplevel?.originalAppId
             ?? button.appToplevel?.appId ?? "")
-        root.abyssMenuPresenter(model, point.x, point.y, ownerId)
+        root.abyssMenuPresenter(model, point.x, point.y, ownerId, button.hoverContextOpen === true)
         return true
     }
     function setAbyssContextMenuHover(button, hovered): void {
@@ -624,13 +625,20 @@ Item {
         }
     }
 
+    property bool _destroyed: false
+
     function refreshAxisLayout(): void {
         root.closeAllContextMenus(null)
         root.rebuildDockItems()
         Qt.callLater(() => {
+            if (typeof root === "undefined" || !root || root._destroyed || typeof listView === "undefined" || !listView)
+                return
             listView.forceLayout()
             listView.positionViewAtBeginning()
-            Qt.callLater(() => listView.forceLayout())
+            Qt.callLater(() => {
+                if (typeof root !== "undefined" && root && !root._destroyed && typeof listView !== "undefined" && listView)
+                    listView.forceLayout()
+            })
         })
     }
 
@@ -642,6 +650,9 @@ Item {
     }
     Component.onCompleted: syncSortingDemand()
     Component.onDestruction: {
+        root._destroyed = true
+        if (typeof rebuildTimer !== "undefined") rebuildTimer.stop()
+        if (typeof commitReorderResetTimer !== "undefined") commitReorderResetTimer.stop()
         if (_sortingConsumerAcquired)
             CompositorService.releaseSortingConsumer()
     }

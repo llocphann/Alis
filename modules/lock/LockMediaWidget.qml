@@ -113,6 +113,7 @@ Item {
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             cache: false
+            sourceSize: (width > 0 && height > 0) ? Qt.size(Math.ceil(width), Math.ceil(height)) : Qt.size(400, 200)
             opacity: Appearance.alisEverywhere ? 0.2 : (Appearance.auroraEverywhere ? 0.3 : 0.6)
             visible: root.displayedArtFilePath !== ""
 
@@ -167,6 +168,7 @@ Item {
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     cache: false
+                    sourceSize: Qt.size(220, 220)
 
                     layer.enabled: root.visible && coverArtContainer.transitioning && Appearance.effectsEnabled
                     layer.effect: MultiEffect {

@@ -151,8 +151,14 @@ pub fn run(raw_args: &[String]) -> Result<i32> {
     let cfg = parse_swayidle_args(raw_args)?;
     STOP_REQUESTED.store(false, Ordering::SeqCst);
     unsafe {
-        libc::signal(libc::SIGTERM, handle_signal as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGINT, handle_signal as *const () as libc::sighandler_t);
+        libc::signal(
+            libc::SIGTERM,
+            handle_signal as *const () as libc::sighandler_t,
+        );
+        libc::signal(
+            libc::SIGINT,
+            handle_signal as *const () as libc::sighandler_t,
+        );
     }
 
     let mut wl = WlConnection::connect()?;
@@ -282,7 +288,8 @@ pub fn run(raw_args: &[String]) -> Result<i32> {
             let drev = pfds[1].revents;
             let mut drop_dbus = (drev & (libc::POLLERR | libc::POLLNVAL)) != 0
                 || ((drev & libc::POLLHUP) != 0 && (drev & libc::POLLIN) == 0);
-            if !drop_dbus && (drev & libc::POLLIN) != 0
+            if !drop_dbus
+                && (drev & libc::POLLIN) != 0
                 && let Some(ref mut d) = dbus
             {
                 let mut reacquire_inhibit = false;
@@ -319,12 +326,20 @@ pub fn run(raw_args: &[String]) -> Result<i32> {
                                 }
                                 Some("Lock") => {
                                     for cmd in &cfg.lock_cmds {
-                                        run_shell_command(cmd, cfg.wait_for_commands, &mut children);
+                                        run_shell_command(
+                                            cmd,
+                                            cfg.wait_for_commands,
+                                            &mut children,
+                                        );
                                     }
                                 }
                                 Some("Unlock") => {
                                     for cmd in &cfg.unlock_cmds {
-                                        run_shell_command(cmd, cfg.wait_for_commands, &mut children);
+                                        run_shell_command(
+                                            cmd,
+                                            cfg.wait_for_commands,
+                                            &mut children,
+                                        );
                                     }
                                 }
                                 _ => {}

@@ -24,6 +24,65 @@ ContentPage {
     property string openCustomSlot: ""
     property var _autostartCache: null
     property int _statusConfigRevision: -1
+    property string _pendingEmbeddedScroll: ""
+
+    function _scrollToItem(targetItem): bool {
+        if (!targetItem || !targetItem.visible || root.embedded)
+            return false
+        const mapped = targetItem.mapToItem(root.contentColumn, 0, 0)
+        const targetY = Math.max(0, root.contentColumn.y + (mapped ? mapped.y : 0) - 10)
+        const maxY = root.interactive ? Math.max(0, root.contentHeight - root.height) : 0
+        const clamped = Math.min(targetY, maxY)
+        root.scrollTargetY = clamped
+        root.contentY = clamped
+        return true
+    }
+
+    function scrollToIrisSection(titleOrKey): bool {
+        const needle = String(titleOrKey ?? "").trim()
+        if (!needle || root.embedded)
+            return false
+        const lower = needle.toLowerCase()
+        if (lower.includes("portable") || lower.includes("appimage") || lower.includes("tar.gz") || lower.includes("zsync")) {
+            if (root.activeSection === "primary" && portableAppsSection && portableAppsSection.visible)
+                return root._scrollToItem(portableAppsSection)
+            return false
+        }
+        if (lower.includes("autostart") || lower.includes("startup") || lower.includes("service") || lower.includes("daemon")) {
+            if (root.activeSection !== "autostart")
+                return false
+            if (!autostartLoader.item) {
+                root._pendingEmbeddedScroll = lower
+                return false
+            }
+            const cards = autostartLoader.item._registeredCards ?? []
+            for (let i = 0; i < cards.length; i++) {
+                const c = cards[i]
+                if (!c || !c.visible)
+                    continue
+                const ct = String(c.title ?? "").toLowerCase()
+                if (ct === lower || ct.indexOf(lower) >= 0 || (lower.includes("service") && ct.includes("service")))
+                    return root._scrollToItem(c)
+            }
+            return root._scrollToItem(autostartLoader)
+        }
+        const groups = root.irisSectionGroups || []
+        for (let i = 0; i < groups.length; i++) {
+            const g = groups[i]
+            if (!g || !g.targetItem || !g.targetItem.visible)
+                continue
+            if (String(g.key || "").toLowerCase() === lower || String(g.title || "").toLowerCase() === lower)
+                return root._scrollToItem(g.targetItem)
+        }
+        for (let j = 0; j < groups.length; j++) {
+            const gj = groups[j]
+            if (!gj || !gj.targetItem || !gj.targetItem.visible)
+                continue
+            if (String(gj.title || "").toLowerCase().indexOf(lower) >= 0)
+                return root._scrollToItem(gj.targetItem)
+        }
+        return false
+    }
 
     onActiveSectionChanged: {
         if (root.activeSection === "defaults" || root.activeSection === "portable") {
@@ -33,20 +92,8 @@ ContentPage {
         if (root.activeSection === "autostart") {
             root._autostartMounted = true
         }
-        if (!root.embedded && typeof root.scrollToIrisSection === "function") {
-            if (root.activeSection === "primary") {
-                Qt.callLater(() => root.scrollToIrisSection(Translation.tr("Default Applications")))
-            } else if (root.activeSection === "utilities") {
-                Qt.callLater(() => root.scrollToIrisSection(Translation.tr("System Utilities")))
-            } else if (root.activeSection === "autostart") {
-                Qt.callLater(() => root.scrollToIrisSection(Translation.tr("Autostart Applications")))
-            }
-        }
-    }
-
-    onContentYChanged: {
-        if (!root._autostartMounted && root.contentY > 180)
-            root._autostartMounted = true
+        root.contentY = 0
+        root._scheduleCardTabsUpdate()
     }
 
     Timer {
@@ -114,6 +161,11 @@ ContentPage {
             return true
         }
         root.activeSection = "primary"
+        if (label.includes("portable") || label.includes("appimage") || label.includes("tar.gz") || label.includes("zsync")) {
+            if (!root.embedded && typeof root.scrollToIrisSection === "function")
+                Qt.callLater(() => root.scrollToIrisSection(Translation.tr("Portable Applications")))
+            return true
+        }
         if (label.includes("terminal"))
             root.openPickerSlot = "terminal"
         else if (label.includes("browser"))
@@ -558,7 +610,7 @@ ContentPage {
                         objectName: "defaultAppShortcutBtn_" + slotCard.slotId
                         visible: CompositorService.isNiri
                         iconName: "keyboard"
-                        tooltipText: Translation.tr("Configure keyboard shortcut in Shortcuts tab")
+                        tooltipText: Translation.tr("Configure keyboard shortcut in Keybinds")
                         onClicked: {
                             if (["terminal", "browser", "fileManager", "editor"].indexOf(slotCard.slotId) !== -1) {
                                 AppLauncher.prepareShortcutForSlot(slotCard.slotId)
@@ -568,7 +620,7 @@ ContentPage {
                                     String(slotCard.summary?.name ?? slotCard.slotData?.label ?? "")
                                 )
                             }
-                            SettingsPageRegistry.navigateToKey("shortcuts", "")
+                            SettingsPageRegistry.navigateToKey("keybinds", "")
                         }
                     }
 
@@ -830,7 +882,7 @@ ContentPage {
 
     SettingsTaskNavigator {
         objectName: "defaultAppsTaskTabs"
-        showTabBar: false
+        showTabBar: true
         showIntro: false
         icon: "apps"
         title: Translation.tr("Applications")
@@ -838,12 +890,17 @@ ContentPage {
         summary: Translation.tr("Core Applications · Portable · System Utilities · Autostart")
         currentValue: root.activeSection
         onSelected: value => root.activeSection = value
-        options: []
+        options: [
+            { displayName: Translation.tr("Default & Portable"), icon: "apps", value: "primary" },
+            { displayName: Translation.tr("System Utilities"), icon: "tune", value: "utilities" },
+            { displayName: Translation.tr("Autostart"), icon: "rocket_launch", value: "autostart" }
+        ]
     }
 
     Item {
         id: primarySectionHost
-        visible: true
+        property string settingsTaskSection: "primary"
+        visible: root.activeSection === "primary"
         Layout.fillWidth: true
         Layout.preferredWidth: -1
         Layout.maximumWidth: 16777215
@@ -865,6 +922,7 @@ ContentPage {
                 id: coreAppsCard
                 objectName: "defaultAppsCoreColumnCard"
                 _preventBentoReparent: true
+                settingsTaskSection: "primary"
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 Layout.minimumWidth: 0
@@ -932,10 +990,11 @@ ContentPage {
         id: utilitiesCard
         objectName: "defaultAppsUtilitiesCard"
         _preventBentoReparent: true
+        settingsTaskSection: "utilities"
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         Layout.alignment: Qt.AlignTop
-        visible: true
+        visible: root.activeSection === "utilities"
         expanded: true
         icon: "tune"
         title: Translation.tr("System Utilities")
@@ -983,14 +1042,22 @@ ContentPage {
 
     Loader {
         id: autostartLoader
+        property string settingsTaskSection: "autostart"
         active: root._autostartMounted
         asynchronous: root.activeSection !== "autostart" && status !== Loader.Ready
-        visible: root._autostartMounted
+        visible: root.activeSection === "autostart" && root._autostartMounted
         Layout.fillWidth: true
         Layout.preferredWidth: -1
         Layout.maximumWidth: 16777215
         Layout.minimumWidth: 0
         Layout.preferredHeight: visible && item ? item.implicitHeight : 0
+        onLoaded: {
+            if (root._pendingEmbeddedScroll.length > 0 && root.activeSection === "autostart") {
+                const pending = root._pendingEmbeddedScroll
+                root._pendingEmbeddedScroll = ""
+                Qt.callLater(() => root.scrollToIrisSection(pending))
+            }
+        }
         sourceComponent: AutostartConfig {
             id: autostartSection
             objectName: "defaultAppsAutostartSection"

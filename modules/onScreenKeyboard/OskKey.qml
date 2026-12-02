@@ -96,7 +96,7 @@ RippleButton {
         : ColorUtils.tonalStep(_keyRestColor, _tonalDir * 0.028, 1.05)
     readonly property color _keyPressColor: ColorUtils.mix(Appearance.colors.colPrimary, _keyRestColor, 0.28)
     readonly property color _keyInk: root.toggled
-        ? Appearance.colors.colOnPrimary
+        ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
         : root.isEnter
             ? ColorUtils.readableAccentInk(Appearance.colors.colPrimary, _enterFill, 4.5, Appearance.colors.colOnLayer1)
             : root.isModifierKey
@@ -111,8 +111,8 @@ RippleButton {
     colBackgroundHover: shape === "empty"
         ? "transparent"
         : _keyHoverColor
-    colBackgroundToggled: Appearance.colors.colPrimary
-    colBackgroundToggledHover: Appearance.colors.colPrimaryHover
+    colBackgroundToggled: Appearance.colors.colPrimaryContainer
+    colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
     buttonRadius: Appearance.rounding.small
     implicitWidth: baseWidth * widthMultiplier[shape] || baseWidth
     implicitHeight: baseHeight * heightMultiplier[shape] || baseHeight
@@ -232,7 +232,7 @@ RippleButton {
             width: 4
             height: 4
             radius: 2
-            color: Appearance.colors.colOnPrimary
+            color: root._keyInk
             opacity: 0.9
         }
 

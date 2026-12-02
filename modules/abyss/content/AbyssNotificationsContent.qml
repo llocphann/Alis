@@ -10,6 +10,7 @@ Item {
     id: root
     property string kind: "popup"
     property string outputName: ""
+    property bool _destroyed: false
     // Set by AbyssBodyHost after Loader readiness. This is presentation-only;
     // history and timeout ownership continue to belong to Notifications.
     property var participant: null
@@ -96,9 +97,15 @@ Item {
     Component.onCompleted: {
         if (center) Notifications.markAllRead()
         else Qt.callLater(() => {
+            if (typeof root === "undefined" || !root || root._destroyed)
+                return
             root.captureClosingSnapshot()
             root.schedulePopupMeasurement()
         })
+    }
+    Component.onDestruction: {
+        root._destroyed = true
+        popupMeasureTimer.stop()
     }
     onCenterChanged: {
         popupMeasureTimer.stop()
@@ -108,6 +115,8 @@ Item {
         root.closingGroups=({})
         if (center) Notifications.markAllRead()
         else Qt.callLater(() => {
+            if (typeof root === "undefined" || !root || root._destroyed)
+                return
             root.captureClosingSnapshot()
             root.schedulePopupMeasurement()
         })
@@ -150,6 +159,10 @@ Item {
         sourceComponent: NotificationListView {
             popup: true
             animatePopupEntrance: false
+            modernCards: true
+            compactCards: true
+            compactActions: true
+            hoverExpand: !root.closingVisualTail
             clip: true
             // The final live model can become empty while the field is still
             // painting its retract tail. Keep the previous card until the

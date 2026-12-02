@@ -471,6 +471,39 @@ def _install_base_local(home, current, previous_file, shell_root, revision_fetch
     )
 
 
+def _migrate_split_v2_plugins_host(home, old_sha, valid_ids):
+    if not old_sha:
+        return
+    old_release = Path(home) / "releases" / old_sha
+    old_plugins = old_release / "plugins"
+    if not old_plugins.is_dir() or old_plugins.is_symlink():
+        return
+    plugins_dir = Path(home) / "plugins"
+    if plugins_dir.is_symlink():
+        return
+    plugins_dir.mkdir(parents=True, exist_ok=True)
+    existing, explicit = discovery.load_installed_plugins(home, valid_ids)
+    updated = list(existing) if explicit else []
+    migrated = False
+    for child in sorted(old_plugins.iterdir()):
+        if not child.is_dir() or child.is_symlink():
+            continue
+        pid = child.name
+        if valid_ids is not None and pid not in valid_ids:
+            continue
+        dest = plugins_dir / pid
+        if not dest.exists() and not dest.is_symlink():
+            with tempfile.TemporaryDirectory(dir=plugins_dir, prefix=f".migrate-{pid}-") as tmp:
+                staged = Path(tmp) / pid
+                shutil.copytree(child, staged)
+                os.replace(staged, dest)
+        if pid not in updated:
+            updated.append(pid)
+            migrated = True
+    if migrated or (not explicit and updated):
+        discovery.save_installed_plugins(home, updated)
+
+
 def _materialize_base(home, current, previous_file, files, revision):
     if current == revision and package_good(home / "releases" / current, current):
         return {
@@ -492,6 +525,7 @@ def _materialize_base(home, current, previous_file, files, revision):
             if not package_good(payload, revision):
                 raise ValueError("Base package integrity verification failed")
             os.replace(payload, candidate)
+    _migrate_split_v2_plugins_host(home, current, None)
     switch(home, revision)
     if current:
         previous_file.write_text(current + "\n")
@@ -692,7 +726,12 @@ def _install_plugin_tree(home, plugin_id, subfiles, revision):
         if dest.exists():
             backup = Path(tmp) / "old"
             os.replace(dest, backup)
-            os.replace(staged, dest)
+            try:
+                os.replace(staged, dest)
+            except BaseException:
+                if not dest.exists() and backup.exists():
+                    os.replace(backup, dest)
+                raise
         else:
             os.replace(staged, dest)
 
@@ -1090,8 +1129,8 @@ def operate(action, home, shell_root, revision_fetch=None, archive_fetch=None,
             updated = list(existing) if explicit else []
             if plugin_id not in updated:
                 updated.append(plugin_id)
-            discovery.save_installed_plugins(home, updated)
             hook_res = _post_install_plugin_hook(home, plugin_id, no_build=no_build, package_dir=package_dir)
+            discovery.save_installed_plugins(home, updated)
             deps = discovery.inspect_plugin_dependencies(catalog_doc).get(plugin_id, {})
             missing = deps.get("missing") or []
             if missing and not deps.get("userSpace", True):

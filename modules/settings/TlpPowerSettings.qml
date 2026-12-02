@@ -53,7 +53,7 @@ Item {
                             objectName: "batteryLowWarningControl"
                             icon: "warning"
                             text: Translation.tr("Low warning")
-                            value: Config.options?.battery?.low ?? 0
+                            value: Config.options?.battery?.low ?? 20
                             from: 0
                             to: 100
                             stepSize: 5
@@ -66,7 +66,7 @@ Item {
                             objectName: "batteryCriticalWarningControl"
                             icon: "dangerous"
                             text: Translation.tr("Critical warning")
-                            value: Config.options?.battery?.critical ?? 0
+                            value: Config.options?.battery?.critical ?? 5
                             from: 0
                             to: 100
                             stepSize: 5
@@ -75,11 +75,27 @@ Item {
                                 text: Translation.tr("Show critical warning when battery drops below this level")
                             }
                         }
+                    }
+                    ConfigRow {
+                        uniform: true
+
+                        SettingsSwitch {
+                            objectName: "batteryNotifyFullControl"
+                            buttonIcon: "battery_charging_full"
+                            text: Translation.tr("Notify when full")
+                            checked: Config.options?.battery?.notifyFull ?? true
+                            autoToggle: false
+                            onToggledByUser: checked => Config.setNestedValue("battery.notifyFull", checked)
+                            StyledToolTip {
+                                text: Translation.tr("Notify when battery is full while charging")
+                            }
+                        }
                         ConfigSpinBox {
                             objectName: "batteryFullWarningControl"
+                            enabled: Config.options?.battery?.notifyFull ?? true
                             icon: "charger"
                             text: Translation.tr("Full warning")
-                            value: Config.options?.battery?.full ?? 0
+                            value: Config.options?.battery?.full ?? 100
                             from: 0
                             to: 101
                             stepSize: 5
@@ -97,7 +113,7 @@ Item {
                             objectName: "batteryAutomaticSuspendControl"
                             buttonIcon: "pause"
                             text: Translation.tr("Automatic suspend")
-                            checked: Config.options?.battery?.automaticSuspend ?? false
+                            checked: Config.options?.battery?.automaticSuspend ?? true
                             autoToggle: false
                             onToggledByUser: checked => Config.setNestedValue("battery.automaticSuspend", checked)
                             StyledToolTip {
@@ -106,9 +122,9 @@ Item {
                         }
                         ConfigSpinBox {
                             objectName: "batterySuspendThresholdControl"
-                            enabled: Config.options?.battery?.automaticSuspend ?? false
+                            enabled: Config.options?.battery?.automaticSuspend ?? true
                             text: Translation.tr("at")
-                            value: Config.options?.battery?.suspend ?? 0
+                            value: Config.options?.battery?.suspend ?? 3
                             from: 0
                             to: 100
                             stepSize: 5
@@ -124,7 +140,7 @@ Item {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 color: Appearance.colors.colSubtext
-                text: "Install Alis-Intergration and enable this integration in Settings → Integrations."
+                text: Translation.tr("Install Alis-Intergration and enable this integration in Settings → Integrations.")
             }
         }
     }

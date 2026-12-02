@@ -236,7 +236,11 @@ QtObject {
             : ColorUtils.mix(Appearance.colors.colSecondary,
                 Appearance.colors.colTertiary, 2 - t * 2)
         return selected
-            ? ColorUtils.mix(base, Appearance.colors.colOnPrimaryContainer, 0.72)
+            ? ColorUtils.ensureReadable(
+                ColorUtils.mix(base, Appearance.colors.colOnPrimaryContainer, 0.72),
+                navSelectedColor,
+                5.0
+            )
             : ColorUtils.mix(base, Appearance.colors.colOnSurfaceVariant, 0.58)
     }
 }

@@ -92,7 +92,25 @@ Singleton {
     }
 
     function updateSystem(): void {
-        root._runTerminalScript("if command -v yay &>/dev/null; then yay; elif command -v paru &>/dev/null; then paru; else sudo pacman -Syu; fi", [])
+        const customCmd = String(Config.options?.apps?.update ?? "").trim()
+        const fallbackScript = "if command -v yay &>/dev/null; then yay; elif command -v paru &>/dev/null; then paru; else sudo pacman -Syu; fi"
+        if (customCmd.length > 0) {
+            if (customCmd === "kitty -e arch-update") {
+                const terminal = root._safeTerminal()
+                const interactiveFallback = fallbackScript + "\nprintf \"\\nPress Enter to close...\"\nread"
+                ShellExec.execDetachedArgs([
+                    "/usr/bin/bash", "-lc",
+                    "if command -v arch-update &>/dev/null; then exec kitty -e arch-update; "
+                        + "elif [ \"$1\" = \"wezterm\" ]; then exec \"$1\" start --always-new-process -- /usr/bin/bash -lc \"$2\"; "
+                        + "else exec \"$1\" -e /usr/bin/bash -lc \"$2\"; fi",
+                    "bash", terminal, interactiveFallback
+                ], "Run system update")
+                return
+            }
+            ShellExec.execCmd(customCmd)
+            return
+        }
+        root._runTerminalScript(fallbackScript, [])
     }
 
     function _invalidatePendingRequests(): void {

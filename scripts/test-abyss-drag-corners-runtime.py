@@ -53,7 +53,8 @@ ShellRoot {
    for(let i=1;i<=12;i++){
     const px=grab.x+(scene.width*.4-(a.width/2+initial.content.x))*i/12
     mouseMove(scene,px,grab.y,0)
-    const target=rec("a");frame(i===12?"during":null)
+    frame(i===12?"during":null)
+    const target=rec("a")
     check(!editor.feedback&&Math.abs(a.x-target.content.x)<.1,"drag target lags its computed position")
     check(Math.abs(a.x+a.width/2-(px-offset))<1,"dragged module loses grab point")
     check(pin.x===pinX,"neighbor animation moves pinned module")

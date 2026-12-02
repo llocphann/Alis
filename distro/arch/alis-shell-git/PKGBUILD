@@ -232,11 +232,6 @@ PY
   for doc in ARCHITECTURE.md STRUCTURE.md CONTRIBUTING.md CHANGELOG.md; do
     [[ -f "$srcroot/$doc" ]] && install -Dm644 "$srcroot/$doc" "$docroot/$doc"
   done
-  if [[ -d "$srcroot/docs" ]]; then
-    for doc in "$srcroot"/docs/*.md; do
-      [[ -f "$doc" ]] && install -Dm644 "$doc" "$docroot/${doc##*/}"
-    done
-  fi
 
   cat > "$shellroot/version.json" <<EOF
 {

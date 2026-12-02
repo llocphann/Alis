@@ -12,6 +12,8 @@ Item {
     required property var body
     required property var canvasController
     property var tabController: null
+    property bool _destroyed: false
+    Component.onDestruction: root._destroyed = true
     readonly property Item stageDockParent: body?.hostWindow?.stageDashboardDockHost ?? null
     readonly property bool stageHosted: stageDockParent !== null
     property bool _stageSessionActive: false
@@ -195,7 +197,10 @@ Item {
             target: root
             function onCanvasControllerChanged(): void { toolbarLoader._syncToolbar() }
         }
-        onLoaded: if (root.controlsVisible) Qt.callLater(() => root.rememberRequestedRect())
+        onLoaded: if (root.controlsVisible && !root._destroyed) Qt.callLater(() => {
+            if (typeof root !== "undefined" && root && !root._destroyed && typeof root.rememberRequestedRect === "function")
+                root.rememberRequestedRect()
+        })
         Binding {
             target: toolbarLoader.item
             property: "width"

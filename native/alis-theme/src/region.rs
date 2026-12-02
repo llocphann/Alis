@@ -403,9 +403,20 @@ pub fn run_region(args: &RegionArgs) -> Result<()> {
     let rgb = img.to_rgb8();
 
     if args.color_only {
-        let dom = dominant_color_hex(&rgb, args.position_x, args.position_y, args.width, args.height);
-        let (brightness, brightness_std) =
-            region_brightness(&gray, args.position_x, args.position_y, args.width, args.height);
+        let dom = dominant_color_hex(
+            &rgb,
+            args.position_x,
+            args.position_y,
+            args.width,
+            args.height,
+        );
+        let (brightness, brightness_std) = region_brightness(
+            &gray,
+            args.position_x,
+            args.position_y,
+            args.width,
+            args.height,
+        );
         let out = json!({
             "center_x": args.position_x + args.width / 2,
             "center_y": args.position_y + args.height / 2,
@@ -512,7 +523,10 @@ pub fn run_region(args: &RegionArgs) -> Result<()> {
             });
             println!("{}", serde_json::to_string(&out)?);
         } else {
-            println!("{}", json!({"error": "No region found under the threshold."}));
+            println!(
+                "{}",
+                json!({"error": "No region found under the threshold."})
+            );
         }
         return Ok(());
     }

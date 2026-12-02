@@ -118,9 +118,40 @@ def copy_modules_with_stubs(src_root: Path, dst_root: Path, stubs: dict[str, str
         else:
             (dst_root / p.name).symlink_to(p)
 
+def mount_services_with_local_music(target_root: Path) -> None:
+    svc_dst = target_root / "services"
+    svc_dst.mkdir()
+    for p in (ROOT / "services").iterdir():
+        if p.name == "AlisIntergration.qml":
+            continue
+        (svc_dst / p.name).symlink_to(p)
+    (target_root / "DelayedMusicPage.qml").write_text(
+        "import QtQuick\nItem {\n"
+        "    property var backend: null\n"
+        "    property bool presentationActive: false\n"
+        "    Repeater { model: 24; delegate: Item { width: 10; height: 10 } }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    ai_src = (ROOT / "services/AlisIntergration.qml").read_text(encoding="utf-8")
+    ai_src = ai_src.replace(
+        'readonly property bool localMusicEnabled: isPluginInstalled("local_music") && Config.ready && options?.local_music === true',
+        "readonly property bool localMusicEnabled: true",
+    )
+    ai_src = ai_src.replace(
+        'function localMusicDashboardSource(): string {\n'
+        '        if (!localMusicEnabled || !available) return ""',
+        'function localMusicDashboardSource(): string {\n'
+        '        if (!localMusicEnabled) return ""\n'
+        '        return Qt.resolvedUrl("../DelayedMusicPage.qml")',
+    )
+    (svc_dst / "AlisIntergration.qml").write_text(ai_src, encoding="utf-8")
+
+
 with tempfile.TemporaryDirectory(prefix="alis-loading-screen-rt-") as name:
     folder = Path(name)
-    for entry in ["services", "GlobalStates.qml", "qmldir", "assets", "scripts", "defaults", "translations"]:
+    mount_services_with_local_music(folder)
+    for entry in ["GlobalStates.qml", "qmldir", "assets", "scripts", "defaults", "translations"]:
         (folder / entry).symlink_to(ROOT / entry)
     stubs = {
         "modules/bar/StyledPopup.qml": make_panelwindow_free_stub("modules/bar/StyledPopup.qml"),
@@ -463,7 +494,8 @@ ShellRoot {
 # 4. hide() dismisses cleanly
 with tempfile.TemporaryDirectory(prefix="alis-dashboard-standalone-rt-") as name2:
     folder2 = Path(name2)
-    for entry in ["services", "GlobalStates.qml", "qmldir", "assets", "scripts", "defaults", "translations"]:
+    mount_services_with_local_music(folder2)
+    for entry in ["GlobalStates.qml", "qmldir", "assets", "scripts", "defaults", "translations"]:
         (folder2 / entry).symlink_to(ROOT / entry)
     dash_test = dashboard_standalone.replace(
         "PanelWindow {\n        id: panelRoot",

@@ -19,18 +19,18 @@ timestamp_marker = 'root._cacheTimestamps[url] = Date.now()'
 articles_marker = 'root.articles = parsed'
 
 try:
-    parsed = text.index(parse_marker)
-    guard = text.index(guard_marker, parsed)
+    guard = text.index(guard_marker)
+    parsed = text.index(parse_marker, guard)
     cache = text.index(cache_marker, parsed)
     timestamp = text.index(timestamp_marker, parsed)
     articles = text.index(articles_marker, parsed)
 except ValueError as exc:
     raise SystemExit(f"FAIL: NewsService response contract marker missing: {exc}")
 
-if not parsed < guard < cache < timestamp < articles:
+if not guard < parsed < cache < timestamp < articles:
     raise SystemExit(
-        "FAIL: stale NewsService responses can mutate cache before the generation guard"
+        "FAIL: stale NewsService responses can parse or mutate cache before the generation guard"
     )
 
-print("PASS: NewsService rejects stale responses before cache mutation")
+print("PASS: NewsService rejects stale responses before RSS parsing and cache mutation")
 PY

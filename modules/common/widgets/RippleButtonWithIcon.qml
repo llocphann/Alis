@@ -12,10 +12,16 @@ RippleButton {
     property string mainText: "Button text"
     readonly property bool _hasIcon: (buttonWithIconRoot.nerdIcon || buttonWithIconRoot.materialIcon).length > 0
     readonly property bool _hasText: buttonWithIconRoot.mainText.length > 0 || buttonWithIconRoot.mainContentComponent !== defaultMainContentComponent
-    property color contentColor: buttonWithIconRoot.colBackground.a > 0.01
-        ? ColorUtils.ensureReadable(Appearance.colors.colOnLayer2,
-            buttonWithIconRoot.colBackground, 4.5)
-        : Appearance.colors.colOnSecondaryContainer
+    readonly property color _resolvedSurface: buttonWithIconRoot.toggled
+        ? (buttonWithIconRoot.buttonHovered ? buttonWithIconRoot.colBackgroundToggledHover : buttonWithIconRoot.colBackgroundToggled)
+        : (buttonWithIconRoot.buttonHovered ? buttonWithIconRoot.colBackgroundHover : buttonWithIconRoot.colBackground)
+    property color contentColor: buttonWithIconRoot._resolvedSurface.a > 0.01
+        ? ColorUtils.ensureReadable(
+            buttonWithIconRoot.toggled ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer2,
+            ColorUtils.compositeOver(buttonWithIconRoot._resolvedSurface, Appearance.colors.colLayer1Base),
+            5.0
+        )
+        : (buttonWithIconRoot.toggled ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSecondaryContainer)
     property Component defaultMainContentComponent: Component {
         StyledText {
             visible: text !== ""

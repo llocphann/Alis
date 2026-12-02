@@ -40,6 +40,7 @@ Singleton {
         id: nativeBackendStateFile
         path: root.nativeBackendStatePath
         watchChanges: true
+        printErrors: false
         onLoaded: root._nativeBackendState = nativeBackendStateFile.text().trim()
         onFileChanged: nativeBackendStateFile.reload()
         onLoadFailed: root._nativeBackendState = ""
@@ -188,6 +189,7 @@ Singleton {
         id: appliedThemeCacheFile
         path: root.appliedThemeCachePath
         watchChanges: false
+        printErrors: false
         onLoaded: {
             root._appliedCacheKey = appliedThemeCacheFile.text().trim()
             root._appliedCacheLoaded = true

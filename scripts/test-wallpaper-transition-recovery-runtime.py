@@ -2,7 +2,11 @@
 """Ready-slot correctness and bounded transition failure recovery in private Qt."""
 import hashlib,json,os,shutil,sys,tempfile
 from pathlib import Path
-from PIL import Image
+try:
+    from PIL import Image
+except ImportError:
+    print("SKIP: Pillow (PIL) unavailable")
+    raise SystemExit(0)
 ROOT=Path(os.environ.get('ALIS_WALLPAPER_ROOT',str(Path(__file__).resolve().parents[1]))).resolve()
 sys.path.insert(0,str(ROOT/'scripts'))
 from native_test_session import private_wayland,run_qs

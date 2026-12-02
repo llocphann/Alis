@@ -334,6 +334,23 @@ function canCornerWrap(kind) {
 function canRotateCornerWrap(kind) {
     return String(kind) === "cava";
 }
+var cavaStyles = ["bars", "line", "wave", "ribbon", "dots"];
+function normalizeCavaStyle(value) {
+    var s = String(value || "").trim().toLowerCase();
+    return cavaStyles.indexOf(s) >= 0 ? s : "bars";
+}
+function effectiveModuleAutoHide(placement, legacyEnable) {
+    if (!placement) return false;
+    if (typeof placement.autoHide === "boolean")
+        return placement.autoHide;
+    return legacyEnable === true;
+}
+function effectiveModuleAutoHidePushWindows(placement, legacyPush) {
+    if (!placement) return false;
+    if (typeof placement.autoHidePushWindows === "boolean")
+        return placement.autoHidePushWindows;
+    return legacyPush === true;
+}
 function canDetachModule(kind) {
     return catalog.indexOf(String(kind)) >= 0;
 }
@@ -490,6 +507,14 @@ function normalize(list, fallbackEdge) {
                 item.cornerWrapGroupSize = bounded(p.cornerWrapGroupSize, 1, 0.6, 1.8);
         }
         if (detached) item.detached = true;
+        if (item.kind === "cava" && p.cavaStyle !== undefined && p.cavaStyle !== null && String(p.cavaStyle).length > 0) {
+            var cs = normalizeCavaStyle(p.cavaStyle);
+            if (cs !== "bars") item.cavaStyle = cs;
+        }
+        if (typeof p.autoHide === "boolean")
+            item.autoHide = p.autoHide;
+        if (typeof p.autoHidePushWindows === "boolean")
+            item.autoHidePushWindows = p.autoHidePushWindows;
         return item;
     });
 }
@@ -828,8 +853,14 @@ function checkedBatch(placements,ids,action,value,width,height,options,fontScale
     if(placementKeys.indexOf(action)>=0 && items.some(function(p) {return p.locked;}))
         return deny("Unlock every selected module before changing its placement or size");
     // Icon appearance is only adjustable in Settings > Module behavior.
-    if(["remove","locked","enabled","joinCorner"].concat(placementKeys).indexOf(action)<0 && action!=="rotation")
+    if(["remove","locked","enabled","joinCorner"].concat(placementKeys).indexOf(action)<0 && action!=="rotation" && action!=="cavaStyle" && action!=="autoHide" && action!=="autoHidePushWindows")
         return deny("This action cannot be applied to modules");
+    if(action==="cavaStyle") {
+        if(items.some(function(p) {return p.kind !== "cava";}))
+            return deny("Only Cava modules support visualization styles");
+        if(cavaStyles.indexOf(String(value || "").trim().toLowerCase())<0)
+            return deny("Choose a valid Cava visualization style");
+    }
     if(action==="corner" && ["topLeft","topRight","bottomLeft","bottomRight"].indexOf(String(value))<0)
         return deny("Choose a valid screen corner");
     if(action==="rotation" && items.some(function(p) {return !canRotateModule(p.kind);}))
@@ -955,6 +986,15 @@ function checkedBatch(placements,ids,action,value,width,height,options,fontScale
                     update.cornerWrap = false;
                 }
             }
+            if(action==="cavaStyle") {
+                update.cavaStyle = normalizeCavaStyle(value);
+            }
+            if(action==="autoHide") {
+                update.autoHide = !!value;
+            }
+            if(action==="autoHidePushWindows") {
+                update.autoHidePushWindows = !!value;
+            }
             if(action==="detached") {
                 if (value) {
                     update.detached = true;
@@ -970,7 +1010,7 @@ function checkedBatch(placements,ids,action,value,width,height,options,fontScale
     var failures=conflicts(geometry(proposed,width,height,options,fontScale));
     // A saved overfull layout can be repaired in several steps. Removing,
     // disabling or unlocking must remain available until the final layout fits.
-    var repair=action==="remove" || (action==="enabled" && !value) || (action==="locked" && !value);
+    var repair=action==="remove" || (action==="enabled" && !value) || (action==="locked" && !value) || action==="cavaStyle" || action==="autoHide" || action==="autoHidePushWindows";
     if(failures.length && !repair)return deny(failures[0]);
     return {placements:proposed,rejected:""};
 }
@@ -1156,6 +1196,8 @@ function edgeInsetsForModules(placements, options, fontScale, thickness, minimum
             if (!p.enabled || p.edge!==edge || isUnifiedKind(p.kind)
                 || p.detached===true || p.cornerWrap===true
                 || moduleSize(p,options)<=0) return false;
+            if (!options?.editing && effectiveModuleAutoHide(p, options?.legacyBarAutoHide))
+                return false;
             var measured = options?.extents?.[p.id];
             return options?.editing || !Number.isFinite(measured) || measured > 0;
         });
@@ -1168,6 +1210,12 @@ function edgeInsetsForModules(placements, options, fontScale, thickness, minimum
             insets[edge] = Math.max(insets[edge],minimum,stripDepth(enabled,edge,options,fontScale));
         if (reservation) {
             placements.forEach(function(p) {
+                if (!options?.editing && effectiveModuleAutoHide(p, options?.legacyBarAutoHide)) {
+                    if (!effectiveModuleAutoHidePushWindows(p, options?.legacyBarAutoHidePushWindows))
+                        return;
+                    if (!options?.autoHideRevealedById?.[p.id])
+                        return;
+                }
                 var painted = modulePaintedDepth(p, edge, options, fontScale, thickness, minimum, attachedStrip, wrapSizes[p.id]);
                 if (painted > insets[edge])
                     insets[edge] = painted;
@@ -1178,21 +1226,37 @@ function edgeInsetsForModules(placements, options, fontScale, thickness, minimum
 }
 function localSurfaces(records, width, height, options, fontScale, minimum) {
     records=records.filter(function(p) {return !p.capacityConflict && p.detached !== true && (!isUnifiedKind(p.kind) || options?.editing || unifiedLauncherMode(options,p.kind)==="module");});
+    function revealProgressFor(p) {
+        if (options?.editing || !effectiveModuleAutoHide(p, options?.legacyBarAutoHide))
+            return 1;
+        if (!options?.revealProgressById)
+            return 1;
+        var raw = options.revealProgressById[p.id];
+        if (raw === undefined || raw === null)
+            return options?.autoHideRevealedById?.[p.id] ? 1 : 0;
+        return bounded(raw, 1, 0, 1);
+    }
     var cornerWrapSurfaces = [];
     records.forEach(function(p) {
         if (p.cornerWrap !== true) return;
+        var isAutoHidden = !options?.editing && effectiveModuleAutoHide(p, options?.legacyBarAutoHide);
+        var rev = revealProgressFor(p);
+        if (rev <= 0.001) return;
         var ce = cornerEdges(p.wrapCorner || cornerWrapCorner(p));
         var isCava = p.kind === "cava";
         var pad = isCava ? 2 : 8;
         var bandDepth = cornerWrapBandDepth(p, options, fontScale, minimum, p.cornerWrapSize);
         var armH = (p.wrapArmH || 96) + pad * 2;
         var armV = (p.wrapArmV || 96) + pad * 2;
+        var hideShift = rev < 0.999 ? (1 - rev) * (bandDepth + 8) : 0;
+        var shiftX = ce.vertical === "left" ? -hideShift : hideShift;
+        var shiftY = ce.horizontal === "top" ? -hideShift : hideShift;
         var hSurface = ce.horizontal === "top"
-            ? {x: ce.hStart ? -50 : width - armH, y: -50, width: armH + 50, height: bandDepth + 50}
-            : {x: ce.hStart ? -50 : width - armH, y: height - bandDepth, width: armH + 50, height: bandDepth + 50};
+            ? {x: (ce.hStart ? -50 : width - armH) + shiftX, y: -50 + shiftY, width: armH + 50, height: bandDepth + 50}
+            : {x: (ce.hStart ? -50 : width - armH) + shiftX, y: height - bandDepth + shiftY, width: armH + 50, height: bandDepth + 50};
         var vSurface = ce.vertical === "left"
-            ? {x: -50, y: ce.vStart ? -50 : height - armV, width: bandDepth + 50, height: armV + 50}
-            : {x: width - bandDepth, y: ce.vStart ? -50 : height - armV, width: bandDepth + 50, height: armV + 50};
+            ? {x: -50 + shiftX, y: (ce.vStart ? -50 : height - armV) + shiftY, width: bandDepth + 50, height: armV + 50}
+            : {x: width - bandDepth + shiftX, y: (ce.vStart ? -50 : height - armV) + shiftY, width: bandDepth + 50, height: armV + 50};
         var defaultTipR = Math.round(bounded(options?.cornerRadius, 28, 12, 64) * 0.68);
         var hRadius = options?.edgeModuleRadii?.[ce.horizontal];
         var vRadius = options?.edgeModuleRadii?.[ce.vertical];
@@ -1201,21 +1265,27 @@ function localSurfaces(records, width, height, options, fontScale, minimum) {
         var maxTipH = Math.max(8, Math.floor((armH - bandDepth) * 0.62));
         var maxTipV = Math.max(8, Math.floor((armV - bandDepth) * 0.62));
         var hRec = {ownerId: p.id, kind: p.kind, edge: ce.horizontal, surface: hSurface, content: p.wrapHorizontalRect || p.content,
-            span: armH, along: ce.hStart ? 0 : width - armH, depth: bandDepth, progress: 1, mass: 1, cornerWrapArm: true,
+            span: armH, along: ce.hStart ? 0 : width - armH, depth: bandDepth * rev, progress: rev, mass: 1, cornerWrapArm: true,
+            autoHide: isAutoHidden,
             radius: Math.min(rawHRad, maxTipH)};
         var vRec = {ownerId: p.id, kind: p.kind, edge: ce.vertical, surface: vSurface, content: p.wrapVerticalRect || p.content,
-            span: armV, along: ce.vStart ? 0 : height - armV, depth: bandDepth, progress: 1, mass: 1, cornerWrapArm: true,
+            span: armV, along: ce.vStart ? 0 : height - armV, depth: bandDepth * rev, progress: rev, mass: 1, cornerWrapArm: true,
+            autoHide: isAutoHidden,
             radius: Math.min(rawVRad, maxTipV)};
         cornerWrapSurfaces.push(hRec, vRec);
     });
     var linearRecords = records.filter(function(p) { return p.cornerWrap !== true; });
     var surfaces=linearRecords.filter(function(p) {
-        return isUnifiedKind(p.kind) || edgeThickness(options,p.edge)===0 || Number(p.protrudeOffset)>.5 || options?.edgeWidthAffectsModules?.[p.edge]===false || options?.singleModuleExpansion?.[p.edge]==="local"
+        return isUnifiedKind(p.kind) || edgeThickness(options,p.edge)===0 || (!options?.editing && effectiveModuleAutoHide(p, options?.legacyBarAutoHide)) || Number(p.protrudeOffset)>.5 || options?.edgeWidthAffectsModules?.[p.edge]===false || options?.singleModuleExpansion?.[p.edge]==="local"
             && linearRecords.filter(function(other) { return other.edge===p.edge && !isUnifiedKind(other.kind); }).length===1;
+    }).filter(function(p) {
+        return revealProgressFor(p) > 0.001;
     }).map(function(p) {
         // Geometry records express depth in pixels, unlike placement depth's
         // multiplier. Derive the paint extent from the packed foreground so
         // resizing unified launchers scales both their icon and local bump.
+        var isAutoHidden = !options?.editing && effectiveModuleAutoHide(p, options?.legacyBarAutoHide);
+        var rev = revealProgressFor(p);
         var unified = isUnifiedKind(p.kind);
         var isCava = p.kind === "cava";
         var fs = bounded(fontScale, 1, 0.7, 2);
@@ -1227,7 +1297,8 @@ function localSurfaces(records, width, height, options, fontScale, minimum) {
             : rawCross;
         var edgeFloor = unified ? edgeThickness(options, p.edge) + 4
             : (isCava ? Math.max(edgeThickness(options, p.edge), 12) : minimum);
-        var depth = Math.max(edgeFloor, cross + pad * 2) + protrude;
+        var fullDepth = Math.max(edgeFloor, cross + pad * 2) + protrude;
+        var depth = isAutoHidden ? (fullDepth * rev) : fullDepth;
         var surface = p.edge==="top" ? {x:p.along-pad,y:-50,width:p.span+pad*2,height:depth+50}
             : p.edge==="bottom" ? {x:p.along-pad,y:height-depth,width:p.span+pad*2,height:depth+50}
             : p.edge==="left" ? {x:-50,y:p.along-pad,width:depth+50,height:p.span+pad*2}
@@ -1248,7 +1319,7 @@ function localSurfaces(records, width, height, options, fontScale, minimum) {
             span=start ? p.along+p.span : length-p.along;
             along=start ? 0 : p.along;
         }
-        var record={kind:p.kind,edge:p.edge,surface:surface,content:p.content,span:span,along:along,depth:depth,progress:1,mass:1};
+        var record={kind:p.kind,edge:p.edge,surface:surface,content:p.content,span:span,along:along,depth:depth,progress:rev,mass:1,autoHide:isAutoHidden,ownerId:p.id};
         var radius=options?.edgeModuleRadii?.[p.edge];
         if((options?.edgeWidthAffectsModules?.[p.edge]===false || edgeThickness(options,p.edge)===0) && Number.isFinite(Number(radius)) && Number(radius)>=0)
             record.radius=bounded(radius,0,0,64);
@@ -1260,7 +1331,10 @@ function localSurfaces(records, width, height, options, fontScale, minimum) {
     surfaces.forEach(function(record) {
         var previous=result[result.length-1];
         if((options?.edgeWidthAffectsModules?.[record.edge]===false || edgeThickness(options,record.edge)===0) && options?.edgeJoinModules?.[record.edge]===true
-                && previous?.edge===record.edge && record.along-previous.along-previous.span<=nearby) {
+                && previous?.edge===record.edge
+                && !previous.autoHide && !record.autoHide
+                && Math.abs((previous.progress ?? 1) - (record.progress ?? 1)) < 0.001
+                && record.along-previous.along-previous.span<=nearby) {
             // Only paint is joined. Packed module items and their input bounds
             // keep their identities and dimensions, including mixed depths.
             previous.span=Math.max(previous.span,record.along+record.span-previous.along);
@@ -1273,10 +1347,11 @@ function localSurfaces(records, width, height, options, fontScale, minimum) {
     // Weld nearby joined linear strips seamlessly onto matching corner-wrap arms.
     var remaining = [];
     result.forEach(function(record) {
-        var allowJoin = (options?.edgeWidthAffectsModules?.[record.edge]===false || edgeThickness(options,record.edge)===0)
+        var allowJoin = !record.autoHide
+            && (options?.edgeWidthAffectsModules?.[record.edge]===false || edgeThickness(options,record.edge)===0)
             && options?.edgeJoinModules?.[record.edge]===true;
         var arm = allowJoin ? cornerWrapSurfaces.find(function(cw) {
-            if (!cw || cw.cornerWrapArm !== true || cw.edge !== record.edge) return false;
+            if (!cw || cw.cornerWrapArm !== true || cw.edge !== record.edge || cw.autoHide) return false;
             var gapA = record.along - (cw.along + cw.span);
             var gapB = cw.along - (record.along + record.span);
             return (record.along >= cw.along - 4 && gapA <= nearby)
@@ -1589,7 +1664,10 @@ function packGeometry(placements, width, height, options, fontScale, bounds) {
         var hasDetached = list.some(function(p) { return p.detached === true; });
         var attachedStripDepth = 0;
         if (hasDetached && edgeThickness(options, edge) > 0 && options?.edgeWidthAffectsModules?.[edge] !== false) {
-            var attachedEnabled = list.filter(function(p) { return p.detached !== true && !isUnifiedKind(p.kind); });
+            var attachedEnabled = list.filter(function(p) {
+                return p.detached !== true && !isUnifiedKind(p.kind)
+                    && (options?.editing || !effectiveModuleAutoHide(p, options?.legacyBarAutoHide));
+            });
             if (attachedEnabled.length > 0 && (attachedEnabled.length !== 1 || options?.singleModuleExpansion?.[edge] !== "local"))
                 attachedStripDepth = Math.max(edgeThickness(options, edge), stripDepth(attachedEnabled, edge, options, fontScale));
         }

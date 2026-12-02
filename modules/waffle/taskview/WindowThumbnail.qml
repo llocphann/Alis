@@ -203,6 +203,7 @@ Item {
                         source: Quickshell.iconPath(root.windowData?.app_id ?? "", "application-x-executable")
                         implicitWidth: 16
                         implicitHeight: 16
+                        implicitSize: 16
                     }
 
                     Text {
@@ -273,6 +274,7 @@ Item {
                     source: Quickshell.iconPath(root.windowData?.app_id ?? "", "application-x-executable")
                     implicitWidth: Math.min(64, parent.width * 0.5)
                     implicitHeight: implicitWidth
+                    implicitSize: 64
                     opacity: windowPreview.status === Image.Ready ? 0 : 0.8
 
                     Behavior on opacity {

@@ -155,7 +155,7 @@ assert 'function unifiedLauncherMode(options,kind)' in layout
 assert 'function livePlacements(placements, options, editing)' in layout
 assert 'readonly property var activePlacements: Layout.livePlacements(' in bar
 assert 'Layout.geometry(activePlacements,width,height' in bar
-assert 'const next=activePlacements.filter(p=>p.enabled)' in bar
+assert 'const next = root.deferModules ? [] : activePlacements.filter(p=>p.enabled).map(p=>p.id)' in bar
 assert 'onActivePlacementsChanged: syncModuleIds()' in bar
 assert 'placements,launcherModes,editing' in bar
 assert 'iconVisibility: ({' in bar
@@ -199,8 +199,8 @@ assert 'Choose one opening behavior for Quick Notes' not in settings
 assert 'Choose one opening behavior for notifications' not in settings
 assert 'objectName: "abyssSettingsQuickNotesTimersIcon"' in settings
 assert 'objectName: "abyssSettingsNotificationActivityIcon"' in settings
-assert 'Config.setNestedValue("abyss.modules.notesTimersMode",checked ? "module" : "edgebar")' in settings
-assert 'Config.setNestedValue("abyss.modules.notificationActivityMode",checked ? "module" : "edgebar")' in settings
+assert 'Config.setNestedValue("abyss.modules.notesTimersMode", nextChecked ? "module" : "edgebar")' in settings
+assert 'Config.setNestedValue("abyss.modules.notificationActivityMode", nextChecked ? "module" : "edgebar")' in settings
 assert 'ModuleLayout.unifiedLauncherMode(' in settings
 assert 'objectName:"abyssUnifiedLauncherSettingsMode"' not in style
 assert '"modules": "modules"' in settings
@@ -220,7 +220,7 @@ assert 'function iconVisibilityPreference(options,kind)' in layout
 assert 'iconVisibilityPreference(options,kind)===false' in layout
 assert 'return ModuleLayout.unifiedLauncherMode(' in settings
 for kind in ("notesTimers","notificationActivity"):
-    assert f'Config.setNestedValue("abyss.modules.{kind}Mode",checked ? "module" : "edgebar")' in settings
+    assert f'Config.setNestedValue("abyss.modules.{kind}Mode", nextChecked ? "module" : "edgebar")' in settings
     assert f'Config.setNestedValue("abyss.modules.iconVisibility.{kind}"' not in settings
 assert 'These settings apply across outputs. Hiding an icon keeps' not in settings
 assert 'Off: remove this module' in settings

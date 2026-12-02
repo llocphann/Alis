@@ -83,8 +83,12 @@ pub fn interpolate_drag_points(
     let mut pts = Vec::with_capacity(clamped_steps);
     for i in 1..=clamped_steps {
         let t = (i as f64) / (clamped_steps as f64);
-        let px = ((x1 as f64) + ((x2 as f64) - (x1 as f64)) * t).round().max(0.0) as u32;
-        let py = ((y1 as f64) + ((y2 as f64) - (y1 as f64)) * t).round().max(0.0) as u32;
+        let px = ((x1 as f64) + ((x2 as f64) - (x1 as f64)) * t)
+            .round()
+            .max(0.0) as u32;
+        let py = ((y1 as f64) + ((y2 as f64) - (y1 as f64)) * t)
+            .round()
+            .max(0.0) as u32;
         pts.push((px, py));
     }
     pts
@@ -150,7 +154,9 @@ pub fn parse_pointer_args(args: &[String]) -> Result<PointerCommand> {
             "--double" => double_click = true,
             "--delta" => delta = Some(next_flag_value(args, &mut i, "--delta")?.parse()?),
             "--axis" => {
-                let raw_axis = next_flag_value(args, &mut i, "--axis")?.trim().to_ascii_lowercase();
+                let raw_axis = next_flag_value(args, &mut i, "--axis")?
+                    .trim()
+                    .to_ascii_lowercase();
                 axis = match raw_axis.as_str() {
                     "vertical" | "v" => AXIS_VERTICAL,
                     "horizontal" | "h" => AXIS_HORIZONTAL,
@@ -254,7 +260,9 @@ impl VirtualPointer {
         let mgr_g = globals
             .iter()
             .find(|g| g.interface == "zwlr_virtual_pointer_manager_v1")
-            .ok_or_else(|| anyhow!("compositor does not advertise zwlr_virtual_pointer_manager_v1"))?
+            .ok_or_else(|| {
+                anyhow!("compositor does not advertise zwlr_virtual_pointer_manager_v1")
+            })?
             .clone();
 
         let seat_id = conn.bind_global(registry, seat_g.name, "wl_seat", seat_g.version.min(5))?;
@@ -305,9 +313,11 @@ impl VirtualPointer {
 
     fn button(&self, button_code: u32, pressed: bool) -> Result<()> {
         let mut w = WlWriter::new();
-        w.u32(self.ts_ms())
-            .u32(button_code)
-            .u32(if pressed { BUTTON_PRESSED } else { BUTTON_RELEASED });
+        w.u32(self.ts_ms()).u32(button_code).u32(if pressed {
+            BUTTON_PRESSED
+        } else {
+            BUTTON_RELEASED
+        });
         self.conn.send(self.vp_id, ZWLR_VP_BUTTON, w)?;
         self.frame()
     }
@@ -342,7 +352,9 @@ impl VirtualPointer {
 impl Drop for VirtualPointer {
     fn drop(&mut self) {
         let _ = self.conn.send(self.vp_id, ZWLR_VP_DESTROY, WlWriter::new());
-        let _ = self.conn.send(self.mgr_id, ZWLR_VPM_DESTROY, WlWriter::new());
+        let _ = self
+            .conn
+            .send(self.mgr_id, ZWLR_VPM_DESTROY, WlWriter::new());
     }
 }
 
@@ -508,10 +520,12 @@ mod tests {
             }
         );
         assert!(parse_pointer_args(&s(&["move", "--x", "10", "--y", "10"])).is_err());
-        assert!(parse_pointer_args(&s(&[
-            "move", "--x", "10", "--y", "10", "--width", "0", "--height", "1080"
-        ]))
-        .is_err());
+        assert!(
+            parse_pointer_args(&s(&[
+                "move", "--x", "10", "--y", "10", "--width", "0", "--height", "1080"
+            ]))
+            .is_err()
+        );
     }
 
     #[test]

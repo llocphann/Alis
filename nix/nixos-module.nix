@@ -6,7 +6,7 @@ let
   wantedUnit = common.compositorUnit cfg.service.compositor;
 in
 {
-  imports = [ common.optionsModule (lib.mkAliasOptionModule [ "programs" "alis" ] [ "programs" "alis" ]) ];
+  imports = [ common.optionsModule ];
 
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [ cfg.package ];

@@ -153,9 +153,11 @@ Singleton {
     }
 
     function _loadLastRemoteCheckAt(): void {
+        if (!lastCheckFile.loaded) {
+            try { lastCheckFile.reload() } catch (_e) {}
+        }
         let cached = 0
         try {
-            lastCheckFile.reload()
             cached = Number(String(lastCheckFile.text() ?? "").trim())
         } catch (error) {
             cached = 0
@@ -350,8 +352,13 @@ Singleton {
         id: lastCheckFile
         path: root.lastCheckCachePath
         watchChanges: false
-        blockLoading: true
+        blockLoading: false
         printErrors: false
+        onLoaded: {
+            const cached = Number(String(lastCheckFile.text() ?? "").trim())
+            if (Number.isFinite(cached) && cached > 0)
+                root._lastRemoteCheckAt = cached
+        }
     }
 
     // Initial check after startup delay
@@ -374,12 +381,22 @@ Singleton {
     // detect the prior state from the status file and either clean up
     // (if the final step was reached) or resume polling so the bar indicator
     // and overlay don't go silent while the update keeps running underneath.
+    property bool _resumeCheckPending: false
     FileView {
         id: updateResumeFile
         path: Directories.updateStatusPath
         watchChanges: false
-        blockLoading: true
+        blockLoading: false
         printErrors: false
+        onLoaded: {
+            if (!root._resumeCheckPending)
+                return
+            root._resumeCheckPending = false
+            const status = String(updateResumeFile.text() ?? "").trim()
+            if (status.length > 0)
+                updateResumeReader.running = true
+        }
+        onLoadFailed: root._resumeCheckPending = false
     }
 
     Timer {
@@ -388,15 +405,18 @@ Singleton {
         repeat: false
         running: true
         onTriggered: {
-            let status = ""
+            if (updateResumeFile.loaded) {
+                const status = String(updateResumeFile.text() ?? "").trim()
+                if (status.length > 0)
+                    updateResumeReader.running = true
+                return
+            }
+            root._resumeCheckPending = true
             try {
                 updateResumeFile.reload()
-                status = String(updateResumeFile.text() ?? "").trim()
             } catch (error) {
-                status = ""
+                root._resumeCheckPending = false
             }
-            if (status.length > 0)
-                updateResumeReader.running = true
         }
     }
 
@@ -494,22 +514,42 @@ Singleton {
     }
 
     // Load repo path from version.json without spawning cat.
+    property bool _versionLoadPending: false
     FileView {
         id: versionFile
         path: Directories.shellConfig + "/version.json"
         watchChanges: false
-        blockLoading: true
+        blockLoading: false
         printErrors: false
+        onLoaded: {
+            if (!root._versionLoadPending)
+                return
+            root._versionLoadPending = false
+            root._parseRepoPathFromVersion(String(versionFile.text() ?? ""))
+        }
+        onLoadFailed: {
+            if (!root._versionLoadPending)
+                return
+            root._versionLoadPending = false
+            root._parseRepoPathFromVersion("")
+        }
     }
 
     function _loadRepoPathFromVersion(): void {
-        let raw = ""
+        if (versionFile.loaded) {
+            root._parseRepoPathFromVersion(String(versionFile.text() ?? ""))
+            return
+        }
+        root._versionLoadPending = true
         try {
             versionFile.reload()
-            raw = String(versionFile.text() ?? "")
         } catch (error) {
-            raw = ""
+            root._versionLoadPending = false
+            root._parseRepoPathFromVersion("")
         }
+    }
+
+    function _parseRepoPathFromVersion(raw: string): void {
 
         try {
             const json = JSON.parse(raw || "{}")
@@ -859,23 +899,43 @@ Singleton {
     }
 
     // Step 1b: Parse manifest for installed commit and date without a shell helper.
+    property bool _manifestLoadPending: false
     FileView {
         id: manifestFile
         path: root.manifestPath
         watchChanges: false
-        blockLoading: true
+        blockLoading: false
         printErrors: false
+        onLoaded: {
+            if (!root._manifestLoadPending)
+                return
+            root._manifestLoadPending = false
+            root._parseManifestInfo(String(manifestFile.text() ?? ""))
+        }
+        onLoadFailed: {
+            if (!root._manifestLoadPending)
+                return
+            root._manifestLoadPending = false
+            root._parseManifestInfo("")
+        }
     }
 
     function _loadManifestInfo(): void {
-        let raw = ""
+        if (manifestFile.loaded) {
+            root._parseManifestInfo(String(manifestFile.text() ?? ""))
+            return
+        }
+        root._manifestLoadPending = true
         try {
             manifestFile.reload()
-            raw = String(manifestFile.text() ?? "")
         } catch (error) {
-            raw = ""
+            root._manifestLoadPending = false
+            root._parseManifestInfo("")
         }
-        const lines = raw.trim().split("\n").slice(0, 3)
+    }
+
+    function _parseManifestInfo(raw: string): void {
+        const lines = String(raw ?? "").trim().split("\n").slice(0, 3)
         for (const line of lines) {
             const normalized = line.startsWith("# ") ? line.substring(2) : line
             if (normalized.startsWith("generated: ")) {
@@ -886,7 +946,6 @@ Singleton {
         }
         if (root.installedCommit.length === 0 || root.installedDate.length === 0) {
             try {
-                versionFile.reload()
                 const vJson = JSON.parse(String(versionFile.text() ?? "") || "{}")
                 if (root.installedCommit.length === 0 && vJson.commit)
                     root.installedCommit = String(vJson.commit).trim()

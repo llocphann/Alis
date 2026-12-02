@@ -360,6 +360,7 @@ fn acquire_singleton_lock(gen_dir: &Path) -> Result<Option<File>> {
     let mut file = OpenOptions::new()
         .create(true)
         .write(true)
+        .truncate(false)
         .open(&lock_path)?;
     let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
     if rc != 0 {
@@ -478,11 +479,7 @@ fn parse_bridge_args(args: &[String]) -> Result<BridgeConfig> {
     })
 }
 
-fn serve_loop(
-    listener: TcpListener,
-    gen_dir: &Path,
-    stop: &AtomicBool,
-) -> Result<()> {
+fn serve_loop(listener: TcpListener, gen_dir: &Path, stop: &AtomicBool) -> Result<()> {
     listener.set_nonblocking(true)?;
     let theme_file = gen_dir.join("browser-live-theme.json");
     let xpi_file = gen_dir.join("alis-browser-theme.xpi");
@@ -507,7 +504,7 @@ fn serve_loop(
                 0
             } else {
                 // Round sub-millisecond waits up to 1ms so poll(2) never busy-spins.
-                ((dur.as_micros() + 999) / 1000).min(i32::MAX as u128) as i32
+                dur.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32
             };
             timeout_ms = if timeout_ms < 0 {
                 rem
@@ -898,10 +895,8 @@ mod tests {
 
     #[test]
     fn test_browser_bridge_http_sse_notify_and_lock() {
-        let dir = std::env::temp_dir().join(format!(
-            "alis-browser-bridge-test-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("alis-browser-bridge-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
@@ -918,7 +913,11 @@ mod tests {
             r##"{"enabled":true,"palette":{"primary":"#ffb4ac"},"gecko_theme":{"colors":{"tab_line":"#ffb4ac"}}}"##,
         )
         .unwrap();
-        fs::write(dir.join("alis-browser-theme.xpi"), b"PK\x03\x04fake-xpi-bytes").unwrap();
+        fs::write(
+            dir.join("alis-browser-theme.xpi"),
+            b"PK\x03\x04fake-xpi-bytes",
+        )
+        .unwrap();
 
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -1002,8 +1001,14 @@ mod tests {
                     "POST /notify HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n"
                 };
                 let resp = http_request(port, req);
-                assert!(resp.starts_with("HTTP/1.1 200 OK"), "unexpected resp: {resp}");
-                assert!(resp.contains(r#""clients":1"#), "wrong client count in batch: {resp}");
+                assert!(
+                    resp.starts_with("HTTP/1.1 200 OK"),
+                    "unexpected resp: {resp}"
+                );
+                assert!(
+                    resp.contains(r#""clients":1"#),
+                    "wrong client count in batch: {resp}"
+                );
             }));
         }
         for h in handles {

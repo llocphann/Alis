@@ -46,17 +46,31 @@ Bar.StyledPopup {
     property int _pendingBlockCaptureGen: 0
     property int selectedMainTab: 0
     property int selectedNotesTab: 0
-    // Notes/To-do is a transient child tray of the large Notes & To-do tab.
-    // Its animated height participates in ColumnLayout so it takes space from
-    // the editor instead of covering note content.
+    property int selectedTimerTab: Persistent.states?.timer?.tab ?? 0
+    // Notes/To-do and Timers sub-tabs share the same auto-hide child tray pattern.
+    // Their animated height participates in ColumnLayout so it takes space from
+    // the active view instead of covering content.
     property bool notesTrayOpen: false
+    property bool timersTrayOpen: false
     // One animated progress drives both reserved layout height and opacity.
     // This avoids the 4px end-of-close snap from separate height/gap states and
     // also makes hover reversals continue smoothly from the current frame.
     property real notesTrayReveal:
         root.selectedMainTab === 0 && root.notesTrayOpen ? 1.0 : 0.0
+    property real timersTrayReveal:
+        root.selectedMainTab === 1 && root.timersTrayOpen ? 1.0 : 0.0
 
     Behavior on notesTrayReveal {
+        enabled: Appearance.animationsEnabled
+        NumberAnimation {
+            duration: Appearance.animation.elementResize.duration
+            easing.type: Appearance.animation.elementResize.type
+            easing.bezierCurve:
+                Appearance.animation.elementResize.bezierCurve
+        }
+    }
+
+    Behavior on timersTrayReveal {
         enabled: Appearance.animationsEnabled
         NumberAnimation {
             duration: Appearance.animation.elementResize.duration
@@ -115,11 +129,15 @@ Bar.StyledPopup {
         root.editorFocused = true
     }
 
-    function leaveEditorMode(): void {
+    function leaveEditorMode(preserveNotesTray = false): void {
         entryBridgeTimer.stop()
-        notesTrayHideTimer.stop()
         root.entryBridgeHeld = false
-        root.notesTrayOpen = false
+        if (!preserveNotesTray) {
+            notesTrayHideTimer.stop()
+            timersTrayHideTimer.stop()
+            root.notesTrayOpen = false
+            root.timersTrayOpen = false
+        }
         root._refocusEditorWhenReady = false
         if (notesViewLoader.item) {
             notesViewLoader.item.flushPendingSave()
@@ -356,6 +374,32 @@ Bar.StyledPopup {
             notesTrayHideTimer.restart()
     }
 
+    function holdTimersTray(): void {
+        timersTrayHideTimer.stop()
+        if (root.selectedMainTab === 1)
+            root.timersTrayOpen = true
+    }
+
+    function releaseTimersTray(): void {
+        if (root.timersTrayOpen)
+            timersTrayHideTimer.restart()
+    }
+
+    function selectTimerTab(index): void {
+        const clamped = Math.max(0, Math.min(2, index))
+        root.selectedTimerTab = clamped
+        if (Persistent?.states?.timer)
+            Persistent.states.timer.tab = clamped
+        if (timerViewLoader.item && timerViewLoader.item.currentTab !== clamped)
+            timerViewLoader.item.currentTab = clamped
+        if (root.selectedMainTab === 1) {
+            if (tabDockHover.hovered)
+                root.holdTimersTray()
+            else if (root.timersTrayOpen)
+                root.releaseTimersTray()
+        }
+    }
+
     onRequestClose: {
         if (!root._suspendingForBlock)
             root.clearSuspendedSession()
@@ -370,15 +414,38 @@ Bar.StyledPopup {
     }
     onSelectedMainTabChanged: {
         root.escapeArmed = false
-        root.leaveEditorMode()
+        const keepNotesTray = root.selectedMainTab === 0 && tabDockHover.hovered
+        const keepTimersTray = root.selectedMainTab === 1 && tabDockHover.hovered
+        root.leaveEditorMode(keepNotesTray || keepTimersTray)
         if (root.selectedMainTab !== 0) {
             notesTrayHideTimer.stop()
             root.notesTrayOpen = false
+        } else if (tabDockHover.hovered) {
+            root.holdNotesTray()
+        }
+        if (root.selectedMainTab !== 1) {
+            timersTrayHideTimer.stop()
+            root.timersTrayOpen = false
+        } else {
+            if (Persistent?.states?.timer && Persistent.states.timer.tab !== undefined)
+                root.selectedTimerTab = Persistent.states.timer.tab
+            if (tabDockHover.hovered)
+                root.holdTimersTray()
         }
     }
     onSelectedNotesTabChanged: {
         root.escapeArmed = false
-        root.leaveEditorMode()
+        root.leaveEditorMode(true)
+        if (root.selectedMainTab === 0) {
+            if (tabDockHover.hovered)
+                root.holdNotesTray()
+            else if (root.notesTrayOpen)
+                root.releaseNotesTray()
+        }
+    }
+    onSelectedTimerTabChanged: {
+        if (timerViewLoader.item && timerViewLoader.item.currentTab !== root.selectedTimerTab)
+            timerViewLoader.item.currentTab = root.selectedTimerTab
     }
     onPopupHoveredChanged: {
         if (root.popupHovered && root.entryBridgeHeld) {
@@ -432,6 +499,10 @@ Bar.StyledPopup {
             }
         }
         entryBridgeTimer.stop()
+        notesTrayHideTimer.stop()
+        timersTrayHideTimer.stop()
+        root.notesTrayOpen = false
+        root.timersTrayOpen = false
         root.entryBridgeHeld = false
         root.escapeArmed = false
         root._refocusEditorWhenReady = false
@@ -464,6 +535,13 @@ Bar.StyledPopup {
         interval: 220
         repeat: false
         onTriggered: root.notesTrayOpen = false
+    }
+
+    property QtObject _timersTrayHideTimer: Timer {
+        id: timersTrayHideTimer
+        interval: 220
+        repeat: false
+        onTriggered: root.timersTrayOpen = false
     }
 
     Item {
@@ -535,10 +613,11 @@ Bar.StyledPopup {
                 id: tabDock
                 Layout.fillWidth: true
                 // Expanding the dock changes the layout allocation itself, so
-                // Quick Notes/To-do consumes editor height rather than drawing
-                // over the editor.
+                // Quick Notes/To-do & Timers sub-tab trays take space from
+                // the body rather than covering content.
                 implicitHeight: mainTabs.height
                     + 32 * root.notesTrayReveal
+                    + 32 * root.timersTrayReveal
                 z: 20
                 clip: false
 
@@ -550,10 +629,15 @@ Bar.StyledPopup {
                     acceptedDevices:
                         PointerDevice.Mouse | PointerDevice.TouchPad
                     onHoveredChanged: {
-                        if (hovered)
-                            root.holdNotesTray()
-                        else
+                        if (hovered) {
+                            if (root.selectedMainTab === 0)
+                                root.holdNotesTray()
+                            else
+                                root.holdTimersTray()
+                        } else {
                             root.releaseNotesTray()
+                            root.releaseTimersTray()
+                        }
                     }
                 }
 
@@ -629,6 +713,48 @@ Bar.StyledPopup {
 
                     }
                 }
+
+                Item {
+                    id: timersTraySlot
+                    objectName: "quickTimersTraySlot"
+                    readonly property real _availableWidth: Math.max(0, contentRoot.width)
+                    readonly property real _targetWidth: Math.max(
+                        312, Math.min(440, Math.round(contentRoot.width * 0.78)))
+                    anchors.top: mainTabs.bottom
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(_availableWidth, Math.max(
+                        Math.min(210, _availableWidth), _targetWidth))
+                    height: 32 * root.timersTrayReveal
+                    clip: true
+
+                    PillTabBar {
+                        id: timersTray
+                        objectName: "timerModeTabBar"
+                        anchors {
+                            left: parent.left
+                            right: parent.right
+                            bottom: parent.bottom
+                        }
+                        pillHeight: 28
+                        currentIndex: root.selectedTimerTab
+                        opacity: root.timersTrayReveal
+                        tabs: [
+                            { icon: "search_activity", label: Translation.tr("Pomodoro") },
+                            { icon: "hourglass_empty", label: Translation.tr("Timer") },
+                            { icon: "timer", label: Translation.tr("Stopwatch") }
+                        ]
+                        onTabSelected: index => root.selectTimerTab(index)
+
+                        WheelHandler {
+                            acceptedDevices:
+                                PointerDevice.Mouse | PointerDevice.TouchPad
+                            onWheel: event => {
+                                const step = event.angleDelta.y < 0 ? 1 : -1
+                                root.selectTimerTab(Math.max(0, Math.min(2, root.selectedTimerTab + step)))
+                            }
+                        }
+                    }
+                }
             }
 
             Item {
@@ -680,9 +806,19 @@ Bar.StyledPopup {
                     active: root.presentationActive
                         && root.selectedMainTab === 1
                     visible: root.selectedMainTab === 1
+                    onLoaded: {
+                        if (timerViewLoader.item)
+                            timerViewLoader.item.currentTab = root.selectedTimerTab
+                    }
                     sourceComponent: PomodoroWidget {
+                        objectName: "quickNotesPomodoroWidget"
                         compactMode: true
                         showPinButton: false
+                        showTabBar: false
+                        onCurrentTabChanged: {
+                            if (root.selectedTimerTab !== currentTab)
+                                root.selectedTimerTab = currentTab
+                        }
                     }
                 }
             }

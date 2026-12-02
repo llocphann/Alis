@@ -22,12 +22,17 @@ ContentPage {
         const label = String(section ?? "").toLowerCase()
         if (label.includes("touchpad") || label.includes("mouse") || label.includes("trackpoint")
                 || label.includes("keyboard") || label.includes("repeat") || label.includes("numlock")
-                || label.includes("input") || label.includes("cursor")) {
+                || label.includes("input") || label.includes("cursor") || label.includes("gesture")
+                || label.includes("hot corner") || label.includes("corner") || label.includes("warp")) {
             root.activeSection = "input"
         } else if (label.includes("window") || label.includes("tiling") || label.includes("layout")
                 || label.includes("animation") || label.includes("rule") || label.includes("border")
                 || label.includes("column") || label.includes("shadow") || label.includes("strut")
-                || label.includes("titlebar")) {
+                || label.includes("titlebar") || label.includes("workspace") || label.includes("layer")
+                || label.includes("environment") || label.includes("env") || label.includes("screenshot")
+                || label.includes("csd") || label.includes("hotkey") || label.includes("clipboard")
+                || label.includes("recent") || label.includes("tab") || label.includes("preset")
+                || label.includes("compositor")) {
             root.activeSection = "windows"
         } else {
             root.activeSection = "displays"
@@ -147,6 +152,27 @@ ContentPage {
         ? effectiveOutputList[effectiveSelectedOutputIndex]
         : null
     readonly property string currentOutputName: currentOutput?.name ?? ""
+    readonly property bool currentOutputEnabled: {
+        if (!currentOutputName.length) return true
+        const live = NiriService.outputs?.[currentOutputName]
+        if (live !== undefined) return !!live?.logical
+        return currentOutput?.enabled !== false
+    }
+    readonly property string currentOutputConnectorLabel: {
+        const kind = DisplayMode.connectorKind(currentOutputName)
+        if (kind === "internal") return Translation.tr("Built-in")
+        if (kind === "hdmi") return "HDMI"
+        if (kind === "dp") return "DisplayPort"
+        return Translation.tr("External")
+    }
+    readonly property string currentPreferredMode: String(currentOutput?.preferred_mode ?? "")
+    readonly property bool canDisableCurrentOutput: {
+        if (!currentOutputName.length) return false
+        // Always allow turning a disabled output back on.
+        if (Boolean(currentOutputExtra?.off ?? false)) return true
+        const otherActive = DisplayMode.activeOutputs.filter(name => name !== currentOutputName)
+        return otherActive.length > 0
+    }
     readonly property string currentResolution: currentOutput?.current_resolution ?? ""
     readonly property real currentRate: currentOutput?.current_rate ?? 0
     readonly property string currentRateString: currentOutput?.current_rate_string ?? (currentRate > 0 ? currentRate.toFixed(3) : "")
@@ -172,7 +198,7 @@ ContentPage {
     ]
     readonly property string niriConfigPath: validationData?.config_path ?? ""
     readonly property string niriConfigDir: customConfigData?.config_dir ?? ""
-    readonly property bool hasAnyProcessError: processErrors.outputs.length > 0 || processErrors.input.length > 0 || processErrors.layout.length > 0 || processErrors.animations.length > 0 || processErrors.windowRules.length > 0 || processErrors.cursorThemes.length > 0 || processErrors.validation.length > 0 || processErrors.customizations.length > 0
+    readonly property bool hasAnyProcessError: processErrors.outputs.length > 0 || processErrors.input.length > 0 || processErrors.layout.length > 0 || processErrors.animations.length > 0 || processErrors.windowRules.length > 0 || processErrors.cursorThemes.length > 0 || processErrors.validation.length > 0 || processErrors.customizations.length > 0 || processErrors.studio.length > 0
 
     readonly property var resolutionOptions: {
         const out = currentOutput
@@ -232,6 +258,23 @@ ContentPage {
     property var layoutData: ({})
     property var animationsData: ({})
     property var windowRulesData: ({})
+    property var studioData: ({})
+    readonly property var studioGeneral: studioData?.general ?? ({})
+    readonly property var studioLayoutExtra: studioData?.layout_extra ?? ({})
+    readonly property var studioGlobalDefaults: studioData?.global_window_defaults ?? ({})
+    readonly property var studioWorkspaces: studioData?.workspaces ?? []
+    readonly property var studioAppWindowRules: studioData?.app_window_rules ?? []
+    readonly property var studioLayerRules: studioData?.layer_rules ?? []
+    readonly property var studioEnvVars: studioData?.env_vars ?? []
+    readonly property var studioOutputsExtra: studioData?.outputs_extra ?? ({})
+    readonly property var currentOutputExtra: (currentOutputName.length > 0 && studioOutputsExtra[currentOutputName])
+        ? studioOutputsExtra[currentOutputName]
+        : ({ off: false, focus_at_startup: false })
+    property var runningWindows: []
+    property var studioActionQueue: []
+    property var pendingStudioRefresh: []
+    readonly property bool studioBusy: studioActionProcess.running
+    property string draftScreenshotPath: ""
     property var cursorThemes: []
     property var validationData: ({ valid: true, output: "", config_path: "" })
     property var customConfigData: ({ customized: false, config_dir: "", summary: {}, files: [] })
@@ -260,7 +303,8 @@ ContentPage {
         windowRules: "",
         cursorThemes: "",
         validation: "",
-        customizations: ""
+        customizations: "",
+        studio: ""
     })
     property string lastActionError: ""
     property string lastActionInfo: ""
@@ -272,8 +316,8 @@ ContentPage {
     property bool windowRulesReady: false
     property bool validationReady: false
     property bool customizationsReady: false
-    property bool positionEditorReady: false
-    property bool shadowEditorReady: false
+    property bool studioReady: false
+    property bool cursorThemesReady: false
 
     // Display safety / serialization state
     property string previousMode: ""
@@ -301,7 +345,9 @@ ContentPage {
     property string persistRollbackKey: ""
     property string persistRollbackValue: ""
     property var setRequestQueue: []
-    readonly property bool displayControlsLocked: !CompositorService.isNiri || !root.outputReady || confirmationPending || applyOutputProcess.running || persistOutputProcess.running
+    property var persistOutputQueue: []
+    readonly property bool _niriWriteBusy: setProcess.running || studioActionProcess.running || persistOutputProcess.running
+    readonly property bool displayControlsLocked: !CompositorService.isNiri || !root.outputReady || confirmationPending || applyOutputProcess.running || persistOutputProcess.running || persistOutputQueue.length > 0
 
     function buildFallbackScreenOutputs(): var {
         const screens = Quickshell.screens ?? []
@@ -568,6 +614,33 @@ ContentPage {
         { displayName: Translation.tr("Center window"), value: "center-xy" },
         { displayName: Translation.tr("Always center"), value: "center-xy-always" }
     ]
+    readonly property var studioTriStateOptions: [
+        { displayName: Translation.tr("Default"), value: "unset" },
+        { displayName: Translation.tr("Yes"), value: "true" },
+        { displayName: Translation.tr("No"), value: "false" }
+    ]
+    readonly property var defaultColumnWidthModeOptions: [
+        { displayName: Translation.tr("Auto (window decides)"), value: "auto" },
+        { displayName: Translation.tr("Proportion (%)"), value: "proportion" },
+        { displayName: Translation.tr("Fixed width (px)"), value: "fixed" }
+    ]
+    readonly property var tabPositionOptions: [
+        { displayName: Translation.tr("Left"), value: "left" },
+        { displayName: Translation.tr("Right"), value: "right" },
+        { displayName: Translation.tr("Top"), value: "top" },
+        { displayName: Translation.tr("Bottom"), value: "bottom" }
+    ]
+    readonly property var hotCornerModeOptions: [
+        { displayName: Translation.tr("Off"), icon: "block", value: "off" },
+        { displayName: Translation.tr("Default"), icon: "trip_origin", value: "all" },
+        { displayName: Translation.tr("Custom"), icon: "tune", value: "custom" }
+    ]
+    readonly property var hotCornerItems: [
+        { value: "top-left", label: Translation.tr("Top-left") },
+        { value: "top-right", label: Translation.tr("Top-right") },
+        { value: "bottom-left", label: Translation.tr("Bottom-left") },
+        { value: "bottom-right", label: Translation.tr("Bottom-right") }
+    ]
 
     function loadOutputs() { outputsProcess.running = true }
     function loadInput() { inputProcess.running = true }
@@ -577,6 +650,8 @@ ContentPage {
     function loadCursorThemes() { cursorThemesProcess.running = true }
     function loadValidation() { validationProcess.running = true }
     function loadCustomizations() { customizationsProcess.running = true }
+    function loadStudio() { studioProcess.running = true }
+    function loadRunningWindows() { runningWindowsProcess.running = true }
 
     function setProcessError(key, message) {
         processErrors = Object.assign({}, processErrors, { [key]: message })
@@ -625,30 +700,41 @@ ContentPage {
         loadCursorThemes()
         loadValidation()
         loadCustomizations()
+        loadStudio()
     }
 
-    function refreshActiveSection(): void {
+    function refreshActiveSection(force = false): void {
+        if (force || !root.studioReady)
+            loadStudio()
         switch (root.activeSection) {
         case "displays":
-            loadOutputs()
+            if (force || !root.outputReady)
+                loadOutputs()
             break
         case "windows":
         case "layout":
         case "animations":
         case "rules":
-            loadLayout()
-            loadAnimations()
-            loadWindowRules()
+            if (force || !root.layoutReady)
+                loadLayout()
+            if (force || !root.animationsReady)
+                loadAnimations()
+            if (force || !root.windowRulesReady)
+                loadWindowRules()
             break
         case "input":
-            loadInput()
-            loadCursorThemes()
+            if (force || !root.inputReady)
+                loadInput()
+            if (force || !root.cursorThemesReady)
+                loadCursorThemes()
             break
         }
     }
 
     function refreshInitial(): void {
-        refreshAll()
+        loadValidation()
+        loadCustomizations()
+        refreshActiveSection(true)
     }
 
     function getConfigValue(path, fallback) {
@@ -664,16 +750,6 @@ ContentPage {
         }
 
         return cursor === undefined || cursor === null ? fallback : cursor
-    }
-
-    function armPositionEditor() {
-        positionEditorReady = false
-        positionEditorTimer.restart()
-    }
-
-    function armShadowEditor() {
-        shadowEditorReady = false
-        shadowEditorTimer.restart()
     }
 
     function clearPreviewState() {
@@ -748,15 +824,39 @@ ContentPage {
         applyOutputProcess.running = true
     }
 
-    function startOutputPersist(outputName, key, value, purpose, rollbackKey, rollbackValue) {
-        persistOutputPurpose = purpose
-        persistOutputTargetName = outputName
-        persistOutputKey = key
-        persistOutputValue = String(value)
-        persistRollbackKey = rollbackKey ?? ""
-        persistRollbackValue = rollbackValue ?? ""
-        persistOutputProcess.command = [root.nativeDispatchPath, "niri", "persist-output", outputName, `${key}=${String(value)}`]
+    function queueOutputPersistChanges(outputName, changes, purpose, key, value, rollbackKey, rollbackValue) {
+        const nextQueue = persistOutputQueue.slice()
+        nextQueue.push({
+            outputName: outputName,
+            changes: changes.slice(),
+            purpose: purpose,
+            key: key ?? "",
+            value: String(value ?? ""),
+            rollbackKey: rollbackKey ?? "",
+            rollbackValue: rollbackValue ?? ""
+        })
+        persistOutputQueue = nextQueue
+        drainNextNiriWrite()
+    }
+
+    function runNextPersistOutput() {
+        if (root._niriWriteBusy || persistOutputQueue.length === 0)
+            return
+        const nextQueue = persistOutputQueue.slice()
+        const req = nextQueue.shift()
+        persistOutputQueue = nextQueue
+        persistOutputPurpose = req.purpose
+        persistOutputTargetName = req.outputName
+        persistOutputKey = req.key
+        persistOutputValue = req.value
+        persistRollbackKey = req.rollbackKey
+        persistRollbackValue = req.rollbackValue
+        persistOutputProcess.command = [root.nativeDispatchPath, "niri", "persist-output", req.outputName].concat(req.changes)
         persistOutputProcess.running = true
+    }
+
+    function startOutputPersist(outputName, key, value, purpose, rollbackKey, rollbackValue) {
+        queueOutputPersistChanges(outputName, [`${key}=${String(value)}`], purpose, key, value, rollbackKey, rollbackValue)
     }
 
     function applyOutput(key, value) {
@@ -847,8 +947,45 @@ ContentPage {
         startOutputApply(outputName, rollback.key, rollback.value, "preview-revert", "", "")
     }
 
+    function drainNextNiriWrite(): void {
+        if (root._niriWriteBusy)
+            return
+        if (persistOutputQueue.length > 0) {
+            runNextPersistOutput()
+            return
+        }
+        if (setRequestQueue.length > 0) {
+            runNextSetRequest()
+            return
+        }
+        if (studioActionQueue.length > 0) {
+            runNextStudioAction()
+            return
+        }
+    }
+
+    function resetOutputToPreferred(): void {
+        if (displayControlsLocked || root._niriWriteBusy || !currentOutputName.length || !currentOutputEnabled)
+            return
+        const out = currentOutput
+        const preferred = String(out?.preferred_mode ?? "")
+        const changes = []
+        if (preferred.length > 0)
+            changes.push(`mode=${preferred}`)
+        changes.push("scale=1.0", "transform=normal")
+        const outputName = currentOutputName
+        applyOutputPurpose = "reset-preferred"
+        applyOutputTargetName = outputName
+        applyOutputKey = "mode"
+        applyOutputValue = preferred
+        applyRollbackKey = ""
+        applyRollbackValue = ""
+        applyOutputProcess.command = [root.nativeDispatchPath, "niri", "apply-output", outputName].concat(changes)
+        applyOutputProcess.running = true
+    }
+
     function runNextSetRequest() {
-        if (setProcess.running || setRequestQueue.length === 0)
+        if (root._niriWriteBusy || setRequestQueue.length === 0)
             return
 
         const nextQueue = setRequestQueue.slice()
@@ -902,9 +1039,135 @@ ContentPage {
         return !(typeData?.off ?? false)
     }
 
+    function _mergePendingStudioRefresh(targets): void {
+        const merged = (root.pendingStudioRefresh ?? []).slice()
+        for (const t of (targets ?? ["studio"])) {
+            if (merged.indexOf(t) < 0)
+                merged.push(t)
+        }
+        root.pendingStudioRefresh = merged
+    }
+
+    function runNextStudioAction(): void {
+        if (root._niriWriteBusy || studioActionQueue.length === 0)
+            return
+        const nextQueue = studioActionQueue.slice()
+        const req = nextQueue.shift()
+        studioActionQueue = nextQueue
+        root._mergePendingStudioRefresh(req.refreshTargets ?? ["studio"])
+        pendingActionLabel = req.label ?? "studio"
+        studioActionProcess._activeCmd = String(req.cmdArgs?.[0] ?? "")
+        studioActionProcess.command = [root.nativeDispatchPath, "niri"].concat(req.cmdArgs)
+        studioActionProcess.running = true
+    }
+
+    function queueStudioAction(cmdArgs, label, refreshTargets): void {
+        const nextQueue = studioActionQueue.slice()
+        nextQueue.push({
+            cmdArgs: cmdArgs,
+            label: label ?? "studio",
+            refreshTargets: refreshTargets ?? ["studio"]
+        })
+        studioActionQueue = nextQueue
+        runNextStudioAction()
+    }
+
+    function setStudio(key, value): void {
+        const normalized = String(value)
+        const nextQueue = []
+        for (const req of studioActionQueue) {
+            if (req.cmdArgs.length >= 2 && req.cmdArgs[0] === "set-studio" && req.cmdArgs[1] === key)
+                continue
+            nextQueue.push(req)
+        }
+        nextQueue.push({
+            cmdArgs: ["set-studio", key, normalized],
+            label: key,
+            refreshTargets: ["studio", "layout", "window-rules", "input"]
+        })
+        studioActionQueue = nextQueue
+        runNextStudioAction()
+    }
+
+    function saveWorkspace(payload): void {
+        queueStudioAction(["save-workspace", JSON.stringify(payload)], "workspace", ["studio"])
+    }
+
+    function deleteWorkspace(fileRel, idx): void {
+        queueStudioAction(["delete-workspace", String(fileRel), String(idx)], "workspace", ["studio"])
+    }
+
+    function moveWorkspace(fileRel, idx, delta): void {
+        queueStudioAction(["move-workspace", String(fileRel), String(idx), String(delta)], "workspace", ["studio"])
+    }
+
+    function saveWindowRule(payload): void {
+        queueStudioAction(["save-window-rule", JSON.stringify(payload)], "window-rule", ["studio", "window-rules"])
+    }
+
+    function toggleWindowRule(fileRel, idx): void {
+        queueStudioAction(["toggle-window-rule", String(fileRel), String(idx)], "window-rule", ["studio", "window-rules"])
+    }
+
+    function deleteWindowRule(fileRel, idx): void {
+        queueStudioAction(["delete-window-rule", String(fileRel), String(idx)], "window-rule", ["studio", "window-rules"])
+    }
+
+    function saveLayerRule(payload): void {
+        queueStudioAction(["save-layer-rule", JSON.stringify(payload)], "layer-rule", ["studio"])
+    }
+
+    function toggleLayerRule(fileRel, idx): void {
+        queueStudioAction(["toggle-layer-rule", String(fileRel), String(idx)], "layer-rule", ["studio"])
+    }
+
+    function deleteLayerRule(fileRel, idx): void {
+        queueStudioAction(["delete-layer-rule", String(fileRel), String(idx)], "layer-rule", ["studio"])
+    }
+
+    function saveEnvVar(payload): void {
+        queueStudioAction(["save-env", JSON.stringify(payload)], "environment", ["studio"])
+    }
+
+    function toggleEnvVar(fileRel, blockIdx, lineIdx): void {
+        queueStudioAction(["toggle-env", String(fileRel), String(blockIdx), String(lineIdx)], "environment", ["studio"])
+    }
+
+    function deleteEnvVar(fileRel, blockIdx, lineIdx): void {
+        queueStudioAction(["delete-env", String(fileRel), String(blockIdx), String(lineIdx)], "environment", ["studio"])
+    }
+
+    function toggleHotCorner(cornerName): void {
+        const current = Array.isArray(root.studioGeneral?.hot_corners) ? root.studioGeneral.hot_corners.slice() : []
+        const idx = current.indexOf(cornerName)
+        if (idx >= 0)
+            current.splice(idx, 1)
+        else
+            current.push(cornerName)
+        root.setStudio("general.gestures.hot-corners", current.length > 0 ? current.join(",") : "off")
+    }
+
+    function addPresetColumnWidth(mode, val): void {
+        const list = Array.isArray(root.studioLayoutExtra?.preset_column_widths)
+            ? root.studioLayoutExtra.preset_column_widths.slice()
+            : []
+        list.push({ mode: mode, value: Number(val) })
+        root.setStudio("layout_extra.preset-column-widths", JSON.stringify(list))
+    }
+
+    function removePresetColumnWidth(index): void {
+        const list = Array.isArray(root.studioLayoutExtra?.preset_column_widths)
+            ? root.studioLayoutExtra.preset_column_widths.slice()
+            : []
+        if (list.length <= 1 || index < 0 || index >= list.length)
+            return
+        list.splice(index, 1)
+        root.setStudio("layout_extra.preset-column-widths", JSON.stringify(list))
+    }
+
     function processErrorSummary() {
         const messages = []
-        for (const key of ["outputs", "input", "layout", "animations", "windowRules", "cursorThemes", "validation", "customizations"]) {
+        for (const key of ["outputs", "input", "layout", "animations", "windowRules", "cursorThemes", "validation", "customizations", "studio"]) {
             const message = String(processErrors[key] ?? "").trim()
             if (message.length > 0)
                 messages.push(message)
@@ -934,16 +1197,14 @@ ContentPage {
             root.refreshActiveSection()
     }
 
-    onCurrentOutputChanged: armPositionEditor()
-    onLayoutDataChanged: armShadowEditor()
-
-    // Force-resync display combo boxes when output data refreshes.
-    // Inline bindings on currentIndex get broken by user interaction (classic QML issue),
+    // Force-resync display combo boxes and position spinboxes when output data refreshes.
+    // Inline bindings on currentIndex / value get broken by user interaction (classic QML issue),
     // and Binding elements inside ContentSubsection resolve `root` to ContentSubsection's
     // own root, not NiriConfig. So we resync imperatively here.
     onOutputListChanged: Qt.callLater(resyncDisplayCombos)
     onEffectiveOutputListChanged: Qt.callLater(resyncDisplayCombos)
     onSelectedOutputIndexChanged: Qt.callLater(resyncDisplayCombos)
+    onCursorThemesChanged: Qt.callLater(resyncInputControls)
 
     function resyncDisplayCombos() {
         if (typeof monitorSelectorCombo !== "undefined")
@@ -953,6 +1214,54 @@ ContentPage {
         scaleCombo.currentIndex = choiceIndex(scaleCombo.model, currentScale)
         rotationCombo.currentIndex = choiceIndex(rotationCombo.model, currentTransform.toLowerCase())
         vrrCombo.currentIndex = choiceIndex(vrrCombo.model, vrrMode)
+        if (typeof positionXSpin !== "undefined")
+            positionXSpin.value = root.currentOutput?.position?.x ?? 0
+        if (typeof positionYSpin !== "undefined")
+            positionYSpin.value = root.currentOutput?.position?.y ?? 0
+    }
+
+    function resyncStudioControls() {
+        const g = root.studioGeneral ?? ({})
+        const le = root.studioLayoutExtra ?? ({})
+        const gd = root.studioGlobalDefaults ?? ({})
+        const ti = le.tab_indicator ?? ({})
+        const rw = g.recent_windows ?? ({})
+        const dcw = le.default_column_width ?? ({ mode: "proportion", value: 0.5 })
+
+        root.draftScreenshotPath = String(g.screenshot_path ?? "")
+        if (typeof screenshotPathField !== "undefined" && !screenshotPathField.activeFocus && screenshotPathField.text !== root.draftScreenshotPath)
+            screenshotPathField.text = root.draftScreenshotPath
+
+        if (typeof globalOpenMaximizedCombo !== "undefined")
+            globalOpenMaximizedCombo.currentIndex = Math.max(0, root.choiceIndex(root.studioTriStateOptions, gd.open_maximized ?? "unset"))
+        if (typeof globalOpenFocusedCombo !== "undefined")
+            globalOpenFocusedCombo.currentIndex = Math.max(0, root.choiceIndex(root.studioTriStateOptions, gd.open_focused ?? "unset"))
+        if (typeof globalOpenFloatingCombo !== "undefined")
+            globalOpenFloatingCombo.currentIndex = Math.max(0, root.choiceIndex(root.studioTriStateOptions, gd.open_floating ?? "unset"))
+        if (typeof defaultColWidthModeCombo !== "undefined")
+            defaultColWidthModeCombo.currentIndex = Math.max(0, root.choiceIndex(root.defaultColumnWidthModeOptions, dcw.mode ?? "proportion"))
+        if (typeof defaultColWidthPropSpin !== "undefined")
+            defaultColWidthPropSpin.value = dcw.mode === "proportion" ? Math.round(Number(dcw.value ?? 0.5) * 100) : 50
+        if (typeof defaultColWidthFixedSpin !== "undefined")
+            defaultColWidthFixedSpin.value = dcw.mode === "fixed" ? Math.round(Number(dcw.value ?? 960)) : 960
+        if (typeof tabIndicatorPositionCombo !== "undefined")
+            tabIndicatorPositionCombo.currentIndex = Math.max(0, root.choiceIndex(root.tabPositionOptions, ti.position ?? "left"))
+        if (typeof tabIndicatorWidthSpin !== "undefined")
+            tabIndicatorWidthSpin.value = Number(ti.width ?? 4)
+        if (typeof tabIndicatorGapSpin !== "undefined")
+            tabIndicatorGapSpin.value = Number(ti.gap ?? 4)
+        if (typeof tabIndicatorRadiusSpin !== "undefined")
+            tabIndicatorRadiusSpin.value = Number(ti.corner_radius ?? 0)
+        if (typeof recentWinOpenDelaySpin !== "undefined")
+            recentWinOpenDelaySpin.value = Number(rw.open_delay_ms ?? 150)
+        if (typeof recentWinDebounceSpin !== "undefined")
+            recentWinDebounceSpin.value = Number(rw.debounce_ms ?? 750)
+        if (typeof recentWinMaxHeightSpin !== "undefined")
+            recentWinMaxHeightSpin.value = Number(rw.max_height ?? 520)
+        if (typeof recentWinMaxScaleSpin !== "undefined")
+            recentWinMaxScaleSpin.value = Math.round(Number(rw.max_scale ?? 0.55) * 100)
+        if (typeof cursorHideInactiveSpin !== "undefined")
+            cursorHideInactiveSpin.value = Number(g.cursor_hide_after_inactive_ms ?? 0)
     }
 
     // =====================
@@ -971,13 +1280,6 @@ ContentPage {
         }
     }
 
-    Timer {
-        id: positionEditorTimer
-        interval: 1
-        repeat: false
-        onTriggered: root.positionEditorReady = true
-    }
-
     // Deferred output refresh — gives Niri time to commit display changes
     // before we query the new state (avoids stale reads after scale/mode changes).
     Timer {
@@ -987,36 +1289,47 @@ ContentPage {
         onTriggered: root.loadOutputs()
     }
 
+    // Live HDMI/DP hotplug sync while Display & Input settings stay open.
     Timer {
-        id: shadowEditorTimer
-        interval: 1
+        id: _hotplugOutputRefreshTimer
+        interval: 180
         repeat: false
-        onTriggered: root.shadowEditorReady = true
+        onTriggered: {
+            if (!root.confirmationPending && !outputsProcess.running) {
+                root.loadOutputs()
+                root.loadStudio()
+            }
+        }
+    }
+
+    Connections {
+        target: NiriService
+        function onOutputsChanged(): void {
+            if (root.pageReady && !root.confirmationPending)
+                _hotplugOutputRefreshTimer.restart()
+        }
     }
 
     function resyncAnimationsControls() {
-        const ad = root.animationsData ?? {}
-        const types = ad.types ?? {}
         if (typeof animationsEnabledSwitch !== "undefined")
-            animationsEnabledSwitch.checked = ad.enabled ?? true
+            animationsEnabledSwitch.checked = Qt.binding(() => root.animationsData?.enabled ?? true)
         if (typeof animWorkspaceSwitch !== "undefined")
-            animWorkspaceSwitch.checked = !(types["workspace-switch"]?.off ?? false)
+            animWorkspaceSwitch.checked = Qt.binding(() => !(root.animationsData?.types?.["workspace-switch"]?.off ?? false))
         if (typeof animOverviewSwitch !== "undefined")
-            animOverviewSwitch.checked = !(types["overview-open-close"]?.off ?? false)
+            animOverviewSwitch.checked = Qt.binding(() => !(root.animationsData?.types?.["overview-open-close"]?.off ?? false))
         if (typeof animWindowOpenSwitch !== "undefined")
-            animWindowOpenSwitch.checked = !(types["window-open"]?.off ?? false)
+            animWindowOpenSwitch.checked = Qt.binding(() => !(root.animationsData?.types?.["window-open"]?.off ?? false))
         if (typeof animWindowCloseSwitch !== "undefined")
-            animWindowCloseSwitch.checked = !(types["window-close"]?.off ?? false)
+            animWindowCloseSwitch.checked = Qt.binding(() => !(root.animationsData?.types?.["window-close"]?.off ?? false))
         if (typeof animHorizontalScrollSwitch !== "undefined")
-            animHorizontalScrollSwitch.checked = !(types["horizontal-view-movement"]?.off ?? false)
+            animHorizontalScrollSwitch.checked = Qt.binding(() => !(root.animationsData?.types?.["horizontal-view-movement"]?.off ?? false))
         if (typeof animWindowResizeSwitch !== "undefined")
-            animWindowResizeSwitch.checked = !(types["window-resize"]?.off ?? false)
+            animWindowResizeSwitch.checked = Qt.binding(() => !(root.animationsData?.types?.["window-resize"]?.off ?? false))
     }
 
     function resyncWindowRulesControls() {
-        const wr = root.windowRulesData ?? {}
         if (typeof clipToGeometrySwitch !== "undefined")
-            clipToGeometrySwitch.checked = wr.clip_to_geometry ?? true
+            clipToGeometrySwitch.checked = Qt.binding(() => root.windowRulesData?.clip_to_geometry ?? true)
     }
 
     function resyncLayoutControls() {
@@ -1024,21 +1337,21 @@ ContentPage {
         if (typeof layoutGapsSpin !== "undefined")
             layoutGapsSpin.value = ld.gaps ?? 25
         if (typeof alwaysCenterSingleColumnSwitch !== "undefined")
-            alwaysCenterSingleColumnSwitch.checked = ld.always_center_single_column ?? false
+            alwaysCenterSingleColumnSwitch.checked = Qt.binding(() => root.layoutData?.always_center_single_column ?? false)
         if (typeof emptyWorkspaceAboveFirstSwitch !== "undefined")
-            emptyWorkspaceAboveFirstSwitch.checked = ld.empty_workspace_above_first ?? false
+            emptyWorkspaceAboveFirstSwitch.checked = Qt.binding(() => root.layoutData?.empty_workspace_above_first ?? false)
         if (typeof defaultColumnDisplayCombo !== "undefined")
             defaultColumnDisplayCombo.currentIndex = root.choiceIndex(root.defaultColumnDisplayOptions, ld.default_column_display ?? "normal")
         if (typeof borderEnabledSwitch !== "undefined")
-            borderEnabledSwitch.checked = ld.border?.enabled ?? false
+            borderEnabledSwitch.checked = Qt.binding(() => root.layoutData?.border?.enabled ?? false)
         if (typeof borderWidthSpin !== "undefined")
             borderWidthSpin.value = ld.border?.width ?? 4
         if (typeof focusRingEnabledSwitch !== "undefined")
-            focusRingEnabledSwitch.checked = ld.focus_ring?.enabled ?? false
+            focusRingEnabledSwitch.checked = Qt.binding(() => root.layoutData?.focus_ring?.enabled ?? false)
         if (typeof focusRingWidthSpin !== "undefined")
             focusRingWidthSpin.value = ld.focus_ring?.width ?? 1
         if (typeof shadowEnabledSwitch !== "undefined")
-            shadowEnabledSwitch.checked = ld.shadow?.enabled ?? true
+            shadowEnabledSwitch.checked = Qt.binding(() => root.layoutData?.shadow?.enabled ?? true)
         if (typeof shadowSoftnessSpin !== "undefined")
             shadowSoftnessSpin.value = ld.shadow?.softness ?? 30
         if (typeof shadowSpreadSpin !== "undefined")
@@ -1062,14 +1375,18 @@ ContentPage {
     function resyncInputControls() {
         const kb = root.keyboardData ?? {}
         const tp = root.touchpadData ?? {}
-        const ms = root.mouseData ?? {}
         const tk = root.trackpointData ?? {}
         const cr = root.cursorData ?? {}
         const gn = root.generalInputData ?? {}
         if (typeof cursorHideWhenTypingSwitch !== "undefined")
-            cursorHideWhenTypingSwitch.checked = cr.hide_when_typing ?? true
+            cursorHideWhenTypingSwitch.checked = Qt.binding(() => root.cursorData?.hide_when_typing ?? true)
+        if (typeof cursorThemeCombo !== "undefined") {
+            cursorThemeCombo.currentIndex = root.cursorThemes.length > 0
+                ? Math.max(0, root.cursorThemes.indexOf(cr.theme ?? ""))
+                : 0
+        }
         if (typeof keyboardNumlockSwitch !== "undefined")
-            keyboardNumlockSwitch.checked = kb.numlock ?? false
+            keyboardNumlockSwitch.checked = Qt.binding(() => root.keyboardData?.numlock ?? false)
         if (typeof keyboardLayoutCombo !== "undefined") {
             const kbIdx = root.choiceIndex(root.keyboardLayoutOptions, kb.layout ?? "us")
             keyboardLayoutCombo.currentIndex = kbIdx >= 0 ? kbIdx : (root.keyboardLayoutOptions.length - 1)
@@ -1081,9 +1398,9 @@ ContentPage {
         if (typeof keyboardRepeatRateSpin !== "undefined")
             keyboardRepeatRateSpin.value = kb.repeat_rate ?? 50
         if (typeof disablePowerKeySwitch !== "undefined")
-            disablePowerKeySwitch.checked = gn.disable_power_key_handling ?? false
+            disablePowerKeySwitch.checked = Qt.binding(() => root.generalInputData?.disable_power_key_handling ?? false)
         if (typeof workspaceAutoBackAndForthSwitch !== "undefined")
-            workspaceAutoBackAndForthSwitch.checked = gn.workspace_auto_back_and_forth ?? false
+            workspaceAutoBackAndForthSwitch.checked = Qt.binding(() => root.generalInputData?.workspace_auto_back_and_forth ?? false)
         if (typeof touchpadScrollMethodCombo !== "undefined")
             touchpadScrollMethodCombo.currentIndex = Math.max(0, root.choiceIndex(root.touchpadScrollMethodOptions, tp.scroll_method ?? "two-finger"))
         if (typeof touchpadClickMethodCombo !== "undefined")
@@ -1099,47 +1416,51 @@ ContentPage {
             modKeyNestedCombo.currentIndex = mknIdx >= 0 ? mknIdx : 1
         }
         if (typeof warpMouseToFocusSwitch !== "undefined")
-            warpMouseToFocusSwitch.checked = gn.warp_mouse_to_focus ?? false
+            warpMouseToFocusSwitch.checked = Qt.binding(() => root.generalInputData?.warp_mouse_to_focus ?? false)
+        if (typeof warpMouseModeCombo !== "undefined")
+            warpMouseModeCombo.currentIndex = Math.max(0, root.choiceIndex(root.warpMouseModeOptions, gn.warp_mouse_to_focus_mode ?? "separate"))
         if (typeof focusFollowsMouseSwitch !== "undefined")
-            focusFollowsMouseSwitch.checked = gn.focus_follows_mouse ?? false
+            focusFollowsMouseSwitch.checked = Qt.binding(() => root.generalInputData?.focus_follows_mouse ?? false)
         if (typeof focusFollowsMouseMaxScrollSpin !== "undefined")
             focusFollowsMouseMaxScrollSpin.value = gn.focus_follows_mouse_max_scroll ?? 0
         if (typeof mouseNaturalScrollSwitch !== "undefined")
-            mouseNaturalScrollSwitch.checked = ms.natural_scroll ?? false
+            mouseNaturalScrollSwitch.checked = Qt.binding(() => root.mouseData?.natural_scroll ?? false)
         if (typeof mouseLeftHandedSwitch !== "undefined")
-            mouseLeftHandedSwitch.checked = ms.left_handed ?? false
+            mouseLeftHandedSwitch.checked = Qt.binding(() => root.mouseData?.left_handed ?? false)
         if (typeof mouseMiddleEmulationSwitch !== "undefined")
-            mouseMiddleEmulationSwitch.checked = ms.middle_emulation ?? false
+            mouseMiddleEmulationSwitch.checked = Qt.binding(() => root.mouseData?.middle_emulation ?? false)
         if (typeof mouseScrollButtonLockSwitch !== "undefined")
-            mouseScrollButtonLockSwitch.checked = ms.scroll_button_lock ?? false
+            mouseScrollButtonLockSwitch.checked = Qt.binding(() => root.mouseData?.scroll_button_lock ?? false)
         if (typeof touchpadEnabledSwitch !== "undefined")
-            touchpadEnabledSwitch.checked = !(tp.off ?? false)
+            touchpadEnabledSwitch.checked = Qt.binding(() => !(root.touchpadData?.off ?? false))
         if (typeof touchpadTapSwitch !== "undefined")
-            touchpadTapSwitch.checked = tp.tap ?? true
+            touchpadTapSwitch.checked = Qt.binding(() => root.touchpadData?.tap ?? true)
         if (typeof touchpadNaturalScrollSwitch !== "undefined")
-            touchpadNaturalScrollSwitch.checked = tp.natural_scroll ?? false
+            touchpadNaturalScrollSwitch.checked = Qt.binding(() => root.touchpadData?.natural_scroll ?? false)
         if (typeof touchpadDwtSwitch !== "undefined")
-            touchpadDwtSwitch.checked = tp.dwt ?? false
+            touchpadDwtSwitch.checked = Qt.binding(() => root.touchpadData?.dwt ?? false)
         if (typeof touchpadDwtpSwitch !== "undefined")
-            touchpadDwtpSwitch.checked = tp.dwtp ?? false
+            touchpadDwtpSwitch.checked = Qt.binding(() => root.touchpadData?.dwtp ?? false)
         if (typeof touchpadDisableExternalMouseSwitch !== "undefined")
-            touchpadDisableExternalMouseSwitch.checked = tp.disabled_on_external_mouse ?? false
+            touchpadDisableExternalMouseSwitch.checked = Qt.binding(() => root.touchpadData?.disabled_on_external_mouse ?? false)
         if (typeof touchpadLeftHandedSwitch !== "undefined")
-            touchpadLeftHandedSwitch.checked = tp.left_handed ?? false
+            touchpadLeftHandedSwitch.checked = Qt.binding(() => root.touchpadData?.left_handed ?? false)
         if (typeof touchpadMiddleEmulationSwitch !== "undefined")
-            touchpadMiddleEmulationSwitch.checked = tp.middle_emulation ?? false
+            touchpadMiddleEmulationSwitch.checked = Qt.binding(() => root.touchpadData?.middle_emulation ?? false)
         if (typeof touchpadDragLockSwitch !== "undefined")
-            touchpadDragLockSwitch.checked = tp.drag_lock ?? false
+            touchpadDragLockSwitch.checked = Qt.binding(() => root.touchpadData?.drag_lock ?? false)
         if (typeof touchpadScrollButtonLockSwitch !== "undefined")
-            touchpadScrollButtonLockSwitch.checked = tp.scroll_button_lock ?? false
+            touchpadScrollButtonLockSwitch.checked = Qt.binding(() => root.touchpadData?.scroll_button_lock ?? false)
         if (typeof trackpointNaturalScrollSwitch !== "undefined")
-            trackpointNaturalScrollSwitch.checked = tk.natural_scroll ?? false
+            trackpointNaturalScrollSwitch.checked = Qt.binding(() => root.trackpointData?.natural_scroll ?? false)
         if (typeof trackpointLeftHandedSwitch !== "undefined")
-            trackpointLeftHandedSwitch.checked = tk.left_handed ?? false
+            trackpointLeftHandedSwitch.checked = Qt.binding(() => root.trackpointData?.left_handed ?? false)
         if (typeof trackpointMiddleEmulationSwitch !== "undefined")
-            trackpointMiddleEmulationSwitch.checked = tk.middle_emulation ?? false
+            trackpointMiddleEmulationSwitch.checked = Qt.binding(() => root.trackpointData?.middle_emulation ?? false)
         if (typeof trackpointScrollButtonLockSwitch !== "undefined")
-            trackpointScrollButtonLockSwitch.checked = tk.scroll_button_lock ?? false
+            trackpointScrollButtonLockSwitch.checked = Qt.binding(() => root.trackpointData?.scroll_button_lock ?? false)
+        if (typeof trackpointScrollMethodCombo !== "undefined")
+            trackpointScrollMethodCombo.currentIndex = Math.max(0, root.choiceIndex(root.pointerScrollMethodOptions, tk.scroll_method ?? "on-button-down"))
     }
 
     // =====================
@@ -1429,11 +1750,13 @@ ContentPage {
             _finalized = true
             cursorThemesFlushTimer.stop()
             if (_exitCode !== 0) {
+                root.cursorThemesReady = false
                 root.setProcessError("cursorThemes", (cursorThemesErrorCollector.text || cursorThemesCollector.text || Translation.tr("Unable to enumerate cursor themes.")).trim())
                 return
             }
             root.handleJsonResult(cursorThemesCollector.text, "cursorThemes", data => {
                 root.cursorThemes = Array.isArray(data) ? data : []
+                root.cursorThemesReady = true
             })
         }
         onRunningChanged: {
@@ -1616,6 +1939,21 @@ ContentPage {
                 } else if (purpose === "apply-and-persist") {
                     root.lastActionError = ""
                     root.startOutputPersist(root.applyOutputTargetName, root.applyOutputKey, root.applyOutputValue, "apply-and-persist", root.applyRollbackKey, root.applyRollbackValue)
+                } else if (purpose === "reset-preferred") {
+                    root.lastActionError = ""
+                    const persistChanges = []
+                    if (root.applyOutputValue.length > 0)
+                        persistChanges.push(`mode=${root.applyOutputValue}`)
+                    persistChanges.push("scale=1.0", "transform=normal")
+                    root.queueOutputPersistChanges(
+                        root.applyOutputTargetName,
+                        persistChanges,
+                        "adhoc",
+                        "mode",
+                        root.applyOutputValue,
+                        "",
+                        ""
+                    )
                 } else if (purpose === "apply-and-persist-rollback") {
                     root.lastActionInfo = Translation.tr("Display change reverted after save failure.")
                 } else {
@@ -1695,6 +2033,7 @@ ContentPage {
                 }
             }
             root.clearPersistOutputState()
+            Qt.callLater(root.drainNextNiriWrite)
         }
         onRunningChanged: {
             if (running) {
@@ -1741,7 +2080,7 @@ ContentPage {
                 root.pendingSetSection = ""
                 root.pendingActionLabel = ""
                 root.configSyncRevision++
-                root.runNextSetRequest()
+                Qt.callLater(root.drainNextNiriWrite)
                 return
             }
 
@@ -1760,7 +2099,7 @@ ContentPage {
             root.saveAndRefresh(Translation.tr("Niri configuration updated."))
             root.pendingSetSection = ""
             root.pendingActionLabel = ""
-            root.runNextSetRequest()
+            Qt.callLater(root.drainNextNiriWrite)
         }
         onRunningChanged: {
             if (running) {
@@ -1790,6 +2129,185 @@ ContentPage {
         }
     }
     Timer { id: setFlushTimer; interval: 120; repeat: false; onTriggered: { if (setProcess._exited && !setProcess._finalized) setProcess._finalize() } }
+
+    Process {
+        id: studioProcess
+        property bool _exited: false
+        property int _exitCode: -1
+        property bool _stdoutDone: false
+        property bool _stderrDone: false
+        property bool _finalized: false
+        command: [root.nativeDispatchPath, "niri", "get-studio"]
+        function _finalize(): void {
+            if (_finalized) return
+            _finalized = true
+            studioFlushTimer.stop()
+            if (_exitCode !== 0) {
+                root.setProcessError("studio", (studioErrorCollector.text || studioCollector.text || Translation.tr("Unable to read Niri studio configuration.")).trim())
+                return
+            }
+            root.studioReady = false
+            root.handleJsonResult(studioCollector.text, "studio", data => {
+                root.studioData = data
+                root.resyncStudioControls()
+                root.studioReady = true
+                root.configSyncRevision++
+            })
+        }
+        onRunningChanged: {
+            if (running) {
+                _exited = false; _exitCode = -1; _stdoutDone = false; _stderrDone = false; _finalized = false
+                studioFlushTimer.stop()
+            }
+        }
+        stdout: StdioCollector {
+            id: studioCollector
+            onStreamFinished: {
+                studioProcess._stdoutDone = true
+                if (studioProcess._exited && studioProcess._stderrDone) studioProcess._finalize()
+            }
+        }
+        stderr: StdioCollector {
+            id: studioErrorCollector
+            onStreamFinished: {
+                studioProcess._stderrDone = true
+                if (studioProcess._exited && studioProcess._stdoutDone) studioProcess._finalize()
+            }
+        }
+        onExited: (exitCode) => {
+            studioProcess._exited = true
+            studioProcess._exitCode = exitCode
+            if (studioProcess._stdoutDone && studioProcess._stderrDone) studioProcess._finalize()
+            else studioFlushTimer.restart()
+        }
+    }
+    Timer { id: studioFlushTimer; interval: 120; repeat: false; onTriggered: { if (studioProcess._exited && !studioProcess._finalized) studioProcess._finalize() } }
+
+    Process {
+        id: studioActionProcess
+        property bool _exited: false
+        property int _exitCode: -1
+        property bool _stdoutDone: false
+        property bool _stderrDone: false
+        property bool _finalized: false
+        property string _activeCmd: ""
+        function _finalize(): void {
+            if (_finalized) return
+            _finalized = true
+            studioActionFlushTimer.stop()
+            const finishedCmd = _activeCmd
+            _activeCmd = ""
+            if (_exitCode !== 0) {
+                let errText = (studioActionErrorCollector.text || studioActionCollector.text || Translation.tr("Failed to update Niri configuration.")).trim()
+                try {
+                    const parsed = JSON.parse(studioActionCollector.text || "")
+                    if (parsed?.error)
+                        errText = String(parsed.error)
+                } catch (_) {}
+                root.lastActionError = errText
+                root.pendingActionLabel = ""
+                if (finishedCmd === "save-window-rule" && typeof windowRulesEditor !== "undefined")
+                    windowRulesEditor.notifySaveFailed(errText)
+                if (root.studioActionQueue.length > 0) {
+                    Qt.callLater(root.drainNextNiriWrite)
+                } else {
+                    root.pendingStudioRefresh = []
+                    root.loadStudio()
+                    if (root.setRequestQueue.length > 0 || root.persistOutputQueue.length > 0)
+                        Qt.callLater(root.drainNextNiriWrite)
+                }
+                return
+            }
+            root.lastActionError = ""
+            root.pendingActionLabel = ""
+            if (finishedCmd === "save-window-rule" && typeof windowRulesEditor !== "undefined")
+                windowRulesEditor.notifySaveSucceeded()
+            if (root.studioActionQueue.length > 0) {
+                Qt.callLater(root.drainNextNiriWrite)
+                return
+            }
+            const targets = root.pendingStudioRefresh ?? ["studio"]
+            root.pendingStudioRefresh = []
+            if (targets.indexOf("studio") >= 0) root.loadStudio()
+            if (targets.indexOf("layout") >= 0) root.loadLayout()
+            if (targets.indexOf("window-rules") >= 0) root.loadWindowRules()
+            if (targets.indexOf("input") >= 0) root.loadInput()
+            root.saveAndRefresh(Translation.tr("Niri configuration updated."))
+            if (root.setRequestQueue.length > 0 || root.persistOutputQueue.length > 0)
+                Qt.callLater(root.drainNextNiriWrite)
+        }
+        onRunningChanged: {
+            if (running) {
+                _exited = false; _exitCode = -1; _stdoutDone = false; _stderrDone = false; _finalized = false
+                studioActionFlushTimer.stop()
+            }
+        }
+        stdout: StdioCollector {
+            id: studioActionCollector
+            onStreamFinished: {
+                studioActionProcess._stdoutDone = true
+                if (studioActionProcess._exited && studioActionProcess._stderrDone) studioActionProcess._finalize()
+            }
+        }
+        stderr: StdioCollector {
+            id: studioActionErrorCollector
+            onStreamFinished: {
+                studioActionProcess._stderrDone = true
+                if (studioActionProcess._exited && studioActionProcess._stdoutDone) studioActionProcess._finalize()
+            }
+        }
+        onExited: (exitCode) => {
+            studioActionProcess._exited = true
+            studioActionProcess._exitCode = exitCode
+            if (studioActionProcess._stdoutDone && studioActionProcess._stderrDone) studioActionProcess._finalize()
+            else studioActionFlushTimer.restart()
+        }
+    }
+    Timer { id: studioActionFlushTimer; interval: 120; repeat: false; onTriggered: { if (studioActionProcess._exited && !studioActionProcess._finalized) studioActionProcess._finalize() } }
+
+    Process {
+        id: runningWindowsProcess
+        property bool _exited: false
+        property int _exitCode: -1
+        property bool _stdoutDone: false
+        property bool _finalized: false
+        command: [root.nativeDispatchPath, "niri", "running-windows"]
+        function _finalize(): void {
+            if (_finalized) return
+            _finalized = true
+            runningWindowsFlushTimer.stop()
+            if (_exitCode !== 0) {
+                root.runningWindows = []
+                return
+            }
+            try {
+                const parsed = JSON.parse(runningWindowsCollector.text || "{}")
+                root.runningWindows = Array.isArray(parsed?.windows) ? parsed.windows : []
+            } catch (_) {
+                root.runningWindows = []
+            }
+        }
+        onRunningChanged: {
+            if (running) {
+                _exited = false; _exitCode = -1; _stdoutDone = false; _finalized = false
+                runningWindowsFlushTimer.stop()
+            }
+        }
+        stdout: StdioCollector {
+            id: runningWindowsCollector
+            onStreamFinished: {
+                runningWindowsProcess._stdoutDone = true
+                if (runningWindowsProcess._exited) runningWindowsProcess._finalize()
+            }
+        }
+        onExited: (exitCode) => {
+            runningWindowsProcess._exited = true
+            runningWindowsProcess._exitCode = exitCode
+            if (runningWindowsProcess._stdoutDone) runningWindowsProcess._finalize()
+            else runningWindowsFlushTimer.restart()
+        }
+    }
+    Timer { id: runningWindowsFlushTimer; interval: 120; repeat: false; onTriggered: { if (runningWindowsProcess._exited && !runningWindowsProcess._finalized) runningWindowsProcess._finalize() } }
 
     // =====================
     // DISPLAY CONFIRMATION OVERLAY
@@ -2345,8 +2863,8 @@ ContentPage {
                         from: -10000
                         to: 10000
                         stepSize: 10
-                        onValueChanged: {
-                            if (!root.outputReady || !root.positionEditorReady) return
+                        onValueModified: value => {
+                            if (!root.outputReady) return
                             root.applyAndPersistOutput("position", `${value},${positionYSpin.value}`)
                         }
                     }
@@ -2360,8 +2878,8 @@ ContentPage {
                         from: -10000
                         to: 10000
                         stepSize: 10
-                        onValueChanged: {
-                            if (!root.outputReady || !root.positionEditorReady) return
+                        onValueModified: value => {
+                            if (!root.outputReady) return
                             root.applyAndPersistOutput("position", `${positionXSpin.value},${value}`)
                         }
                     }
@@ -2389,6 +2907,192 @@ ContentPage {
                     }
                 }
             }
+
+            SettingsDivider { visible: root.currentOutput !== null }
+
+            ConfigRow {
+                uniform: true
+                visible: root.currentOutput !== null
+
+                SettingsSwitch {
+                    id: outputFocusStartupSwitch
+                    Layout.fillWidth: true
+                    buttonIcon: "home"
+                    text: Translation.tr("Focus at startup")
+                    autoToggle: false
+                    checked: Boolean(root.currentOutputExtra?.focus_at_startup ?? false)
+                    onToggledByUser: nextChecked => {
+                        if (!root.studioReady || !root.currentOutputName.length) return
+                        root.setStudio(`output_extra.${root.currentOutputName}.focus-at-startup`, nextChecked ? "on" : "off")
+                    }
+                }
+
+                SettingsSwitch {
+                    id: outputOffSwitch
+                    Layout.fillWidth: true
+                    buttonIcon: "desktop_access_disabled"
+                    text: Translation.tr("Disable output")
+                    enabled: root.studioReady && root.canDisableCurrentOutput
+                    autoToggle: false
+                    checked: Boolean(root.currentOutputExtra?.off ?? false)
+                    onToggledByUser: nextChecked => {
+                        if (!root.studioReady || !root.currentOutputName.length) return
+                        if (nextChecked && !root.canDisableCurrentOutput) return
+                        root.setStudio(`output_extra.${root.currentOutputName}.off`, nextChecked ? "on" : "off")
+                    }
+                    StyledToolTip {
+                        text: root.canDisableCurrentOutput
+                            ? Translation.tr("Disable this output in Niri configuration.")
+                            : Translation.tr("Cannot disable the only active display.")
+                    }
+                }
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                visible: root.currentOutput !== null
+                spacing: 8
+
+                Rectangle {
+                    implicitWidth: connectorBadgeRow.implicitWidth + 16
+                    implicitHeight: 28
+                    radius: Appearance.rounding.full
+                    color: root.currentOutputEnabled
+                        ? Appearance.colors.colSecondaryContainer
+                        : Appearance.colors.colErrorContainer
+
+                    Row {
+                        id: connectorBadgeRow
+                        anchors.centerIn: parent
+                        spacing: 5
+                        MaterialSymbol {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.currentOutputEnabled ? "check_circle" : "power_off"
+                            iconSize: 14
+                            color: root.currentOutputEnabled
+                                ? Appearance.colors.colOnSecondaryContainer
+                                : Appearance.colors.colOnErrorContainer
+                        }
+                        StyledText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.currentOutputConnectorLabel + " · "
+                                + (root.currentOutputEnabled ? Translation.tr("Active") : Translation.tr("Off"))
+                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.weight: Font.Medium
+                            color: root.currentOutputEnabled
+                                ? Appearance.colors.colOnSecondaryContainer
+                                : Appearance.colors.colOnErrorContainer
+                        }
+                    }
+                }
+
+                RippleButton {
+                    visible: !root.currentOutputEnabled && CompositorService.isNiri
+                    enabled: !DisplayMode.applying
+                    implicitWidth: Math.max(106, wakeOutRow.implicitWidth + 18)
+                    implicitHeight: 28
+                    buttonRadius: Appearance.rounding.small
+                    colBackground: Appearance.colors.colPrimary
+                    colBackgroundHover: Appearance.colors.colPrimaryHover
+                    colRipple: Appearance.colors.colPrimaryActive
+                    onClicked: {
+                        if (Boolean(root.currentOutputExtra?.off ?? false) && root.studioReady && root.currentOutputName.length)
+                            root.setStudio(`output_extra.${root.currentOutputName}.off`, "off")
+                        DisplayMode.wakeOutput(root.currentOutputName)
+                    }
+
+                    contentItem: Item {
+                        Row {
+                            id: wakeOutRow
+                            anchors.centerIn: parent
+                            spacing: 5
+                            MaterialSymbol {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "power_settings_new"
+                                iconSize: 14
+                                color: Appearance.colors.colOnPrimary
+                            }
+                            StyledText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: Translation.tr("Power on output")
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                font.weight: Font.Medium
+                                color: Appearance.colors.colOnPrimary
+                            }
+                        }
+                    }
+                }
+
+                RippleButton {
+                    visible: CompositorService.isNiri && root.currentPreferredMode.length > 0
+                    enabled: !root.displayControlsLocked && !root._niriWriteBusy && root.currentOutputEnabled
+                    implicitWidth: Math.max(132, resetPrefRow.implicitWidth + 18)
+                    implicitHeight: 28
+                    buttonRadius: Appearance.rounding.small
+                    colBackground: Appearance.colors.colLayer2
+                    colBackgroundHover: Appearance.colors.colLayer2Hover
+                    colRipple: Appearance.colors.colLayer2Active
+                    onClicked: root.resetOutputToPreferred()
+
+                    contentItem: Item {
+                        Row {
+                            id: resetPrefRow
+                            anchors.centerIn: parent
+                            spacing: 5
+                            MaterialSymbol {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "restart_alt"
+                                iconSize: 14
+                                color: Appearance.colors.colOnLayer2
+                            }
+                            StyledText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: Translation.tr("Reset to preferred")
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                font.weight: Font.Medium
+                                color: Appearance.colors.colOnLayer2
+                            }
+                        }
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Restore EDID preferred mode (%1), 1x scale, and normal rotation.").arg(root.currentPreferredMode)
+                    }
+                }
+            }
+        }
+    }
+
+    SettingsCardSection {
+        Layout.alignment: Qt.AlignTop
+        Layout.fillWidth: true
+        settingsTaskSection: "displays"
+        visible: true
+        expanded: true
+        icon: "settings_input_hdmi"
+        title: Translation.tr("HDMI & Projection")
+
+        SettingsGroup {
+            DisplayProjectionCard {
+                onRefreshOutputsRequested: {
+                    root.loadOutputs()
+                    root.loadStudio()
+                }
+            }
+        }
+    }
+
+    SettingsCardSection {
+        Layout.alignment: Qt.AlignTop
+        Layout.fillWidth: true
+        settingsTaskSection: "displays"
+        visible: true
+        expanded: true
+        icon: "cast"
+        title: Translation.tr("Wireless Display")
+
+        SettingsGroup {
+            WirelessDisplayCard {}
         }
     }
 
@@ -2434,16 +3138,18 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "wallpaper_slideshow"
                     text: Translation.tr("Per-monitor wallpapers")
+                    autoToggle: false
                     checked: Config.options?.background?.multiMonitor?.enable ?? false
-                    onCheckedChanged: Config.setNestedValue("background.multiMonitor.enable", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("background.multiMonitor.enable", nextChecked)
                 }
 
                 SettingsSwitch {
                     Layout.fillWidth: true
                     buttonIcon: "fullscreen_exit"
                     text: Translation.tr("Hide on fullscreen")
+                    autoToggle: false
                     checked: Config.options?.background?.hideWhenFullscreen ?? true
-                    onCheckedChanged: Config.setNestedValue("background.hideWhenFullscreen", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("background.hideWhenFullscreen", nextChecked)
                 }
             }
 
@@ -2454,16 +3160,18 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "blur_on"
                     text: Translation.tr("Overview backdrop")
+                    autoToggle: false
                     checked: Config.options?.background?.backdrop?.enable ?? true
-                    onCheckedChanged: Config.setNestedValue("background.backdrop.enable", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("background.backdrop.enable", nextChecked)
                 }
 
                 SettingsSwitch {
                     Layout.fillWidth: true
                     buttonIcon: "animation"
                     text: Translation.tr("Wallpaper transitions")
+                    autoToggle: false
                     checked: Config.options?.background?.transition?.enable ?? true
-                    onCheckedChanged: Config.setNestedValue("background.transition.enable", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("background.transition.enable", nextChecked)
                 }
             }
 
@@ -2474,16 +3182,18 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "pause_circle"
                     text: Translation.tr("Pause widgets fullscreen")
+                    autoToggle: false
                     checked: Config.options?.background?.widgets?.powerSaving?.pauseOnFullscreen ?? true
-                    onCheckedChanged: Config.setNestedValue("background.widgets.powerSaving.pauseOnFullscreen", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("background.widgets.powerSaving.pauseOnFullscreen", nextChecked)
                 }
 
                 SettingsSwitch {
                     Layout.fillWidth: true
                     buttonIcon: "sports_esports"
                     text: Translation.tr("Pause widgets GameMode")
+                    autoToggle: false
                     checked: Config.options?.background?.widgets?.powerSaving?.pauseOnGameMode ?? true
-                    onCheckedChanged: Config.setNestedValue("background.widgets.powerSaving.pauseOnGameMode", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("background.widgets.powerSaving.pauseOnGameMode", nextChecked)
                 }
             }
 
@@ -2494,8 +3204,9 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "motion_photos_on"
                     text: Translation.tr("Animate wallpapers")
+                    autoToggle: false
                     checked: Config.options?.background?.enableAnimation ?? true
-                    onCheckedChanged: Config.setNestedValue("background.enableAnimation", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("background.enableAnimation", nextChecked)
                 }
 
                 SettingsSwitch {
@@ -2503,8 +3214,9 @@ ContentPage {
                     enabled: Config.options?.background?.enableAnimation ?? true
                     buttonIcon: "battery_saver"
                     text: Translation.tr("Pause on battery")
+                    autoToggle: false
                     checked: Config.options?.background?.pauseAnimationOnBattery ?? true
-                    onCheckedChanged: Config.setNestedValue("background.pauseAnimationOnBattery", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("background.pauseAnimationOnBattery", nextChecked)
                 }
             }
 
@@ -2515,8 +3227,9 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "autorenew"
                     text: Translation.tr("Auto-cycle wallpapers")
+                    autoToggle: false
                     checked: Config.options?.background?.autoWallpaper?.enable ?? false
-                    onCheckedChanged: Config.setNestedValue("background.autoWallpaper.enable", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("background.autoWallpaper.enable", nextChecked)
                 }
 
                 ConfigSpinBox {
@@ -2527,7 +3240,7 @@ ContentPage {
                     from: 5
                     to: 240
                     stepSize: 5
-                    onValueChanged: Config.setNestedValue("background.autoWallpaper.intervalMinutes", value)
+                    onValueModified: value => Config.setNestedValue("background.autoWallpaper.intervalMinutes", value)
                 }
             }
 
@@ -2556,8 +3269,8 @@ ContentPage {
                         buttonRadius: Appearance.rounding.full
                         colBackground: Appearance.colors.colLayer2
                         colBackgroundHover: Appearance.colors.colLayer2Hover
-                        colBackgroundToggled: Appearance.colors.colPrimary
-                        colBackgroundToggledHover: Appearance.colors.colPrimaryHover
+                        colBackgroundToggled: Appearance.colors.colPrimaryContainer
+                        colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
                         toggled: root.surfaceAllScreensEnabled("background.widgets.screenList")
                         onClicked: root.setSurfaceAllScreens("background.widgets.screenList")
                         contentItem: StyledText {
@@ -2566,7 +3279,9 @@ ContentPage {
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             font.pixelSize: Appearance.font.pixelSize.smaller
-                            color: parent.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
+                            color: parent.toggled
+                                ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
+                                : Appearance.colors.colOnLayer1
                         }
                     }
 
@@ -2579,8 +3294,8 @@ ContentPage {
                             buttonRadius: Appearance.rounding.full
                             colBackground: Appearance.colors.colLayer2
                             colBackgroundHover: Appearance.colors.colLayer2Hover
-                            colBackgroundToggled: Appearance.colors.colPrimary
-                            colBackgroundToggledHover: Appearance.colors.colPrimaryHover
+                            colBackgroundToggled: Appearance.colors.colPrimaryContainer
+                            colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
                             toggled: !root.surfaceAllScreensEnabled("background.widgets.screenList")
                                      && root.surfaceScreenEnabled("background.widgets.screenList", modelData)
                             onClicked: root.toggleSurfaceScreen("background.widgets.screenList", modelData)
@@ -2590,7 +3305,9 @@ ContentPage {
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                                 font.pixelSize: Appearance.font.pixelSize.smaller
-                                color: parent.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
+                                color: parent.toggled
+                                    ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
+                                    : Appearance.colors.colOnLayer1
                             }
                         }
                     }
@@ -2622,8 +3339,8 @@ ContentPage {
                         buttonRadius: Appearance.rounding.full
                         colBackground: Appearance.colors.colLayer2
                         colBackgroundHover: Appearance.colors.colLayer2Hover
-                        colBackgroundToggled: Appearance.colors.colPrimary
-                        colBackgroundToggledHover: Appearance.colors.colPrimaryHover
+                        colBackgroundToggled: Appearance.colors.colPrimaryContainer
+                        colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
                         toggled: root.surfaceAllScreensEnabled("osd.screenList")
                         onClicked: root.setSurfaceAllScreens("osd.screenList")
                         contentItem: StyledText {
@@ -2632,7 +3349,9 @@ ContentPage {
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             font.pixelSize: Appearance.font.pixelSize.smaller
-                            color: parent.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
+                            color: parent.toggled
+                                ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
+                                : Appearance.colors.colOnLayer1
                         }
                     }
 
@@ -2645,8 +3364,8 @@ ContentPage {
                             buttonRadius: Appearance.rounding.full
                             colBackground: Appearance.colors.colLayer2
                             colBackgroundHover: Appearance.colors.colLayer2Hover
-                            colBackgroundToggled: Appearance.colors.colPrimary
-                            colBackgroundToggledHover: Appearance.colors.colPrimaryHover
+                            colBackgroundToggled: Appearance.colors.colPrimaryContainer
+                            colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
                             toggled: !root.surfaceAllScreensEnabled("osd.screenList")
                                      && root.surfaceScreenEnabled("osd.screenList", modelData)
                             onClicked: root.toggleSurfaceScreen("osd.screenList", modelData)
@@ -2656,7 +3375,9 @@ ContentPage {
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                                 font.pixelSize: Appearance.font.pixelSize.smaller
-                                color: parent.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
+                                color: parent.toggled
+                                    ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
+                                    : Appearance.colors.colOnLayer1
                             }
                         }
                     }
@@ -2704,8 +3425,8 @@ ContentPage {
                         buttonRadius: Appearance.rounding.full
                         colBackground: Appearance.colors.colLayer2
                         colBackgroundHover: Appearance.colors.colLayer2Hover
-                        colBackgroundToggled: Appearance.colors.colPrimary
-                        colBackgroundToggledHover: Appearance.colors.colPrimaryHover
+                        colBackgroundToggled: Appearance.colors.colPrimaryContainer
+                        colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
                         toggled: root.surfaceAllScreensEnabled(surfaceVisRow.modelData.path)
                         onClicked: root.setSurfaceAllScreens(surfaceVisRow.modelData.path)
                         contentItem: StyledText {
@@ -2714,7 +3435,9 @@ ContentPage {
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             font.pixelSize: Appearance.font.pixelSize.smaller
-                            color: parent.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
+                            color: parent.toggled
+                                ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
+                                : Appearance.colors.colOnLayer1
                         }
                     }
 
@@ -2727,8 +3450,8 @@ ContentPage {
                             buttonRadius: Appearance.rounding.full
                             colBackground: Appearance.colors.colLayer2
                             colBackgroundHover: Appearance.colors.colLayer2Hover
-                            colBackgroundToggled: Appearance.colors.colPrimary
-                            colBackgroundToggledHover: Appearance.colors.colPrimaryHover
+                            colBackgroundToggled: Appearance.colors.colPrimaryContainer
+                            colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
                             toggled: !root.surfaceAllScreensEnabled(surfaceVisRow.modelData.path)
                                      && root.surfaceScreenEnabled(surfaceVisRow.modelData.path, modelData)
                             onClicked: root.toggleSurfaceScreen(surfaceVisRow.modelData.path, modelData)
@@ -2738,7 +3461,9 @@ ContentPage {
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                                 font.pixelSize: Appearance.font.pixelSize.smaller
-                                color: parent.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
+                                color: parent.toggled
+                                    ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
+                                    : Appearance.colors.colOnLayer1
                             }
                         }
                     }
@@ -2765,10 +3490,11 @@ ContentPage {
                 Layout.fillWidth: true
                 buttonIcon: "lightbulb"
                 text: Translation.tr("Night Light")
+                autoToggle: false
                 checked: Hyprsunset.active
-                onCheckedChanged: {
-                    if (checked !== Hyprsunset.active)
-                        Hyprsunset.toggle(checked)
+                onToggledByUser: nextChecked => {
+                    if (nextChecked !== Hyprsunset.active)
+                        Hyprsunset.toggle(nextChecked)
                 }
             }
 
@@ -2776,8 +3502,9 @@ ContentPage {
                 Layout.fillWidth: true
                 buttonIcon: "schedule"
                 text: Translation.tr("Auto schedule")
+                autoToggle: false
                 checked: Config.options?.light?.night?.automatic ?? true
-                onCheckedChanged: Config.setNestedValue("light.night.automatic", checked)
+                onToggledByUser: nextChecked => Config.setNestedValue("light.night.automatic", nextChecked)
             }
         }
 
@@ -2812,16 +3539,18 @@ ContentPage {
                 Layout.fillWidth: true
                 buttonIcon: "flash_off"
                 text: Translation.tr("Anti-flashbang")
+                autoToggle: false
                 checked: Config.options?.light?.antiFlashbang?.enable ?? false
-                onCheckedChanged: Config.setNestedValue("light.antiFlashbang.enable", checked)
+                onToggledByUser: nextChecked => Config.setNestedValue("light.antiFlashbang.enable", nextChecked)
             }
 
             SettingsSwitch {
                 Layout.fillWidth: true
                 buttonIcon: "dark_mode"
                 text: Translation.tr("Dark mode only")
+                autoToggle: false
                 checked: Config.options?.light?.antiFlashbang?.darkOnly ?? true
-                onCheckedChanged: Config.setNestedValue("light.antiFlashbang.darkOnly", checked)
+                onToggledByUser: nextChecked => Config.setNestedValue("light.antiFlashbang.darkOnly", nextChecked)
             }
         }
     }
@@ -2898,10 +3627,11 @@ ContentPage {
                 Layout.fillWidth: true
                 buttonIcon: "crop"
                 text: Translation.tr("Clip rounded geometry")
+                autoToggle: false
                 checked: root.windowRulesData?.clip_to_geometry ?? true
-                onCheckedChanged: {
+                onToggledByUser: nextChecked => {
                     if (!root.windowRulesReady) return
-                    root.setConfig("window-rules", "clip-to-geometry", checked ? "true" : "false")
+                    root.setConfig("window-rules", "clip-to-geometry", nextChecked ? "true" : "false")
                 }
             }
 
@@ -2909,12 +3639,132 @@ ContentPage {
                 Layout.fillWidth: true
                 buttonIcon: "help"
                 text: Translation.tr("Confirm window close")
+                autoToggle: false
                 checked: Config.options?.closeConfirm?.enabled ?? false
-                onCheckedChanged: Config.setNestedValue("closeConfirm.enabled", checked)
+                onToggledByUser: nextChecked => Config.setNestedValue("closeConfirm.enabled", nextChecked)
+            }
+        }
+
+        SettingsDivider { Layout.columnSpan: rulesFields.activeColumns }
+
+        ContentSubsection {
+            Layout.columnSpan: rulesFields.activeColumns
+            title: Translation.tr("Default new window behavior")
+            tooltip: Translation.tr("Global defaults applied to newly opened windows unless overridden by an app rule.")
+
+            GridLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                columns: width >= 540 * Appearance.fontSizeScale ? 3 : 1
+                columnSpacing: 10
+                rowSpacing: 8
+
+                ContentSubsection {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    title: Translation.tr("Open maximized")
+
+                    StyledComboBox {
+                        id: globalOpenMaximizedCombo
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        model: root.studioTriStateOptions
+                        textRole: "displayName"
+                        currentIndex: Math.max(0, root.choiceIndex(model, root.studioGlobalDefaults?.open_maximized ?? "unset"))
+                        onActivated: index => {
+                            if (!root.studioReady || index < 0 || index >= model.length) return
+                            root.setStudio("global_window_defaults.open-maximized", model[index].value)
+                        }
+                    }
+                }
+
+                ContentSubsection {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    title: Translation.tr("Open focused")
+
+                    StyledComboBox {
+                        id: globalOpenFocusedCombo
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        model: root.studioTriStateOptions
+                        textRole: "displayName"
+                        currentIndex: Math.max(0, root.choiceIndex(model, root.studioGlobalDefaults?.open_focused ?? "unset"))
+                        onActivated: index => {
+                            if (!root.studioReady || index < 0 || index >= model.length) return
+                            root.setStudio("global_window_defaults.open-focused", model[index].value)
+                        }
+                    }
+                }
+
+                ContentSubsection {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    title: Translation.tr("Open floating")
+
+                    StyledComboBox {
+                        id: globalOpenFloatingCombo
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        model: root.studioTriStateOptions
+                        textRole: "displayName"
+                        currentIndex: Math.max(0, root.choiceIndex(model, root.studioGlobalDefaults?.open_floating ?? "unset"))
+                        onActivated: index => {
+                            if (!root.studioReady || index < 0 || index >= model.length) return
+                            root.setStudio("global_window_defaults.open-floating", model[index].value)
+                        }
+                    }
+                }
             }
         }
     }
 }
+
+    SettingsCardSection {
+        Layout.alignment: Qt.AlignTop
+        Layout.fillWidth: true
+        settingsTaskSection: "windows"
+        visible: true
+        expanded: true
+        icon: "rule"
+        title: Translation.tr("App Window Rules")
+
+        SettingsGroup {
+            NiriWindowRulesEditor {
+                id: windowRulesEditor
+                rules: root.studioAppWindowRules
+                workspaces: root.studioWorkspaces
+                outputNames: root.knownScreens
+                runningWindows: root.runningWindows
+                busy: root.studioBusy
+                onSaveRuleRequested: payload => root.saveWindowRule(payload)
+                onToggleRuleRequested: (fileRel, ruleIndex) => root.toggleWindowRule(fileRel, ruleIndex)
+                onDeleteRuleRequested: (fileRel, ruleIndex) => root.deleteWindowRule(fileRel, ruleIndex)
+                onRefreshRunningWindowsRequested: root.loadRunningWindows()
+            }
+        }
+    }
+
+    SettingsCardSection {
+        Layout.alignment: Qt.AlignTop
+        Layout.fillWidth: true
+        settingsTaskSection: "windows"
+        visible: true
+        expanded: true
+        icon: "workspaces"
+        title: Translation.tr("Named Workspaces")
+
+        SettingsGroup {
+            NiriWorkspacesEditor {
+                workspaces: root.studioWorkspaces
+                outputNames: root.knownScreens
+                busy: root.studioBusy
+                onSaveWorkspaceRequested: payload => root.saveWorkspace(payload)
+                onDeleteWorkspaceRequested: (fileRel, wsIndex) => root.deleteWorkspace(fileRel, wsIndex)
+                onMoveWorkspaceRequested: (fileRel, wsIndex, delta) => root.moveWorkspace(fileRel, wsIndex, delta)
+            }
+        }
+    }
 
     SettingsCardSection {
         Layout.alignment: Qt.AlignTop
@@ -3015,10 +3865,11 @@ ContentPage {
                     Layout.minimumWidth: 0
                     buttonIcon: "animation"
                     text: Translation.tr("Compositor animations")
+                    autoToggle: false
                     checked: root.animationsData?.enabled ?? true
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.animationsReady) return
-                        root.setBooleanConfig("animations", "enabled", checked)
+                        root.setBooleanConfig("animations", "enabled", nextChecked)
                     }
                 }
 
@@ -3027,8 +3878,9 @@ ContentPage {
                     Layout.minimumWidth: 0
                     buttonIcon: "sports_esports"
                     text: Translation.tr("Skip in GameMode")
+                    autoToggle: false
                     checked: Config.options?.gameMode?.disableNiriAnimations ?? true
-                    onCheckedChanged: Config.setNestedValue("gameMode.disableNiriAnimations", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("gameMode.disableNiriAnimations", nextChecked)
                 }
             }
 
@@ -3069,10 +3921,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "swap_vert"
                     text: Translation.tr("Workspace switch")
+                    autoToggle: false
                     checked: !(root.animationsData?.types?.["workspace-switch"]?.off ?? false)
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.animationsReady) return
-                        root.setBooleanConfig("animations", "workspace-switch.enabled", checked)
+                        root.setBooleanConfig("animations", "workspace-switch.enabled", nextChecked)
                     }
                 }
 
@@ -3081,10 +3934,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "grid_view"
                     text: Translation.tr("Overview")
+                    autoToggle: false
                     checked: !(root.animationsData?.types?.["overview-open-close"]?.off ?? false)
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.animationsReady) return
-                        root.setBooleanConfig("animations", "overview-open-close.enabled", checked)
+                        root.setBooleanConfig("animations", "overview-open-close.enabled", nextChecked)
                     }
                 }
             }
@@ -3098,10 +3952,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "open_in_full"
                     text: Translation.tr("Window open")
+                    autoToggle: false
                     checked: !(root.animationsData?.types?.["window-open"]?.off ?? false)
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.animationsReady) return
-                        root.setBooleanConfig("animations", "window-open.enabled", checked)
+                        root.setBooleanConfig("animations", "window-open.enabled", nextChecked)
                     }
                 }
 
@@ -3110,10 +3965,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "close_fullscreen"
                     text: Translation.tr("Window close")
+                    autoToggle: false
                     checked: !(root.animationsData?.types?.["window-close"]?.off ?? false)
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.animationsReady) return
-                        root.setBooleanConfig("animations", "window-close.enabled", checked)
+                        root.setBooleanConfig("animations", "window-close.enabled", nextChecked)
                     }
                 }
             }
@@ -3127,10 +3983,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "swap_horiz"
                     text: Translation.tr("Horizontal scroll")
+                    autoToggle: false
                     checked: !(root.animationsData?.types?.["horizontal-view-movement"]?.off ?? false)
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.animationsReady) return
-                        root.setBooleanConfig("animations", "horizontal-view-movement.enabled", checked)
+                        root.setBooleanConfig("animations", "horizontal-view-movement.enabled", nextChecked)
                     }
                 }
 
@@ -3139,10 +3996,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "aspect_ratio"
                     text: Translation.tr("Window resize")
+                    autoToggle: false
                     checked: !(root.animationsData?.types?.["window-resize"]?.off ?? false)
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.animationsReady) return
-                        root.setBooleanConfig("animations", "window-resize.enabled", checked)
+                        root.setBooleanConfig("animations", "window-resize.enabled", nextChecked)
                     }
                 }
             }
@@ -3168,8 +4026,9 @@ ContentPage {
                 Layout.fillWidth: true
                 buttonIcon: "title"
                 text: Translation.tr("Shell window titlebars")
+                autoToggle: false
                 checked: Config.options?.windows?.showTitlebar ?? true
-                onCheckedChanged: Config.setNestedValue("windows.showTitlebar", checked)
+                onToggledByUser: nextChecked => Config.setNestedValue("windows.showTitlebar", nextChecked)
             }
 
             SettingsDivider {
@@ -3190,7 +4049,7 @@ ContentPage {
                         from: 0
                         to: 128
                         stepSize: 2
-                        onValueChanged: {
+                        onValueModified: value => {
                             if (!root.layoutReady) return
                             root.setConfig("layout", "struts.left", value)
                         }
@@ -3203,7 +4062,7 @@ ContentPage {
                         from: 0
                         to: 128
                         stepSize: 2
-                        onValueChanged: {
+                        onValueModified: value => {
                             if (!root.layoutReady) return
                             root.setConfig("layout", "struts.right", value)
                         }
@@ -3220,7 +4079,7 @@ ContentPage {
                         from: 0
                         to: 128
                         stepSize: 2
-                        onValueChanged: {
+                        onValueModified: value => {
                             if (!root.layoutReady) return
                             root.setConfig("layout", "struts.top", value)
                         }
@@ -3233,7 +4092,7 @@ ContentPage {
                         from: 0
                         to: 128
                         stepSize: 2
-                        onValueChanged: {
+                        onValueModified: value => {
                             if (!root.layoutReady) return
                             root.setConfig("layout", "struts.bottom", value)
                         }
@@ -3253,7 +4112,7 @@ ContentPage {
                     from: 1
                     to: 6
                     stepSize: 1
-                    onValueChanged: Config.setNestedValue("overview.rows", value)
+                    onValueModified: value => Config.setNestedValue("overview.rows", value)
                 }
 
                 ConfigSpinBox {
@@ -3263,7 +4122,7 @@ ContentPage {
                     from: 1
                     to: 8
                     stepSize: 1
-                    onValueChanged: Config.setNestedValue("overview.columns", value)
+                    onValueModified: value => Config.setNestedValue("overview.columns", value)
                 }
             }
 
@@ -3275,16 +4134,18 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "view_compact"
                     text: Translation.tr("Compact Alt-Tab")
+                    autoToggle: false
                     checked: Config.options?.altSwitcher?.compactStyle ?? false
-                    onCheckedChanged: Config.setNestedValue("altSwitcher.compactStyle", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("altSwitcher.compactStyle", nextChecked)
                 }
 
                 SettingsSwitch {
                     Layout.fillWidth: true
                     buttonIcon: "layers"
                     text: Translation.tr("Overview on Alt-Tab")
+                    autoToggle: false
                     checked: Config.options?.altSwitcher?.showOverviewWhileSwitching ?? false
-                    onCheckedChanged: Config.setNestedValue("altSwitcher.showOverviewWhileSwitching", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("altSwitcher.showOverviewWhileSwitching", nextChecked)
                 }
             }
 
@@ -3295,8 +4156,9 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "ads_click"
                     text: Translation.tr("Overview hover preview")
+                    autoToggle: false
                     checked: Config.options?.overview?.workspaceHover?.enable ?? true
-                    onCheckedChanged: Config.setNestedValue("overview.workspaceHover.enable", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("overview.workspaceHover.enable", nextChecked)
                 }
 
                 SettingsSwitch {
@@ -3304,8 +4166,76 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "desktop_windows"
                     text: Translation.tr("Active screen overview")
+                    autoToggle: false
                     checked: Config.options?.overview?.activeScreenOnly ?? true
-                    onCheckedChanged: Config.setNestedValue("overview.activeScreenOnly", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("overview.activeScreenOnly", nextChecked)
+                }
+            }
+
+            SettingsDivider {}
+
+            ContentSubsection {
+                title: Translation.tr("Niri recent windows switcher")
+                tooltip: Translation.tr("Timing and preview size for Niri's native recent-windows overlay.")
+
+                ConfigRow {
+                    uniform: true
+
+                    ConfigSpinBox {
+                        id: recentWinOpenDelaySpin
+                        text: Translation.tr("Open delay (ms)")
+                        value: Number(root.studioGeneral?.recent_windows?.open_delay_ms ?? 150)
+                        from: 0
+                        to: 1000
+                        stepSize: 25
+                        onValueModified: value => {
+                            if (!root.studioReady) return
+                            root.setStudio("general.recent-windows.open-delay-ms", value)
+                        }
+                    }
+
+                    ConfigSpinBox {
+                        id: recentWinDebounceSpin
+                        text: Translation.tr("Debounce (ms)")
+                        value: Number(root.studioGeneral?.recent_windows?.debounce_ms ?? 750)
+                        from: 0
+                        to: 3000
+                        stepSize: 50
+                        onValueModified: value => {
+                            if (!root.studioReady) return
+                            root.setStudio("general.recent-windows.debounce-ms", value)
+                        }
+                    }
+                }
+
+                ConfigRow {
+                    uniform: true
+
+                    ConfigSpinBox {
+                        id: recentWinMaxHeightSpin
+                        text: Translation.tr("Max preview height (px)")
+                        value: Number(root.studioGeneral?.recent_windows?.max_height ?? 520)
+                        from: 160
+                        to: 1200
+                        stepSize: 20
+                        onValueModified: value => {
+                            if (!root.studioReady) return
+                            root.setStudio("general.recent-windows.max-height", value)
+                        }
+                    }
+
+                    ConfigSpinBox {
+                        id: recentWinMaxScaleSpin
+                        text: Translation.tr("Max preview scale (%)")
+                        value: Math.round(Number(root.studioGeneral?.recent_windows?.max_scale ?? 0.55) * 100)
+                        from: 20
+                        to: 100
+                        stepSize: 5
+                        onValueModified: value => {
+                            if (!root.studioReady) return
+                            root.setStudio("general.recent-windows.max-scale", (value / 100.0).toFixed(2))
+                        }
+                    }
                 }
             }
         }
@@ -3333,7 +4263,7 @@ ContentPage {
                     from: 0
                     to: 64
                     stepSize: 1
-                    onValueChanged: {
+                    onValueModified: value => {
                         if (!root.layoutReady) return
                         root.setConfig("layout", "gaps", value)
                     }
@@ -3346,7 +4276,7 @@ ContentPage {
                     from: 30
                     to: 100
                     stepSize: 5
-                    onValueChanged: {
+                    onValueModified: value => {
                         if (!root.layoutReady) return
                         root.setConfig("layout", "overview.zoom", (value / 100.0).toFixed(2))
                     }
@@ -3379,10 +4309,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "center_focus_strong"
                     text: Translation.tr("Center single column")
+                    autoToggle: false
                     checked: root.layoutData?.always_center_single_column ?? false
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.layoutReady) return
-                        root.setBooleanConfig("layout", "always-center-single-column", checked)
+                        root.setBooleanConfig("layout", "always-center-single-column", nextChecked)
                     }
                 }
 
@@ -3390,8 +4321,9 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "fullscreen"
                     text: Translation.tr("Auto-expand single")
+                    autoToggle: false
                     checked: Config.options?.compositor?.autoExpandSingleTilingWindow ?? false
-                    onCheckedChanged: Config.setNestedValue("compositor.autoExpandSingleTilingWindow", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("compositor.autoExpandSingleTilingWindow", nextChecked)
                 }
             }
 
@@ -3400,10 +4332,11 @@ ContentPage {
                 Layout.fillWidth: true
                 buttonIcon: "vertical_align_top"
                 text: Translation.tr("Empty space above first")
+                autoToggle: false
                 checked: root.layoutData?.empty_workspace_above_first ?? false
-                onCheckedChanged: {
+                onToggledByUser: nextChecked => {
                     if (!root.layoutReady) return
-                    root.setBooleanConfig("layout", "empty-workspace-above-first", checked)
+                    root.setBooleanConfig("layout", "empty-workspace-above-first", nextChecked)
                 }
             }
 
@@ -3420,6 +4353,300 @@ ContentPage {
                 }
             }
 
+            ContentSubsection {
+                title: Translation.tr("Default column width")
+                tooltip: Translation.tr("Initial width assigned to newly opened columns.")
+
+                GridLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    columns: width >= 460 * Appearance.fontSizeScale ? 2 : 1
+                    columnSpacing: 10
+                    rowSpacing: 8
+
+                    StyledComboBox {
+                        id: defaultColWidthModeCombo
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        model: root.defaultColumnWidthModeOptions
+                        textRole: "displayName"
+                        currentIndex: Math.max(0, root.choiceIndex(model, root.studioLayoutExtra?.default_column_width?.mode ?? "proportion"))
+                        onActivated: index => {
+                            if (!root.studioReady || index < 0 || index >= model.length) return
+                            const m = model[index].value
+                            if (m === "auto")
+                                root.setStudio("layout_extra.default-column-width", "auto")
+                            else if (m === "proportion")
+                                root.setStudio("layout_extra.default-column-width", `proportion:${(defaultColWidthPropSpin.value / 100.0).toFixed(2)}`)
+                            else if (m === "fixed")
+                                root.setStudio("layout_extra.default-column-width", `fixed:${defaultColWidthFixedSpin.value}`)
+                        }
+                    }
+
+                    ConfigSpinBox {
+                        id: defaultColWidthPropSpin
+                        visible: (root.studioLayoutExtra?.default_column_width?.mode ?? "proportion") === "proportion"
+                        Layout.fillWidth: true
+                        text: Translation.tr("Width (%)")
+                        value: (root.studioLayoutExtra?.default_column_width?.mode ?? "proportion") === "proportion"
+                            ? Math.round(Number(root.studioLayoutExtra?.default_column_width?.value ?? 0.5) * 100)
+                            : 50
+                        from: 10
+                        to: 100
+                        stepSize: 5
+                        onValueModified: value => {
+                            if (!root.studioReady || (root.studioLayoutExtra?.default_column_width?.mode ?? "proportion") !== "proportion") return
+                            root.setStudio("layout_extra.default-column-width", `proportion:${(value / 100.0).toFixed(2)}`)
+                        }
+                    }
+
+                    ConfigSpinBox {
+                        id: defaultColWidthFixedSpin
+                        visible: (root.studioLayoutExtra?.default_column_width?.mode ?? "proportion") === "fixed"
+                        Layout.fillWidth: true
+                        text: Translation.tr("Width (px)")
+                        value: (root.studioLayoutExtra?.default_column_width?.mode ?? "proportion") === "fixed"
+                            ? Math.round(Number(root.studioLayoutExtra?.default_column_width?.value ?? 960))
+                            : 960
+                        from: 200
+                        to: 3840
+                        stepSize: 40
+                        onValueModified: value => {
+                            if (!root.studioReady || (root.studioLayoutExtra?.default_column_width?.mode ?? "proportion") !== "fixed") return
+                            root.setStudio("layout_extra.default-column-width", `fixed:${value}`)
+                        }
+                    }
+                }
+            }
+
+            ContentSubsection {
+                title: Translation.tr("Preset column widths (Mod+R)")
+                tooltip: Translation.tr("Sizes cycled when pressing Mod+R.")
+
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Repeater {
+                        model: root.studioLayoutExtra?.preset_column_widths ?? []
+                        delegate: Rectangle {
+                            id: presetChip
+                            required property var modelData
+                            required property int index
+                            readonly property string labelText: modelData.mode === "fixed"
+                                ? `${Math.round(Number(modelData.value ?? 800))} px`
+                                : `${Math.round(Number(modelData.value ?? 0.5) * 100)}%`
+                            implicitHeight: 28
+                            implicitWidth: presetChipRow.implicitWidth + 14
+                            radius: Appearance.rounding.full
+                            color: SettingsMaterialPreset.controlSurface
+                            border.width: 1
+                            border.color: SettingsMaterialPreset.controlBorderColor
+
+                            Row {
+                                id: presetChipRow
+                                anchors.centerIn: parent
+                                spacing: 4
+
+                                StyledText {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: presetChip.labelText
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.weight: Font.Medium
+                                    color: SettingsMaterialPreset.textColor
+                                }
+
+                                RippleButton {
+                                    visible: (root.studioLayoutExtra?.preset_column_widths?.length ?? 0) > 1
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    implicitWidth: 18
+                                    implicitHeight: 18
+                                    buttonRadius: 9
+                                    enabled: !root.studioBusy
+                                    colBackground: "transparent"
+                                    colBackgroundHover: ColorUtils.transparentize(Appearance.colors.colError, 0.82)
+                                    onClicked: root.removePresetColumnWidth(presetChip.index)
+                                    contentItem: MaterialSymbol {
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: "close"
+                                        iconSize: 13
+                                        color: SettingsMaterialPreset.secondaryTextColor
+                                    }
+                                    StyledToolTip {
+                                        text: Translation.tr("Remove preset")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Repeater {
+                        model: [
+                            { label: "+25%", mode: "proportion", value: 0.25 },
+                            { label: "+33%", mode: "proportion", value: 0.33333 },
+                            { label: "+50%", mode: "proportion", value: 0.5 },
+                            { label: "+67%", mode: "proportion", value: 0.66667 },
+                            { label: "+75%", mode: "proportion", value: 0.75 },
+                            { label: "+100%", mode: "proportion", value: 1.0 },
+                            { label: "+960 px", mode: "fixed", value: 960 },
+                            { label: "+1280 px", mode: "fixed", value: 1280 }
+                        ]
+                        delegate: RippleButton {
+                            required property var modelData
+                            implicitHeight: 26
+                            implicitWidth: addPresetTxt.implicitWidth + 14
+                            buttonRadius: Appearance.rounding.full
+                            enabled: !root.studioBusy
+                            colBackground: Appearance.colors.colLayer2
+                            colBackgroundHover: Appearance.colors.colLayer2Hover
+                            onClicked: root.addPresetColumnWidth(modelData.mode, modelData.value)
+                            contentItem: StyledText {
+                                id: addPresetTxt
+                                text: modelData.label
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                color: SettingsMaterialPreset.textColor
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingsSwitch {
+                id: overviewWorkspaceShadowSwitch
+                Layout.fillWidth: true
+                buttonIcon: "shadow"
+                text: Translation.tr("Overview workspace shadow")
+                autoToggle: false
+                checked: root.studioGeneral?.overview_workspace_shadow ?? true
+                onToggledByUser: nextChecked => {
+                    if (!root.studioReady) return
+                    root.setStudio("general.overview.workspace-shadow", nextChecked ? "on" : "off")
+                }
+            }
+
+            SettingsDivider {}
+
+            ContentSubsection {
+                title: Translation.tr("Tab indicator")
+                tooltip: Translation.tr("Visual strip showing tabs inside tabbed columns.")
+
+                SettingsSwitch {
+                    id: tabIndicatorEnabledSwitch
+                    Layout.fillWidth: true
+                    buttonIcon: "tab"
+                    text: Translation.tr("Show tab indicator")
+                    autoToggle: false
+                    checked: root.studioLayoutExtra?.tab_indicator?.enabled ?? true
+                    onToggledByUser: nextChecked => {
+                        if (!root.studioReady) return
+                        root.setStudio("layout_extra.tab-indicator.enabled", nextChecked ? "on" : "off")
+                    }
+                }
+
+                ConfigRow {
+                    uniform: true
+                    enabled: tabIndicatorEnabledSwitch.checked
+
+                    SettingsSwitch {
+                        id: tabIndicatorHideSingleSwitch
+                        Layout.fillWidth: true
+                        buttonIcon: "visibility_off"
+                        text: Translation.tr("Hide on single tab")
+                        autoToggle: false
+                        checked: root.studioLayoutExtra?.tab_indicator?.hide_when_single_tab ?? false
+                        onToggledByUser: nextChecked => {
+                            if (!root.studioReady) return
+                            root.setStudio("layout_extra.tab-indicator.hide-when-single-tab", nextChecked ? "on" : "off")
+                        }
+                    }
+
+                    SettingsSwitch {
+                        id: tabIndicatorPlaceWithinSwitch
+                        Layout.fillWidth: true
+                        buttonIcon: "view_column"
+                        text: Translation.tr("Place within column")
+                        autoToggle: false
+                        checked: root.studioLayoutExtra?.tab_indicator?.place_within_column ?? false
+                        onToggledByUser: nextChecked => {
+                            if (!root.studioReady) return
+                            root.setStudio("layout_extra.tab-indicator.place-within-column", nextChecked ? "on" : "off")
+                        }
+                    }
+                }
+
+                GridLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    enabled: tabIndicatorEnabledSwitch.checked
+                    columns: width >= 500 * Appearance.fontSizeScale ? 2 : 1
+                    columnSpacing: 10
+                    rowSpacing: 8
+
+                    StyledComboBox {
+                        id: tabIndicatorPositionCombo
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        model: root.tabPositionOptions
+                        textRole: "displayName"
+                        currentIndex: Math.max(0, root.choiceIndex(model, root.studioLayoutExtra?.tab_indicator?.position ?? "left"))
+                        onActivated: index => {
+                            if (!root.studioReady || index < 0 || index >= model.length) return
+                            root.setStudio("layout_extra.tab-indicator.position", model[index].value)
+                        }
+                    }
+
+                    ConfigSpinBox {
+                        id: tabIndicatorWidthSpin
+                        Layout.fillWidth: true
+                        text: Translation.tr("Width (px)")
+                        value: Number(root.studioLayoutExtra?.tab_indicator?.width ?? 4)
+                        from: 1
+                        to: 24
+                        stepSize: 1
+                        onValueModified: value => {
+                            if (!root.studioReady) return
+                            root.setStudio("layout_extra.tab-indicator.width", value)
+                        }
+                    }
+
+                    ConfigSpinBox {
+                        id: tabIndicatorGapSpin
+                        Layout.fillWidth: true
+                        text: Translation.tr("Gap (px)")
+                        value: Number(root.studioLayoutExtra?.tab_indicator?.gap ?? 4)
+                        from: -16
+                        to: 32
+                        stepSize: 1
+                        onValueModified: value => {
+                            if (!root.studioReady) return
+                            root.setStudio("layout_extra.tab-indicator.gap", value)
+                        }
+                    }
+
+                    ConfigSpinBox {
+                        id: tabIndicatorRadiusSpin
+                        Layout.fillWidth: true
+                        text: Translation.tr("Corner radius (px)")
+                        value: Number(root.studioLayoutExtra?.tab_indicator?.corner_radius ?? 0)
+                        from: 0
+                        to: 16
+                        stepSize: 1
+                        onValueModified: value => {
+                            if (!root.studioReady) return
+                            root.setStudio("layout_extra.tab-indicator.corner-radius", value)
+                        }
+                    }
+                }
+            }
+
             SettingsDivider {}
 
             ConfigRow {
@@ -3429,16 +4656,18 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "tag"
                     text: Translation.tr("Workspace numbers")
+                    autoToggle: false
                     checked: Config.options?.overview?.showWorkspaceNumbers ?? true
-                    onCheckedChanged: Config.setNestedValue("overview.showWorkspaceNumbers", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("overview.showWorkspaceNumbers", nextChecked)
                 }
 
                 SettingsSwitch {
                     Layout.fillWidth: true
                     buttonIcon: "preview"
                     text: Translation.tr("Overview previews")
+                    autoToggle: false
                     checked: Config.options?.overview?.showPreviews ?? false
-                    onCheckedChanged: Config.setNestedValue("overview.showPreviews", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("overview.showPreviews", nextChecked)
                 }
             }
 
@@ -3450,16 +4679,18 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "swap_horiz"
                     text: Translation.tr("Alt-Tab animations")
+                    autoToggle: false
                     checked: Config.options?.altSwitcher?.enableAnimation ?? true
-                    onCheckedChanged: Config.setNestedValue("altSwitcher.enableAnimation", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("altSwitcher.enableAnimation", nextChecked)
                 }
 
                 SettingsSwitch {
                     Layout.fillWidth: true
                     buttonIcon: "history"
                     text: Translation.tr("Recent windows first")
+                    autoToggle: false
                     checked: Config.options?.altSwitcher?.useMostRecentFirst ?? true
-                    onCheckedChanged: Config.setNestedValue("altSwitcher.useMostRecentFirst", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("altSwitcher.useMostRecentFirst", nextChecked)
                 }
             }
         }
@@ -3480,10 +4711,11 @@ ContentPage {
                 Layout.fillWidth: true
                 buttonIcon: "border_style"
                 text: Translation.tr("Enable window border")
+                autoToggle: false
                 checked: root.layoutData?.border?.enabled ?? false
-                onCheckedChanged: {
+                onToggledByUser: nextChecked => {
                     if (!root.layoutReady) return
-                    root.setBooleanConfig("layout", "border.enabled", checked)
+                    root.setBooleanConfig("layout", "border.enabled", nextChecked)
                 }
             }
 
@@ -3495,9 +4727,40 @@ ContentPage {
                 from: 1
                 to: 8
                 stepSize: 1
-                onValueChanged: {
+                onValueModified: value => {
                     if (!root.layoutReady) return
                     root.setConfig("layout", "border.width", value)
+                }
+            }
+
+            GridLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                enabled: borderEnabledSwitch.checked
+                columns: width >= 540 * Appearance.fontSizeScale ? 3 : 1
+                uniformCellWidths: columns > 1
+                columnSpacing: 10
+                rowSpacing: 8
+
+                NiriColorChipRow {
+                    label: Translation.tr("Active border")
+                    dialogKey: "niri-border-active"
+                    colorValue: String(root.studioLayoutExtra?.border?.active_color ?? "#707070")
+                    onColorCommitted: hex => root.setStudio("layout_extra.border.active-color", hex)
+                }
+
+                NiriColorChipRow {
+                    label: Translation.tr("Inactive border")
+                    dialogKey: "niri-border-inactive"
+                    colorValue: String(root.studioLayoutExtra?.border?.inactive_color ?? "#d0d0d0")
+                    onColorCommitted: hex => root.setStudio("layout_extra.border.inactive-color", hex)
+                }
+
+                NiriColorChipRow {
+                    label: Translation.tr("Urgent border")
+                    dialogKey: "niri-border-urgent"
+                    colorValue: String(root.studioLayoutExtra?.border?.urgent_color ?? "#cc4444")
+                    onColorCommitted: hex => root.setStudio("layout_extra.border.urgent-color", hex)
                 }
             }
 
@@ -3508,10 +4771,11 @@ ContentPage {
                 Layout.fillWidth: true
                 buttonIcon: "radio_button_checked"
                 text: Translation.tr("Enable focus ring")
+                autoToggle: false
                 checked: root.layoutData?.focus_ring?.enabled ?? false
-                onCheckedChanged: {
+                onToggledByUser: nextChecked => {
                     if (!root.layoutReady) return
-                    root.setBooleanConfig("layout", "focus-ring.enabled", checked)
+                    root.setBooleanConfig("layout", "focus-ring.enabled", nextChecked)
                 }
             }
 
@@ -3523,9 +4787,40 @@ ContentPage {
                 from: 1
                 to: 8
                 stepSize: 1
-                onValueChanged: {
+                onValueModified: value => {
                     if (!root.layoutReady) return
                     root.setConfig("layout", "focus-ring.width", value)
+                }
+            }
+
+            GridLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                enabled: focusRingEnabledSwitch.checked
+                columns: width >= 540 * Appearance.fontSizeScale ? 3 : 1
+                uniformCellWidths: columns > 1
+                columnSpacing: 10
+                rowSpacing: 8
+
+                NiriColorChipRow {
+                    label: Translation.tr("Active focus ring")
+                    dialogKey: "niri-ring-active"
+                    colorValue: String(root.studioLayoutExtra?.focus_ring?.active_color ?? "#808080")
+                    onColorCommitted: hex => root.setStudio("layout_extra.focus-ring.active-color", hex)
+                }
+
+                NiriColorChipRow {
+                    label: Translation.tr("Inactive focus ring")
+                    dialogKey: "niri-ring-inactive"
+                    colorValue: String(root.studioLayoutExtra?.focus_ring?.inactive_color ?? "#505050")
+                    onColorCommitted: hex => root.setStudio("layout_extra.focus-ring.inactive-color", hex)
+                }
+
+                NiriColorChipRow {
+                    label: Translation.tr("Urgent focus ring")
+                    dialogKey: "niri-ring-urgent"
+                    colorValue: String(root.studioLayoutExtra?.focus_ring?.urgent_color ?? "#cc4444")
+                    onColorCommitted: hex => root.setStudio("layout_extra.focus-ring.urgent-color", hex)
                 }
             }
 
@@ -3536,10 +4831,42 @@ ContentPage {
                 Layout.fillWidth: true
                 buttonIcon: "shadow"
                 text: Translation.tr("Window shadow")
+                autoToggle: false
                 checked: root.layoutData?.shadow?.enabled ?? true
-                onCheckedChanged: {
+                onToggledByUser: nextChecked => {
                     if (!root.layoutReady) return
-                    root.setBooleanConfig("layout", "shadow.enabled", checked)
+                    root.setBooleanConfig("layout", "shadow.enabled", nextChecked)
+                }
+            }
+
+            GridLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                enabled: shadowEnabledSwitch.checked
+                columns: width >= 460 * Appearance.fontSizeScale ? 2 : 1
+                uniformCellWidths: columns > 1
+                columnSpacing: 10
+                rowSpacing: 8
+
+                SettingsSwitch {
+                    id: shadowDrawBehindSwitch
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    buttonIcon: "flip_to_back"
+                    text: Translation.tr("Draw shadow behind window")
+                    autoToggle: false
+                    checked: Boolean(root.studioLayoutExtra?.shadow?.draw_behind_window ?? false)
+                    onToggledByUser: nextChecked => {
+                        if (!root.studioReady) return
+                        root.setStudio("layout_extra.shadow.draw-behind-window", nextChecked ? "true" : "false")
+                    }
+                }
+
+                NiriColorChipRow {
+                    label: Translation.tr("Shadow color")
+                    dialogKey: "niri-shadow-color"
+                    colorValue: String(root.studioLayoutExtra?.shadow?.color ?? "#0007")
+                    onColorCommitted: hex => root.setStudio("layout_extra.shadow.color", hex)
                 }
             }
 
@@ -3554,8 +4881,8 @@ ContentPage {
                     from: 0
                     to: 120
                     stepSize: 5
-                    onValueChanged: {
-                        if (!root.layoutReady || !root.shadowEditorReady) return
+                    onValueModified: value => {
+                        if (!root.layoutReady) return
                         root.setConfig("layout", "shadow.softness", value)
                     }
                 }
@@ -3567,8 +4894,8 @@ ContentPage {
                     from: 0
                     to: 40
                     stepSize: 1
-                    onValueChanged: {
-                        if (!root.layoutReady || !root.shadowEditorReady) return
+                    onValueModified: value => {
+                        if (!root.layoutReady) return
                         root.setConfig("layout", "shadow.spread", value)
                     }
                 }
@@ -3585,8 +4912,8 @@ ContentPage {
                     from: -40
                     to: 40
                     stepSize: 1
-                    onValueChanged: {
-                        if (!root.layoutReady || !root.shadowEditorReady) return
+                    onValueModified: value => {
+                        if (!root.layoutReady) return
                         root.setConfig("layout", "shadow.offset", `${value},${shadowOffsetYSpin.value}`)
                     }
                 }
@@ -3598,11 +4925,301 @@ ContentPage {
                     from: -40
                     to: 40
                     stepSize: 1
-                    onValueChanged: {
-                        if (!root.layoutReady || !root.shadowEditorReady) return
+                    onValueModified: value => {
+                        if (!root.layoutReady) return
                         root.setConfig("layout", "shadow.offset", `${shadowOffsetXSpin.value},${value}`)
                     }
                 }
+            }
+        }
+    }
+
+    SettingsCardSection {
+        Layout.alignment: Qt.AlignTop
+        Layout.fillWidth: true
+        settingsTaskSection: "windows"
+        visible: true
+        expanded: true
+        icon: "layers"
+        title: Translation.tr("Layer Rules")
+
+        SettingsGroup {
+            NiriLayerRulesEditor {
+                layerRules: root.studioLayerRules
+                busy: root.studioBusy
+                onSaveLayerRuleRequested: payload => root.saveLayerRule(payload)
+                onToggleLayerRuleRequested: (fileRel, ruleIndex) => root.toggleLayerRule(fileRel, ruleIndex)
+                onDeleteLayerRuleRequested: (fileRel, ruleIndex) => root.deleteLayerRule(fileRel, ruleIndex)
+            }
+        }
+    }
+
+    SettingsCardSection {
+        Layout.alignment: Qt.AlignTop
+        Layout.fillWidth: true
+        settingsTaskSection: "windows"
+        visible: true
+        expanded: true
+        icon: "tune"
+        title: Translation.tr("Compositor Core & Config")
+
+        SettingsGroup {
+            // Validation & quick links banner
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                implicitHeight: coreStatusCol.implicitHeight + 20
+                radius: 10
+                color: SettingsMaterialPreset.controlSurface
+                border.width: 1
+                border.color: (root.validationData?.valid ?? true)
+                    ? SettingsMaterialPreset.controlBorderColor
+                    : Appearance.colors.colError
+
+                ColumnLayout {
+                    id: coreStatusCol
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        top: parent.top
+                        margins: 10
+                    }
+                    spacing: 8
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 8
+
+                        MaterialSymbol {
+                            text: (root.validationData?.valid ?? true) ? "verified" : "error"
+                            iconSize: 18
+                            color: (root.validationData?.valid ?? true)
+                                ? Appearance.colors.colPrimary
+                                : Appearance.colors.colError
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 2
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: (root.validationData?.valid ?? true)
+                                    ? Translation.tr("Niri config valid (%1 file(s))").arg(root.studioData?.config_files?.length ?? 1)
+                                    : Translation.tr("Niri config validation error")
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                font.weight: Font.DemiBold
+                                color: (root.validationData?.valid ?? true)
+                                    ? SettingsMaterialPreset.textColor
+                                    : Appearance.colors.colError
+                                elide: Text.ElideRight
+                            }
+
+                            StyledText {
+                                visible: root.lastActionError.length > 0 || (!(root.validationData?.valid ?? true) && String(root.validationData?.output ?? "").length > 0)
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: root.lastActionError.length > 0 ? root.lastActionError : String(root.validationData?.output ?? "")
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                font.family: Appearance.font.family.monospace
+                                color: Appearance.colors.colError
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                    }
+
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        RippleButtonWithIcon {
+                            implicitHeight: 30
+                            materialIcon: "check_circle"
+                            mainText: Translation.tr("Validate config")
+                            onClicked: root.loadValidation()
+                        }
+
+                        RippleButtonWithIcon {
+                            implicitHeight: 30
+                            materialIcon: "keyboard"
+                            mainText: Translation.tr("Keybinds")
+                            onClicked: SettingsPageRegistry.navigateToKey("keybinds", "")
+                        }
+
+                        RippleButtonWithIcon {
+                            implicitHeight: 30
+                            materialIcon: "rocket_launch"
+                            mainText: Translation.tr("Startup apps")
+                            onClicked: SettingsPageRegistry.navigateToKey("autostart", "")
+                        }
+
+                        RippleButtonWithIcon {
+                            visible: root.niriConfigDir.length > 0
+                            implicitHeight: 30
+                            materialIcon: "folder_open"
+                            mainText: Translation.tr("Config folder")
+                            onClicked: root.openConfigFolderExternally()
+                        }
+                    }
+                }
+            }
+
+            ConfigRow {
+                uniform: true
+
+                SettingsSwitch {
+                    id: preferNoCsdSwitch
+                    Layout.fillWidth: true
+                    buttonIcon: "web_asset_off"
+                    text: Translation.tr("Prefer no titlebars (no CSD)")
+                    autoToggle: false
+                    checked: Boolean(root.studioGeneral?.prefer_no_csd ?? false)
+                    onToggledByUser: nextChecked => {
+                        if (!root.studioReady) return
+                        root.setStudio("general.prefer-no-csd", nextChecked ? "on" : "off")
+                    }
+                }
+
+                SettingsSwitch {
+                    id: disablePrimaryClipSwitch
+                    Layout.fillWidth: true
+                    buttonIcon: "content_paste_off"
+                    text: Translation.tr("Disable middle-click paste")
+                    autoToggle: false
+                    checked: Boolean(root.studioGeneral?.disable_primary_clipboard ?? false)
+                    onToggledByUser: nextChecked => {
+                        if (!root.studioReady) return
+                        root.setStudio("general.clipboard.disable-primary", nextChecked ? "on" : "off")
+                    }
+                }
+            }
+
+            ConfigRow {
+                uniform: true
+
+                SettingsSwitch {
+                    id: hotkeyOverlaySkipSwitch
+                    Layout.fillWidth: true
+                    buttonIcon: "keyboard_hide"
+                    text: Translation.tr("Skip hotkey overlay at startup")
+                    autoToggle: false
+                    checked: Boolean(root.studioGeneral?.hotkey_overlay_skip_at_startup ?? false)
+                    onToggledByUser: nextChecked => {
+                        if (!root.studioReady) return
+                        root.setStudio("general.hotkey-overlay.skip-at-startup", nextChecked ? "on" : "off")
+                    }
+                }
+
+                SettingsSwitch {
+                    id: hotkeyOverlayHideUnboundSwitch
+                    Layout.fillWidth: true
+                    buttonIcon: "visibility_off"
+                    text: Translation.tr("Hide unbound hotkeys")
+                    autoToggle: false
+                    checked: Boolean(root.studioGeneral?.hotkey_overlay_hide_not_bound ?? false)
+                    onToggledByUser: nextChecked => {
+                        if (!root.studioReady) return
+                        root.setStudio("general.hotkey-overlay.hide-not-bound", nextChecked ? "on" : "off")
+                    }
+                }
+            }
+
+            SettingsSwitch {
+                id: honorXdgActivationSwitch
+                Layout.fillWidth: true
+                buttonIcon: "open_in_new"
+                text: Translation.tr("Honor XDG activation with invalid serial")
+                autoToggle: false
+                checked: Boolean(root.studioGeneral?.honor_xdg_activation ?? false)
+                onToggledByUser: nextChecked => {
+                    if (!root.studioReady) return
+                    root.setStudio("general.debug.honor-xdg-activation", nextChecked ? "on" : "off")
+                }
+            }
+
+            SettingsDivider {}
+
+            ContentSubsection {
+                title: Translation.tr("Niri screenshot output")
+                tooltip: Translation.tr("File path template used by Niri's built-in screenshot action.")
+
+                SettingsSwitch {
+                    id: screenshotSaveEnabledSwitch
+                    Layout.fillWidth: true
+                    buttonIcon: "screenshot_monitor"
+                    text: Translation.tr("Save screenshots to disk")
+                    autoToggle: false
+                    checked: !Boolean(root.studioGeneral?.screenshot_disabled ?? false)
+                    onToggledByUser: nextChecked => {
+                        if (!root.studioReady) return
+                        if (!nextChecked) {
+                            root.setStudio("general.screenshot-path", "__null__")
+                        } else {
+                            const restored = root.draftScreenshotPath.trim().length > 0
+                                ? root.draftScreenshotPath.trim()
+                                : "~/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png"
+                            root.setStudio("general.screenshot-path", restored)
+                        }
+                    }
+                }
+
+                RowLayout {
+                    visible: screenshotSaveEnabledSwitch.checked
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 8
+
+                    MaterialTextField {
+                        id: screenshotPathField
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        placeholderText: "~/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png"
+                        font.family: Appearance.font.family.monospace
+                        onTextEdited: root.draftScreenshotPath = text
+                    }
+
+                    RippleButton {
+                        implicitHeight: 36
+                        implicitWidth: saveShotTxt.implicitWidth + 22
+                        buttonRadius: 8
+                        enabled: !root.studioBusy && root.draftScreenshotPath.trim().length > 0
+                        colBackground: Appearance.colors.colPrimary
+                        colBackgroundHover: Appearance.colors.colPrimaryHover
+                        onClicked: root.setStudio("general.screenshot-path", root.draftScreenshotPath.trim())
+                        contentItem: StyledText {
+                            id: saveShotTxt
+                            text: Translation.tr("Save")
+                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.weight: Font.DemiBold
+                            color: Appearance.colors.colOnPrimary
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    SettingsCardSection {
+        Layout.alignment: Qt.AlignTop
+        Layout.fillWidth: true
+        settingsTaskSection: "windows"
+        visible: true
+        expanded: true
+        icon: "terminal"
+        title: Translation.tr("Environment Variables")
+
+        SettingsGroup {
+            NiriEnvVarsEditor {
+                envVars: root.studioEnvVars
+                busy: root.studioBusy
+                onSaveEnvRequested: payload => root.saveEnvVar(payload)
+                onToggleEnvRequested: (fileRel, blockIdx, lineIdx) => root.toggleEnvVar(fileRel, blockIdx, lineIdx)
+                onDeleteEnvRequested: (fileRel, blockIdx, lineIdx) => root.deleteEnvVar(fileRel, blockIdx, lineIdx)
             }
         }
     }
@@ -3627,10 +5244,11 @@ ContentPage {
                 Layout.fillWidth: true
                 buttonIcon: "mouse"
                 text: Translation.tr("Focus follows mouse")
+                autoToggle: false
                 checked: root.generalInputData?.focus_follows_mouse ?? false
-                onCheckedChanged: {
+                onToggledByUser: nextChecked => {
                     if (!root.inputReady) return
-                    root.setFocusFollowsMouse(checked)
+                    root.setFocusFollowsMouse(nextChecked)
                 }
             }
 
@@ -3639,10 +5257,30 @@ ContentPage {
                 Layout.fillWidth: true
                 buttonIcon: "center_focus_strong"
                 text: Translation.tr("Warp pointer to focus")
+                autoToggle: false
                 checked: root.generalInputData?.warp_mouse_to_focus ?? false
-                onCheckedChanged: {
+                onToggledByUser: nextChecked => {
                     if (!root.inputReady) return
-                    root.setWarpMouseMode(checked ? (root.generalInputData?.warp_mouse_to_focus_mode ?? "separate") : "off")
+                    root.setWarpMouseMode(nextChecked ? (root.generalInputData?.warp_mouse_to_focus_mode ?? "separate") : "off")
+                }
+            }
+        }
+
+        ContentSubsection {
+            Layout.columnSpan: mouseFields.activeColumns
+            visible: warpMouseToFocusSwitch.checked
+            title: Translation.tr("Warp pointer mode")
+
+            StyledComboBox {
+                id: warpMouseModeCombo
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                model: root.warpMouseModeOptions
+                textRole: "displayName"
+                currentIndex: Math.max(0, root.choiceIndex(model, root.generalInputData?.warp_mouse_to_focus_mode ?? "separate"))
+                onActivated: index => {
+                    if (!root.inputReady || index < 0 || index >= model.length) return
+                    root.setWarpMouseMode(model[index].value)
                 }
             }
         }
@@ -3656,10 +5294,11 @@ ContentPage {
                 Layout.fillWidth: true
                 buttonIcon: "swipe"
                 text: Translation.tr("Natural scroll")
+                autoToggle: false
                 checked: root.mouseData?.natural_scroll ?? false
-                onCheckedChanged: {
+                onToggledByUser: nextChecked => {
                     if (!root.inputReady) return
-                    root.setBooleanConfig("input", "mouse.natural-scroll", checked)
+                    root.setBooleanConfig("input", "mouse.natural-scroll", nextChecked)
                 }
             }
 
@@ -3668,10 +5307,11 @@ ContentPage {
                 Layout.fillWidth: true
                 buttonIcon: "left_click"
                 text: Translation.tr("Left-handed")
+                autoToggle: false
                 checked: root.mouseData?.left_handed ?? false
-                onCheckedChanged: {
+                onToggledByUser: nextChecked => {
                     if (!root.inputReady) return
-                    root.setBooleanConfig("input", "mouse.left-handed", checked)
+                    root.setBooleanConfig("input", "mouse.left-handed", nextChecked)
                 }
             }
         }
@@ -3685,10 +5325,11 @@ ContentPage {
                 Layout.fillWidth: true
                 buttonIcon: "ads_click"
                 text: Translation.tr("Middle-click emulation")
+                autoToggle: false
                 checked: root.mouseData?.middle_emulation ?? false
-                onCheckedChanged: {
+                onToggledByUser: nextChecked => {
                     if (!root.inputReady) return
-                    root.setBooleanConfig("input", "mouse.middle-emulation", checked)
+                    root.setBooleanConfig("input", "mouse.middle-emulation", nextChecked)
                 }
             }
 
@@ -3697,10 +5338,11 @@ ContentPage {
                 Layout.fillWidth: true
                 buttonIcon: "lock"
                 text: Translation.tr("Scroll button lock")
+                autoToggle: false
                 checked: root.mouseData?.scroll_button_lock ?? false
-                onCheckedChanged: {
+                onToggledByUser: nextChecked => {
                     if (!root.inputReady) return
-                    root.setBooleanConfig("input", "mouse.scroll-button-lock", checked)
+                    root.setBooleanConfig("input", "mouse.scroll-button-lock", nextChecked)
                 }
             }
         }
@@ -3719,7 +5361,7 @@ ContentPage {
                 from: 0
                 to: 100
                 stepSize: 5
-                onValueChanged: {
+                onValueModified: value => {
                     if (!root.inputReady) return
                     root.setFocusFollowsMouse(focusFollowsMouseSwitch.checked, value)
                 }
@@ -3731,7 +5373,7 @@ ContentPage {
                 from: 40
                 to: 400
                 stepSize: 20
-                onValueChanged: Config.setNestedValue("interactions.scrolling.mouseScrollFactor", value)
+                onValueModified: value => Config.setNestedValue("interactions.scrolling.mouseScrollFactor", value)
             }
         }
 
@@ -3776,6 +5418,7 @@ ContentPage {
             visible: true
 
             StyledComboBox {
+                id: cursorThemeCombo
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 enabled: root.cursorThemes.length > 0
@@ -3814,20 +5457,108 @@ ContentPage {
             onMoved: nextVal => root.setConfig("input", "cursor.xcursor-size", String(Math.round(nextVal)))
         }
 
-        SettingsSwitch {
-            id: cursorHideWhenTypingSwitch
+        ConfigRow {
             Layout.columnSpan: mouseFields.activeColumns
-            Layout.fillWidth: true
-            buttonIcon: "keyboard_hide"
-            text: Translation.tr("Hide cursor while typing")
-            checked: root.cursorData?.hide_when_typing ?? true
-            onCheckedChanged: {
-                if (!root.inputReady) return
-                root.setBooleanConfig("input", "cursor.hide-when-typing", checked)
+            uniform: true
+
+            SettingsSwitch {
+                id: cursorHideWhenTypingSwitch
+                Layout.fillWidth: true
+                buttonIcon: "keyboard_hide"
+                text: Translation.tr("Hide cursor while typing")
+                autoToggle: false
+                checked: root.cursorData?.hide_when_typing ?? true
+                onToggledByUser: nextChecked => {
+                    if (!root.inputReady) return
+                    root.setBooleanConfig("input", "cursor.hide-when-typing", nextChecked)
+                }
+            }
+
+            ConfigSpinBox {
+                id: cursorHideInactiveSpin
+                text: Translation.tr("Hide after idle (ms)")
+                value: Number(root.studioGeneral?.cursor_hide_after_inactive_ms ?? 0)
+                from: 0
+                to: 30000
+                stepSize: 500
+                onValueModified: value => {
+                    if (!root.studioReady) return
+                    root.setStudio("general.cursor.hide-after-inactive-ms", value)
+                }
             }
         }
     }
 }
+
+    SettingsCardSection {
+        Layout.alignment: Qt.AlignTop
+        Layout.fillWidth: true
+        settingsTaskSection: "input"
+        visible: true
+        expanded: true
+        icon: "gesture"
+        title: Translation.tr("Gestures & Hot Corners")
+
+        SettingsGroup {
+            ContentSubsection {
+                title: Translation.tr("Overview hot corners")
+                tooltip: Translation.tr("Move pointer into a screen corner to toggle Niri Overview.")
+
+                ConfigSelectionArray {
+                    fillWidthSegments: true
+                    currentValue: String(root.studioGeneral?.hot_corners_mode ?? "all")
+                    options: root.hotCornerModeOptions
+                    onSelected: newValue => {
+                        if (!root.studioReady) return
+                        if (newValue === "custom") {
+                            const existing = Array.isArray(root.studioGeneral?.hot_corners) && root.studioGeneral.hot_corners.length > 0
+                                ? root.studioGeneral.hot_corners
+                                : ["top-left"]
+                            root.setStudio("general.gestures.hot-corners", existing.join(","))
+                        } else {
+                            root.setStudio("general.gestures.hot-corners", newValue)
+                        }
+                    }
+                }
+
+                Flow {
+                    visible: String(root.studioGeneral?.hot_corners_mode ?? "all") === "custom"
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Repeater {
+                        model: root.hotCornerItems
+                        delegate: RippleButton {
+                            id: cornerPill
+                            required property var modelData
+                            readonly property bool activeCorner: (root.studioGeneral?.hot_corners ?? []).indexOf(modelData.value) >= 0
+                            implicitHeight: 32
+                            implicitWidth: Math.max(88, cornerLabel.implicitWidth + 22)
+                            buttonRadius: Appearance.rounding.full
+                            toggled: activeCorner
+                            enabled: !root.studioBusy
+                            colBackground: Appearance.colors.colLayer2
+                            colBackgroundHover: Appearance.colors.colLayer2Hover
+                            colBackgroundToggled: SettingsMaterialPreset.pillSelectedColor
+                            colBackgroundToggledHover: SettingsMaterialPreset.pillSelectedHoverColor
+                            onClicked: root.toggleHotCorner(modelData.value)
+                            contentItem: StyledText {
+                                id: cornerLabel
+                                text: cornerPill.modelData.label
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                font.weight: cornerPill.toggled ? Font.DemiBold : Font.Medium
+                                color: cornerPill.toggled
+                                    ? SettingsMaterialPreset.pillSelectedTextColor
+                                    : SettingsMaterialPreset.textColor
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     // =====================
     // KEYBOARD SECTION
@@ -3889,7 +5620,7 @@ ContentPage {
                     from: 100
                     to: 1000
                     stepSize: 25
-                    onValueChanged: {
+                    onValueModified: value => {
                         if (!root.inputReady) return
                         root.setConfig("input", "keyboard.repeat-delay", value)
                     }
@@ -3902,7 +5633,7 @@ ContentPage {
                     from: 10
                     to: 100
                     stepSize: 5
-                    onValueChanged: {
+                    onValueModified: value => {
                         if (!root.inputReady) return
                         root.setConfig("input", "keyboard.repeat-rate", value)
                     }
@@ -3917,10 +5648,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "dialpad"
                     text: Translation.tr("Num Lock on startup")
+                    autoToggle: false
                     checked: root.keyboardData?.numlock ?? false
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.inputReady) return
-                        root.setBooleanConfig("input", "keyboard.numlock", checked)
+                        root.setBooleanConfig("input", "keyboard.numlock", nextChecked)
                     }
                 }
 
@@ -3929,10 +5661,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "swap_horiz"
                     text: Translation.tr("Workspace back & forth")
+                    autoToggle: false
                     checked: root.generalInputData?.workspace_auto_back_and_forth ?? false
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.inputReady) return
-                        root.setBooleanConfig("input", "workspace-auto-back-and-forth", checked)
+                        root.setBooleanConfig("input", "workspace-auto-back-and-forth", nextChecked)
                     }
                 }
             }
@@ -3945,10 +5678,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "power_settings_new"
                     text: Translation.tr("Ignore hardware power key")
+                    autoToggle: false
                     checked: root.generalInputData?.disable_power_key_handling ?? false
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.inputReady) return
-                        root.setBooleanConfig("input", "disable-power-key-handling", checked)
+                        root.setBooleanConfig("input", "disable-power-key-handling", nextChecked)
                     }
                 }
 
@@ -3956,8 +5690,9 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "notifications"
                     text: Translation.tr("Lock key OSD popup")
+                    autoToggle: false
                     checked: Config.options?.keyboardIndicators?.showPopup ?? true
-                    onCheckedChanged: Config.setNestedValue("keyboardIndicators.showPopup", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("keyboardIndicators.showPopup", nextChecked)
                 }
             }
 
@@ -4010,8 +5745,9 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "badge"
                     text: Translation.tr("Bar lock indicator")
+                    autoToggle: false
                     checked: Config.options?.keyboardIndicators?.showPanel ?? true
-                    onCheckedChanged: Config.setNestedValue("keyboardIndicators.showPanel", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("keyboardIndicators.showPanel", nextChecked)
                 }
 
                 SettingsSwitch {
@@ -4019,8 +5755,9 @@ ContentPage {
                     enabled: Config.options?.keyboardIndicators?.showPopup ?? true
                     buttonIcon: "keyboard_capslock"
                     text: Translation.tr("Caps Lock in popup")
+                    autoToggle: false
                     checked: Config.options?.keyboardIndicators?.popup?.caps ?? true
-                    onCheckedChanged: Config.setNestedValue("keyboardIndicators.popup.caps", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("keyboardIndicators.popup.caps", nextChecked)
                 }
             }
         }
@@ -4047,10 +5784,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "touchpad_mouse"
                     text: Translation.tr("Enable touchpad")
+                    autoToggle: false
                     checked: !(root.touchpadData?.off ?? false)
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.inputReady) return
-                        root.setBooleanConfig("input", "touchpad.off", !checked)
+                        root.setBooleanConfig("input", "touchpad.off", !nextChecked)
                     }
                 }
 
@@ -4058,8 +5796,9 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "speed"
                     text: Translation.tr("Fast shell scroll")
+                    autoToggle: false
                     checked: Config.options?.interactions?.scrolling?.fasterTouchpadScroll ?? false
-                    onCheckedChanged: Config.setNestedValue("interactions.scrolling.fasterTouchpadScroll", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("interactions.scrolling.fasterTouchpadScroll", nextChecked)
                 }
             }
 
@@ -4071,10 +5810,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "touch_app"
                     text: Translation.tr("Tap to click")
+                    autoToggle: false
                     checked: root.touchpadData?.tap ?? true
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.inputReady) return
-                        root.setBooleanConfig("input", "touchpad.tap", checked)
+                        root.setBooleanConfig("input", "touchpad.tap", nextChecked)
                     }
                 }
 
@@ -4083,10 +5823,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "swipe"
                     text: Translation.tr("Natural scroll")
+                    autoToggle: false
                     checked: root.touchpadData?.natural_scroll ?? false
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.inputReady) return
-                        root.setBooleanConfig("input", "touchpad.natural-scroll", checked)
+                        root.setBooleanConfig("input", "touchpad.natural-scroll", nextChecked)
                     }
                 }
             }
@@ -4106,10 +5847,11 @@ ContentPage {
                     Layout.preferredWidth: 1
                     buttonIcon: "block"
                     text: Translation.tr("Disable while typing")
+                    autoToggle: false
                     checked: root.touchpadData?.dwt ?? false
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.inputReady) return
-                        root.setBooleanConfig("input", "touchpad.dwt", checked)
+                        root.setBooleanConfig("input", "touchpad.dwt", nextChecked)
                     }
                 }
 
@@ -4120,10 +5862,11 @@ ContentPage {
                     Layout.preferredWidth: 1
                     buttonIcon: "mouse"
                     text: Translation.tr("Disable with external mouse")
+                    autoToggle: false
                     checked: root.touchpadData?.disabled_on_external_mouse ?? false
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.inputReady) return
-                        root.setBooleanConfig("input", "touchpad.disabled-on-external-mouse", checked)
+                        root.setBooleanConfig("input", "touchpad.disabled-on-external-mouse", nextChecked)
                     }
                 }
             }
@@ -4136,10 +5879,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "left_click"
                     text: Translation.tr("Left-handed")
+                    autoToggle: false
                     checked: root.touchpadData?.left_handed ?? false
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.inputReady) return
-                        root.setBooleanConfig("input", "touchpad.left-handed", checked)
+                        root.setBooleanConfig("input", "touchpad.left-handed", nextChecked)
                     }
                 }
 
@@ -4148,10 +5892,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "ads_click"
                     text: Translation.tr("Middle-click emulation")
+                    autoToggle: false
                     checked: root.touchpadData?.middle_emulation ?? false
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.inputReady) return
-                        root.setBooleanConfig("input", "touchpad.middle-emulation", checked)
+                        root.setBooleanConfig("input", "touchpad.middle-emulation", nextChecked)
                     }
                 }
             }
@@ -4164,10 +5909,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "pan_tool"
                     text: Translation.tr("Tap drag lock")
+                    autoToggle: false
                     checked: root.touchpadData?.drag_lock ?? false
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.inputReady) return
-                        root.setBooleanConfig("input", "touchpad.drag-lock", checked)
+                        root.setBooleanConfig("input", "touchpad.drag-lock", nextChecked)
                     }
                 }
 
@@ -4176,10 +5922,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "lock"
                     text: Translation.tr("Scroll button lock")
+                    autoToggle: false
                     checked: root.touchpadData?.scroll_button_lock ?? false
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.inputReady) return
-                        root.setBooleanConfig("input", "touchpad.scroll-button-lock", checked)
+                        root.setBooleanConfig("input", "touchpad.scroll-button-lock", nextChecked)
                     }
                 }
             }
@@ -4192,10 +5939,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "joystick"
                     text: Translation.tr("Disable on trackpoint")
+                    autoToggle: false
                     checked: root.touchpadData?.dwtp ?? false
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.inputReady) return
-                        root.setBooleanConfig("input", "touchpad.dwtp", checked)
+                        root.setBooleanConfig("input", "touchpad.dwtp", nextChecked)
                     }
                 }
 
@@ -4205,7 +5953,7 @@ ContentPage {
                     from: 100
                     to: 1000
                     stepSize: 50
-                    onValueChanged: Config.setNestedValue("interactions.scrolling.touchpadScrollFactor", value)
+                    onValueModified: value => Config.setNestedValue("interactions.scrolling.touchpadScrollFactor", value)
                 }
             }
 
@@ -4310,10 +6058,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "swap_vert"
                     text: Translation.tr("Natural scroll")
+                    autoToggle: false
                     checked: root.trackpointData?.natural_scroll ?? false
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.inputReady) return
-                        root.setBooleanConfig("input", "trackpoint.natural-scroll", checked)
+                        root.setBooleanConfig("input", "trackpoint.natural-scroll", nextChecked)
                     }
                 }
 
@@ -4322,10 +6071,11 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "left_click"
                     text: Translation.tr("Left-handed")
+                    autoToggle: false
                     checked: root.trackpointData?.left_handed ?? false
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.inputReady) return
-                        root.setBooleanConfig("input", "trackpoint.left-handed", checked)
+                        root.setBooleanConfig("input", "trackpoint.left-handed", nextChecked)
                     }
                 }
             }
@@ -4345,10 +6095,11 @@ ContentPage {
                     Layout.preferredWidth: 1
                     buttonIcon: "ads_click"
                     text: Translation.tr("Middle-click emulation")
+                    autoToggle: false
                     checked: root.trackpointData?.middle_emulation ?? false
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.inputReady) return
-                        root.setBooleanConfig("input", "trackpoint.middle-emulation", checked)
+                        root.setBooleanConfig("input", "trackpoint.middle-emulation", nextChecked)
                     }
                 }
 
@@ -4359,10 +6110,11 @@ ContentPage {
                     Layout.preferredWidth: 1
                     buttonIcon: "lock"
                     text: Translation.tr("Scroll button lock")
+                    autoToggle: false
                     checked: root.trackpointData?.scroll_button_lock ?? false
-                    onCheckedChanged: {
+                    onToggledByUser: nextChecked => {
                         if (!root.inputReady) return
-                        root.setBooleanConfig("input", "trackpoint.scroll-button-lock", checked)
+                        root.setBooleanConfig("input", "trackpoint.scroll-button-lock", nextChecked)
                     }
                 }
             }
@@ -4392,6 +6144,7 @@ ContentPage {
                     title: Translation.tr("Trackpoint scrolling")
 
                     StyledComboBox {
+                        id: trackpointScrollMethodCombo
                         Layout.fillWidth: true
                         model: root.pointerScrollMethodOptions
                         textRole: "displayName"
@@ -4430,8 +6183,9 @@ ContentPage {
                     Layout.fillWidth: true
                     buttonIcon: "crop_free"
                     text: Translation.tr("Edge pixel workaround")
+                    autoToggle: false
                     checked: Config.options?.interactions?.deadPixelWorkaround?.enable ?? false
-                    onCheckedChanged: Config.setNestedValue("interactions.deadPixelWorkaround.enable", checked)
+                    onToggledByUser: nextChecked => Config.setNestedValue("interactions.deadPixelWorkaround.enable", nextChecked)
                 }
 
                 ConfigSpinBox {
@@ -4440,7 +6194,7 @@ ContentPage {
                     from: 30
                     to: 240
                     stepSize: 15
-                    onValueChanged: Config.setNestedValue("interactions.scrolling.mouseScrollDeltaThreshold", value)
+                    onValueModified: value => Config.setNestedValue("interactions.scrolling.mouseScrollDeltaThreshold", value)
                 }
             }
         }

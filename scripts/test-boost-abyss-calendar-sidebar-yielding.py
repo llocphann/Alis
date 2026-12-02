@@ -35,7 +35,8 @@ import native_test_session  # noqa: E402
 
 def run_node(js_code: str, label: str) -> None:
     res = subprocess.run(
-        ["node", "-e", js_code],
+        ["node"],
+        input=js_code,
         cwd=ROOT,
         capture_output=True,
         text=True,

@@ -11,7 +11,7 @@ ColumnLayout {
 
     readonly property int rowHeight: 38
     readonly property var defaultOrder: [
-        "screenSnip","screenRecord","colorPicker","notepad","keyboard",
+        "screenSnip","screenRecord","colorPicker","keyboard",
         "keyboardLayout","mic","screenCast","darkMode","performance","utilities"
     ]
     readonly property var actionOrder: {
@@ -41,7 +41,7 @@ ColumnLayout {
     function actionLabel(id): string {
         const labels = {
             screenSnip:"Screenshot",screenRecord:"Screen record",
-            colorPicker:"Color picker",notepad:"Notepad",
+            colorPicker:"Color picker",
             keyboard:"On-screen keyboard",keyboardLayout:"Keyboard layout",
             mic:"Microphone",screenCast:"Screen cast",
             darkMode:"Dark / light mode",performance:"Power profile",
@@ -55,7 +55,7 @@ ColumnLayout {
     function actionIcon(id): string {
         const icons = {
             screenSnip:"screenshot_region",screenRecord:"screen_record",
-            colorPicker:"colorize",notepad:"edit_note",
+            colorPicker:"colorize",
             keyboard:"keyboard",keyboardLayout:"language",
             mic:"mic",screenCast:"cast",
             darkMode:"dark_mode",performance:"speed",
@@ -69,7 +69,6 @@ ColumnLayout {
         case "screenSnip": return Config.options?.bar?.utilButtons?.showScreenSnip ?? true
         case "screenRecord": return Config.options?.bar?.utilButtons?.showScreenRecord ?? true
         case "colorPicker": return Config.options?.bar?.utilButtons?.showColorPicker ?? false
-        case "notepad": return Config.options?.bar?.utilButtons?.showNotepad ?? true
         case "keyboard": return Config.options?.bar?.utilButtons?.showKeyboardToggle ?? true
         case "keyboardLayout": return Config.options?.bar?.utilButtons?.showKeyboardLayoutSwitch ?? false
         case "mic": return Config.options?.bar?.utilButtons?.showMicToggle ?? false
@@ -84,7 +83,7 @@ ColumnLayout {
     function visibilityPath(id): string {
         const keys = {
             screenSnip:"showScreenSnip",screenRecord:"showScreenRecord",
-            colorPicker:"showColorPicker",notepad:"showNotepad",
+            colorPicker:"showColorPicker",
             keyboard:"showKeyboardToggle",keyboardLayout:"showKeyboardLayoutSwitch",
             mic:"showMicToggle",screenCast:"showScreenCast",
             darkMode:"showDarkModeToggle",performance:"showPerformanceProfileToggle",

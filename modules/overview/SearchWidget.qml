@@ -13,6 +13,7 @@ import Quickshell.Io
 
 Item { // Wrapper
     id: root
+    property bool _destroyed: false
     readonly property string xdgConfigHome: Directories.config
     property string searchingText: ""
     property bool showResults: searchingText != ""
@@ -135,7 +136,14 @@ Item { // Wrapper
             root._flushFrecency();
     }
 
-    Component.onDestruction: root._flushFrecency()
+    Component.onDestruction: {
+        root._destroyed = true
+        searchDebounceTimer.stop()
+        nonAppResultsTimer.stop()
+        if (mathProcess.running)
+            mathProcess.running = false
+        root._flushFrecency()
+    }
 
     function _recordAppLaunch(appKey): void {
         const k = String(appKey ?? "").trim().toLowerCase();
@@ -624,6 +632,12 @@ Item { // Wrapper
 
     onSearchingTextChanged: {
         root.mathResult = ""
+        if (root.searchingText === "") {
+            nonAppResultsTimer.stop();
+            mathProcess.activeExpression = "";
+            if (mathProcess.running)
+                mathProcess.running = false;
+        }
         searchDebounceTimer.restart();
     }
     onResultsOpacityChanged: {
@@ -662,14 +676,18 @@ Item { // Wrapper
     Process {
         id: mathProcess
         property list<string> baseCommand: [FileUtils.trimFileProtocol(`${Directories.scriptPath}/native-dispatch`), "calc"]
+        property string activeExpression: ""
         function calculateExpression(expression) {
             root.mathResult = "";
+            mathProcess.activeExpression = expression;
             mathProcess.running = false;
             mathProcess.command = baseCommand.concat(["--", expression]);
             mathProcess.running = true;
         }
         stdout: SplitParser {
             onRead: data => {
+                if (root._destroyed || root.searchingText === "" || !mathProcess.activeExpression)
+                    return;
                 root.mathResult = data;
                 root.updateSearchResults();
             }

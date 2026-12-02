@@ -2,7 +2,11 @@
 """Actual shader OFF parity, localized ON curves, editor control and JSON restart."""
 import os,json,tempfile,subprocess
 from pathlib import Path
-from PIL import Image,ImageChops
+try:
+    from PIL import Image,ImageChops
+except ImportError:
+    print("SKIP: Pillow (PIL) unavailable")
+    raise SystemExit(0)
 from native_test_session import private_wayland,run_qs
 ROOT=Path(__file__).resolve().parents[1]
 OUTPUT=Path(os.environ['ALIS_ZERO_CAPTURE_DIR']).resolve() if os.environ.get('ALIS_ZERO_CAPTURE_DIR') else None

@@ -242,7 +242,7 @@ Item {
 
                             MaterialSymbol {
                                 anchors.centerIn: parent
-                                text: root.iconForPage(resultRow.modelData.pageIndex)
+                                text: String(resultRow.modelData?.icon ?? "") || root.iconForPage(resultRow.modelData.pageIndex)
                                 iconSize: 17
                                 color: resultRow.ListView.isCurrentItem
                                     ? Appearance.colors.colPrimary

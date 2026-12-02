@@ -279,7 +279,12 @@ mod tests {
             interval_ms: 1000,
         })
         .expect("telemetry snapshot");
-        assert!(val.get("memory_total_kb").and_then(Value::as_u64).unwrap_or(0) > 0);
+        assert!(
+            val.get("memory_total_kb")
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+                > 0
+        );
         assert!(val.get("cpu_usage").is_some());
         assert!(val.get("disk_total_kb").is_some());
     }

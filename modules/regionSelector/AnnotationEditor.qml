@@ -231,6 +231,7 @@ PanelWindow {
                         colBackground: "transparent"
                         colBackgroundHover: Qt.alpha(AbyssStyle.accent, 0.16)
                         colBackgroundToggled: Qt.alpha(AbyssStyle.accent, 0.28)
+                        colBackgroundToggledHover: Qt.alpha(AbyssStyle.accent, 0.36)
                         onClicked: root.strokeWidth = editorWidthBtn.modelData.width
                         contentItem: StyledText {
                             anchors.centerIn: parent
@@ -264,12 +265,13 @@ PanelWindow {
                 implicitHeight: 30
                 buttonRadius: 12
                 colBackground: emphasized
-                    ? Appearance.colors.colPrimary
-                    : (toggled ? Qt.alpha(AbyssStyle.accent, 0.24) : "transparent")
+                    ? Appearance.colors.colPrimaryContainer
+                    : "transparent"
                 colBackgroundHover: emphasized
-                    ? Appearance.colors.colPrimaryHover
+                    ? Appearance.colors.colPrimaryContainerHover
                     : Qt.alpha(AbyssStyle.accent, 0.16)
                 colBackgroundToggled: Qt.alpha(AbyssStyle.accent, 0.24)
+                colBackgroundToggledHover: Qt.alpha(AbyssStyle.accent, 0.32)
                 colRipple: Qt.alpha(AbyssStyle.accent, 0.24)
                 contentItem: MaterialSymbol {
                     anchors.centerIn: parent
@@ -279,7 +281,7 @@ PanelWindow {
                     fill: (eb.toggled || eb.emphasized) ? 1 : 0
                     animateFill: true
                     color: eb.emphasized
-                        ? Appearance.colors.colOnPrimary
+                        ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
                         : (eb.toggled ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer2)
                 }
                 StyledToolTip {
@@ -316,8 +318,10 @@ PanelWindow {
                 implicitHeight: 30
                 buttonRadius: 12
                 toggled: root.stylePopoverOpen
-                colBackground: toggled ? Qt.alpha(AbyssStyle.accent, 0.22) : "transparent"
+                colBackground: "transparent"
                 colBackgroundHover: Qt.alpha(AbyssStyle.accent, 0.16)
+                colBackgroundToggled: Qt.alpha(AbyssStyle.accent, 0.22)
+                colBackgroundToggledHover: Qt.alpha(AbyssStyle.accent, 0.30)
                 onClicked: root.stylePopoverOpen = !root.stylePopoverOpen
                 contentItem: Item {
                     Rectangle {

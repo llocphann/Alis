@@ -76,7 +76,7 @@ generate_thumbnail() {
     if [ -f "$out" ]; then
         return
     fi
-    magick "$abs_path" -resize "${THUMBNAIL_SIZE}x${THUMBNAIL_SIZE}" "$out"
+    MAGICK_THREAD_LIMIT="${MAGICK_THREAD_LIMIT:-2}" magick -limit thread "${MAGICK_THREAD_LIMIT:-2}" "$abs_path" -resize "${THUMBNAIL_SIZE}x${THUMBNAIL_SIZE}" "$out"
 }
 
 # Parse arguments

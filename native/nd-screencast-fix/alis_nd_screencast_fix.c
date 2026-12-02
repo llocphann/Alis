@@ -219,6 +219,62 @@ inter_sink_copy_probe(GstPad *pad, GstPadProbeInfo *info, gpointer user_data)
     return GST_PAD_PROBE_OK;
 }
 
+static gboolean
+has_factory(gst_element_factory_find_fn real_find, const gchar *name)
+{
+    GstElementFactory *fac = real_find ? real_find(name) : NULL;
+    if (!fac)
+        return FALSE;
+    gst_object_unref(fac);
+    return TRUE;
+}
+
+static gboolean
+should_hide_encoder(const gchar *name, gst_element_factory_find_fn real_find)
+{
+    if (!name || !real_find)
+        return FALSE;
+
+    const char *pref = getenv("ALIS_ND_ENCODER");
+    gboolean is_openh264 = g_strcmp0(name, "openh264enc") == 0;
+    gboolean is_x264 = g_strcmp0(name, "x264enc") == 0;
+    gboolean is_vaapi = (g_strcmp0(name, "vah264enc") == 0 || g_strcmp0(name, "vaapih264enc") == 0);
+
+    if (!is_openh264 && !is_x264 && !is_vaapi)
+        return FALSE;
+
+    /* Explicit OpenH264 mode: hide x264 & VA-API only when openh264enc exists. */
+    if (pref && g_strcmp0(pref, "openh264") == 0) {
+        if ((is_x264 || is_vaapi) && has_factory(real_find, "openh264enc"))
+            return TRUE;
+        return FALSE;
+    }
+
+    /* Explicit VA-API mode: hide openh264 & x264 when a VA-API H.264 encoder exists;
+     * otherwise gracefully fall back to auto behavior so casting never breaks. */
+    if (pref && g_strcmp0(pref, "vaapi") == 0) {
+        if (has_factory(real_find, "vah264enc") || has_factory(real_find, "vaapih264enc"))
+            return is_openh264 || is_x264;
+    }
+
+    /* Explicit software x264 compatibility mode: hide openh264 & VA-API if x264enc exists. */
+    if (pref && g_strcmp0(pref, "x264") == 0) {
+        if (has_factory(real_find, "x264enc"))
+            return is_openh264 || is_vaapi;
+        return FALSE;
+    }
+
+    /* Default (auto) and vaapi-missing fallback: hide openh264enc whenever x264enc
+     * or a VA-API encoder is available so TVs negotiating H.264 high/main profiles
+     * do not fail with not-negotiated. */
+    if (is_openh264) {
+        return has_factory(real_find, "x264enc")
+            || has_factory(real_find, "vah264enc")
+            || has_factory(real_find, "vaapih264enc");
+    }
+    return FALSE;
+}
+
 GstElementFactory *
 gst_element_factory_find(const gchar *name)
 {
@@ -228,15 +284,8 @@ gst_element_factory_find(const gchar *name)
     if (!real_find || !name)
         return NULL;
 
-    /* Prefer x264enc over openh264enc in gnome-network-displays so TVs that
-     * negotiate H.264 high/main profiles do not fail with not-negotiated. */
-    if (g_strcmp0(name, "openh264enc") == 0) {
-        GstElementFactory *x264 = real_find("x264enc");
-        if (x264) {
-            gst_object_unref(x264);
-            return NULL;
-        }
-    }
+    if (should_hide_encoder(name, real_find))
+        return NULL;
     return real_find(name);
 }
 
@@ -252,13 +301,8 @@ gst_element_factory_make(const gchar *factoryname, const gchar *name)
     if (!real_make || !factoryname)
         return NULL;
 
-    if (g_strcmp0(factoryname, "openh264enc") == 0 && real_find) {
-        GstElementFactory *x264 = real_find("x264enc");
-        if (x264) {
-            gst_object_unref(x264);
-            return NULL;
-        }
-    }
+    if (should_hide_encoder(factoryname, real_find))
+        return NULL;
     return real_make(factoryname, name);
 }
 

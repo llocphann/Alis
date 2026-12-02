@@ -50,8 +50,7 @@ fn parse_resize_spec(spec: &str, orig_w: u32, orig_h: u32) -> Result<(u32, u32)>
                 if spec.ends_with('!') {
                     return Ok((w.max(1), h.max(1)));
                 }
-                let scale =
-                    (w as f64 / orig_w.max(1) as f64).min(h as f64 / orig_h.max(1) as f64);
+                let scale = (w as f64 / orig_w.max(1) as f64).min(h as f64 / orig_h.max(1) as f64);
                 Ok((
                     ((orig_w as f64) * scale).round().max(1.0) as u32,
                     ((orig_h as f64) * scale).round().max(1.0) as u32,
@@ -102,7 +101,11 @@ fn write_images_to_pdf(images: &[String], output_path: &Path) -> Result<()> {
         let mut jpeg = Vec::new();
         let mut enc = JpegEncoder::new_with_quality(&mut jpeg, 90);
         enc.encode_image(&rgb)?;
-        pages.push(PageData { width: w, height: h, jpeg });
+        pages.push(PageData {
+            width: w,
+            height: h,
+            jpeg,
+        });
     }
 
     let mut pdf = Vec::new();
@@ -117,9 +120,16 @@ fn write_images_to_pdf(images: &[String], output_path: &Path) -> Result<()> {
         pdf.extend_from_slice(b"\nendobj\n");
     };
 
-    push_obj(&mut pdf, &mut offsets, 1, b"<< /Type /Catalog /Pages 2 0 R >>");
+    push_obj(
+        &mut pdf,
+        &mut offsets,
+        1,
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+    );
 
-    let kids: Vec<String> = (0..page_count).map(|i| format!("{} 0 R", 3 + 3 * i)).collect();
+    let kids: Vec<String> = (0..page_count)
+        .map(|i| format!("{} 0 R", 3 + 3 * i))
+        .collect();
     let pages_dict = format!(
         "<< /Type /Pages /Kids [{}] /Count {} >>",
         kids.join(" "),
@@ -265,15 +275,16 @@ fn extract_single_path<'a>(args: &'a [String], flag: Option<&str>) -> Option<&'a
 }
 
 pub fn run_image(raw_args: &[String]) -> Result<()> {
-    let sub = raw_args
-        .first()
-        .map(String::as_str)
-        .ok_or_else(|| anyhow!("usage: --image <identify|crop|resize|first-frame|luma|hsl|convert|to-pdf> ..."))?;
+    let sub = raw_args.first().map(String::as_str).ok_or_else(|| {
+        anyhow!("usage: --image <identify|crop|resize|first-frame|luma|hsl|convert|to-pdf> ...")
+    })?;
     let rest = &raw_args[1..];
 
     match sub {
         "identify" => {
-            let path = rest.first().ok_or_else(|| anyhow!("identify requires path"))?;
+            let path = rest
+                .first()
+                .ok_or_else(|| anyhow!("identify requires path"))?;
             let (w, h) = dimensions_guessed(path)?;
             println!("{w} {h}");
             Ok(())
@@ -449,14 +460,18 @@ mod tests {
             8,
             Rgb([0, 255, 0]),
         )));
-        assert!((h_g - 120.0).abs() < 0.01 && (s_g - 1.0).abs() < 0.001 && (l_g - 0.5).abs() < 0.001);
+        assert!(
+            (h_g - 120.0).abs() < 0.01 && (s_g - 1.0).abs() < 0.001 && (l_g - 0.5).abs() < 0.001
+        );
 
         let (h_b, s_b, l_b) = average_hsl(&DynamicImage::ImageRgb8(RgbImage::from_pixel(
             8,
             8,
             Rgb([0, 0, 255]),
         )));
-        assert!((h_b - 240.0).abs() < 0.01 && (s_b - 1.0).abs() < 0.001 && (l_b - 0.5).abs() < 0.001);
+        assert!(
+            (h_b - 240.0).abs() < 0.01 && (s_b - 1.0).abs() < 0.001 && (l_b - 0.5).abs() < 0.001
+        );
 
         let (h_w, s_w, l_w) = rgb_to_hsl(1.0, 1.0, 1.0);
         assert!(h_w == 0.0 && s_w == 0.0 && (l_w - 1.0).abs() < 1e-9);
@@ -465,7 +480,9 @@ mod tests {
         assert!(h_k == 0.0 && s_k == 0.0 && l_k == 0.0);
 
         let (h_y, s_y, l_y) = rgb_to_hsl(1.0, 1.0, 0.0);
-        assert!((h_y - 60.0).abs() < 0.01 && (s_y - 1.0).abs() < 0.001 && (l_y - 0.5).abs() < 0.001);
+        assert!(
+            (h_y - 60.0).abs() < 0.01 && (s_y - 1.0).abs() < 0.001 && (l_y - 0.5).abs() < 0.001
+        );
 
         // Transparent pixels must not skew average HSL of visible content.
         let mut rgba = RgbaImage::new(4, 4);
@@ -477,7 +494,9 @@ mod tests {
             };
         }
         let (h_a, s_a, l_a) = average_hsl(&DynamicImage::ImageRgba8(rgba));
-        assert!((h_a - 240.0).abs() < 0.01 && (s_a - 1.0).abs() < 0.001 && (l_a - 0.5).abs() < 0.001);
+        assert!(
+            (h_a - 240.0).abs() < 0.01 && (s_a - 1.0).abs() < 0.001 && (l_a - 0.5).abs() < 0.001
+        );
 
         // Paths starting with '-' must still be parsed cleanly.
         assert_eq!(
@@ -496,7 +515,9 @@ mod tests {
         let _ = std::fs::create_dir_all(&dir);
         let p1 = dir.join("a.png");
         let pdf = dir.join("out.pdf");
-        RgbImage::from_pixel(16, 12, Rgb([20, 140, 220])).save(&p1).unwrap();
+        RgbImage::from_pixel(16, 12, Rgb([20, 140, 220]))
+            .save(&p1)
+            .unwrap();
         write_images_to_pdf(&[p1.to_string_lossy().into_owned()], &pdf).unwrap();
         let bytes = std::fs::read(&pdf).unwrap();
         assert!(bytes.starts_with(b"%PDF-1.4"));

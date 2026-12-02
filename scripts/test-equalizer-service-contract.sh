@@ -259,8 +259,8 @@ for token in (
 for token in (
     'command: ["/usr/bin/env", "flatpak", "ps", "--columns=application"]',
     'l.trim() === "com.github.wwmm.easyeffects"',
-    'Quickshell.execDetached(["/usr/bin/env", "easyeffects", "--service-mode"])',
-    'Quickshell.execDetached(["/usr/bin/env", "flatpak", "run", "com.github.wwmm.easyeffects", "--service-mode"])',
+    'ShellExec.execDetachedArgs(["/usr/bin/env", "easyeffects", "--service-mode"], "EasyEffects Service")',
+    'ShellExec.execDetachedArgs(["/usr/bin/env", "flatpak", "run", "com.github.wwmm.easyeffects", "--service-mode"], "EasyEffects Service")',
 ):
     require(backend, token, "EasyEffects")
 

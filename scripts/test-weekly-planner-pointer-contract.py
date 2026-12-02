@@ -84,7 +84,7 @@ assert '(row.event?.recurrence || "none")==="none"' in selection
 assert "function canReschedule(row)" in selection
 assert '["daily","weekly","monthly","yearly"].includes(event?.recurrence)' in selection
 assert 'function rescheduleOccurrence(id, index, startIso, endIso, metadata)' in backend
-assert 'function reschedule(event,index,start,end)' in (root / "services/EventOccurrences.js").read_text()
+assert 'function reschedule(event,index,start,end' in (root / "services/EventOccurrences.js").read_text()
 assert 'function rescheduleSavedRecurring(event,index,start,end)' in (root / "services/EventOccurrences.js").read_text()
 assert 'function rescheduleProjectedRecurring(event,index,originalIso,start,end)' in (root / "services/EventOccurrences.js").read_text()
 assert 'row.plannerOriginalStartIso' in qml

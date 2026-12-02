@@ -304,10 +304,11 @@ fn extract_video_frame(source: &Path, work_dir: &Path) -> Option<PathBuf> {
         std::process::id()
     ));
     let status = Command::new("ffmpeg")
-        .arg("-y")
-        .arg("-i")
+        .args(["-y", "-threads", "1", "-i"])
         .arg(source)
-        .args(["-vframes", "1", "-update", "1", "-f", "image2"])
+        .args([
+            "-threads", "1", "-vframes", "1", "-update", "1", "-f", "image2",
+        ])
         .arg(&temporary)
         .stdout(Stdio::null())
         .stderr(Stdio::null())

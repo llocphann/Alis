@@ -189,17 +189,19 @@ Variants {
                 // Constrain decoded size — no need for native resolution since the
                 // backdrop is always screen-sized, and halved again while blurred.
                 sourceSize: backdropWindow.backdropSourceSize
-            }
 
-            MultiEffect {
-                anchors.fill: wallpaper
-                source: wallpaper
-                visible: wallpaper.ready && !backdropWindow.useAuroraStyle && !backdropWindow.wallpaperIsGif && !backdropWindow.wallpaperIsVideo
-                blurEnabled: backdropWindow.backdropBlurRadius > 0
-                blur: backdropWindow.backdropBlurRadius / 100.0
-                blurMax: 64
-                saturation: backdropWindow.backdropSaturation
-                contrast: backdropWindow.backdropContrast
+                layer.enabled: visible && width > 0 && height > 0 && (backdropWindow.backdropBlurRadius > 0 || backdropWindow.backdropSaturation !== 0 || backdropWindow.backdropContrast !== 0)
+                layer.smooth: true
+                layer.textureSize: backdropWindow.backdropBlurRadius > 0
+                    ? Qt.size(Math.max(64, Math.round(width * 0.5)), Math.max(64, Math.round(height * 0.5)))
+                    : Qt.size(0, 0)
+                layer.effect: MultiEffect {
+                    blurEnabled: backdropWindow.backdropBlurRadius > 0
+                    blur: backdropWindow.backdropBlurRadius / 100.0
+                    blurMax: backdropWindow.backdropBlurRadius > 0 ? 32 : 0
+                    saturation: backdropWindow.backdropSaturation
+                    contrast: backdropWindow.backdropContrast
+                }
             }
             
             // Animated GIF wallpaper

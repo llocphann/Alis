@@ -15,10 +15,16 @@ SettingsGroup {
 
     readonly property string themesDir: Directories.shellConfig + "/themes"
     property var savedThemesList: []
+    property string pendingDeleteTheme: ""
     property string saveStatus: "" // "", "saving", "saved", "error"
     property bool detailedColorsExpanded: false
     property string _harmonyScheme: "complementary"
     property real targetEditorHeight: 0
+
+    onSavedThemesListChanged: {
+        if (pendingDeleteTheme.length > 0 && !savedThemesList.includes(pendingDeleteTheme))
+            pendingDeleteTheme = ""
+    }
 
     Component.onCompleted: {
         ensureDirProcess.running = true
@@ -52,6 +58,7 @@ SettingsGroup {
     function saveTheme(name) {
         name = normalizedThemeName(name)
         if (!name) return
+        root.pendingDeleteTheme = ""
         root.saveStatus = "saving"
         const jsonStr = JSON.stringify(Config.options.appearance.customTheme, null, 2)
         const escaped = jsonStr.replace(/'/g, "'\\''")
@@ -70,6 +77,8 @@ SettingsGroup {
         onExited: exitCode => {
             if (exitCode === 0) {
                 root.saveStatus = "saved"
+                root.refreshOriginalColors()
+                root.resetQuickAdjustmentSliders()
                 loadThemesList()
                 saveStatusTimer.restart()
             } else {
@@ -86,12 +95,15 @@ SettingsGroup {
     }
 
     function loadTheme(name) {
+        root.pendingDeleteTheme = ""
+        loadThemeFileView.path = ""
         loadThemeFileView.path = `${root.themesDir}/${name}.json`
     }
 
     FileView {
         id: loadThemeFileView
         path: ""
+        printErrors: false
         onLoaded: {
             try {
                 const theme = JSON.parse(text())
@@ -102,6 +114,8 @@ SettingsGroup {
                         updates[`appearance.customTheme.${key}`] = theme[key]
                 }
                 Config.setNestedValues(updates)
+                root.refreshOriginalColors()
+                root.resetQuickAdjustmentSliders()
                 root.applyToShell()
             } catch (e) {
                 console.error("[CustomThemeEditor] Failed to load theme:", e)
@@ -110,7 +124,11 @@ SettingsGroup {
     }
 
     function deleteTheme(name) {
-        deleteThemeProcess.command = ["/usr/bin/rm", "-f", `${root.themesDir}/${name}.json`]
+        root.pendingDeleteTheme = ""
+        const targetPath = `${root.themesDir}/${name}.json`
+        if (loadThemeFileView.path === targetPath)
+            loadThemeFileView.path = ""
+        deleteThemeProcess.command = ["/usr/bin/rm", "-f", targetPath]
         deleteThemeProcess.running = true
     }
 
@@ -120,9 +138,14 @@ SettingsGroup {
     }
 
     function applyToShell() {
-        ThemePresets.applyPreset("custom")
+        if ((Config.options?.appearance?.palette?.type ?? "auto") !== "auto")
+            Config.setNestedValue("appearance.palette.type", "auto")
+        if ((Config.options?.appearance?.palette?.accentColor ?? "") !== "")
+            Config.setNestedValue("appearance.palette.accentColor", "")
         if (ThemeService.currentTheme !== "custom") {
             ThemeService.setTheme("custom")
+        } else {
+            ThemePresets.applyPreset("custom")
         }
     }
 
@@ -158,6 +181,8 @@ SettingsGroup {
         for (const key in next)
             updates[`appearance.customTheme.${key}`] = next[key]
         Config.setNestedValues(updates)
+        root.refreshOriginalColors()
+        root.resetQuickAdjustmentSliders()
         applyToShell()
     }
 
@@ -188,9 +213,23 @@ SettingsGroup {
         onTriggered: root.applyQuickAdjustments()
     }
 
+    function refreshOriginalColors(): void {
+        originalColors = JSON.parse(JSON.stringify(Config.options?.appearance?.customTheme ?? {}))
+    }
+
+    function resetQuickAdjustmentSliders(): void {
+        adjustDebounce.stop()
+        saturationSlider.resetLiveValue()
+        brightnessSlider.resetLiveValue()
+        temperatureSlider.resetLiveValue()
+        saturationSlider.value = 100
+        brightnessSlider.value = 0
+        temperatureSlider.value = 0
+    }
+
     function captureOriginalColors() {
         if (!originalColors) {
-            originalColors = JSON.parse(JSON.stringify(Config.options?.appearance?.customTheme ?? {}))
+            refreshOriginalColors()
         }
     }
 
@@ -268,6 +307,8 @@ SettingsGroup {
         Config.setNestedValue('appearance.customTheme.m3tertiaryContainer', tertiaryContainer.toString())
         Config.setNestedValue('appearance.customTheme.m3onTertiaryContainer', ColorUtils.contrastColor(tertiaryContainer).toString())
 
+        root.refreshOriginalColors()
+        root.resetQuickAdjustmentSliders()
         applyToShell()
     }
 
@@ -277,10 +318,8 @@ SettingsGroup {
             updates[`appearance.customTheme.${key}`] = colors[key]
         }
         Config.setNestedValues(updates)
-        originalColors = null
-        saturationSlider.value = 100
-        brightnessSlider.value = 0
-        temperatureSlider.value = 0
+        root.refreshOriginalColors()
+        root.resetQuickAdjustmentSliders()
         applyToShell()
     }
 
@@ -304,10 +343,8 @@ SettingsGroup {
                 }
             }
             Config.setNestedValues(updates)
-            originalColors = null
-            saturationSlider.value = 100
-            brightnessSlider.value = 0
-            temperatureSlider.value = 0
+            root.refreshOriginalColors()
+            root.resetQuickAdjustmentSliders()
             applyToShell()
             return true
         } catch (e) {
@@ -1071,7 +1108,51 @@ SettingsGroup {
                         text: modelData
                         chipIcon: "palette"
                         onActivated: root.loadTheme(modelData)
-                        onRemoved: root.deleteTheme(modelData)
+                        onRemoved: root.pendingDeleteTheme = modelData
+                    }
+                }
+            }
+
+            Loader {
+                id: confirmDeleteLoader
+                active: root.pendingDeleteTheme.length > 0
+                visible: active
+                Layout.fillWidth: true
+
+                sourceComponent: Component {
+                    RowLayout {
+                        spacing: 8
+                        Layout.topMargin: 2
+
+                        MaterialSymbol {
+                            text: "warning"
+                            iconSize: Appearance.font.pixelSize.normal
+                            color: Appearance.colors.colError
+                        }
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: Translation.tr("Remove saved theme ") + root.pendingDeleteTheme + "?"
+                            font.pixelSize: Appearance.font.pixelSize.small
+                            color: Appearance.colors.colOnLayer1
+                            wrapMode: Text.WordWrap
+                        }
+
+                        DialogButton {
+                            buttonText: Translation.tr("Remove")
+                            colText: Appearance.colors.colError
+                            onClicked: {
+                                const target = root.pendingDeleteTheme
+                                root.pendingDeleteTheme = ""
+                                if (target.length > 0)
+                                    root.deleteTheme(target)
+                            }
+                        }
+
+                        DialogButton {
+                            buttonText: Translation.tr("Cancel")
+                            onClicked: { root.pendingDeleteTheme = "" }
+                        }
                     }
                 }
             }
@@ -1427,12 +1508,11 @@ SettingsGroup {
                     }
 
                     onClicked: {
-                        saturationSlider.value = 100
-                        brightnessSlider.value = 0
-                        temperatureSlider.value = 0
+                        root.resetQuickAdjustmentSliders()
+                        root.applyQuickAdjustments()
                     }
 
-                    StyledToolTip { text: Translation.tr("Reset adjustments"); visible: parent.buttonHovered }
+                    StyledToolTip { text: Translation.tr("Reset adjustments") }
                 }
             }
 
@@ -1619,8 +1699,10 @@ SettingsGroup {
                         implicitHeight: 32
                         buttonRadius: Appearance.rounding.small
                         toggled: root._harmonyScheme === modelData.id
-                        colBackground: toggled ? Appearance.colors.colPrimaryContainer : Appearance.colors.colLayer2
-                        colBackgroundHover: toggled ? Appearance.colors.colPrimaryContainerHover : Appearance.colors.colLayer2Hover
+                        colBackground: Appearance.colors.colLayer2
+                        colBackgroundHover: Appearance.colors.colLayer2Hover
+                        colBackgroundToggled: Appearance.colors.colPrimaryContainer
+                        colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
                         onClicked: root._harmonyScheme = modelData.id
 
                         contentItem: Item {
@@ -1635,7 +1717,9 @@ SettingsGroup {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: modelData.icon
                                     iconSize: 15
-                                    color: root._harmonyScheme === modelData.id ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer2
+                                    color: root._harmonyScheme === modelData.id
+                                        ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
+                                        : Appearance.colors.colOnLayer2
                                 }
 
                                 StyledText {
@@ -1644,7 +1728,9 @@ SettingsGroup {
                                     text: modelData.name
                                     font.pixelSize: Appearance.font.pixelSize.smaller
                                     font.weight: Font.Medium
-                                    color: root._harmonyScheme === modelData.id ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer2
+                                    color: root._harmonyScheme === modelData.id
+                                        ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
+                                        : Appearance.colors.colOnLayer2
                                 }
                             }
                         }
@@ -1871,7 +1957,11 @@ SettingsGroup {
                         Layout.minimumWidth: 0
                         label: modelData.label
                         colorKey: modelData.key
-                        onColorChanged: root.applyToShell()
+                        onColorChanged: {
+                            root.refreshOriginalColors()
+                            root.resetQuickAdjustmentSliders()
+                            root.applyToShell()
+                        }
                     }
                 }
             }
@@ -2150,6 +2240,8 @@ SettingsGroup {
             onAccepted: {
                 if (paletteCard.dialogKey !== "") {
                     Config.setNestedValue(`appearance.customTheme.${paletteCard.dialogKey}`, selectedColor.toString())
+                    root.refreshOriginalColors()
+                    root.resetQuickAdjustmentSliders()
                     root.applyToShell()
                 }
             }

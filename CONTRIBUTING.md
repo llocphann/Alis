@@ -44,7 +44,7 @@ fish scripts/qml-check.fish --all
 python3 scripts/lib/generate-ipc-registry.py --check
 ```
 
-`make test-local` is the aggregate non-QML release-boundary gate. It includes install/package lifecycle checks, doctor routing, optional-audio dependency policy, Equalizer Phase 1 architecture/service contracts, documentation verification, packaging contracts, and Nix module contracts.
+`make test-local` is the aggregate non-QML release-boundary gate. It includes install/package lifecycle checks, doctor routing, optional-audio dependency policy, Equalizer Phase 1 architecture/service contracts, documentation verification, and Arch/source packaging contracts (Nix flake/module support remains a deferred secondary lane outside the primary Arch/CachyOS daily target).
 
 For runtime-facing changes, also exercise the affected flow on a real session and inspect `alis logs`. For packaging/install changes, use dry-run or staged install paths rather than writing into the host filesystem just to test a package layout.
 

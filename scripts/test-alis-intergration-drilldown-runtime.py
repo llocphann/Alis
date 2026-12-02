@@ -146,6 +146,14 @@ Window {
                 const uninstallTlp = find(integrationsPage, "integrationUninstallPluginButton")
                 check(!!uninstallTlp && uninstallTlp.visible, "Uninstall button missing in detail view")
                 mouseClick(uninstallTlp, uninstallTlp.width * 0.5, uninstallTlp.height * 0.5)
+                const uninstallConfirmBar = find(integrationsPage, "integrationUninstallConfirmBar")
+                const confirmUninstallTlp = find(integrationsPage, "integrationConfirmUninstallButton")
+                tryCompare(uninstallConfirmBar, "visible", true, 1000)
+                check(!!confirmUninstallTlp && confirmUninstallTlp.visible, "Uninstall confirmation button missing")
+                check(hasText(uninstallConfirmBar, "TLP"), "Uninstall confirmation must name the plugin")
+                check(integrationsPage.detailOpen && AlisIntergration.isPluginInstalled("tlp"),
+                    "Uninstall must require confirmation before removing plugin")
+                mouseClick(confirmUninstallTlp, confirmUninstallTlp.width * 0.5, confirmUninstallTlp.height * 0.5)
                 tryCompare(integrationsPage, "detailOpen", false, 2000)
                 tryVerify(() => !AlisIntergration.isPluginInstalled("tlp") && !AlisIntergration.managerBusy, 8000)
 

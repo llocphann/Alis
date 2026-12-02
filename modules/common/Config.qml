@@ -462,6 +462,7 @@ Singleton {
             // A fresh write-only view submits even unchanged bytes. Comparing
             // the main view's cache cannot prove a successful disk save.
             preload: false
+            printErrors: false
             blockWrites: root.blockWrites
             onSaved: root._finishRawWrite(this, "")
             onSaveFailed: error => root._finishRawWrite(this, `save failed (${error})`)
@@ -741,7 +742,7 @@ Singleton {
             property list<string> visitedPanelFamilies: []
             property string panelFamily: "abyss"
             property int panelStyleVersion: 1
-            property bool familyTransitionAnimation: true
+            property bool familyTransitionAnimation: false
 
             property JsonObject abyss: JsonObject {
                 property string quality: "balanced"
@@ -796,6 +797,8 @@ Singleton {
                     property bool hasTemperatureOverride: false
                     property bool ragUseNexus: true
                     property bool plannerRemindersEnabled: false
+                    property bool continuousVoice: false
+                    property bool allowCloudVoice: false
                 }
                 property JsonObject companion: JsonObject {
                     property bool enabled: false
@@ -806,6 +809,7 @@ Singleton {
                     property bool ambientFocusEnabled: false
                     property bool ambientBatteryEnabled: true
                     property bool ambientMediaEnabled: true
+                    property string ambientLiveliness: "balanced"
                     property bool pocketEnabled: true
                     property string character: "aqua"
                     property bool alternateCompanions: false
@@ -1427,7 +1431,7 @@ Singleton {
                 property string archiveManager: "file-roller"
                 property string volumeMixer: "pavucontrol"
                 property string discord: "discord"
-                property string update: "kitty -e sudo pacman -Syu"
+                property string update: ""
                 property string manageUser: "kcmshell6 kcm_users"
                 property JsonObject desktopIds: JsonObject {
                     property string terminal: ""
@@ -2250,9 +2254,9 @@ Singleton {
                     property bool showPerformanceProfileToggle: false
                     property bool showScreenCast: false
                     property string screenCastOutput: "HDMI-A-1"
-                    property bool showNotepad: true
+                    property bool showNotepad: false
                     property bool showUtilitiesLauncher: true
-                    property list<string> order: ["screenSnip","screenRecord","colorPicker","notepad","keyboard","keyboardLayout","mic","screenCast","darkMode","performance","utilities"]
+                    property list<string> order: ["screenSnip","screenRecord","colorPicker","keyboard","keyboardLayout","mic","screenCast","darkMode","performance","utilities"]
                 }
                 property JsonObject tray: JsonObject {
                     property bool monochromeIcons: true
@@ -2263,6 +2267,7 @@ Singleton {
                 }
                 property JsonObject workspaces: JsonObject {
                     property string scrollBehavior: "workspace"
+                    property string style: "default"
                     property bool invertScroll: false
                     property bool monochromeIcons: true
                     property bool dynamicCount: true
@@ -2297,7 +2302,7 @@ Singleton {
             property JsonObject battery: JsonObject {
                 property int low: 20
                 property int critical: 5
-                property int full: 101
+                property int full: 100
                 property bool automaticSuspend: true
                 property int suspend: 3
                 property bool notifyFull: true
@@ -2329,6 +2334,23 @@ Singleton {
 
             property JsonObject display: JsonObject {
                 property string primaryMonitor: ""
+                property JsonObject hdmi: JsonObject {
+                    // Action when a new external HDMI/DP display is plugged in:
+                    // "keep" | "extend" | "mirror" | "second-only" | "primary-only"
+                    property string autoMode: "keep"
+                    property bool autoSwitchAudio: true
+                    property bool autoRecoverInternal: true
+                    // wl-mirror scaling: "fit" | "cover" | "exact"
+                    property string mirrorScaling: "fit"
+                    property bool mirrorShowCursor: true
+                }
+                property JsonObject wireless: JsonObject {
+                    property bool autoAudioRouting: true
+                    property bool showSignalQuality: true
+                    // "auto" | "x264" | "vaapi" | "openh264"
+                    property string preferredEncoder: "auto"
+                    property bool autoScanOnOpen: false
+                }
             }
 
             property JsonObject dock: JsonObject {
@@ -2714,6 +2736,8 @@ Singleton {
             property JsonObject resources: JsonObject {
                 property int updateInterval: 3000
                 property bool monitorGpu: true
+                property int autoStopDelay: 15000
+                property int historyLength: 60
             }
 
             property JsonObject voiceSearch: JsonObject {
@@ -2727,6 +2751,7 @@ Singleton {
             }
 
             property JsonObject clipboard: JsonObject {
+                property bool autoPaste: false
                 property list<string> pinned: []
             }
 
@@ -3021,6 +3046,7 @@ Singleton {
             property JsonObject settingsUi: JsonObject {
                 property bool overlayMode: true
                 property string overlayStyle: "rail"
+                property bool easyMode: false
                 property string categories: ""
                 property string chromeLayout: ""
                 property string moduleLayout: ""
@@ -3081,6 +3107,7 @@ Singleton {
                 }
                 property JsonObject tweaks: JsonObject {
                     property bool smootherMenuAnimations: true
+                    property bool smootherSearchBar: false
                     property bool switchHandlePositionFix: true
                 }
                 property JsonObject altSwitcher: JsonObject {

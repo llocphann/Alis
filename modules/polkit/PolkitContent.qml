@@ -6,6 +6,7 @@ import Quickshell
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.common.functions
 
 Item {
     id: root
@@ -169,9 +170,11 @@ Item {
                         || (String(PolkitService.selectedIdentity?.string ?? "") !== ""
                             && String(PolkitService.selectedIdentity?.string ?? "") === String(modelData?.string ?? ""))
                     buttonText: String(modelData?.displayName || modelData?.string || "")
-                    colBackground: isSelected ? Appearance.colors.colPrimary : root.authSurface
-                    colBackgroundHover: isSelected ? Appearance.colors.colPrimaryHover : Appearance.colors.colLayer2Hover
-                    colText: isSelected ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer2
+                    colBackground: isSelected ? Appearance.colors.colPrimaryContainer : root.authSurface
+                    colBackgroundHover: isSelected ? Appearance.colors.colPrimaryContainerHover : Appearance.colors.colLayer2Hover
+                    colText: isSelected
+                        ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
+                        : Appearance.colors.colOnLayer2
                     onClicked: {
                         PolkitService.selectIdentity(modelData)
                         inputField.text = ""

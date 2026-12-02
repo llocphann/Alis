@@ -28,12 +28,13 @@ Item {
             return
         if (item.hasOwnProperty("_persistedSectionRestored"))
             item._persistedSectionRestored = true
-        if (typeof item.activateSettingsSearchSection === "function")
+        if (typeof item.activateSettingsSearchSection === "function") {
             item.activateSettingsSearchSection(sectionValue)
-        else if (item.hasOwnProperty("activeSection"))
+        } else if (item.hasOwnProperty("activeSection")) {
             item.activeSection = sectionValue
-        if (item.settingsTaskNavigator && typeof item.settingsTaskNavigator.selected === "function")
+        } else if (item.settingsTaskNavigator && typeof item.settingsTaskNavigator.selected === "function") {
             item.settingsTaskNavigator.selected(sectionValue)
+        }
         if (typeof item._savePersistedSection === "function")
             item._savePersistedSection()
         if (typeof item._updateCardTabs === "function" && !item.embedded)
@@ -441,7 +442,7 @@ Item {
     onCacheLimitChanged: _trimCache()
     Component.onCompleted: {
         SettingsArrangement.migrateLegacyPageIndices()
-        root._scheduleRequestPage()
+        root._requestPage()
     }
     Connections {
         target: Config
@@ -466,7 +467,7 @@ Item {
             source: pageIndex >= 0 ? root._sourceFor(pageIndex) : ""
             asynchronous: pageIndex !== root._currentIndex || root.backgroundWarmup
                 || ((Quickshell.env("QT_QUICK_BACKEND") !== "software") && status !== Loader.Ready)
-            visible: active && (pageIndex === root._currentIndex || pageIndex === root._pendingIndex)
+            visible: active && ((pageIndex === root._currentIndex && !root.loading) || pageIndex === root._pendingIndex)
             enabled: pageIndex === root._currentIndex
                 && root._pendingIndex < 0
                 && !root._transitionRunning

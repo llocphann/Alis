@@ -113,7 +113,8 @@ fn sig_alignment(sig: &str) -> usize {
     match sig.as_bytes().first().copied() {
         Some(b'y') | Some(b'g') | Some(b'v') => 1,
         Some(b'n') | Some(b'q') => 2,
-        Some(b'b') | Some(b'i') | Some(b'u') | Some(b's') | Some(b'o') | Some(b'a') | Some(b'h') => 4,
+        Some(b'b') | Some(b'i') | Some(b'u') | Some(b's') | Some(b'o') | Some(b'a')
+        | Some(b'h') => 4,
         Some(b'x') | Some(b't') | Some(b'd') | Some(b'(') | Some(b'{') => 8,
         _ => 1,
     }
@@ -358,7 +359,11 @@ impl<'a> Unmarshaller<'a> {
                         let v = self.read_value(v_sig)?;
                         entries.push((k, v));
                     }
-                    Ok(DBusValue::Dict(k_sig.to_string(), v_sig.to_string(), entries))
+                    Ok(DBusValue::Dict(
+                        k_sig.to_string(),
+                        v_sig.to_string(),
+                        entries,
+                    ))
                 } else {
                     let mut items = Vec::new();
                     while self.pos < end {
@@ -679,7 +684,9 @@ impl DBusConnection {
     pub fn connect_address(addr: &str) -> Result<Self> {
         let mut stream = connect_unix_address(addr)?;
         let auth = format!("\0AUTH EXTERNAL {}\r\n", hex_uid());
-        stream.write_all(auth.as_bytes()).context("D-Bus SASL AUTH")?;
+        stream
+            .write_all(auth.as_bytes())
+            .context("D-Bus SASL AUTH")?;
         let mut line = Vec::new();
         let mut byte = [0u8; 1];
         loop {
@@ -801,9 +808,8 @@ impl DBusConnection {
         msg.msg_controllen = cmsg_buf.len() as _;
 
         let rc = loop {
-            let n = unsafe {
-                libc::recvmsg(self.stream.as_raw_fd(), &mut msg, libc::MSG_CMSG_CLOEXEC)
-            };
+            let n =
+                unsafe { libc::recvmsg(self.stream.as_raw_fd(), &mut msg, libc::MSG_CMSG_CLOEXEC) };
             if n < 0 {
                 let err = std::io::Error::last_os_error();
                 if err.kind() == std::io::ErrorKind::Interrupted {
@@ -821,9 +827,7 @@ impl DBusConnection {
         unsafe {
             let mut cmsg = libc::CMSG_FIRSTHDR(&msg);
             while !cmsg.is_null() {
-                if (*cmsg).cmsg_level == libc::SOL_SOCKET
-                    && (*cmsg).cmsg_type == libc::SCM_RIGHTS
-                {
+                if (*cmsg).cmsg_level == libc::SOL_SOCKET && (*cmsg).cmsg_type == libc::SCM_RIGHTS {
                     let data_ptr = libc::CMSG_DATA(cmsg);
                     let header_len = data_ptr as usize - cmsg as usize;
                     let total_len = (*cmsg).cmsg_len as usize;
@@ -919,7 +923,10 @@ impl DBusConnection {
             let msg = self.read_wire_message()?;
             if msg.reply_serial == Some(serial) {
                 if msg.msg_type == MSG_ERROR {
-                    let err_name = msg.error_name.as_deref().unwrap_or("org.freedesktop.DBus.Error");
+                    let err_name = msg
+                        .error_name
+                        .as_deref()
+                        .unwrap_or("org.freedesktop.DBus.Error");
                     let detail = msg
                         .body
                         .first()
@@ -1000,7 +1007,10 @@ impl DBusConnection {
             "org.freedesktop.DBus",
             "RequestName",
             "su",
-            &[DBusValue::String(name.to_string()), DBusValue::Uint32(flags)],
+            &[
+                DBusValue::String(name.to_string()),
+                DBusValue::Uint32(flags),
+            ],
         )?;
         Ok(reply.body.first().and_then(DBusValue::as_u32).unwrap_or(0))
     }
@@ -1053,8 +1063,14 @@ mod tests {
             0,
             7,
             &[
-                (HDR_PATH, DBusValue::ObjectPath("/org/mpris/MediaPlayer2".into())),
-                (HDR_INTERFACE, DBusValue::String("org.freedesktop.DBus.Properties".into())),
+                (
+                    HDR_PATH,
+                    DBusValue::ObjectPath("/org/mpris/MediaPlayer2".into()),
+                ),
+                (
+                    HDR_INTERFACE,
+                    DBusValue::String("org.freedesktop.DBus.Properties".into()),
+                ),
                 (HDR_MEMBER, DBusValue::String("PropertiesChanged".into())),
                 (HDR_DESTINATION, DBusValue::String(":1.42".into())),
             ],
@@ -1085,7 +1101,10 @@ mod tests {
         let (writer_sock, reader_sock) = UnixStream::pair().unwrap();
 
         let mut pipe_fds = [0 as libc::c_int; 2];
-        assert_eq!(unsafe { libc::pipe2(pipe_fds.as_mut_ptr(), libc::O_CLOEXEC) }, 0);
+        assert_eq!(
+            unsafe { libc::pipe2(pipe_fds.as_mut_ptr(), libc::O_CLOEXEC) },
+            0
+        );
         let pipe_read = unsafe { OwnedFd::from_raw_fd(pipe_fds[0]) };
         let mut pipe_write = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(pipe_fds[1]) });
 

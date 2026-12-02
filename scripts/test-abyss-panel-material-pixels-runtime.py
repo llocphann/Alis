@@ -2,7 +2,11 @@
 """Actual one-pass field: independent alpha/blur under wallpaper and power policy."""
 import hashlib, json, os, shutil, tempfile
 from pathlib import Path
-from PIL import Image, ImageChops
+try:
+    from PIL import Image, ImageChops
+except ImportError:
+    print("SKIP: Pillow (PIL) unavailable")
+    raise SystemExit(0)
 from native_test_session import private_wayland, run_qs
 ROOT = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix="alis-panel-material-pixels-") as name:

@@ -101,6 +101,27 @@ Singleton {
     }
 
     /**
+     * Composites a possibly translucent foreground/surface color over an opaque backdrop.
+     * Ensures contrast/luminance checks evaluate the actual rendered pixel color rather
+     * than raw unblended RGB channels of low-alpha overlays.
+     */
+    function compositeOver(fgColor, bgColor) {
+        var fg = Qt.color(fgColor);
+        var bg = Qt.color(bgColor);
+        if (!fg.valid)
+            return bg.valid ? Qt.rgba(bg.r, bg.g, bg.b, 1.0) : Qt.rgba(0, 0, 0, 1.0);
+        if (!bg.valid || fg.a >= 0.995)
+            return Qt.rgba(fg.r, fg.g, fg.b, 1.0);
+        var a = Math.max(0, Math.min(1, fg.a));
+        return Qt.rgba(
+            a * fg.r + (1 - a) * bg.r,
+            a * fg.g + (1 - a) * bg.g,
+            a * fg.b + (1 - a) * bg.b,
+            1.0
+        );
+    }
+
+    /**
      * Transparentizes a color by a given percentage.
      *
      * @param {string} color - The color (any Qt.color-compatible string).
@@ -600,5 +621,27 @@ Singleton {
         var s = achromatic ? 0 : clamp01(c.hslSaturation * Number(satBoost ?? 1.08));
         var l = clamp01(c.hslLightness + Number(lightnessDelta || 0));
         return Qt.hsla(h, s, l, c.a);
+    }
+
+    /**
+     * Ensures a solid pill/chip background has sufficient luminance headroom so
+     * either light or dark foreground ink can achieve at least minRatio contrast
+     * (prevents mid-luminance active pills where neither white nor black reaches 5:1).
+     */
+    function ensureContrastSurface(rawColor, preferDark = true, minRatio = 5.15) {
+        var c = applyAlpha(Qt.color(rawColor), 1.0);
+        if (!c.valid)
+            return rawColor;
+        var lum = relativeLuminance(c);
+        if (Math.max(1.05 / (lum + 0.05), (lum + 0.05) / 0.05) >= minRatio)
+            return c;
+        var dir = preferDark ? -1 : 1;
+        for (var step = 1; step <= 6; ++step) {
+            var cand = applyAlpha(tonalStep(c, dir * 0.04 * step, 1.0), 1.0);
+            var clum = relativeLuminance(cand);
+            if (Math.max(1.05 / (clum + 0.05), (clum + 0.05) / 0.05) >= minRatio)
+                return cand;
+        }
+        return c;
     }
 }

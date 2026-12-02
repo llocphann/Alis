@@ -212,9 +212,10 @@ Toolbar {
         implicitHeight: 30
         buttonRadius: (Config.options?.panelFamily === "abyss") ? 12 : Appearance.rounding.full
         toggled: root.stylePopoverOpen
-        colBackground: toggled ? Qt.alpha(AbyssStyle.accent, 0.22) : "transparent"
+        colBackground: "transparent"
         colBackgroundHover: Qt.alpha(AbyssStyle.accent, 0.16)
         colBackgroundToggled: Qt.alpha(AbyssStyle.accent, 0.22)
+        colBackgroundToggledHover: Qt.alpha(AbyssStyle.accent, 0.30)
         colRipple: Qt.alpha(AbyssStyle.accent, 0.24)
         onClicked: root.stylePopoverOpen = !root.stylePopoverOpen
         contentItem: Item {

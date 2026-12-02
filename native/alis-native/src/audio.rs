@@ -1,7 +1,9 @@
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -21,6 +23,10 @@ pub enum AudioCommand {
     Spectrum(SpectrumArgs),
     /// Live microphone RMS + peak-hold level meter (replaces scripts/audio/mic-level-meter.py).
     MicMeter(MicMeterArgs),
+    /// Check whether native EasyEffects is running and not globally bypassed (exit 0 = active, 1 = inactive/bypassed).
+    EasyeffectsStatus,
+    /// Disable EasyEffects global bypass over its Unix control socket if present.
+    EasyeffectsUnbypass,
 }
 
 #[derive(Debug, Args)]
@@ -97,8 +103,12 @@ type PaSimpleNewFn = unsafe extern "C" fn(
     attr: *const PaBufferAttr,
     error: *mut c_int,
 ) -> *mut c_void;
-type PaSimpleReadFn =
-    unsafe extern "C" fn(s: *mut c_void, data: *mut c_void, bytes: usize, error: *mut c_int) -> c_int;
+type PaSimpleReadFn = unsafe extern "C" fn(
+    s: *mut c_void,
+    data: *mut c_void,
+    bytes: usize,
+    error: *mut c_int,
+) -> c_int;
 type PaSimpleFreeFn = unsafe extern "C" fn(s: *mut c_void);
 
 enum AudioCapture {
@@ -249,7 +259,12 @@ impl AudioCapture {
         capture_sink: bool,
     ) -> std::io::Result<std::process::Child> {
         let mut pw = Command::new("pw-cat");
-        pw.args(Self::build_pw_cat_record_args(target, rate, channels, capture_sink));
+        pw.args(Self::build_pw_cat_record_args(
+            target,
+            rate,
+            channels,
+            capture_sink,
+        ));
         pw.stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -262,7 +277,12 @@ impl AudioCapture {
         pw.spawn()
     }
 
-    fn open_pw_stream_target(target: &str, rate: u32, channels: u8, capture_sink: bool) -> Result<Self> {
+    fn open_pw_stream_target(
+        target: &str,
+        rate: u32,
+        channels: u8,
+        capture_sink: bool,
+    ) -> Result<Self> {
         let mut child = Self::spawn_pw_cat_record(Some(target), rate, channels, capture_sink)
             .context("spawn pw-cat")?;
         let stdout = child
@@ -324,7 +344,14 @@ impl AudioCapture {
                 handle, read_fn, ..
             } => {
                 let mut err: c_int = 0;
-                let rc = unsafe { read_fn(*handle, buf.as_mut_ptr() as *mut c_void, buf.len(), &mut err) };
+                let rc = unsafe {
+                    read_fn(
+                        *handle,
+                        buf.as_mut_ptr() as *mut c_void,
+                        buf.len(),
+                        &mut err,
+                    )
+                };
                 if rc < 0 {
                     bail!("pa_simple_read error {err}");
                 }
@@ -592,7 +619,10 @@ fn pw_stream_serial_exists(serial: &str) -> bool {
 }
 
 fn pulse_source_exists(name: &str) -> Option<bool> {
-    let out = Command::new("pactl").args(["list", "short", "sources"]).output().ok()?;
+    let out = Command::new("pactl")
+        .args(["list", "short", "sources"])
+        .output()
+        .ok()?;
     if !out.status.success() {
         return None;
     }
@@ -603,13 +633,19 @@ fn pulse_source_exists(name: &str) -> Option<bool> {
 }
 
 fn pw_stream_sink_monitor(serial: &str) -> Option<String> {
-    let sink_inputs = Command::new("pactl").args(["list", "sink-inputs"]).output().ok()?;
+    let sink_inputs = Command::new("pactl")
+        .args(["list", "sink-inputs"])
+        .output()
+        .ok()?;
     if !sink_inputs.status.success() {
         return None;
     }
     let sink_id =
         parse_sink_id_for_stream_serial(&String::from_utf8_lossy(&sink_inputs.stdout), serial)?;
-    let sinks = Command::new("pactl").args(["list", "short", "sinks"]).output().ok()?;
+    let sinks = Command::new("pactl")
+        .args(["list", "short", "sinks"])
+        .output()
+        .ok()?;
     if !sinks.status.success() {
         return None;
     }
@@ -637,7 +673,9 @@ fn resolve_default_monitor() -> String {
             return format!("{sink}.monitor");
         }
     }
-    if let Ok(out) = Command::new("pactl").args(["list", "short", "sources"]).output()
+    if let Ok(out) = Command::new("pactl")
+        .args(["list", "short", "sources"])
+        .output()
         && out.status.success()
     {
         for line in String::from_utf8_lossy(&out.stdout).lines() {
@@ -649,6 +687,32 @@ fn resolve_default_monitor() -> String {
         }
     }
     "@DEFAULT_MONITOR@".to_string()
+}
+
+fn build_zero_spectrum_line(bars: usize) -> String {
+    let mut out = String::with_capacity(bars * 2 + 1);
+    for _ in 0..bars {
+        out.push_str("0;");
+    }
+    out.push('\n');
+    out
+}
+
+fn update_silent_samples(
+    silent_samples: usize,
+    pcm: &[u8],
+    sample_frames: usize,
+    fft_size: usize,
+) -> usize {
+    if pcm.iter().all(|&b| b == 0) {
+        silent_samples.saturating_add(sample_frames).min(fft_size)
+    } else {
+        0
+    }
+}
+
+fn can_bypass_silent_spectrum(silent_samples: usize, fft_size: usize, smoothed: &[f64]) -> bool {
+    silent_samples >= fft_size && smoothed.iter().all(|&v| v == 0.0)
 }
 
 fn run_spectrum(mut args: SpectrumArgs) -> Result<i32> {
@@ -670,7 +734,7 @@ fn run_spectrum(mut args: SpectrumArgs) -> Result<i32> {
 
     // Silent placeholder mode when config explicitly requests __alis_no_music__
     if raw_source == Some("__alis_no_music__") {
-        let zero_line = format!("{};\n", vec!["0"; bars].join(";"));
+        let zero_line = build_zero_spectrum_line(bars);
         let frame_dur = Duration::from_secs_f64(1.0 / fps as f64);
         while !STOP_REQUESTED.load(Ordering::SeqCst) {
             if out.write_all(zero_line.as_bytes()).is_err() || out.flush().is_err() {
@@ -781,6 +845,8 @@ fn run_spectrum(mut args: SpectrumArgs) -> Result<i32> {
     };
     let mut agc_gain = 18.0_f64 * sensitivity;
     let mut line_buf = String::with_capacity(bars * 5);
+    let zero_line = build_zero_spectrum_line(bars);
+    let mut silent_samples = 0usize;
     let mut got_frame = false;
 
     while !STOP_REQUESTED.load(Ordering::SeqCst) {
@@ -804,6 +870,13 @@ fn run_spectrum(mut args: SpectrumArgs) -> Result<i32> {
         }
         got_frame = true;
         let sample_frames = pcm.len() / (2 * channels as usize);
+        silent_samples = update_silent_samples(silent_samples, &pcm, sample_frames, fft_size);
+        if can_bypass_silent_spectrum(silent_samples, fft_size, &smoothed) {
+            if out.write_all(zero_line.as_bytes()).is_err() || out.flush().is_err() {
+                break;
+            }
+            continue;
+        }
         let shift = sample_frames.min(fft_size);
         ring_l.copy_within(shift.., 0);
         if args.stereo {
@@ -867,10 +940,7 @@ fn run_spectrum(mut args: SpectrumArgs) -> Result<i32> {
 fn run_mic_meter(args: MicMeterArgs) -> Result<i32> {
     let rate = 16_000u32;
     let fps = args.fps.clamp(5, 60);
-    let source = args
-        .source
-        .as_deref()
-        .unwrap_or("@DEFAULT_SOURCE@");
+    let source = args.source.as_deref().unwrap_or("@DEFAULT_SOURCE@");
     let frames_per_read = ((rate / fps) as usize).max(160);
     let bytes_per_read = frames_per_read * 2;
     let mut capture = AudioCapture::open(
@@ -921,24 +991,130 @@ fn run_mic_meter(args: MicMeterArgs) -> Result<i32> {
     Ok(0)
 }
 
+fn proc_has_exact_comm(proc_root: &Path, target: &str) -> bool {
+    let Ok(entries) = fs::read_dir(proc_root) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if name_str.is_empty() || !name_str.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let proc_dir = entry.path();
+        let Ok(comm) = fs::read_to_string(proc_dir.join("comm")) else {
+            continue;
+        };
+        if comm.trim_end_matches(['\r', '\n']) != target {
+            continue;
+        }
+        if let Ok(stat_txt) = fs::read_to_string(proc_dir.join("stat"))
+            && let Some(rp) = stat_txt.rfind(')')
+            && stat_txt[rp + 1..].split_whitespace().next() == Some("Z")
+        {
+            continue;
+        }
+        return true;
+    }
+    false
+}
+
+fn easyeffects_socket_path(runtime_dir: Option<&Path>) -> Option<PathBuf> {
+    let dir = runtime_dir.filter(|p| !p.as_os_str().is_empty())?;
+    let sock_path = dir.join("EasyEffectsServer");
+    sock_path.exists().then_some(sock_path)
+}
+
+fn easyeffects_status_with(proc_root: &Path, runtime_dir: Option<&Path>) -> i32 {
+    if !proc_has_exact_comm(proc_root, "easyeffects") {
+        return 1;
+    }
+    if let Some(sock_path) = easyeffects_socket_path(runtime_dir)
+        && let Ok(mut stream) = UnixStream::connect(&sock_path)
+    {
+        let timeout = Some(Duration::from_millis(500));
+        let _ = stream.set_read_timeout(timeout);
+        let _ = stream.set_write_timeout(timeout);
+        if stream.write_all(b"get_global_bypass\n").is_ok() {
+            let _ = stream.flush();
+            let mut buf = [0u8; 64];
+            if let Ok(n) = stream.read(&mut buf)
+                && String::from_utf8_lossy(&buf[..n]).trim() == "1"
+            {
+                return 1;
+            }
+        }
+    }
+    0
+}
+
+fn easyeffects_unbypass_with(runtime_dir: Option<&Path>) -> i32 {
+    if let Some(sock_path) = easyeffects_socket_path(runtime_dir)
+        && let Ok(mut stream) = UnixStream::connect(&sock_path)
+    {
+        let timeout = Some(Duration::from_millis(500));
+        let _ = stream.set_read_timeout(timeout);
+        let _ = stream.set_write_timeout(timeout);
+        let _ = stream.write_all(b"global_bypass:0\n");
+        let _ = stream.flush();
+    }
+    0
+}
+
+fn runtime_dir_from_env() -> Option<PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
 pub fn run(command: AudioCommand) -> Result<i32> {
+    match command {
+        AudioCommand::EasyeffectsStatus => {
+            let runtime = runtime_dir_from_env();
+            return Ok(easyeffects_status_with(
+                Path::new("/proc"),
+                runtime.as_deref(),
+            ));
+        }
+        AudioCommand::EasyeffectsUnbypass => {
+            let runtime = runtime_dir_from_env();
+            return Ok(easyeffects_unbypass_with(runtime.as_deref()));
+        }
+        _ => {}
+    }
     STOP_REQUESTED.store(false, Ordering::SeqCst);
     unsafe {
-        libc::signal(libc::SIGTERM, handle_signal as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGINT, handle_signal as *const () as libc::sighandler_t);
+        libc::signal(
+            libc::SIGTERM,
+            handle_signal as *const () as libc::sighandler_t,
+        );
+        libc::signal(
+            libc::SIGINT,
+            handle_signal as *const () as libc::sighandler_t,
+        );
     }
     match command {
         AudioCommand::Spectrum(args) => run_spectrum(args),
         AudioCommand::MicMeter(args) => run_mic_meter(args),
+        AudioCommand::EasyeffectsStatus | AudioCommand::EasyeffectsUnbypass => unreachable!(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        AudioCapture, SpectrumPlan, compute_bands, fft_radix2, parse_pw_stream_serial,
-        parse_sink_id_for_stream_serial,
+        AudioCapture, SpectrumPlan, build_zero_spectrum_line, can_bypass_silent_spectrum,
+        compute_bands, easyeffects_status_with, easyeffects_unbypass_with, fft_radix2,
+        parse_pw_stream_serial, parse_sink_id_for_stream_serial, proc_has_exact_comm,
+        update_silent_samples,
     };
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixListener;
+    use std::path::PathBuf;
+    use std::thread;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
     fn fft_detects_pure_sine_wave_bin() {
@@ -991,7 +1167,11 @@ mod tests {
 
         let without_sink =
             AudioCapture::build_pw_cat_record_args(Some("@DEFAULT_MONITOR@"), 16000, 1, false);
-        assert!(!without_sink.iter().any(|arg| arg == "-P" || arg == "--target"));
+        assert!(
+            !without_sink
+                .iter()
+                .any(|arg| arg == "-P" || arg == "--target")
+        );
         assert_eq!(without_sink.last().map(String::as_str), Some("-"));
     }
 
@@ -1022,5 +1202,115 @@ Sink Input #1799
         assert_eq!(parse_sink_id_for_stream_serial(fixture, "9999"), None);
         assert_eq!(parse_pw_stream_serial("691.monitor"), Some("691"));
         assert_eq!(parse_pw_stream_serial("easyeffects_sink.monitor"), None);
+    }
+
+    fn temp_fixture_dir(label: &str) -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "alis-audio-ee-{label}-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn easyeffects_status_and_unbypass_match_proc_and_socket_contract() {
+        let root = temp_fixture_dir("contract");
+        let proc_dir = root.join("proc");
+        let run_dir = root.join("run");
+        std::fs::create_dir_all(&proc_dir).unwrap();
+        std::fs::create_dir_all(&run_dir).unwrap();
+
+        // 1. No easyeffects process -> exit 1
+        assert!(!proc_has_exact_comm(&proc_dir, "easyeffects"));
+        assert_eq!(easyeffects_status_with(&proc_dir, Some(&run_dir)), 1);
+
+        // 2. Non-exact prefix process or zombie easyeffects -> ignored (exit 1)
+        std::fs::create_dir_all(proc_dir.join("100")).unwrap();
+        std::fs::write(proc_dir.join("100/comm"), "easyeffects-gui\n").unwrap();
+        std::fs::create_dir_all(proc_dir.join("101")).unwrap();
+        std::fs::write(proc_dir.join("101/comm"), "easyeffects\n").unwrap();
+        std::fs::write(proc_dir.join("101/stat"), "101 (easyeffects) Z 1 1 1\n").unwrap();
+        assert!(!proc_has_exact_comm(&proc_dir, "easyeffects"));
+        assert_eq!(easyeffects_status_with(&proc_dir, Some(&run_dir)), 1);
+
+        // 3. Running easyeffects without socket -> exit 0
+        std::fs::create_dir_all(proc_dir.join("200")).unwrap();
+        std::fs::write(proc_dir.join("200/comm"), "easyeffects\n").unwrap();
+        std::fs::write(proc_dir.join("200/stat"), "200 (easyeffects) S 1 1 1\n").unwrap();
+        assert!(proc_has_exact_comm(&proc_dir, "easyeffects"));
+        assert_eq!(easyeffects_status_with(&proc_dir, Some(&run_dir)), 0);
+
+        // 4. Socket reporting bypass=1 -> exit 1; bypass=0 -> exit 0; unbypass sends global_bypass:0
+        let sock_path = run_dir.join("EasyEffectsServer");
+        let listener = UnixListener::bind(&sock_path).unwrap();
+        let srv = thread::spawn(move || {
+            let mut seen = Vec::new();
+            for reply in [Some("1\n"), Some("0\n"), None] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                seen.push(line);
+                if let Some(resp) = reply {
+                    stream.write_all(resp.as_bytes()).unwrap();
+                    stream.flush().unwrap();
+                }
+            }
+            seen
+        });
+
+        assert_eq!(easyeffects_status_with(&proc_dir, Some(&run_dir)), 1);
+        assert_eq!(easyeffects_status_with(&proc_dir, Some(&run_dir)), 0);
+        assert_eq!(easyeffects_unbypass_with(Some(&run_dir)), 0);
+        let seen = srv.join().unwrap();
+        assert_eq!(
+            seen,
+            vec![
+                "get_global_bypass\n",
+                "get_global_bypass\n",
+                "global_bypass:0\n"
+            ]
+        );
+
+        // 5. Stale/unconnected socket -> fail-soft exit 0 (matching Python OSError pass)
+        assert_eq!(easyeffects_status_with(&proc_dir, Some(&run_dir)), 0);
+        assert_eq!(easyeffects_unbypass_with(Some(&run_dir)), 0);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn silent_spectrum_bypass_waits_for_full_ring_and_zero_decay() {
+        let fft_size = 2048usize;
+        let zero_pcm = vec![0u8; 1024 * 4];
+        let nonzero_pcm = {
+            let mut v = vec![0u8; 1024 * 4];
+            v[16] = 1;
+            v
+        };
+        let mut smoothed = vec![0.15_f64, 0.0];
+
+        let mut silent = update_silent_samples(0, &zero_pcm, 1024, fft_size);
+        assert_eq!(silent, 1024);
+        assert!(!can_bypass_silent_spectrum(silent, fft_size, &smoothed));
+
+        silent = update_silent_samples(silent, &zero_pcm, 1024, fft_size);
+        assert_eq!(silent, fft_size);
+        // Trailing decayed bar values must still finish decaying before bypassing FFT.
+        assert!(!can_bypass_silent_spectrum(silent, fft_size, &smoothed));
+
+        smoothed[0] = 0.0;
+        assert!(can_bypass_silent_spectrum(silent, fft_size, &smoothed));
+
+        // Any non-zero PCM sample resets silent accumulation immediately.
+        silent = update_silent_samples(silent, &nonzero_pcm, 1024, fft_size);
+        assert_eq!(silent, 0);
+        assert!(!can_bypass_silent_spectrum(silent, fft_size, &smoothed));
+        assert_eq!(build_zero_spectrum_line(4), "0;0;0;0;\n");
     }
 }

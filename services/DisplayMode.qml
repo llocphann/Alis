@@ -13,8 +13,11 @@ Singleton {
     readonly property string nativeDispatchPath: Quickshell.shellPath("scripts/native-dispatch")
     readonly property var connectedOutputs: DisplayPlan.normalizedNames(Object.keys(NiriService.outputs ?? {}))
     readonly property var activeOutputs: DisplayPlan.activeNames(NiriService.outputs ?? {})
+    readonly property var externalOutputs: DisplayPlan.externalOutputs(connectedOutputs)
     readonly property string primaryOutput: DisplayPlan.primary(
         connectedOutputs, Config.options?.display?.primaryMonitor ?? "")
+    readonly property bool _autoSwitchAudio: Config.options?.display?.hdmi?.autoSwitchAudio ?? true
+    readonly property bool _autoRecoverInternal: Config.options?.display?.hdmi?.autoRecoverInternal ?? true
 
     property string selectedSecondary: ""
     property string mirrorSource: ""
@@ -29,6 +32,9 @@ Singleton {
     property var _previousActive: []
     property var _pendingMirror: null
     property var _pendingMirrorRestart: null
+    property var _settlingMirrorSpec: null
+    property int _settlingMirrorRevision: 0
+    property int _settlingMirrorChecks: 0
     // Immutable identity of the launched wl-mirror process. UI dropdown
     // selections are normalized on hotplug and must not mask a disconnect.
     property var _runningMirrorPair: null
@@ -43,9 +49,46 @@ Singleton {
     property string _requestedInternalFallback: ""
     property string _externalOnlyTarget: ""
     property string _internalFallback: ""
+    property var _knownConnectedOutputs: []
+    property bool _hotplugArmed: false
+    property string _pendingHotplugExternal: ""
+    property bool _mirrorRuleEnsured: false
+
+    function _ensureMirrorWindowRule(): void {
+        if (_mirrorRuleEnsured || !CompositorService.isNiri || mirrorRuleProcess.running)
+            return
+        _mirrorRuleEnsured = true
+        mirrorRuleProcess.command = [nativeDispatchPath, "niri", "ensure-mirror-rule"]
+        mirrorRuleProcess.running = true
+    }
+
+    function restartActiveMirror(): void {
+        if (!mirrorProcess.running || !_runningMirrorPair || applying)
+            return
+        _startMirror({ source: _runningMirrorPair.source, target: _runningMirrorPair.target })
+    }
 
     function outputLabel(name): string {
         return DisplayPlan.outputLabel(name, NiriService.outputs?.[name])
+    }
+
+    function connectorKind(name): string {
+        return DisplayPlan.classifyConnector(name)
+    }
+
+    function resolveScreenCastOutput(configured): string {
+        return DisplayPlan.resolveScreenCastOutput(configured, connectedOutputs, primaryOutput)
+    }
+
+    function wakeOutput(name): void {
+        const target = String(name ?? "")
+        if (!target || !CompositorService.isNiri || !connectedOutputs.includes(target)
+                || applying || wakeProcess.running)
+            return
+        lastError = ""
+        statusMessage = "Enabling " + target + "…"
+        wakeProcess.command = [nativeDispatchPath, "niri", "apply-output", target, "dpms=on"]
+        wakeProcess.running = true
     }
 
     function _recoverAfterExternalLoss(): void {
@@ -161,6 +204,8 @@ Singleton {
         // Preserve prior sound until a real output-mode change has succeeded.
         _requestedExternalTarget = mode === "second-only" ? plan.targets[0] : ""
         _requestedInternalFallback = DisplayPlan.internalOutput(connectedOutputs)
+        if (mode === "mirror")
+            _ensureMirrorWindowRule()
         applying = true
         statusMessage = "Applying display mode…"
         stopMirror()
@@ -185,18 +230,22 @@ Singleton {
                 _startMirror(_pendingMirror)
             } else {
                 statusMessage = "Display mode applied for this Niri session."
+                const wirelessAudio = String(ProjectAudio.activeOutput ?? "").startsWith("wireless:")
                 if (_requestedMode === "primary-only") {
-                    ProjectAudio.endWired()
-                } else if (_requestedMode === "second-only") {
-                    if (DisplayPlan.internalOutput([_requestedExternalTarget]))
+                    if (!wirelessAudio)
                         ProjectAudio.endWired()
-                    else
+                } else if (_requestedMode === "second-only") {
+                    if (DisplayPlan.internalOutput([_requestedExternalTarget])) {
+                        if (!wirelessAudio)
+                            ProjectAudio.endWired()
+                    } else if (_autoSwitchAudio && !wirelessAudio) {
                         ProjectAudio.beginWired(_requestedExternalTarget)
+                    }
                 } else if (_requestedMode === "extend") {
                     // Only auto-route if there is one unambiguous external TV.
                     const externals = connectedOutputs.filter(name =>
                         !DisplayPlan.internalOutput([name]))
-                    if (externals.length === 1)
+                    if (externals.length === 1 && _autoSwitchAudio && !wirelessAudio)
                         ProjectAudio.beginWired(externals[0])
                 }
             }
@@ -260,6 +309,9 @@ Singleton {
     function stopMirror(manual=false): void {
         _mirrorIntentRevision += 1
         _pendingMirrorRestart = null
+        _settlingMirrorSpec = null
+        _settlingMirrorChecks = 0
+        mirrorSettleTimer.stop()
         if (!mirrorProcess.running) return
         // A manual Stop deserves a confirmation; a stop as part of a new
         // display mode or a hotplug must not override that operation's status.
@@ -275,6 +327,7 @@ Singleton {
             statusMessage = ""
             return
         }
+        _settlingMirrorChecks = 0
         if (mirrorProcess.running || _stoppingMirror) {
             _pendingMirrorRestart = spec
             if (mirrorProcess.running) {
@@ -290,31 +343,150 @@ Singleton {
         // A delayed restart after an expected stop can race with unplugging
         // either monitor. Never spawn wl-mirror against a vanished output.
         if (!DisplayPlan.mirrorPairConnected(connectedOutputs, spec)) {
+            _settlingMirrorSpec = null
+            _settlingMirrorChecks = 0
+            mirrorSettleTimer.stop()
             statusMessage = ""
             lastError = "Display mirroring cancelled because its outputs changed."
             return
         }
+        // If either output was just turned on via DPMS, wait briefly until Niri
+        // exposes both logical outputs so wl-mirror finds --fullscreen-output.
+        if ((!activeOutputs.includes(spec.source) || !activeOutputs.includes(spec.target))
+                && _settlingMirrorChecks < 8) {
+            _settlingMirrorSpec = {source: spec.source, target: spec.target}
+            _settlingMirrorRevision = _mirrorIntentRevision
+            _settlingMirrorChecks++
+            statusMessage = "Waiting for external display to activate…"
+            NiriService.fetchOutputs()
+            mirrorSettleTimer.restart()
+            return
+        }
+        _settlingMirrorSpec = null
+        _settlingMirrorChecks = 0
+        mirrorSettleTimer.stop()
         _runningMirrorPair = {source: spec.source, target: spec.target}
         mirrorSource = spec.source
         mirrorTarget = spec.target
-        mirrorProcess.command = [
-            "wl-mirror", "--fullscreen-output", spec.target, spec.source
-        ]
+        const scaling = String(Config.options?.display?.hdmi?.mirrorScaling ?? "fit")
+        const showCursor = Config.options?.display?.hdmi?.mirrorShowCursor ?? true
+        mirrorProcess.command = DisplayPlan.mirrorCommandArgs(spec.source, spec.target, scaling, showCursor)
         statusMessage = "Starting display mirror…"
         mirrorProcess.running = true
+    }
+
+    function _handleHotplugChange(): void {
+        const prev = _knownConnectedOutputs.slice()
+        const current = connectedOutputs.slice()
+        _knownConnectedOutputs = current
+        if (!_hotplugArmed) {
+            if (current.length > 0) _hotplugArmed = true
+            return
+        }
+        // Safety fallback: if an external display disappeared and zero outputs
+        // remain active (even after shell restart), recover internal panel.
+        if (_autoRecoverInternal && !applying && !laptopRecovery.running) {
+            const fallback = DisplayPlan.zeroActiveFallback(current, activeOutputs, prev)
+            if (fallback) {
+                statusMessage = "External display disconnected; restoring laptop display…"
+                laptopRecovery.command = [nativeDispatchPath, "niri", "apply-output",
+                    fallback, "dpms=on"]
+                laptopRecovery.running = true
+                return
+            }
+        }
+        const added = DisplayPlan.addedExternalOutputs(prev, current)
+        if (added.length > 0 && CompositorService.isNiri && !applying) {
+            _pendingHotplugExternal = added[0]
+            hotplugAutoTimer.restart()
+        }
     }
 
     onConnectedOutputsChanged: Qt.callLater(() => {
         root.normalizeSelections()
         root._recoverAfterExternalLoss()
-        if (ProjectAudio.active && !root.connectedOutputs.includes(ProjectAudio.activeOutput))
-            ProjectAudio.endWired()
+        root._handleHotplugChange()
+        const audioOut = String(ProjectAudio.activeOutput ?? "")
+        if (ProjectAudio.active && !audioOut.startsWith("wireless:")) {
+            const lost = audioOut.startsWith("hdmi-manual:")
+                ? root.externalOutputs.length === 0
+                : !root.connectedOutputs.includes(audioOut)
+            if (lost)
+                ProjectAudio.endWired()
+        }
     })
-    onActiveOutputsChanged: Qt.callLater(() => root._recoverAfterExternalLoss())
+    onActiveOutputsChanged: Qt.callLater(() => {
+        root._recoverAfterExternalLoss()
+        if (root._settlingMirrorSpec && root.activeOutputs.includes(root._settlingMirrorSpec.source)
+                && root.activeOutputs.includes(root._settlingMirrorSpec.target)
+                && root._settlingMirrorRevision === root._mirrorIntentRevision && !root.applying) {
+            mirrorSettleTimer.stop()
+            const spec = root._settlingMirrorSpec
+            root._settlingMirrorSpec = null
+            root._launchMirror(spec)
+        }
+    })
 
     Component.onCompleted: {
+        _knownConnectedOutputs = connectedOutputs.slice()
+        if (_knownConnectedOutputs.length > 0) _hotplugArmed = true
         normalizeSelections()
         probeMirrorHelper()
+    }
+
+    Timer {
+        id: mirrorSettleTimer
+        interval: 300
+        repeat: false
+        onTriggered: {
+            if (!root._settlingMirrorSpec || root.applying) return
+            if (root._settlingMirrorRevision !== root._mirrorIntentRevision) return
+            root._launchMirror(root._settlingMirrorSpec)
+        }
+    }
+
+    Timer {
+        id: hotplugAutoTimer
+        interval: 350
+        repeat: false
+        onTriggered: {
+            const ext = root._pendingHotplugExternal
+            root._pendingHotplugExternal = ""
+            if (!ext || !CompositorService.isNiri || root.applying
+                    || !root.connectedOutputs.includes(ext))
+                return
+            const autoMode = String(Config.options?.display?.hdmi?.autoMode ?? "keep")
+            if (autoMode === "extend" || autoMode === "primary-only"
+                    || autoMode === "second-only" || autoMode === "mirror") {
+                if (ext !== root.primaryOutput)
+                    root.selectedSecondary = ext
+                if (root.primaryOutput && ext !== root.primaryOutput) {
+                    root.setMirrorSource(root.primaryOutput)
+                    root.setMirrorTarget(ext)
+                }
+                if (autoMode === "mirror" && !root.mirrorAvailable) {
+                    root.statusMessage = "External display connected (" + ext + "); install wl-mirror for auto-duplicate."
+                    return
+                }
+                root.apply(autoMode)
+            } else if (root._autoSwitchAudio && !ProjectAudio.active && !DisplayPlan.internalOutput([ext])) {
+                ProjectAudio.beginWired(ext)
+            }
+        }
+    }
+
+    Process {
+        id: wakeProcess
+        stderr: StdioCollector { id: wakeError }
+        onExited: exitCode => {
+            NiriService.fetchOutputs()
+            if (exitCode !== 0) {
+                root.statusMessage = ""
+                root.lastError = "Could not enable output. " + wakeError.text.trim()
+            } else {
+                root.statusMessage = "Output enabled."
+            }
+        }
     }
 
     Process {
@@ -354,6 +526,10 @@ Singleton {
     }
 
     Process {
+        id: mirrorRuleProcess
+    }
+
+    Process {
         id: mirrorProcess
         stderr: StdioCollector { id: mirrorError }
         onStarted: {
@@ -361,7 +537,9 @@ Singleton {
             // the command was launched.
             if (root._runningMirrorPair) {
                 root.statusMessage = DisplayPlan.mirrorRunningMessage(root._runningMirrorPair)
-                if (!DisplayPlan.internalOutput([root._runningMirrorPair.target]))
+                if (!DisplayPlan.internalOutput([root._runningMirrorPair.target])
+                        && root._autoSwitchAudio
+                        && !String(ProjectAudio.activeOutput ?? "").startsWith("wireless:"))
                     ProjectAudio.beginWired(root._runningMirrorPair.target)
             }
         }
@@ -386,7 +564,8 @@ Singleton {
             }
             const stoppedMessage=DisplayPlan.mirrorStoppedMessage(expectedStop,manualStop)
             if (stoppedMessage.length) root.statusMessage = stoppedMessage
-            if (manualStop || !expectedStop)
+            if ((manualStop || !expectedStop)
+                    && !String(ProjectAudio.activeOutput ?? "").startsWith("wireless:"))
                 ProjectAudio.endWired()
             if (!expectedStop) {
                 if (exitCode !== 0)

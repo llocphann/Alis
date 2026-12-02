@@ -6,7 +6,11 @@ configuration. This does not replay Companion G0 or qualify installed actors.
 """
 from pathlib import Path
 import argparse, tempfile, subprocess, os, json, hashlib
-from PIL import Image
+try:
+    from PIL import Image
+except ImportError:
+    print("SKIP: Pillow (PIL) unavailable")
+    raise SystemExit(0)
 from native_test_session import run_qs
 ROOT=Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser()

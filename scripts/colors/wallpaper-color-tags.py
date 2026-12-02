@@ -497,7 +497,8 @@ def main() -> int:
             cols = classify_from_features(feat, scheme_opt, invert_hue_opt) if feat is not None else classify_filename_fallback(p)
             return feat, cols
 
-        with ThreadPoolExecutor(max_workers=min(8, max(1, len(to_compute)))) as pool:
+        max_workers = max(1, min(4, (os.cpu_count() or 4) // 3))
+        with ThreadPoolExecutor(max_workers=min(max_workers, max(1, len(to_compute)))) as pool:
             computed = list(pool.map(_worker, to_compute))
         for (path, mtime), (feat, colors) in zip(to_compute, computed):
             result[path] = colors

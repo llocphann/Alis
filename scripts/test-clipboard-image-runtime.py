@@ -38,6 +38,7 @@ with tempfile.TemporaryDirectory(prefix="alis-clipboard-image-") as name:
     (folder/"shell.qml").write_text(r'''
 import QtQuick
 import Quickshell
+import qs
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.services.deferred
@@ -88,6 +89,7 @@ ShellRoot {
     preview.entry="2\t[[ binary data png ]]";root.step++
    }else if(root.step===4 && image.status===Image.Ready && String(preview.source).endsWith('/2')){
     if(!root.check(image.implicitWidth===64 && preview.width<=160 && preview.height<=100,"reused delegate never publishes a stale image"))return
+    GlobalStates.clipboardOpen=true
     root.step++
    }else if(root.step===5){
     const rendered=abyss.item ? root.named(abyss.item,"abyssClipboardImage") : null

@@ -644,7 +644,17 @@ _alis_quickshell_install_kind() {
             fi
             return
         elif pacman -Qi quickshell &>/dev/null; then
-            if pacman -Qm quickshell &>/dev/null; then
+            local _qi_info="" _qs_chk="" _qs_ver=""
+            _qi_info="$(LANG=C pacman -Qi quickshell 2>/dev/null || true)"
+            if [[ -n "${ALIS_QS_BIN:-}" && -x "${ALIS_QS_BIN:-}" ]]; then
+                _qs_chk="$ALIS_QS_BIN"
+            else
+                _qs_chk="$(command -v qs 2>/dev/null || command -v quickshell 2>/dev/null || true)"
+            fi
+            if [[ -n "$_qs_chk" ]]; then
+                _qs_ver="$("$_qs_chk" --version 2>&1 || true)"
+            fi
+            if [[ "$_qi_info" == *"Pinned Quickshell runtime for Alis"* ]] || [[ "$_qs_ver" == *"Alis Pinned Runtime"* ]] || pacman -Qm quickshell &>/dev/null; then
                 printf 'arch-aur-foreign:quickshell'
             else
                 printf 'arch-repo-official:quickshell'
@@ -762,6 +772,81 @@ _alis_quickshell_abi_status() {
     return 0
 }
 
+# Strip pacman/makepkg --noconfirm flags cleanly without collapsing surrounding text
+# into double spaces.
+_alis_strip_noconfirm() {
+    local s="${1:-}"
+    s="${s// --noconfirm/}"
+    s="${s//--noconfirm /}"
+    s="${s//--noconfirm/}"
+    printf '%s' "$s"
+}
+
+# Run a package-manager / build command under a 15-minute watchdog while
+# preserving controlling-TTY foreground ownership whenever interactive I/O is
+# attached (without --foreground, GNU timeout calls setpgid() and kernel stops
+# sudo/makepkg prompts with SIGTTIN/SIGTTOU).
+_alis_exec_rebuild_cmd() {
+    local run_cmd="$1"
+    local rc=0
+    local timeout_help=""
+
+    if [[ -t 0 && -t 1 ]]; then
+        if command -v timeout >/dev/null 2>&1; then
+            timeout_help="$(timeout --help 2>&1 || true)"
+            if [[ "$timeout_help" == *--foreground* ]]; then
+                timeout --foreground 15m bash -c "$run_cmd" || rc=$?
+                return "$rc"
+            fi
+        fi
+        bash -c "$run_cmd" || rc=$?
+        return "$rc"
+    fi
+
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 15m bash -c "$run_cmd" || rc=$?
+    else
+        bash -c "$run_cmd" || rc=$?
+    fi
+    return "$rc"
+}
+
+# Detect whether the currently running Quickshell process is executing a
+# replaced (" (deleted)") binary on disk (e.g. after `alis doctor --fix-abi`
+# or a package upgrade before `alis restart`). Returns 0 when stale and sets
+# _alis_deleted_qs_pid / _alis_deleted_qs_exe; returns 1 otherwise.
+_alis_running_qs_deleted_exe() {
+    _alis_deleted_qs_pid=""
+    _alis_deleted_qs_exe=""
+    local pid="${1:-}"
+    if [[ -z "$pid" || ! "$pid" =~ ^[0-9]+$ || "$pid" -le 1 ]]; then
+        pid=""
+        if command -v systemctl >/dev/null 2>&1; then
+            local svc_pid
+            svc_pid="$(systemctl --user show -p MainPID --value alis.service 2>/dev/null || true)"
+            if [[ "$svc_pid" =~ ^[0-9]+$ && "$svc_pid" -gt 1 ]]; then
+                pid="$svc_pid"
+            fi
+        fi
+    fi
+    if [[ -z "$pid" ]]; then
+        local me
+        me="${USER:-$(id -un 2>/dev/null || true)}"
+        if [[ -n "$me" ]]; then
+            pid="$(pgrep -u "$me" -fn '(/qs|quickshell).*shell\.qml|(^|/)qs -n' 2>/dev/null | head -1 || true)"
+        fi
+    fi
+    [[ "$pid" =~ ^[0-9]+$ && "$pid" -gt 1 && -e "/proc/$pid/exe" ]] || return 1
+    local exe_target=""
+    exe_target="$(readlink "/proc/$pid/exe" 2>/dev/null || true)"
+    if [[ "$exe_target" == *" (deleted)" ]]; then
+        _alis_deleted_qs_pid="$pid"
+        _alis_deleted_qs_exe="$exe_target"
+        return 0
+    fi
+    return 1
+}
+
 # Auto-fix the ABI mismatch by rebuilding quickshell. Returns 0 on success.
 # $1 = "interactive" (default; prompts before running) | "noninteractive" (just runs)
 # Side effect: invalidates ~/.cache/alis/abi-check after a successful rebuild so
@@ -775,21 +860,27 @@ _alis_run_quickshell_rebuild() {
         if [[ -n "$_alis_abi_buildtime" ]]; then
             echo "      Build-time Qt: $_alis_abi_buildtime  ≡  Runtime Qt: $_alis_abi_runtime" >&2
         fi
+        if _alis_running_qs_deleted_exe; then
+            echo "Alis: WARNING: Running qs PID ${_alis_deleted_qs_pid} uses a replaced binary (${_alis_deleted_qs_exe}) — run 'alis restart'" >&2
+        fi
         return 0
     fi
 
     echo "Alis: Qt/Quickshell ABI mismatch — $_alis_abi_msg" >&2
 
-    local kind_pkg cmd
+    local kind_pkg kind cmd pinned_builder display_cmd
     kind_pkg="$(_alis_quickshell_install_kind)"
+    kind="${kind_pkg%%:*}"
+    pinned_builder="$(_alis_find_pinned_qs_builder 2>/dev/null || true)"
     cmd="$(_alis_quickshell_rebuild_cmd "$kind_pkg")"
     if [[ -z "$cmd" ]]; then
-        echo "Alis: cannot auto-rebuild Quickshell — install kind '${kind_pkg%%:*}' has no automatic path." >&2
+        echo "Alis: cannot auto-rebuild Quickshell — install kind '$kind' has no automatic path." >&2
         echo "      See: https://quickshell.org/docs/master/guide/install-setup" >&2
         return 1
     fi
 
-    echo "Alis: planned fix → ${cmd//--noconfirm/}" >&2
+    display_cmd="$(_alis_strip_noconfirm "$cmd")"
+    echo "Alis: planned fix → $display_cmd" >&2
 
     if [[ "$mode" == "interactive" && -t 0 && -t 1 ]]; then
         local resp
@@ -798,9 +889,19 @@ _alis_run_quickshell_rebuild() {
             ""|[Yy]*) ;;
             *) echo "Alis: rebuild declined." >&2; return 1 ;;
         esac
-        # Interactive: strip --noconfirm so the AUR helper shows full progress
-        # and prompts naturally. The user already confirmed they want to proceed.
-        cmd="${cmd//--noconfirm/}"
+        # Interactive: strip --noconfirm so the package manager / builder shows full
+        # progress and prompts naturally. The user already confirmed they want to proceed.
+        cmd="$(_alis_strip_noconfirm "$cmd")"
+        display_cmd="$cmd"
+    fi
+
+    # Pre-authenticate sudo in the foreground before printing the build banner and
+    # starting the 15m timer so interactive password prompts never stall mid-run.
+    if [[ -t 0 && -t 1 && "${EUID:-$(id -u)}" -ne 0 ]] && [[ "$cmd" == *sudo* || "$cmd" == *--arch-pkg* ]] && command -v sudo >/dev/null 2>&1; then
+        if ! sudo -v; then
+            echo "Alis: sudo authentication failed or cancelled." >&2
+            return 1
+        fi
     fi
 
     echo "" >&2
@@ -810,27 +911,27 @@ _alis_run_quickshell_rebuild() {
     echo "" >&2
 
     local rebuild_rc=0
-    if command -v timeout >/dev/null 2>&1; then
-        timeout 15m bash -c "$cmd" || rebuild_rc=$?
-    else
-        eval "$cmd" || rebuild_rc=$?
-    fi
+    _alis_exec_rebuild_cmd "$cmd" || rebuild_rc=$?
 
-    if [[ "$rebuild_rc" -eq 124 ]]; then
+    if [[ "$rebuild_rc" -eq 130 ]]; then
+        echo "" >&2
+        echo "Alis: rebuild cancelled." >&2
+        return 130
+    elif [[ "$rebuild_rc" -eq 124 ]]; then
         echo "" >&2
         echo "Alis: rebuild timed out after 15 minutes." >&2
-        echo "      The AUR helper may be waiting for input or the build is stuck." >&2
-        echo "      Try manually: ${cmd//--noconfirm /}" >&2
+        echo "      The package manager or build step may be waiting for input or stuck." >&2
+        echo "      Try manually: $display_cmd" >&2
         return 1
     elif [[ "$rebuild_rc" -ne 0 ]]; then
         echo "" >&2
         echo "Alis: rebuild failed (exit $rebuild_rc). Try manually:" >&2
-        echo "      ${cmd//--noconfirm /}" >&2
+        echo "      $display_cmd" >&2
         return 1
     fi
 
     # Post-rebuild verification: did the mismatch actually get fixed?
-    rm -f "${XDG_CACHE_HOME:-$HOME/.cache}/alis/abi-check" 2>/dev/null
+    rm -f "${XDG_CACHE_HOME:-$HOME/.cache}/alis/abi-check" 2>/dev/null || true
     if _alis_quickshell_abi_status; then
         echo "" >&2
         echo "Alis: Quickshell rebuilt successfully and ABI mismatch is resolved." >&2
@@ -838,15 +939,69 @@ _alis_run_quickshell_rebuild() {
         return 0
     fi
 
+    local stale_qs=""
+    if stale_qs="$(_alis_detect_stale_local_qs)" && [[ -n "$stale_qs" ]]; then
+        echo "" >&2
+        echo "Alis: rebuild finished but ABI mismatch persists — $_alis_abi_msg" >&2
+        echo "      A stale local binary may be shadowing the system package." >&2
+        echo "      Stale local binary detected: $stale_qs" >&2
+        echo "      Remove it: rm $stale_qs" >&2
+        echo "      Try manually: $display_cmd" >&2
+        return 1
+    fi
+
+    # Mirror-lag fallback: pacman -Syu can exit 0 after reinstalling an un-rebuilt
+    # mirror package whose Qt ABI still lags behind qt6-base.
+    if [[ -n "$pinned_builder" ]] && [[ "$cmd" != "bash "*quickshell-pinned-build.sh* ]]; then
+        case "$kind" in
+            arch-repo-official|arch-aur-bin|arch-repo-binary|arch-aur-foreign)
+                echo "" >&2
+                echo "Alis: repo package still has an ABI mismatch — $_alis_abi_msg" >&2
+                echo "      Arch mirrors may not have published a rebuilt quickshell package for Qt ${_alis_abi_runtime:-current} yet. Falling back to building pinned Quickshell from source..." >&2
+                local fallback_cmd fallback_display fallback_rc=0
+                printf -v fallback_cmd 'bash %q --arch-pkg' "$pinned_builder"
+                if [[ "$mode" != "interactive" || ! -t 0 || ! -t 1 ]]; then
+                    fallback_cmd="$fallback_cmd --noconfirm"
+                fi
+                fallback_display="$(_alis_strip_noconfirm "$fallback_cmd")"
+                _alis_exec_rebuild_cmd "$fallback_cmd" || fallback_rc=$?
+                if [[ "$fallback_rc" -eq 130 ]]; then
+                    echo "" >&2
+                    echo "Alis: rebuild cancelled." >&2
+                    return 130
+                elif [[ "$fallback_rc" -eq 124 ]]; then
+                    echo "" >&2
+                    echo "Alis: pinned fallback rebuild timed out after 15 minutes." >&2
+                    echo "      The package manager or build step may be waiting for input or stuck." >&2
+                    echo "      Try manually: $fallback_display" >&2
+                    return 1
+                elif [[ "$fallback_rc" -ne 0 ]]; then
+                    echo "" >&2
+                    echo "Alis: pinned fallback rebuild failed (exit $fallback_rc). Try manually:" >&2
+                    echo "      $fallback_display" >&2
+                    return 1
+                fi
+
+                rm -f "${XDG_CACHE_HOME:-$HOME/.cache}/alis/abi-check" 2>/dev/null || true
+                if _alis_quickshell_abi_status; then
+                    echo "" >&2
+                    echo "Alis: Quickshell rebuilt successfully and ABI mismatch is resolved." >&2
+                    echo "      Run 'alis restart' to apply the new binary." >&2
+                    return 0
+                fi
+                display_cmd="$fallback_display"
+                ;;
+        esac
+    fi
+
     echo "" >&2
     echo "Alis: rebuild finished but ABI mismatch persists — $_alis_abi_msg" >&2
     echo "      A stale local binary may be shadowing the system package." >&2
-    local stale_qs
     if stale_qs="$(_alis_detect_stale_local_qs)" && [[ -n "$stale_qs" ]]; then
         echo "      Stale local binary detected: $stale_qs" >&2
         echo "      Remove it: rm $stale_qs" >&2
     fi
-    echo "      Try manually: ${cmd//--noconfirm /}" >&2
+    echo "      Try manually: $display_cmd" >&2
     return 1
 }
 
@@ -1650,7 +1805,7 @@ check_qs_abi() {
     _kind_pkg="$(_alis_quickshell_install_kind)"
     _fix_cmd="$(_alis_quickshell_rebuild_cmd "$_kind_pkg")"
     if [[ -n "$_fix_cmd" ]]; then
-        echo "Manual fix: ${_fix_cmd//--noconfirm/}" >&2
+        echo "Manual fix: $(_alis_strip_noconfirm "$_fix_cmd")" >&2
     else
         echo "Manual fix: rebuild quickshell from source against the current Qt version." >&2
         echo "            See https://quickshell.org/docs/master/guide/install-setup" >&2
@@ -1978,7 +2133,7 @@ apply_qt_runtime_env() {
             export _ALIS_ORIG_MALLOC_CONF_SET=0
         fi
     fi
-    export MALLOC_CONF="background_thread:true,metadata_thp:auto,dirty_decay_ms:5000,muzzy_decay_ms:5000"
+    export MALLOC_CONF="narenas:4,background_thread:true,thp:never,metadata_thp:disabled,dirty_decay_ms:1000,muzzy_decay_ms:1000"
 
     # Per-executable Mesa drirc profile to disable glthread for Quickshell
     # without spamming "Mesa: Notice:env var override" across child processes.
@@ -2236,7 +2391,9 @@ resolve_config_dir() {
 }
 
 list_instances() {
-    "$qs_bin" -p "$1" list 2>/dev/null || true
+    local -a extra=()
+    [[ -z "${WAYLAND_DISPLAY:-}" ]] && extra=(--any-display)
+    "$qs_bin" -p "$1" list "${extra[@]}" 2>/dev/null || true
 }
 
 has_instances() {
@@ -2270,7 +2427,7 @@ ensure_running_instance_for_ipc() {
     fi
 
     case "$function_name" in
-        close|hide|deactivate|dismiss)
+        close|hide|deactivate|dismiss|stats|status|reclaim|collect)
             return 0
             ;;
     esac
@@ -2495,6 +2652,13 @@ ensure_systemd_graphical_env() {
     if [[ ${#vars_to_import[@]} -gt 0 ]]; then
         timeout 3s systemctl --user set-environment "${vars_to_import[@]}" 2>/dev/null || true
     fi
+}
+
+_spawn_detached_systemd_graphical_env() {
+    # Double-fork via a synchronous subshell so bash immediately reaps the
+    # intermediate child before `exec qs` and the background worker is
+    # reparented to systemd --user instead of lingering as a qs zombie.
+    ( ( ensure_systemd_graphical_env ) </dev/null >/dev/null 2>&1 & )
 }
 
 start_alis_service_if_enabled() {
@@ -2806,6 +2970,12 @@ open_detached_qml_window() {
     apply_qt_runtime_env
     apply_qt_logging_rules
     exec 9>&-
+    if [[ "${ALIS_DISABLE_SYSTEMD_SCOPE:-0}" != "1" ]] \
+            && command -v systemd-run >/dev/null 2>&1 \
+            && [[ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/systemd/private" ]]; then
+        exec systemd-run --user --quiet --collect --same-dir --scope \
+            --description="Alis Window ($entry)" -- "$qs_bin" -n -p "$qml_path"
+    fi
     exec "$qs_bin" -n -p "$qml_path"
 }
 
@@ -3064,6 +3234,8 @@ run_repair() {
         return
     fi
 
+    require_qs
+
     printf '\n== restarting shell ==\n'
     kill_shell "$dir"
     sleep 1
@@ -3159,12 +3331,25 @@ show_status_command() {
     local integration_state="not installed"
     [[ -d "${XDG_DATA_HOME:-$HOME/.local/share}/alis-intergration/current" ]] && integration_state="installed"
 
+    local qt_abi_status="ok" qt_abi_detail=""
+    if ! _alis_quickshell_abi_status; then
+        qt_abi_status="mismatch"
+        qt_abi_detail="${_alis_abi_msg:-Qt/Quickshell ABI mismatch detected}"
+    fi
+
+    local running_binary_stale="no" running_binary_detail=""
+    if _alis_running_qs_deleted_exe "$service_pid"; then
+        running_binary_stale="yes"
+        running_binary_detail="Running qs PID ${_alis_deleted_qs_pid} uses a replaced binary (${_alis_deleted_qs_exe}) — run 'alis restart'"
+    fi
+
     if [[ "$mode" == "json" ]]; then
-        python3 - "$version" "$commit" "$branch" "$install_mode" "$config_dir" "$service_active" "$service_enabled" "$service_pid" "$shell_running" "$panel_family" "$companion_state" "$integration_state" <<'PY'
+        python3 - "$version" "$commit" "$branch" "$install_mode" "$config_dir" "$service_active" "$service_enabled" "$service_pid" "$shell_running" "$panel_family" "$companion_state" "$integration_state" "$qt_abi_status" "$qt_abi_detail" "$running_binary_stale" "$running_binary_detail" <<'PY'
 import json, sys
-keys = ["version", "commit", "branch", "installMode", "runtimePath", "serviceActive", "serviceEnabled", "servicePid", "shellRunning", "panelFamily", "companion", "integration"]
+keys = ["version", "commit", "branch", "installMode", "runtimePath", "serviceActive", "serviceEnabled", "servicePid", "shellRunning", "panelFamily", "companion", "integration", "qtAbiStatus", "qtAbiDetail", "runningBinaryStale", "runningBinaryDetail"]
 data = dict(zip(keys, sys.argv[1:]))
 data["shellRunning"] = data["shellRunning"] == "yes"
+data["runningBinaryStale"] = data["runningBinaryStale"] == "yes"
 data["servicePid"] = int(data["servicePid"]) if data["servicePid"].isdigit() else None
 print(json.dumps(data, indent=2))
 PY
@@ -3182,6 +3367,12 @@ PY
     printf '  Shell     : running=%s  family=%s\n' "$shell_running" "$panel_family"
     printf '  Runtime   : %s\n' "${config_dir:-<unconfigured>}"
     printf '  Addons    : Companion=%s  Integration=%s\n' "$companion_state" "$integration_state"
+    if [[ "$qt_abi_status" == "mismatch" ]]; then
+        printf '  Qt ABI    : %b! mismatch%b (%s)  %bfix: alis doctor --fix-abi%b\n' "$c_warn" "$c_rst" "$qt_abi_detail" "$c_dim" "$c_rst"
+    fi
+    if [[ "$running_binary_stale" == "yes" ]]; then
+        printf '  Binary    : %b! stale%b (%s)\n' "$c_warn" "$c_rst" "$running_binary_detail"
+    fi
 }
 
 run_alis_test_command() {
@@ -3940,12 +4131,16 @@ show_version() {
 
     local setup_dir
     setup_dir="$(resolve_setup_dir)"
+    local fallback_version="rolling"
+    if [[ -f "$setup_dir/VERSION" ]]; then
+        fallback_version="$(tr -d '[:space:]' < "$setup_dir/VERSION")"
+    fi
     if [[ "$json" == true ]]; then
-        printf '{\n  "version": "%s",\n  "runtime": "%s"\n}\n' "$(tr -d '[:space:]' < "$setup_dir/VERSION")" "${runtime_path:-$setup_dir}"
+        printf '{\n  "version": "%s",\n  "runtime": "%s"\n}\n' "$fallback_version" "${runtime_path:-$setup_dir}"
         return
     fi
 
-    printf 'Alis %s\n' "$(tr -d '[:space:]' < "$setup_dir/VERSION")"
+    printf 'Alis %s\n' "$fallback_version"
     printf 'runtime: %s\n' "${runtime_path:-$setup_dir}"
 }
 
@@ -4056,9 +4251,11 @@ run_ipc_target_command() {
     # IPC handlers for most panels register ~500ms after shell start (deferred panel
     # loading at boot). If the first call fails while the shell is still initializing,
     # retry once after a brief wait before giving up.
-    if ! "$qs_bin" -p "$config_dir" ipc call "$target" "$@" 2>/dev/null; then
+    local -a ipc_extra=()
+    [[ -z "${WAYLAND_DISPLAY:-}" ]] && ipc_extra=(--any-display)
+    if ! "$qs_bin" -p "$config_dir" ipc "${ipc_extra[@]}" call "$target" "$@" 2>/dev/null; then
         has_instances "$config_dir" && sleep 0.5
-        exec "$qs_bin" -p "$config_dir" ipc call "$target" "$@"
+        exec "$qs_bin" -p "$config_dir" ipc "${ipc_extra[@]}" call "$target" "$@"
     fi
 }
 
@@ -4494,7 +4691,7 @@ case "$command_name" in
                 kill_shell "$config_dir"
                 wait_for_stop "$config_dir" >/dev/null 2>&1 || true
             fi
-            ensure_systemd_graphical_env & # export env to systemd for other services
+            _spawn_detached_systemd_graphical_env # export env to systemd for other services
             exec "$qs_bin" -n -p "$config_dir"
         fi
 
@@ -4504,7 +4701,7 @@ case "$command_name" in
         apply_shell_scale
         apply_qt_runtime_env
         apply_qt_logging_rules
-        ensure_systemd_graphical_env &  # env already cached by apply_qt_runtime_env
+        _spawn_detached_systemd_graphical_env  # env already cached by apply_qt_runtime_env
         check_qs_abi
         check_setup_version_sync "$config_dir"
         if has_instances "$config_dir"; then
@@ -4874,9 +5071,11 @@ case "$command_name" in
             echo "Timed out waiting for Alis to start" >&2
             exit 1
         fi
-        if ! "$qs_bin" -p "$config_dir" ipc call "$@" 2>/dev/null; then
+        _ipc_extra=()
+        [[ -z "${WAYLAND_DISPLAY:-}" ]] && _ipc_extra=(--any-display)
+        if ! "$qs_bin" -p "$config_dir" ipc "${_ipc_extra[@]}" call "$@" 2>/dev/null; then
             has_instances "$config_dir" && sleep 0.5
-            exec "$qs_bin" -p "$config_dir" ipc call "$@"
+            exec "$qs_bin" -p "$config_dir" ipc "${_ipc_extra[@]}" call "$@"
         fi
         ;;
     dev)
@@ -5014,7 +5213,6 @@ case "$command_name" in
         open_detached_qml_window "$config_dir" "welcome.qml"
         ;;
     repair)
-        require_qs
         while [[ $# -gt 0 ]]; do
             case "$1" in
                 -c|--config)

@@ -35,6 +35,8 @@ ContentPage {
     property string copiedText: ""
     property bool showDiagnostics: false
     property bool helpersDrawerOpen: false
+    property bool confirmingRollback: false
+    property string confirmingUninstallPluginId: ""
 
     Behavior on slideProgress {
         enabled: Appearance.animationsEnabled && !(Config.options?.performance?.reduceAnimations ?? false)
@@ -125,6 +127,7 @@ ContentPage {
     onSelectedPluginIdChanged: {
         root.helpersDrawerOpen = false
         root.showDiagnostics = false
+        root.confirmingUninstallPluginId = ""
         root._demandActivePluginWorker()
     }
 
@@ -133,6 +136,16 @@ ContentPage {
         function onSpacedRepetitionEnabledChanged(): void { root._demandActivePluginWorker() }
         function onExercisesTrackerEnabledChanged(): void { root._demandActivePluginWorker() }
         function onLocalMusicEnabledChanged(): void { root._demandActivePluginWorker() }
+        function onCanRollbackChanged(): void {
+            if (!AlisIntergration.canRollback)
+                root.confirmingRollback = false
+        }
+        function onManagerBusyChanged(): void {
+            if (AlisIntergration.managerBusy) {
+                root.confirmingRollback = false
+                root.confirmingUninstallPluginId = ""
+            }
+        }
     }
 
     Component.onCompleted: {
@@ -144,6 +157,9 @@ ContentPage {
             AlisIntergration.ensureSystemStatusLoaded()
             if (!AlisIntergration.managerBusy && AlisIntergration.managerError.length > 0)
                 AlisIntergration.clearFeedback()
+        } else {
+            root.confirmingRollback = false
+            root.confirmingUninstallPluginId = ""
         }
     }
     onPrimaryTabsChanged: {
@@ -167,6 +183,8 @@ ContentPage {
         root.activePlugin = pluginId
         root.showDiagnostics = false
         root.helpersDrawerOpen = false
+        root.confirmingRollback = false
+        root.confirmingUninstallPluginId = ""
         root.contentY = 0
     }
 
@@ -175,6 +193,7 @@ ContentPage {
         root.activePlugin = "management"
         root.showDiagnostics = false
         root.helpersDrawerOpen = false
+        root.confirmingUninstallPluginId = ""
         root.contentY = 0
     }
 
@@ -184,6 +203,10 @@ ContentPage {
 
     function handleEscape(): bool {
         if (root.detailOpen) {
+            if (root.confirmingUninstallPluginId.length > 0) {
+                root.confirmingUninstallPluginId = ""
+                return true
+            }
             const item = pluginSettings.item
             if (item && typeof item.handleEscape === "function" && item.handleEscape())
                 return true
@@ -192,6 +215,10 @@ ContentPage {
                 return true
             }
             root.closePluginDetail()
+            return true
+        }
+        if (root.confirmingRollback) {
+            root.confirmingRollback = false
             return true
         }
         return false
@@ -349,6 +376,77 @@ ContentPage {
         }
     }
 
+    component ConfirmActionBar: Rectangle {
+        id: confirmBar
+        property string promptText: ""
+        property string confirmText: Translation.tr("Confirm")
+        property string confirmIcon: "warning"
+        property string confirmObjectName: ""
+        property string cancelObjectName: ""
+        property bool confirmEnabled: true
+        signal confirmed()
+        signal cancelled()
+
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        implicitHeight: confirmGrid.implicitHeight + 16
+        radius: Appearance.rounding.small
+        color: Appearance.colors.colLayer1
+        border.width: 1
+        border.color: Qt.alpha(Appearance.colors.colError, 0.35)
+
+        GridLayout {
+            id: confirmGrid
+            anchors.fill: parent
+            anchors.margins: 8
+            readonly property bool stacked: width > 0 && width < Math.round(480 * Appearance.fontSizeScale)
+            columns: stacked ? 1 : 2
+            columnSpacing: 8
+            rowSpacing: 8
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 8
+
+                MaterialSymbol {
+                    text: "warning"
+                    iconSize: 18
+                    color: Appearance.colors.colError
+                }
+
+                StyledText {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    color: Appearance.colors.colOnLayer1
+                    text: confirmBar.promptText
+                }
+            }
+
+            RowLayout {
+                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                spacing: 8
+
+                IntegrationActionButton {
+                    objectName: confirmBar.confirmObjectName
+                    destructive: true
+                    iconName: confirmBar.confirmIcon
+                    buttonText: confirmBar.confirmText
+                    enabled: confirmBar.confirmEnabled
+                    onClicked: confirmBar.confirmed()
+                }
+
+                IntegrationActionButton {
+                    objectName: confirmBar.cancelObjectName
+                    buttonText: Translation.tr("Cancel")
+                    onClicked: confirmBar.cancelled()
+                }
+            }
+        }
+    }
+
     Item {
         id: drillDownViewport
         objectName: "integrationDrillDownViewport"
@@ -479,12 +577,13 @@ ContentPage {
                                 }
 
                                 IntegrationActionButton {
+                                    objectName: "integrationUndoRollbackButton"
                                     Layout.fillWidth: packageHeaderGrid.stacked
                                     visible: AlisIntergration.canRollback
                                     iconName: "undo"
                                     buttonText: Translation.tr("Undo")
                                     enabled: !AlisIntergration.managerBusy
-                                    onClicked: AlisIntergration.manage("rollback")
+                                    onClicked: root.confirmingRollback = !root.confirmingRollback
                                 }
 
                                 IntegrationActionButton {
@@ -498,6 +597,22 @@ ContentPage {
                                     }
                                 }
                             }
+                        }
+
+                        ConfirmActionBar {
+                            objectName: "integrationRollbackConfirmBar"
+                            visible: root.confirmingRollback && AlisIntergration.canRollback
+                            promptText: Translation.tr("Roll back Alis-Intergration to the previous release?")
+                            confirmText: Translation.tr("Roll back")
+                            confirmIcon: "undo"
+                            confirmObjectName: "integrationConfirmRollbackButton"
+                            cancelObjectName: "integrationCancelRollbackButton"
+                            confirmEnabled: !AlisIntergration.managerBusy
+                            onConfirmed: {
+                                root.confirmingRollback = false
+                                AlisIntergration.manage("rollback")
+                            }
+                            onCancelled: root.confirmingRollback = false
                         }
 
                         // Recovery banner: preserve user's option to restore Alis internal Todo
@@ -1021,11 +1136,33 @@ ContentPage {
                                     onClicked: {
                                         const targetId = root.selectedPluginId
                                         if (!targetId) return
-                                        root.closePluginDetail()
-                                        AlisIntergration.removePlugin(targetId)
+                                        root.confirmingUninstallPluginId = (root.confirmingUninstallPluginId === targetId)
+                                            ? ""
+                                            : targetId
                                     }
                                 }
                             }
+                        }
+
+                        ConfirmActionBar {
+                            objectName: "integrationUninstallConfirmBar"
+                            visible: root.detailOpen
+                                && root.confirmingUninstallPluginId.length > 0
+                                && root.confirmingUninstallPluginId === root.selectedPluginId
+                            promptText: Translation.tr("Uninstall \"%1\" plugin?").arg(root.pluginDisplayName(root.selectedCatalogPlugin))
+                            confirmText: Translation.tr("Uninstall")
+                            confirmIcon: "delete"
+                            confirmObjectName: "integrationConfirmUninstallButton"
+                            cancelObjectName: "integrationCancelUninstallButton"
+                            confirmEnabled: !AlisIntergration.managerBusy
+                            onConfirmed: {
+                                const targetId = root.selectedPluginId
+                                root.confirmingUninstallPluginId = ""
+                                if (!targetId) return
+                                root.closePluginDetail()
+                                AlisIntergration.removePlugin(targetId)
+                            }
+                            onCancelled: root.confirmingUninstallPluginId = ""
                         }
 
                         // Capability switcher for multi-capability plugins (e.g. Nexus)
@@ -1468,7 +1605,7 @@ ContentPage {
                         _loadedKey = nextKey
                         source = ""
                         const props = view.length ? ({ settingsView: view }) : ({})
-                        if (root.selectedPluginId === "tlp")
+                        if (root.selectedPluginId === "tlp" && Config.options?.panelFamily !== "waffle")
                             props.embeddedInIntegrationsHeader = true
                         if (nextKey.length > 0)
                             setSource(src, props)

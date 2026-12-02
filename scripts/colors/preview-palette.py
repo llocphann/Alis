@@ -64,13 +64,15 @@ def preview(path, options, cache):
         temporary = Path(name)
         if source == path and path.suffix.lower() in MEDIA:
             source = temporary / "frame.jpg"
-            subprocess.run(["ffmpeg", "-nostdin", "-y", "-i", str(path), "-vf", "thumbnail=n=100",
+            subprocess.run(["ffmpeg", "-nostdin", "-y", "-threads", "1", "-i", str(path), "-threads", "1", "-vf", "thumbnail=n=100",
                             "-frames:v", "1", "-update", "1", "-q:v", "2", str(source)],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=12)
         elif source == path and path.suffix.lower() in {".gif", ".svg"}:
             source = temporary / ("frame.jpg" if path.suffix.lower() == ".gif" else "frame.png")
-            subprocess.run(["magick", str(path) + "[0]", str(source)],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=12)
+            magick_env = dict(os.environ)
+            magick_env.setdefault("MAGICK_THREAD_LIMIT", "1")
+            subprocess.run(["magick", "-limit", "thread", "1", str(path) + "[0]", str(source)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=12, env=magick_env)
         output = temporary / "palette.json"
         command = [str(ROOT / "scripts/native-dispatch"), "theme", "--path", str(source),
                    "--mode", options.get("mode", "dark"), "--scheme", options.get("scheme", "auto"),

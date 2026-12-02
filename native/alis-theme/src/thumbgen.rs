@@ -2,8 +2,8 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -126,7 +126,10 @@ pub fn thumbnail_path(abs_path: &Path, size_name: &str) -> PathBuf {
                 .unwrap_or_else(|| PathBuf::from("/"))
                 .join(".cache")
         });
-    cache.join("thumbnails").join(size_name).join(format!("{hash}.png"))
+    cache
+        .join("thumbnails")
+        .join(size_name)
+        .join(format!("{hash}.png"))
 }
 
 fn is_media_ext(path: &Path) -> bool {
@@ -197,19 +200,11 @@ pub fn generate_one(path: &Path, size_name: &str) -> Result<bool> {
     let tmp = out.with_extension(format!("alis-{}-{seq}.tmp.png", std::process::id()));
 
     if is_video(&abs) {
-        let filter = format!(
-            "thumbnail,scale={max_dim}:{max_dim}:force_original_aspect_ratio=decrease"
-        );
+        let filter =
+            format!("thumbnail,scale={max_dim}:{max_dim}:force_original_aspect_ratio=decrease");
         let status = low_priority_command("ffmpeg")
             .args([
-                "-v",
-                "error",
-                "-y",
-                "-threads",
-                "1",
-                "-ss",
-                "00:00:01",
-                "-i",
+                "-v", "error", "-y", "-threads", "1", "-ss", "00:00:01", "-i",
             ])
             .arg(&abs)
             .args(["-threads", "1", "-frames:v", "1", "-vf", &filter])
@@ -243,7 +238,12 @@ pub fn generate_one(path: &Path, size_name: &str) -> Result<bool> {
     Ok(true)
 }
 
-fn collect_files(dir: &Path, recursive: bool, only_images: bool, out: &mut Vec<PathBuf>) -> Result<()> {
+fn collect_files(
+    dir: &Path,
+    recursive: bool,
+    only_images: bool,
+    out: &mut Vec<PathBuf>,
+) -> Result<()> {
     let entries = fs::read_dir(dir).with_context(|| format!("read_dir {}", dir.display()))?;
     for entry in entries.flatten() {
         let Ok(ft) = entry.file_type() else {
@@ -254,7 +254,9 @@ fn collect_files(dir: &Path, recursive: bool, only_images: bool, out: &mut Vec<P
             if recursive {
                 let _ = collect_files(&p, true, only_images, out);
             }
-        } else if (ft.is_file() || (ft.is_symlink() && p.is_file())) && (!only_images || is_media_ext(&p)) {
+        } else if (ft.is_file() || (ft.is_symlink() && p.is_file()))
+            && (!only_images || is_media_ext(&p))
+        {
             out.push(p);
         }
     }
@@ -275,7 +277,9 @@ pub fn run_thumbgen(raw_args: &[String]) -> Result<()> {
         match raw_args[i].as_str() {
             "-d" | "--img_dirs" | "--directory" => {
                 i += 1;
-                let val = raw_args.get(i).ok_or_else(|| anyhow!("missing directory argument"))?;
+                let val = raw_args
+                    .get(i)
+                    .ok_or_else(|| anyhow!("missing directory argument"))?;
                 let direct = PathBuf::from(val);
                 if direct.exists() {
                     dirs.push(direct);
@@ -287,7 +291,9 @@ pub fn run_thumbgen(raw_args: &[String]) -> Result<()> {
             }
             "-f" | "--file" => {
                 i += 1;
-                let val = raw_args.get(i).ok_or_else(|| anyhow!("missing --file argument"))?;
+                let val = raw_args
+                    .get(i)
+                    .ok_or_else(|| anyhow!("missing --file argument"))?;
                 single_files.push(PathBuf::from(val));
             }
             "-s" | "--size" => {
@@ -353,18 +359,20 @@ pub fn run_thumbgen(raw_args: &[String]) -> Result<()> {
 
     std::thread::scope(|scope| {
         for _ in 0..actual_workers {
-            scope.spawn(|| loop {
-                let idx = next_idx.fetch_add(1, Ordering::Relaxed);
-                if idx >= total {
-                    break;
-                }
-                let path = &all_files[idx];
-                let _ = generate_one(path, &size);
-                let done = completed.fetch_add(1, Ordering::SeqCst) + 1;
-                if machine_progress {
-                    let _g = out_lock.lock().unwrap();
-                    println!("PROGRESS {done}/{total} FILE {}", path.display());
-                    let _ = std::io::stdout().flush();
+            scope.spawn(|| {
+                loop {
+                    let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                    if idx >= total {
+                        break;
+                    }
+                    let path = &all_files[idx];
+                    let _ = generate_one(path, &size);
+                    let done = completed.fetch_add(1, Ordering::SeqCst) + 1;
+                    if machine_progress {
+                        let _g = out_lock.lock().unwrap();
+                        println!("PROGRESS {done}/{total} FILE {}", path.display());
+                        let _ = std::io::stdout().flush();
+                    }
                 }
             });
         }
@@ -396,7 +404,8 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .expect("clock after epoch")
             .as_nanos();
-        let root = std::env::temp_dir().join(format!("alis-thumb-loop-{}-{nonce}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("alis-thumb-loop-{}-{nonce}", std::process::id()));
         let sub = root.join("sub");
         fs::create_dir_all(&sub).unwrap();
         let img = sub.join("pic.png");

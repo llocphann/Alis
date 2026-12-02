@@ -91,9 +91,9 @@ check('ScriptModel uses stable unique notification ID on live/snapshot swap',()=
 });
 check('zero-end-speed retract is notification-only and never double-fades',()=>{
  assert.ok(perimeter.includes('monotonicNotificationReveal: true'));
- assert.ok(host.includes('root.monotonicNotificationReveal && !root.presented'));
+ assert.ok(host.includes('root.monotonicNotificationReveal && availabilityMotion.targetValue <= 0'));
  assert.ok(host.includes('? Easing.InOutSine'));
- assert.ok(host.includes('root.presented ? Easing.OutCubic : Easing.InCubic'));
+ assert.ok(host.includes('availabilityMotion.targetValue > 0 ? Easing.OutCubic : Easing.InCubic'));
  assert.ok(host.includes('root.pyramidPresentationActive || root.monotonicNotificationReveal'));
  const oldSpeedEnd=3; // normalized slope of InCubic at t=1
  const sineSpeedEnd=Math.PI/2*Math.sin(Math.PI); // InOutSine derivative

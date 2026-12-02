@@ -209,7 +209,7 @@ Button {
                     NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
                 }
 
-                layer.enabled: true
+                layer.enabled: visible && status === Image.Ready
                 layer.effect: OpacityMask {
                     maskSource: Rectangle {
                         width: windowPreview.width

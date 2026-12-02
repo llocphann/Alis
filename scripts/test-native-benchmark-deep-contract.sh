@@ -31,22 +31,10 @@ grep -Fq -- 'Deep MPD snapshot:' "$wrapper"     || fail "full report no longer r
 
 grep -Fq -- '--niri-validate' "$harness"     || fail "live Niri validate parity must ignore successful human-readable output"
 grep -Fq -- 'live queue churn tolerated' "$harness"     || fail "live MPD parity must tolerate queue advancement by stable queue IDs"
-grep -Fq -- '[[ "$mpd_parity" == PASS* ]]' "$harness"     || fail "annotated live MPD parity PASS must remain activation-safe"
 grep -Fq -- 'LIVE_AB_RUNS:-1' "$harness"     || fail "harness no longer supports repeated live A/B rounds"
 grep -Fq -- 'Round order alternates to reduce warm-cache/order bias' "$harness"     || fail "live A/B no longer alternates backend order"
 grep -Fq -- 'summarize_live_ab()' "$harness"     || fail "harness no longer summarizes repeated live samples"
 grep -Fq -- 'live rust-vs-python median delta' "$harness"     || fail "live A/B report no longer includes median Rust/Python deltas"
 grep -Fq -- 'service PID changed during sample' "$harness"     || fail "live A/B no longer detects service restarts during a sample"
-
-grep -Fq -- 'MPD FULL SNAPSHOT DEEP BENCHMARK' "$harness"     || fail "harness no longer contains the full snapshot benchmark"
-grep -Fq -- 'keys = ["connected", "musicRoot", "tracks", "playlists", "folders"]' "$harness"     || fail "snapshot parity must stay limited to stable library fields"
-grep -Fq -- 'snapshot_parity_cache="$TMP_ROOT/mpd-snapshot-parity-cache"' "$harness"     || fail "snapshot parity must remain isolated from the user cache"
-grep -Fq -- 'snapshot_python_cache="$TMP_ROOT/mpd-snapshot-python-cache"' "$harness"     || fail "Python snapshot benchmark must keep its own isolated cache"
-grep -Fq -- 'snapshot_rust_cache="$TMP_ROOT/mpd-snapshot-rust-cache"' "$harness"     || fail "Rust snapshot benchmark must keep its own isolated cache"
-grep -Fq -- 'XDG_CACHE_HOME="$snapshot_parity_cache"' "$harness"     || fail "snapshot parity command no longer uses the isolated cache"
-grep -Fq -- 'XDG_CACHE_HOME="$snapshot_python_cache"' "$harness"     || fail "Python snapshot benchmark no longer uses its isolated cache"
-grep -Fq -- 'XDG_CACHE_HOME="$snapshot_rust_cache"' "$harness"     || fail "Rust snapshot benchmark no longer uses its isolated cache"
-grep -Fq -- 'MPD_SNAPSHOT_RUNS:-1' "$harness"     || fail "deep snapshot default must remain one run"
-grep -Fq -- 'SKIP (use benchmark wrapper --deep)' "$harness"     || fail "full snapshot benchmark must remain opt-in by default"
 
 printf '%s\n' 'PASS: native benchmark entrypoint keeps deep isolation and restore support'

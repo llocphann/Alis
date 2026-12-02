@@ -157,7 +157,7 @@ AbstractBackgroundWidget {
         id: converter
         property string inputPath: ""
         property string outputPath: ""
-        command: ["ffmpeg", "-y", "-i", inputPath, outputPath]
+        command: ["ffmpeg", "-y", "-threads", "2", "-i", inputPath, "-threads", "2", outputPath]
         onExited: (exitCode, exitStatus) => {
             if (exitCode !== 0) {
                 root.fail(Translation.tr("Conversion failed for %1").arg(

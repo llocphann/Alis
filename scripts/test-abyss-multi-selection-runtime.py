@@ -170,7 +170,7 @@ with tempfile.TemporaryDirectory(prefix="alis-edge-multi-") as name:
     dest=Path(os.environ.get("ALIS_MULTI_EVIDENCE",folder/"evidence")).resolve();dest.mkdir(parents=True,exist_ok=True)
     with private_wayland(folder, capture_focus=False) as env:
         if not env:print("SKIP: multi-selection native test requires private Niri");raise SystemExit(0)
-        cfg=folder/"config/illogical-impulse";cfg.mkdir(parents=True,exist_ok=True)
+        cfg=folder/"config/alis";cfg.mkdir(parents=True,exist_ok=True)
         data=json.loads((ROOT/"defaults/config.json").read_text());data["panelFamily"]="abyss"
         data["abyss"]["modules"]["configured"]=True
         data["abyss"]["modules"]["placements"]=[{"id":id,"kind":"clock","edge":"top","position":pos} for id,pos in [("a",.2),("b",.38),("c",.84)]]

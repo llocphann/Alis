@@ -20,10 +20,10 @@ ColumnLayout {
 
     function invoke(item): void {
         const action = item?.action
-        GlobalStates.abyssPopupKind = ""
-        GlobalStates.abyssDockMenuModel = []
         GlobalStates.abyssDockMenuOwnerId = ""
         GlobalStates.abyssDockMenuTriggerHovered = false
+        GlobalStates.abyssPopupTransient = false
+        GlobalStates.abyssPopupKind = ""
         if (action)
             Qt.callLater(action)
     }

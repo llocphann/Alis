@@ -2,7 +2,7 @@
 
 let
   lib = pkgs.lib;
-  packageVersion = lib.removeSuffix "\n" (builtins.readFile ../VERSION);
+  packageVersion = "rolling";
   nativeBackend = pkgs.rustPlatform.buildRustPackage {
     pname = "alis-native-backend";
     version = packageVersion;
@@ -303,13 +303,6 @@ EOF
         install -Dm644 "$doc" "$docs/$doc"
       fi
     done
-    if [ -d docs ]; then
-      for doc in docs/*.md; do
-        if [ -f "$doc" ]; then
-          install -Dm644 "$doc" "$docs/''${doc##*/}"
-        fi
-      done
-    fi
     install -Dm644 LICENSE "$out/share/licenses/alis/LICENSE"
 
     runHook postInstall

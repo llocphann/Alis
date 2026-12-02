@@ -19,17 +19,25 @@ QtObject {
         const n=Number(value)
         return Number.isFinite(n) ? n : fallback
     }
-    function _descriptor(request) {
+    function _descriptor(request, placement = null) {
         const record=request?.record
         if (!record) return null
         const horizontal=record.edge === "top" || record.edge === "bottom"
-        const content=record.content ?? ({})
+        const placementContent=placement?.content ?? null
+        const hasPlacementContent=placementContent
+            && (root._number(placementContent.width,0) > 0
+                || root._number(placementContent.height,0) > 0)
+        const content=hasPlacementContent ? placementContent : (record.content ?? ({}))
+        const fallbackStart=placement && Number.isFinite(Number(placement.along))
+            ? root._number(placement.along) : root._number(record.along)
+        const fallbackExtent=placement && Number.isFinite(Number(placement.span))
+            ? root._number(placement.span) : root._number(record.span)
         const start=horizontal
-            ? root._number(content.x,root._number(record.along))
-            : root._number(content.y,root._number(record.along))
+            ? root._number(content.x,fallbackStart)
+            : root._number(content.y,fallbackStart)
         const extent=Math.max(0,horizontal
-            ? root._number(content.width,root._number(record.span))
-            : root._number(content.height,root._number(record.span)))
+            ? root._number(content.width,fallbackExtent)
+            : root._number(content.height,fallbackExtent))
         return {
             edge:String(record.edge ?? ""),
             tangentStart:start,
@@ -54,7 +62,7 @@ QtObject {
             <= Math.max(root._number(a.proximity,24),
                 root._number(b.proximity,24))
     }
-    function _candidate(identity, participant) {
+    function _candidate(identity, participant, maxInward = Infinity) {
         if (!participant) return null
         const request=participant.placementRequest
         // A visual-only anchor can supply a lower contour without joining
@@ -65,26 +73,30 @@ QtObject {
             return null
         const placement=participant.visualPlacement
             ?? root.controller?.bodyPlacements?.[identity] ?? null
+        if (!placement || placement.visible === false)
+            return null
+        if (root._number(placement.inward,0) >= maxInward)
+            return null
         // Published geometry is the current visible boundary during
         // overlapping opens/reversals; restingRecord is the fallback.
         const record=participant.geometry
             ?? participant.restingRecord ?? null
-        if (!placement || placement.visible === false || !record)
+        if (!record)
             return null
         return {
             identity:String(identity),
-            descriptor:root._descriptor(request),
+            descriptor:root._descriptor(request, placement),
             placement:Motion.clonePlacement(placement),
             record:Motion.cloneRecord(record),
             source:"participant"
         }
     }
-    function _candidatePool(identity, includeClosings = true) {
+    function _candidatePool(identity, includeClosings = true, maxInward = Infinity) {
         const result=[]
         for (const key of Object.keys(root.controller?.participants ?? {})) {
             if (String(key) === String(identity)) continue
             const candidate=root._candidate(
-                key,root.controller.participants[key])
+                key,root.controller.participants[key],maxInward)
             if (candidate)
                 result.push(candidate)
         }
@@ -96,6 +108,8 @@ QtObject {
                 // already represented by the participant candidates above.
                 if (root.controller?.participants?.[key]
                         ?.placementRequest?.open === true)
+                    continue
+                if (root._number(closing.placement?.inward,0) >= maxInward)
                     continue
                 const liveRecord=
                     root.controller?.participants?.[key]?.geometry ?? null
@@ -115,10 +129,10 @@ QtObject {
         return result
     }
     function _pyramidGroupCandidates(identity, request,
-            includeClosings = true) {
-        const wanted=root._descriptor(request)
+            includeClosings = true, subjectPlacement = null, maxInward = Infinity) {
+        const wanted=root._descriptor(request, subjectPlacement)
         if (!wanted) return []
-        const pool=root._candidatePool(identity,includeClosings)
+        const pool=root._candidatePool(identity,includeClosings,maxInward)
         const result=[]
         const descriptors=[wanted]
         const used=({})
@@ -147,18 +161,37 @@ QtObject {
         if (!placement) return null
         const inward=root._number(placement.inward)
         if (!(inward > .5)) return null
-        let best=null
-        let bestInward=-1
+        const wanted=root._descriptor(request,placement)
+        const candidates=[]
+        const directMatches=[]
         for (const candidate of root._pyramidGroupCandidates(
-                identity,request,true)) {
+                identity,request,true,placement,inward-.5)) {
             const candidateInward=root._number(
                 candidate.placement?.inward,-1)
             if (candidateInward < 0
-                    || candidateInward >= inward-.5
-                    || candidateInward <= bestInward)
+                    || candidateInward >= inward-.5)
                 continue
-            best=candidate
-            bestInward=candidateInward
+            candidates.push(candidate)
+            if (wanted && root._pyramidDescriptorsRelated(
+                    wanted,candidate.descriptor))
+                directMatches.push(candidate)
+        }
+        const eligible=directMatches.length > 0 ? directMatches : candidates
+        let best=null
+        let bestInward=-1
+        let bestReach=-1
+        for (const candidate of eligible) {
+            const candidateInward=root._number(
+                candidate.placement?.inward,-1)
+            const candidateReach=candidateInward
+                + Math.max(0,root._number(candidate.placement?.depth,0))
+            if (candidateInward > bestInward+.5
+                    || (Math.abs(candidateInward-bestInward) <= .5
+                        && candidateReach > bestReach)) {
+                best=candidate
+                bestInward=candidateInward
+                bestReach=candidateReach
+            }
         }
         return best
     }
@@ -180,17 +213,61 @@ QtObject {
         const transaction=root.closings[String(identity)]
         return transaction?.placement ?? livePlacement ?? null
     }
+    function liveOriginFor(identity, fallbackOrigin) {
+        identity=String(identity ?? "")
+        const tx=root.closings[identity]
+        if (!tx || tx.phase !== "closing")
+            return fallbackOrigin ?? tx?.originRecord ?? null
+        if (tx.lowerIdentity && tx.lowerIdentity !== identity) {
+            // Pure-data cycle + strictly-decreasing-inward guard: guarantee
+            // reactive geometry reads form a strict DAG even across mid-reversal
+            // role swaps.
+            let cursor=tx.lowerIdentity
+            const seen=({})
+            seen[identity]=true
+            while (cursor) {
+                if (seen[cursor])
+                    return fallbackOrigin ?? tx.originRecord ?? null
+                seen[cursor]=true
+                const peerTx=root.closings[cursor]
+                cursor=(peerTx && peerTx.phase === "closing")
+                    ? String(peerTx.lowerIdentity ?? "") : ""
+            }
+            const myInward=root._number(tx.placement?.inward,0)
+            const lowerTx=root.closings[tx.lowerIdentity]
+            const lowerParticipant=
+                root.controller?.participants?.[tx.lowerIdentity] ?? null
+            const lowerInward=(lowerTx && lowerTx.phase === "closing")
+                ? root._number(lowerTx.placement?.inward,Infinity)
+                : root._number(lowerParticipant?.visualPlacement?.inward
+                    ?? root.controller?.bodyPlacements?.[tx.lowerIdentity]?.inward,Infinity)
+            if (!(lowerInward < myInward-.5))
+                return fallbackOrigin ?? tx.originRecord ?? null
+            const lowerGeom=lowerParticipant?.geometry ?? null
+            if (lowerGeom && root._number(lowerGeom.progress,1) > .001)
+                return Motion.collapsedRecord(tx.fullRecord,lowerGeom)
+            const nextLower=root._lowerPeer(identity,{
+                stackProximity:tx.descriptor?.proximity ?? 24,
+                record:tx.fullRecord
+            },tx.placement)
+            return Motion.collapsedRecord(
+                tx.fullRecord,nextLower?.record ?? null)
+        }
+        return fallbackOrigin ?? tx.originRecord ?? null
+    }
     function beginClose(identity, request, placement, fullRecord) {
         identity=String(identity ?? "")
         if (!identity || !placement || !fullRecord)
             return Motion.collapsedRecord(fullRecord,null)
 
-        const descriptor=root._descriptor(request)
+        const descriptor=root._descriptor(request,placement)
         const lower=root._lowerPeer(identity,request,placement)
         const next=Object.assign({},root.closings)
         next[identity]={
             phase:"closing",
             descriptor:descriptor,
+            lowerIdentity:lower ? String(lower.identity) : "",
+            startedMs:Date.now(),
             placement:Motion.clonePlacement(placement),
             fullRecord:Motion.cloneRecord(fullRecord),
             originRecord:Motion.collapsedRecord(

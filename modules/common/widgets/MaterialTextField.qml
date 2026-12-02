@@ -22,6 +22,7 @@ T.TextField {
     // Settings search integration
     property bool enableSettingsSearch: true
     property int settingsSearchOptionId: -1
+    property string settingsSearchLabel: ""
     readonly property string liveText: preeditText
         ? (text.slice(0, cursorPosition) + preeditText + text.slice(cursorPosition))
         : text
@@ -70,7 +71,7 @@ T.TextField {
         if (!page || page.settingsPageIndex === undefined || page.settingsPageIndex < 0)
             return;
         var sectionTitle = ctx.sectionTitle;
-        var label = root.placeholderText || root.text || ctx.groupTitle || sectionTitle;
+        var label = root.settingsSearchLabel || ctx.groupTitle || root.placeholderText || root.text || sectionTitle;
 
         settingsSearchOptionId = SettingsSearchRegistry.registerOption({
             control: root,

@@ -21,16 +21,17 @@ Item {
         || (GlobalStates.abyssPopupKind === "dockAppMenu"
             && GlobalStates.abyssPopupTargetOutput === root.outputName)
     readonly property var appContent: apps
-    function openAppMenu(model, localX, localY, ownerId): void {
+    function openAppMenu(model, localX, localY, ownerId, fromHover = false): void {
         if (!root.participant)
             return
         const point = apps.mapToItem(root.participant, localX, localY)
         GlobalStates.abyssDockMenuModel = model ?? []
         GlobalStates.abyssDockMenuOwnerId = String(ownerId ?? "")
-        GlobalStates.abyssDockMenuTriggerHovered = true
+        GlobalStates.abyssDockMenuTriggerHovered = Boolean(apps.buttonHovered || fromHover === true)
         GlobalStates.abyssPopupTargetOutput = root.outputName
         GlobalStates.abyssPopupEdge = root.edge
         GlobalStates.abyssPopupAlong = root.vertical ? point.y : point.x
+        GlobalStates.abyssPopupTransient = (fromHover === true)
         GlobalStates.mediaControlsOpen = false
         GlobalStates.abyssPopupKind = "dockAppMenu"
     }
@@ -40,12 +41,14 @@ Item {
             return
         GlobalStates.abyssDockMenuOwnerId = ""
         GlobalStates.abyssDockMenuTriggerHovered = false
+        GlobalStates.abyssPopupTransient = false
         GlobalStates.abyssPopupKind = ""
     }
     function updateAppMenuHover(ownerId, hovered): void {
-        if (String(ownerId ?? "") !== GlobalStates.abyssDockMenuOwnerId)
+        if (GlobalStates.abyssPopupKind !== "dockAppMenu"
+                || GlobalStates.abyssPopupTargetOutput !== root.outputName)
             return
-        GlobalStates.abyssDockMenuTriggerHovered = hovered
+        GlobalStates.abyssDockMenuTriggerHovered = Boolean(hovered || apps.buttonHovered)
     }
     onEdgeChanged: root.closeAppMenu()
     Component.onDestruction: root.closeAppMenu()
@@ -71,12 +74,18 @@ Item {
             id: apps
             residentDelegates: true
             vertical: root.vertical
-            abyssMenuPresenter: (model, x, y, ownerId) =>
-                root.openAppMenu(model, x, y, ownerId)
+            outputName: root.outputName
+            abyssMenuPresenter: (model, x, y, ownerId, fromHover) =>
+                root.openAppMenu(model, x, y, ownerId, fromHover)
             abyssMenuHoverPresenter: (ownerId, hovered) =>
                 root.updateAppMenuHover(ownerId, hovered)
             abyssMenuClosePresenter: () =>
                 root.closeAppMenu()
+            onButtonHoveredChanged: {
+                if (GlobalStates.abyssPopupKind === "dockAppMenu"
+                        && GlobalStates.abyssPopupTargetOutput === root.outputName)
+                    GlobalStates.abyssDockMenuTriggerHovered = apps.buttonHovered
+            }
             dockPosition: root.edge
             parentWindow: root.QsWindow.window
             Layout.preferredHeight: root.vertical ? implicitHeight : 50

@@ -66,10 +66,11 @@ ContentPage {
                 enabled: BluetoothStatus.available
                 buttonIcon: "bluetooth"
                 text: Translation.tr("Enable Bluetooth")
+                autoToggle: false
                 checked: BluetoothStatus.enabled
-                onCheckedChanged: {
-                    if (BluetoothStatus.enabled !== checked)
-                        BluetoothStatus.setEnabled(checked)
+                onToggledByUser: nextChecked => {
+                    if (BluetoothStatus.enabled !== nextChecked)
+                        BluetoothStatus.setEnabled(nextChecked)
                 }
             }
 
@@ -78,10 +79,11 @@ ContentPage {
                 enabled: BluetoothStatus.available && BluetoothStatus.enabled
                 buttonIcon: "visibility"
                 text: Translation.tr("Discoverable to nearby devices")
+                autoToggle: false
                 checked: Bluetooth.defaultAdapter?.discoverable ?? false
-                onCheckedChanged: {
-                    if (Bluetooth.defaultAdapter && Bluetooth.defaultAdapter.discoverable !== checked)
-                        Bluetooth.defaultAdapter.discoverable = checked
+                onToggledByUser: nextChecked => {
+                    if (Bluetooth.defaultAdapter && Bluetooth.defaultAdapter.discoverable !== nextChecked)
+                        Bluetooth.defaultAdapter.discoverable = nextChecked
                 }
             }
         }

@@ -698,24 +698,20 @@ fn main() {
                     }
                 }
             }
-            "--vkeyboard-session" | "vkeyboard-session" => {
-                match vkeyboard::run_session() {
-                    Ok(()) => std::process::exit(0),
-                    Err(err) => {
-                        eprintln!("alis-inputd vkeyboard-session failed: {err:#}");
-                        std::process::exit(1);
-                    }
+            "--vkeyboard-session" | "vkeyboard-session" => match vkeyboard::run_session() {
+                Ok(()) => std::process::exit(0),
+                Err(err) => {
+                    eprintln!("alis-inputd vkeyboard-session failed: {err:#}");
+                    std::process::exit(1);
                 }
-            }
-            "--pointer" | "pointer" => {
-                match vpointer::run_pointer_command(&raw[2..]) {
-                    Ok(()) => std::process::exit(0),
-                    Err(err) => {
-                        eprintln!("alis-inputd pointer failed: {err:#}");
-                        std::process::exit(1);
-                    }
+            },
+            "--pointer" | "pointer" => match vpointer::run_pointer_command(&raw[2..]) {
+                Ok(()) => std::process::exit(0),
+                Err(err) => {
+                    eprintln!("alis-inputd pointer failed: {err:#}");
+                    std::process::exit(1);
                 }
-            }
+            },
             _ => {}
         }
     }
@@ -895,10 +891,11 @@ mod tests {
 
         let discovered = HashSet::from([second.clone()]);
         let mut messages = Vec::new();
-        let ok = super::prune_missing_devices(&mut state, &discovered, StreamMode::Keys, &mut |msg| {
-            messages.push(msg);
-            true
-        });
+        let ok =
+            super::prune_missing_devices(&mut state, &discovered, StreamMode::Keys, &mut |msg| {
+                messages.push(msg);
+                true
+            });
         assert!(ok);
         assert!(!state.devices.contains_key(&first));
         assert!(state.devices.contains_key(&second));

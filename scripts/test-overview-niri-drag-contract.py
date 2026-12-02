@@ -17,7 +17,7 @@ for token in (
     "readonly property var windowData: windowRecord?.window ?? null",
     "const cache = WindowPreviewService.previewCache",
     "WindowPreviewService.getPreviewUrl(windowItem.windowId)",
-    "AppSearch.getIconSource(windowItem.windowData.app_id",
+    "AppSearch.getIconSource(AppSearch.resolveWindowIdentity(windowItem.windowData))",
     "root.resetDragState()",
     "draggedWindowId !== windowItem.windowId",
     "NiriService.moveWindowToWorkspaceById(\n                                        draggedWindowId, targetWorkspace, false)",

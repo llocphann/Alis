@@ -151,10 +151,10 @@ Item {
                 clip: true
                 dataMode: "history"
                 popupPresentation: root.popupPresentation
-                // History should consume the available canvas before hiding
-                // information. If it grows beyond the viewport the list scrolls;
-                // groups are collapsed only by an explicit user action.
-                preferExpanded: true
+                // Full center shows full cards up front; corner popup stays
+                // glanceable at rest and expands on hover for clean reading.
+                preferExpanded: !root.popupPresentation
+                hoverExpand: root.popupPresentation
                 modernCards: true
                 compactCards: root.popupPresentation
                 compactActions: root.popupPresentation
@@ -170,9 +170,9 @@ Item {
                     Math.max(220, Math.round(parent.width * 0.72)),
                     Math.max(120, parent.width - 24))
                 compact: root.popupPresentation || root.compactHeight || root.narrowWidth
-                shown: Notifications.list.length === 0
+                shown: !listview.clearingAll && (Notifications.list.length === 0
                     || (root.searchVisible && searchField.text.trim().length > 0
-                        && listview.count === 0)
+                        && listview.count === 0))
                 icon: Notifications.list.length === 0
                     ? "notifications_active" : "search_off"
                 text: Notifications.list.length === 0
@@ -239,16 +239,57 @@ Item {
                 colBackground: Appearance.colors.colLayer2
                 colBackgroundHover: Appearance.colors.colLayer2Hover
                 colRipple: Appearance.colors.colLayer2Active
-                enabled: Notifications.list.length > 0
-                onClicked: Notifications.discardAllNotifications()
+                enabled: Notifications.list.length > 0 && !listview.clearingAll
+                onClicked: {
+                    if (Appearance.animationsEnabled)
+                        clearSweepIconAnim.restart()
+                    listview.clearAllWithAnimation()
+                }
 
                 contentItem: Item {
                     MaterialSymbol {
+                        id: clearSweepIcon
                         anchors.centerIn: parent
                         text: "delete_sweep"
                         iconSize: root.popupPresentation ? 17 : 20
                         fill: 1
                         color: Appearance.colors.colOnLayer2
+                    }
+                }
+
+                SequentialAnimation {
+                    id: clearSweepIconAnim
+                    ParallelAnimation {
+                        NumberAnimation {
+                            target: clearSweepIcon
+                            property: "anchors.horizontalCenterOffset"
+                            to: 4
+                            duration: 110
+                            easing.type: Easing.OutCubic
+                        }
+                        NumberAnimation {
+                            target: clearSweepIcon
+                            property: "rotation"
+                            to: -12
+                            duration: 110
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+                    ParallelAnimation {
+                        NumberAnimation {
+                            target: clearSweepIcon
+                            property: "anchors.horizontalCenterOffset"
+                            to: 0
+                            duration: 150
+                            easing.type: Easing.OutCubic
+                        }
+                        NumberAnimation {
+                            target: clearSweepIcon
+                            property: "rotation"
+                            to: 0
+                            duration: 150
+                            easing.type: Easing.OutCubic
+                        }
                     }
                 }
 

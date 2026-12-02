@@ -7,13 +7,17 @@ catalog = (root / "translations/en_US.json").read_text()
 runtime = (root / "modules/bar/UtilButtons.qml").read_text()
 
 labels = (
-    "Screenshot", "Screen record", "Color picker", "Notepad",
+    "Screenshot", "Screen record", "Color picker",
     "On-screen keyboard", "Keyboard layout", "Microphone", "Screen cast",
     "Dark / light mode", "Power profile", "Utilities",
 )
 for label in labels:
     assert f'"{label}"' in editor
     assert f'"{label}"' in catalog
+
+assert '"Notepad"' not in editor
+assert '"notepad"' not in editor
+assert '"notepad"' not in runtime
 
 assert "import qs.services" in editor
 assert 'text: root.actionLabel(slot.actionId)' in editor

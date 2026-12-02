@@ -77,13 +77,23 @@ Item {
         NewsService.refresh(root.configMode, root.configTopic)
     }
 
-    Component.onCompleted: fetchCurrent()
+    Component.onCompleted: {
+        if (root.visible)
+            fetchCurrent()
+    }
+    onVisibleChanged: {
+        if (root.visible && !NewsService.loading
+                && (NewsService.activeFeedKey !== NewsService.feedUrl(root.configMode, root.configTopic)
+                    || (NewsService.articles.length === 0 && NewsService.lastError.length === 0))) {
+            root.fetchCurrent()
+        }
+    }
     // When Weather resolves the location after startup, the "local" board
     // upgrades from the top-stories fallback to the real geo feed.
     Connections {
         target: NewsService
         function onLocalCityChanged() {
-            if (root.configMode === "local")
+            if (root.visible && root.configMode === "local")
                 root.fetchCurrent()
         }
     }
@@ -111,16 +121,59 @@ Item {
 
         // Board selector
         StyledFlickable {
+            id: boardFlickable
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             implicitHeight: boardRow.implicitHeight
             contentWidth: boardRow.implicitWidth
+            flickableDirection: Flickable.HorizontalFlick
+            showVerticalScrollBar: false
             clip: true
+
+            function ensureCurrentBoardVisible(): void {
+                const idx = root.currentBoardIndex
+                if (idx < 0 || idx >= boardRepeater.count)
+                    return
+                const item = boardRepeater.itemAt(idx)
+                if (!item || boardFlickable.width <= 0)
+                    return
+                const maxX = Math.max(0, boardFlickable.contentWidth - boardFlickable.width)
+                if (maxX <= 0)
+                    return
+                if (item.x < boardFlickable.contentX)
+                    boardFlickable.contentX = Math.max(0, item.x - 4)
+                else if (item.x + item.width > boardFlickable.contentX + boardFlickable.width)
+                    boardFlickable.contentX = Math.min(maxX, item.x + item.width - boardFlickable.width + 4)
+            }
+
+            onWidthChanged: ensureCurrentBoardVisible()
+            Connections {
+                target: root
+                function onCurrentBoardIndexChanged(): void { boardFlickable.ensureCurrentBoardVisible() }
+            }
+
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: event => {
+                    const maxX = Math.max(0, boardFlickable.contentWidth - boardFlickable.width)
+                    if (maxX <= 0)
+                        return
+                    const delta = Math.abs(event.angleDelta.x) > Math.abs(event.angleDelta.y)
+                        ? event.angleDelta.x : event.angleDelta.y
+                    if (delta === 0)
+                        return
+                    const step = Math.abs(delta) >= 120 ? 54 : 28
+                    boardFlickable.contentX = Math.max(0, Math.min(maxX, boardFlickable.contentX - (delta / 120) * step))
+                    event.accepted = true
+                }
+            }
 
             RowLayout {
                 id: boardRow
                 spacing: 4
 
                 Repeater {
+                    id: boardRepeater
                     model: root.boards
                     delegate: GroupButton {
                         required property var modelData
@@ -151,6 +204,7 @@ Item {
                             : Appearance.colors.colSecondaryContainerHover
 
                         onClicked: {
+                            listView.contentY = 0
                             Config.setNestedValues({
                                 "sidebar.news.mode": modelData.key,
                                 "sidebar.news.topic": modelData.key === "topic" ? modelData.topic : root.configTopic
@@ -166,6 +220,7 @@ Item {
         Rectangle {
             id: contentContainer
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             Layout.fillHeight: true
             radius: root.abyssMode ? 12
                 : Appearance.angelEverywhere ? Appearance.angel.roundingNormal
@@ -193,7 +248,8 @@ Item {
             // Error
             MaterialPlaceholderMessage {
                 anchors.centerIn: parent
-                maximumWidth: 340
+                width: parent.width
+                maximumWidth: Math.min(340, Math.max(180, parent.width - 24))
                 shown: NewsService.lastError.length > 0 && NewsService.articles.length === 0
                 icon: "error"
                 actionIcon: "refresh"
@@ -209,7 +265,8 @@ Item {
             // Empty
             MaterialPlaceholderMessage {
                 anchors.centerIn: parent
-                maximumWidth: 340
+                width: parent.width
+                maximumWidth: Math.min(340, Math.max(180, parent.width - 24))
                 shown: !NewsService.loading && NewsService.lastError.length === 0 && NewsService.articles.length === 0
                 icon: "newspaper"
                 text: Translation.tr("No news")
@@ -256,6 +313,7 @@ Item {
 
                         StyledText {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             text: articleButton.modelData.title
                             wrapMode: Text.WordWrap
                             maximumLineCount: 3
@@ -266,6 +324,7 @@ Item {
 
                         StyledText {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             visible: text.length > 0
                             text: [articleButton.modelData.source, NewsService.formatTime(articleButton.modelData.timestamp)]
                                 .filter(s => s && s.length > 0).join(" • ")
@@ -278,8 +337,38 @@ Item {
                 }
 
                 onDragEnded: {
-                    if (verticalOvershoot > 60)
+                    if (verticalOvershoot < -60)
                         root.refreshCurrent()
+                }
+            }
+
+            // Non-blocking error strip if refresh failed while existing articles remain shown
+            Rectangle {
+                visible: NewsService.lastError.length > 0 && NewsService.articles.length > 0
+                z: 2
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    top: parent.top
+                    margins: 8
+                }
+                implicitHeight: Math.max(26, refreshErrText.implicitHeight + 10)
+                radius: 8
+                color: Appearance.colors.colErrorContainer
+                StyledText {
+                    id: refreshErrText
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        verticalCenter: parent.verticalCenter
+                        leftMargin: 10
+                        rightMargin: 10
+                    }
+                    text: NewsService.lastError
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                    font.pixelSize: Appearance.font.pixelSize.smallest
+                    color: Appearance.colors.colOnErrorContainer
                 }
             }
 
@@ -297,10 +386,12 @@ Item {
         // Footer
         RowLayout {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             spacing: 8
 
             StyledText {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 elide: Text.ElideRight
                 wrapMode: Text.NoWrap
                 text: root.configMode === "local" && NewsService.localCity.length > 0
@@ -330,7 +421,7 @@ Item {
                     color: Appearance.colors.colOnLayer1
 
                     RotationAnimation on rotation {
-                        running: NewsService.loading && GlobalStates.sidebarLeftOpen
+                        running: root.visible && NewsService.loading && GlobalStates.sidebarLeftOpen && Appearance.animationsEnabled
                         from: 0
                         to: 360
                         duration: 1000

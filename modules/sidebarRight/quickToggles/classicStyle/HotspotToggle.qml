@@ -118,6 +118,8 @@ QuickToggleButton {
     Component.onCompleted: root.refreshStatus()
 
     StyledToolTip {
-        text: Translation.tr("Hotspot: %1").arg(Config.options?.hotspot?.ssid ?? "Alis Hotspot")
+        text: root.altAction
+            ? Translation.tr("Hotspot: %1 | Right-click for settings").arg(Config.options?.hotspot?.ssid ?? "Alis Hotspot")
+            : Translation.tr("Hotspot: %1").arg(Config.options?.hotspot?.ssid ?? "Alis Hotspot")
     }
 }

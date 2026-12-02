@@ -26,6 +26,16 @@ import zlib
 from pathlib import Path
 
 HOME = os.path.expanduser("~")
+_MAX_COMPUTE_THREADS = max(1, min(4, (os.cpu_count() or 4) // 3))
+for _env_key in (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+    "OPENCV_FOR_THREADS_NUM",
+):
+    os.environ.setdefault(_env_key, str(_MAX_COMPUTE_THREADS))
 XDG_CACHE = os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache")
 XDG_DATA = os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share")
 XDG_STATE = os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state")
@@ -399,6 +409,10 @@ def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False) -> tuple[str, s
         try:
             import cv2
             import numpy as np
+            try:
+                cv2.setNumThreads(_MAX_COMPUTE_THREADS)
+            except Exception:
+                pass
 
             m = np.asarray(mask_img.resize(im.size), np.float32) / 255.0
             h, w = m.shape

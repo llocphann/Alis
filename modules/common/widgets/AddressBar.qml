@@ -121,14 +121,16 @@ Rectangle {
             id: dirEditButton
             toggled: !root.showBreadcrumb
             // ZZZ toggled = accent sticker plate so onSticker icon stays readable
-            colBackgroundToggled: Appearance.zzzEverywhere ? Appearance.zzz.sticker : (Appearance.colors.colPrimary)
-            colBackgroundToggledHover: Appearance.zzzEverywhere ? ColorUtils.mix(Appearance.zzz.sticker, Appearance.zzz.accent, 0.5) : (Appearance.colors.colPrimaryHover)
+            colBackgroundToggled: Appearance.zzzEverywhere ? Appearance.zzz.sticker : Appearance.colors.colPrimaryContainer
+            colBackgroundToggledHover: Appearance.zzzEverywhere ? ColorUtils.mix(Appearance.zzz.sticker, Appearance.zzz.accent, 0.5) : Appearance.colors.colPrimaryContainerHover
             downAction: () => root.showBreadcrumb = !root.showBreadcrumb
             contentItem: MaterialSymbol {
                 text: "edit"
                 iconSize: Appearance.font.pixelSize.larger
                 color: dirEditButton.toggled
-                    ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker : Appearance.colors.colOnPrimary)
+                    ? (Appearance.zzzEverywhere
+                        ? Appearance.zzz.onSticker
+                        : ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0))
                     : (Appearance.zzzEverywhere ? Appearance.zzz.ink : Appearance.colors.colOnLayer2)
             }
 

@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Services.UPower
@@ -14,16 +15,17 @@ import "root:"
 Item {
     id: root
 
-    // Local state for niri toggles
+    // Local state for niri debug toggles
     property bool _debugTint: false
     property bool _showDamage: false
     property bool _opaqueRegions: false
+    property bool _clipboardClearedRecently: false
+    property var _pendingDetachedArgs: []
 
     readonly property bool abyssMode: Config.options?.panelFamily === "abyss"
     readonly property real edgeOpacity: AbyssStyle.contentOpacity
     readonly property real edgeHighlight: AbyssStyle.highlightStrength
     readonly property real edgeLift: AbyssStyle.blurRadius > 0 ? 0.024 : 0
-    readonly property real edgeRadius: Math.max(12, Math.min(26, AbyssStyle.perimeterRadius))
     readonly property color cloudColor: Qt.rgba(
         Math.min(1, AbyssStyle.surfaceDeep.r + edgeLift),
         Math.min(1, AbyssStyle.surfaceDeep.g + edgeLift),
@@ -35,27 +37,26 @@ Item {
         : Qt.alpha(AbyssStyle.textColor, 0.06)
 
     function edgeSurfaceColor(depthWeight): color {
-        const k = Math.max(0, Math.min(1, depthWeight * 0.38 * root.edgeHighlight))
+        const k = Math.max(0, Math.min(1, depthWeight * 0.38 * root.edgeHighlight));
         return Qt.rgba(
             root.cloudColor.r + (AbyssStyle.surfaceRaised.r - root.cloudColor.r) * k,
             root.cloudColor.g + (AbyssStyle.surfaceRaised.g - root.cloudColor.g) * k,
             root.cloudColor.b + (AbyssStyle.surfaceRaised.b - root.cloudColor.b) * k,
             root.edgeOpacity
-        )
+        );
     }
 
-    // Style tokens
     readonly property color colText: root.abyssMode ? AbyssStyle.textColor
         : Appearance.angelEverywhere ? Appearance.angel.colText
         : Appearance.alisEverywhere ? Appearance.alis.colText : Appearance.colors.colOnLayer1
     readonly property color colTextSecondary: root.abyssMode ? AbyssStyle.textColorMuted
         : Appearance.alisEverywhere ? Appearance.alis.colTextSecondary : Appearance.colors.colSubtext
-    readonly property color colBg: root.abyssMode ? Qt.alpha(AbyssStyle.textColor, 0.04)
+    readonly property color colBg: root.abyssMode ? Qt.alpha(AbyssStyle.textColor, 0.045)
         : Appearance.angelEverywhere ? Appearance.angel.colGlassCard
         : Appearance.alisEverywhere ? Appearance.alis.colLayer1
         : Appearance.auroraEverywhere ? "transparent"
         : Appearance.colors.colLayer1
-    readonly property color colBgHover: root.abyssMode ? Qt.alpha(AbyssStyle.textColor, 0.09)
+    readonly property color colBgHover: root.abyssMode ? Qt.alpha(AbyssStyle.textColor, 0.10)
         : Appearance.angelEverywhere ? Appearance.angel.colGlassCardHover
         : Appearance.alisEverywhere ? Appearance.alis.colLayer1Hover
         : Appearance.auroraEverywhere ? Appearance.aurora.colSubSurface
@@ -63,6 +64,43 @@ Item {
     readonly property real radius: root.abyssMode ? 11
         : Appearance.angelEverywhere ? Appearance.angel.roundingSmall
         : Appearance.alisEverywhere ? Appearance.alis.roundingSmall : Appearance.rounding.verysmall
+
+    function runAfterSidebarClose(args, delayMs = 200): void {
+        root._pendingDetachedArgs = Array.from(args ?? []);
+        GlobalStates.sidebarLeftOpen = false;
+        deferredActionTimer.interval = Math.max(40, delayMs);
+        deferredActionTimer.restart();
+    }
+
+    function launchSystemTool(actionName: string, description: string): void {
+        GlobalStates.sidebarLeftOpen = false;
+        ShellExec.execDetachedArgs([
+            "/usr/bin/bash",
+            Quickshell.shellPath("scripts/tools-run.sh"),
+            actionName,
+            String(Config.options?.apps?.terminal ?? ""),
+            String(Config.options?.apps?.update ?? "")
+        ], description);
+    }
+
+    Timer {
+        id: deferredActionTimer
+        interval: 200
+        repeat: false
+        onTriggered: {
+            const argv = root._pendingDetachedArgs;
+            root._pendingDetachedArgs = [];
+            if (Array.isArray(argv) && argv.length > 0)
+                Quickshell.execDetached(argv);
+        }
+    }
+
+    Timer {
+        id: clipboardClearedTimer
+        interval: 1600
+        repeat: false
+        onTriggered: root._clipboardClearedRecently = false
+    }
 
     Rectangle {
         id: toolsCloudBackground
@@ -87,6 +125,7 @@ Item {
         contentHeight: mainColumn.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: StyledScrollBar {}
 
         ColumnLayout {
             id: mainColumn
@@ -132,6 +171,7 @@ Item {
                 enableSettingsSearch: false
 
                 ConfigSwitch {
+                    objectName: "toolsDarkModeToggle"
                     buttonIcon: "dark_mode"
                     text: Translation.tr("Dark mode")
                     autoToggle: false
@@ -139,6 +179,7 @@ Item {
                     onToggledByUser: checked => MaterialThemeLoader.setDarkMode(checked)
                 }
                 ConfigSwitch {
+                    objectName: "toolsNightLightToggle"
                     buttonIcon: "nightlight"
                     text: Translation.tr("Night light")
                     autoToggle: false
@@ -146,22 +187,28 @@ Item {
                     onToggledByUser: checked => Hyprsunset.toggle(checked)
                 }
                 ConfigSwitch {
+                    objectName: "toolsIdleInhibitorToggle"
                     buttonIcon: "coffee"
                     text: Translation.tr("Idle inhibitor")
+                    autoToggle: false
                     checked: Idle.inhibit ?? false
-                    onCheckedChanged: if (checked !== Idle.inhibit) Idle.toggleInhibit()
+                    onToggledByUser: checked => Idle.toggleInhibit(checked)
                 }
                 ConfigSwitch {
+                    objectName: "toolsDndToggle"
                     buttonIcon: "do_not_disturb_on"
                     text: Translation.tr("Do not disturb")
+                    autoToggle: false
                     checked: Notifications.silent ?? false
-                    onCheckedChanged: if (checked !== Notifications.silent) Notifications.toggleSilent()
+                    onToggledByUser: _checked => Notifications.toggleSilent()
                 }
                 ConfigSwitch {
+                    objectName: "toolsGameModeToggle"
                     buttonIcon: "sports_esports"
                     text: Translation.tr("Game mode")
+                    autoToggle: false
                     checked: GameMode.active
-                    onCheckedChanged: if (checked !== GameMode.active) GameMode.toggle()
+                    onToggledByUser: _checked => GameMode.toggle()
                 }
             }
 
@@ -182,22 +229,22 @@ Item {
                         visible: CompositorService.isNiri
                         tileIcon: "screenshot"
                         label: Translation.tr("Screenshot")
-                        onClicked: Quickshell.execDetached(["niri", "msg", "action", "screenshot"])
+                        onClicked: root.runAfterSidebarClose(["niri", "msg", "action", "screenshot"], 220)
                     }
                     ActionTile {
                         tileIcon: "screenshot_region"
                         label: Translation.tr("Region")
-                        onClicked: Quickshell.execDetached([Quickshell.shellPath("scripts/alis"), "region", "screenshot"])
+                        onClicked: root.runAfterSidebarClose([Quickshell.shellPath("scripts/alis"), "region", "screenshot"], 160)
                     }
                     ActionTile {
                         tileIcon: "videocam"
                         label: Translation.tr("Record")
-                        onClicked: Quickshell.execDetached([Quickshell.shellPath("scripts/alis"), "region", "record"])
+                        onClicked: root.runAfterSidebarClose([Quickshell.shellPath("scripts/alis"), "region", "record"], 160)
                     }
                     ActionTile {
                         tileIcon: "text_fields"
                         label: Translation.tr("OCR")
-                        onClicked: Quickshell.execDetached([Quickshell.shellPath("scripts/alis"), "region", "ocr"])
+                        onClicked: root.runAfterSidebarClose([Quickshell.shellPath("scripts/alis"), "region", "ocr"], 160)
                     }
                     ActionTile {
                         visible: CompositorService.isNiri
@@ -212,7 +259,7 @@ Item {
                         visible: CompositorService.isNiri
                         tileIcon: "screenshot_monitor"
                         label: Translation.tr("Window")
-                        onClicked: Quickshell.execDetached(["niri", "msg", "action", "screenshot-window"])
+                        onClicked: root.runAfterSidebarClose(["niri", "msg", "action", "screenshot-window"], 220)
                     }
                 }
             }
@@ -233,32 +280,53 @@ Item {
                     ActionTile {
                         tileIcon: "terminal"
                         label: Translation.tr("Terminal")
-                        onClicked: AppLauncher.launch("terminal")
+                        onClicked: {
+                            GlobalStates.sidebarLeftOpen = false
+                            AppLauncher.launch("terminal")
+                        }
                     }
                     ActionTile {
                         tileIcon: "folder"
                         label: Translation.tr("Files")
-                        onClicked: AppLauncher.launch("fileManager")
+                        onClicked: {
+                            GlobalStates.sidebarLeftOpen = false
+                            AppLauncher.launch("fileManager")
+                        }
                     }
                     ActionTile {
                         tileIcon: "settings"
                         label: Translation.tr("Settings")
-                        onClicked: ShellExec.execDetachedArgs([Quickshell.shellPath("scripts/alis"), "settings"], "Open Alis settings")
+                        onClicked: {
+                            GlobalStates.sidebarLeftOpen = false
+                            if (Config.options?.settingsUi?.overlayMode ?? true)
+                                GlobalStates.settingsOverlayOpen = true
+                            else
+                                ShellExec.execDetachedArgs([Quickshell.shellPath("scripts/alis"), "settings"], "Open Alis settings")
+                        }
                     }
                     ActionTile {
                         tileIcon: "tune"
                         label: Translation.tr("Audio")
-                        onClicked: AppLauncher.launch("volumeMixer")
+                        onClicked: {
+                            GlobalStates.sidebarLeftOpen = false
+                            AppLauncher.launch("volumeMixer")
+                        }
                     }
                     ActionTile {
                         tileIcon: "language"
                         label: Translation.tr("Browser")
-                        onClicked: AppLauncher.launch("browser")
+                        onClicked: {
+                            GlobalStates.sidebarLeftOpen = false
+                            AppLauncher.launch("browser")
+                        }
                     }
                     ActionTile {
                         tileIcon: "code"
                         label: Translation.tr("Editor")
-                        onClicked: AppLauncher.launch("editor")
+                        onClicked: {
+                            GlobalStates.sidebarLeftOpen = false
+                            AppLauncher.launch("editor")
+                        }
                     }
                 }
             }
@@ -273,12 +341,21 @@ Item {
                 ActionButton {
                     btnIcon: "assignment"
                     label: Translation.tr("Open clipboard manager")
-                    onClicked: GlobalStates.clipboardOpen = true
+                    onClicked: {
+                        GlobalStates.sidebarLeftOpen = false
+                        GlobalStates.clipboardOpen = true
+                    }
                 }
                 ActionButton {
-                    btnIcon: "delete_sweep"
-                    label: Translation.tr("Clear clipboard history")
-                    onClicked: Cliphist.wipe()
+                    btnIcon: root._clipboardClearedRecently ? "check" : "delete_sweep"
+                    label: root._clipboardClearedRecently
+                        ? Translation.tr("Clipboard cleared")
+                        : Translation.tr("Clear clipboard history")
+                    onClicked: {
+                        Cliphist.wipe()
+                        root._clipboardClearedRecently = true
+                        clipboardClearedTimer.restart()
+                    }
                 }
             }
 
@@ -291,36 +368,36 @@ Item {
                 enableSettingsSearch: false
 
                 ConfigSwitch {
+                    objectName: "toolsNiriDebugTintToggle"
                     buttonIcon: "palette"
                     text: Translation.tr("Debug tint")
+                    autoToggle: false
                     checked: root._debugTint
-                    onCheckedChanged: {
-                        if (root._debugTint !== checked) {
-                            root._debugTint = checked
-                            Quickshell.execDetached(["niri", "msg", "action", "toggle-debug-tint"])
-                        }
+                    onToggledByUser: nextChecked => {
+                        root._debugTint = nextChecked
+                        Quickshell.execDetached(["niri", "msg", "action", "toggle-debug-tint"])
                     }
                 }
                 ConfigSwitch {
+                    objectName: "toolsNiriShowDamageToggle"
                     buttonIcon: "broken_image"
                     text: Translation.tr("Show damage")
+                    autoToggle: false
                     checked: root._showDamage
-                    onCheckedChanged: {
-                        if (root._showDamage !== checked) {
-                            root._showDamage = checked
-                            Quickshell.execDetached(["niri", "msg", "action", "debug-toggle-damage"])
-                        }
+                    onToggledByUser: nextChecked => {
+                        root._showDamage = nextChecked
+                        Quickshell.execDetached(["niri", "msg", "action", "debug-toggle-damage"])
                     }
                 }
                 ConfigSwitch {
+                    objectName: "toolsNiriOpaqueRegionsToggle"
                     buttonIcon: "select_all"
                     text: Translation.tr("Opaque regions")
+                    autoToggle: false
                     checked: root._opaqueRegions
-                    onCheckedChanged: {
-                        if (root._opaqueRegions !== checked) {
-                            root._opaqueRegions = checked
-                            Quickshell.execDetached(["niri", "msg", "action", "debug-toggle-opaque-regions"])
-                        }
+                    onToggledByUser: nextChecked => {
+                        root._opaqueRegions = nextChecked
+                        Quickshell.execDetached(["niri", "msg", "action", "debug-toggle-opaque-regions"])
                     }
                 }
                 ActionButton {
@@ -345,12 +422,18 @@ Item {
                 ActionButton {
                     btnIcon: "lock"
                     label: Translation.tr("Lock screen")
-                    onClicked: Session.lock()
+                    onClicked: {
+                        GlobalStates.sidebarLeftOpen = false
+                        Session.lock()
+                    }
                 }
                 ActionButton {
                     btnIcon: "logout"
                     label: Translation.tr("Session menu")
-                    onClicked: GlobalStates.sessionOpen = true
+                    onClicked: {
+                        GlobalStates.sidebarLeftOpen = false
+                        GlobalStates.sessionOpen = true
+                    }
                 }
             }
 
@@ -358,23 +441,26 @@ Item {
             CollapsibleSection {
                 title: Translation.tr("System")
                 icon: "computer"
-                expanded: false
+                expanded: true
                 enableSettingsSearch: false
 
                 ActionButton {
+                    objectName: "toolsCheckUpdatesButton"
                     btnIcon: "system_update"
                     label: Translation.tr("Check for updates")
-                    onClicked: ShellExec.execDetachedArgs([Config.options?.apps?.terminal ?? "/usr/bin/kitty", "-e", "bash", "-c", "yay -Syu; read -rp 'Press Enter to close...'"], "Check for updates")
+                    onClicked: root.launchSystemTool("check-updates", Translation.tr("Check for updates"))
                 }
                 ActionButton {
+                    objectName: "toolsCleanPackagesButton"
                     btnIcon: "cleaning_services"
                     label: Translation.tr("Clean package cache")
-                    onClicked: ShellExec.execDetachedArgs([Config.options?.apps?.terminal ?? "/usr/bin/kitty", "-e", "bash", "-c", "sudo paccache -rk1; read -rp 'Press Enter to close...'"], "Clean package cache")
+                    onClicked: root.launchSystemTool("clean-packages", Translation.tr("Clean package cache"))
                 }
                 ActionButton {
+                    objectName: "toolsSystemInfoButton"
                     btnIcon: "info"
                     label: Translation.tr("System info")
-                    onClicked: ShellExec.execDetachedArgs([Config.options?.apps?.terminal ?? "/usr/bin/kitty", "-e", "bash", "-c", "fastfetch; read -rp 'Press Enter to close...'"], "Show system info")
+                    onClicked: root.launchSystemTool("system-info", Translation.tr("Show system info"))
                 }
             }
 
@@ -392,6 +478,7 @@ Item {
         required property string label
 
         Layout.fillWidth: true
+        Layout.minimumWidth: 0
         implicitHeight: 56
         buttonRadius: root.radius
 
@@ -406,28 +493,50 @@ Item {
 
         onClicked: PowerProfiles.profile = profile
 
-        contentItem: ColumnLayout {
-            anchors.centerIn: parent
-            spacing: 2
+        contentItem: Item {
+            anchors.fill: parent
 
-            MaterialSymbol {
-                Layout.alignment: Qt.AlignHCenter
-                text: profileIcon
-                iconSize: 20
-                fill: isActive ? 1 : 0
-                animateFill: true
-                color: isActive
-                    ? (root.abyssMode ? AbyssStyle.accent : Appearance.colors.colOnPrimary)
-                    : root.colText
-            }
-            StyledText {
-                Layout.alignment: Qt.AlignHCenter
-                text: label
-                font.pixelSize: Appearance.font.pixelSize.smallest
-                font.weight: isActive ? Font.DemiBold : Font.Normal
-                color: isActive
-                    ? (root.abyssMode ? AbyssStyle.textColor : Appearance.colors.colOnPrimary)
-                    : root.colTextSecondary
+            ColumnLayout {
+                anchors.centerIn: parent
+                width: Math.max(0, parent.width - 8)
+                spacing: 2
+
+                MaterialSymbol {
+                    Layout.alignment: Qt.AlignHCenter
+                    horizontalAlignment: Text.AlignHCenter
+                    text: profileIcon
+                    iconSize: 20
+                    fill: isActive ? 1 : 0
+                    animateFill: true
+                    color: isActive
+                        ? (root.abyssMode
+                            ? AbyssStyle.accent
+                            : ColorUtils.ensureReadable(
+                                Appearance.colors.colOnPrimary,
+                                Appearance.colors.colPrimary,
+                                5.0
+                            ))
+                        : root.colText
+                }
+                StyledText {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.alignment: Qt.AlignHCenter
+                    horizontalAlignment: Text.AlignHCenter
+                    text: label
+                    font.pixelSize: Appearance.font.pixelSize.smallest
+                    font.weight: isActive ? Font.DemiBold : Font.Normal
+                    elide: Text.ElideRight
+                    color: isActive
+                        ? (root.abyssMode
+                            ? AbyssStyle.textColor
+                            : ColorUtils.ensureReadable(
+                                Appearance.colors.colOnPrimary,
+                                Appearance.colors.colPrimary,
+                                5.0
+                            ))
+                        : root.colTextSecondary
+                }
             }
         }
 
@@ -441,28 +550,38 @@ Item {
         property string label: ""
 
         Layout.fillWidth: true
+        Layout.minimumWidth: 0
         implicitHeight: 56
         buttonRadius: root.radius
 
         colBackground: root.colBg
         colBackgroundHover: root.colBgHover
 
-        contentItem: ColumnLayout {
-            anchors.centerIn: parent
-            spacing: 2
+        contentItem: Item {
+            anchors.fill: parent
 
-            MaterialSymbol {
-                Layout.alignment: Qt.AlignHCenter
-                text: tileIcon
-                iconSize: 20
-                color: root.colText
-            }
-            StyledText {
-                Layout.alignment: Qt.AlignHCenter
-                text: label
-                font.pixelSize: Appearance.font.pixelSize.smallest
-                color: root.colTextSecondary
-                elide: Text.ElideRight
+            ColumnLayout {
+                anchors.centerIn: parent
+                width: Math.max(0, parent.width - 8)
+                spacing: 2
+
+                MaterialSymbol {
+                    Layout.alignment: Qt.AlignHCenter
+                    horizontalAlignment: Text.AlignHCenter
+                    text: tileIcon
+                    iconSize: 20
+                    color: root.colText
+                }
+                StyledText {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.alignment: Qt.AlignHCenter
+                    horizontalAlignment: Text.AlignHCenter
+                    text: label
+                    font.pixelSize: Appearance.font.pixelSize.smallest
+                    color: root.colTextSecondary
+                    elide: Text.ElideRight
+                }
             }
         }
     }
@@ -472,10 +591,11 @@ Item {
         property string label: ""
 
         Layout.fillWidth: true
+        Layout.minimumWidth: 0
         implicitHeight: 40
         buttonRadius: root.radius
 
-        colBackground: "transparent"
+        colBackground: root.abyssMode ? Qt.alpha(AbyssStyle.textColor, 0.035) : "transparent"
         colBackgroundHover: root.colBgHover
 
         contentItem: RowLayout {
@@ -492,6 +612,8 @@ Item {
             StyledText {
                 text: label
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                elide: Text.ElideRight
                 color: root.colText
             }
             MaterialSymbol {

@@ -11,6 +11,7 @@ defaults = json.loads((ROOT / "defaults" / "config.json").read_text(encoding="ut
 required_qml = [
     "property JsonObject todo: JsonObject {",
     'property string backend: "internal"',
+    "property bool autoLinkNexus: true",
     "property JsonObject nexus: JsonObject {",
     'property string vaultPath: ""',
     'property string sourceMode: "markdown-note"',
@@ -30,6 +31,7 @@ for snippet in required_qml:
 
 expected = {
     "backend": "internal",
+    "autoLinkNexus": True,
     "nexus": {
         "vaultPath": "",
         "sourceMode": "markdown-note",

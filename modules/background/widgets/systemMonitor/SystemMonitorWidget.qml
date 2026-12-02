@@ -289,6 +289,7 @@ AbstractBackgroundWidget {
         active: root._active && root.powerActive
         histories: root.displayMode === "graph"
         network: false
+        disk: root.showDisk
     }
 
     WidgetSurface {

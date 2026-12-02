@@ -133,7 +133,7 @@ Singleton {
         id: firstRunMarker
         path: root.firstRunFilePath
         watchChanges: false
-        blockLoading: true
+        blockLoading: false
         printErrors: false
 
         onLoaded: {

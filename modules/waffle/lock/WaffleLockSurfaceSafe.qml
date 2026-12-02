@@ -77,6 +77,7 @@ MouseArea {
          id: backgroundWallpaperSource
          anchors.fill: parent
          source: (!root.wallpaperIsGif && !root.wallpaperIsVideo) ? root._wallpaperPath : ""
+         sourceSize: Qt.size(Math.max(640, Math.round(width)), Math.max(360, Math.round(height)))
          fillMode: Image.PreserveAspectCrop
          asynchronous: true
          cache: false // Don't retain in QPixmapCache after lock surface destroys (#163)
@@ -288,6 +289,7 @@ MouseArea {
                                 id: mediaArtImage
                                 anchors.fill: parent
                                 source: MediaArtwork.displaySource
+                                sourceSize: Qt.size(96, 96)
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
                                 cache: false

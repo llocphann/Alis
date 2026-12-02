@@ -16,6 +16,7 @@ import Quickshell.Io
 
 Scope {
     id: root
+    property bool _destroyed: false
     property bool _presentedOpen: false
     property real _surfaceOffsetScale: 1
     readonly property real _surfaceRevealProgress: 1 - root._surfaceOffsetScale
@@ -280,7 +281,9 @@ Scope {
         updateFilteredModel()
         resetViewPosition()
         Qt.callLater(() => {
-            keyHandler.forceActiveFocus()
+            if (typeof root === "undefined" || !root || root._destroyed) return
+            if (typeof keyHandler !== "undefined" && keyHandler)
+                keyHandler.forceActiveFocus()
             root.resetViewPosition()
         })
     }
@@ -290,12 +293,18 @@ Scope {
         root._presentedOpen = true
         root._surfaceOffsetScale = 1
         Qt.callLater(() => {
+            if (typeof root === "undefined" || !root || root._destroyed) return
             if (GlobalStates.clipboardOpen)
                 root._surfaceOffsetScale = 0
         })
     }
 
     Component.onCompleted: if (GlobalStates.clipboardOpen) root.presentOpen()
+    Component.onDestruction: {
+        root._destroyed = true
+        searchDebounce.stop()
+        _closeTimer.stop()
+    }
 
     Connections {
         target: Cliphist
@@ -308,12 +317,18 @@ Scope {
             // it, undoing the reset done at open time.
             if (root.pendingViewReset) {
                 root.pendingViewReset = false
-                Qt.callLater(root.resetViewPosition)
+                Qt.callLater(() => {
+                    if (typeof root !== "undefined" && root && !root._destroyed)
+                        root.resetViewPosition()
+                })
             }
         }
         function onPinnedChanged() {
             if (GlobalStates.clipboardOpen) {
-                Qt.callLater(() => { root._presentedOpen = GlobalStates.clipboardOpen })
+                Qt.callLater(() => {
+                    if (typeof root !== "undefined" && root && !root._destroyed)
+                        root._presentedOpen = GlobalStates.clipboardOpen
+                })
                 root.updateFilteredModel()
             }
         }
@@ -401,7 +416,11 @@ Scope {
                 }
 
                 if (event.key === Qt.Key_Escape) {
-                    if (searchField.activeFocus) {
+                    if (root.showClearConfirmation) {
+                        root.cancelClear()
+                    } else if (searchField.activeFocus || root.searchText.length > 0) {
+                        searchField.text = ""
+                        root.searchText = ""
                         keyHandler.forceActiveFocus()
                     } else {
                         GlobalStates.clipboardOpen = false

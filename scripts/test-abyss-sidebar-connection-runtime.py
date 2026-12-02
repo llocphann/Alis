@@ -167,7 +167,7 @@ if args[-2:] in [['device','wifi'],['d','w']]:args+=['--rescan','no']
 os.execv('/usr/bin/nmcli',['/usr/bin/nmcli','--wait','1',*args])
 """)
 (guard/'nmcli').chmod(0o700)
-with private_wayland(folder,capture_focus=bool(args.native_width)) as env:
+with private_wayland(folder,need_niri=True,capture_focus=bool(args.native_width)) as env:
  if not env:print('SKIP: Sidebar connection requires private Niri');raise SystemExit(0)
  if args.native_width is not None:
   # Resize only the child owned by this fixture, never a foreign window.

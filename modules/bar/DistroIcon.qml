@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Wayland
 import qs
 import qs.services
 import qs.modules.common
@@ -76,12 +77,32 @@ Item {
         }
     }
 
+    readonly property bool _waylandIdleSupported: Quickshell.env("QT_QPA_PLATFORM") !== "offscreen"
+        && String(Quickshell.env("WAYLAND_DISPLAY") ?? "").length > 0
+
+    Loader {
+        id: distroIdleMonitorLoader
+        active: root.abyssMode && root.visible && AbyssStyle.motionEnabled
+            && !AbyssRenderPolicy.powerSaver
+            && !GlobalStates.screenLocked && (root.QsWindow.window?.visible ?? true)
+            && root._waylandIdleSupported
+        sourceComponent: Component {
+            IdleMonitor {
+                enabled: true
+                timeout: 45
+                respectInhibitors: false
+            }
+        }
+    }
+    readonly property bool _machineIdle: Boolean(distroIdleMonitorLoader.item?.enabled && distroIdleMonitorLoader.item?.isIdle)
+
     Timer {
         id: logoSwapTimer
         interval: 18000
         repeat: true
         running: root.abyssMode && root.visible && AbyssStyle.motionEnabled
             && !AbyssRenderPolicy.powerSaver
+            && !root._machineIdle
             && !GlobalStates.screenLocked && (root.QsWindow.window?.visible ?? true)
         onTriggered: root.showAbyssMark = !root.showAbyssMark
     }

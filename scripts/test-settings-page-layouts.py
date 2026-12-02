@@ -2,6 +2,7 @@
 """Render registered Abyss Settings routes in an isolated desktop and measure form layout."""
 import argparse
 import json
+import os
 import tempfile
 from pathlib import Path
 
@@ -97,68 +98,81 @@ Window {
 '''
 
 def main():
+    default_host = Path(__file__).resolve().parents[1]
+    default_comp = Path(os.environ.get('ALIS_COMPANION_ROOT', str(default_host.parent / 'Alis-Companion')))
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--host',type=Path,required=True)
-    ap.add_argument('--companion',type=Path,required=True)
-    ap.add_argument('--output',type=Path,required=True)
+    ap.add_argument('--host',type=Path,default=default_host)
+    ap.add_argument('--companion',type=Path,default=default_comp)
+    ap.add_argument('--output',type=Path,default=None)
     ap.add_argument('--width',type=int,default=1540)
     ap.add_argument('--pages',default='')
     ap.add_argument('--images',action='store_true')
     a=ap.parse_args()
-    a.output.mkdir(parents=True,exist_ok=False)
-    with tempfile.TemporaryDirectory(prefix='alis-pages-') as temp:
-        d=Path(temp)
-        for rel in ['modules','services','GlobalStates.qml','qmldir','assets','scripts','defaults','translations','settings.qml']:
-            (d/rel).symlink_to(a.host.resolve()/rel)
-        (d/'shell.qml').write_text(QML)
-        package = d/'optional'/'alis-companion'
-        package.mkdir(parents=True)
-        comp_root = a.companion.resolve()
-        for entry in comp_root.iterdir():
-            if entry.name == 'native' and not (comp_root / 'native/bin/alis-companiond').is_file():
-                continue
-            (package / entry.name).symlink_to(entry, target_is_directory=entry.is_dir())
-        if not (package / 'native/bin/alis-companiond').is_file():
-            built = comp_root / 'native/target/release/alis-companiond'
-            if built.is_file():
-                (package / 'native/bin').mkdir(parents=True)
-                (package / 'native/bin/alis-companiond').symlink_to(built)
-        with private_wayland(d) as env:
-            if not env or env.get('QT_QPA_PLATFORM')!='wayland':raise RuntimeError('private Wayland unavailable')
-            conf=json.loads((a.host/'defaults/config.json').read_text())
-            conf['panelFamily']='abyss';conf.setdefault('weather',{})['enable']=False;conf.setdefault('abyss',{}).setdefault('companion',{})['enabled']=False
-            for sub in ['alis','illogical-impulse']:
-                p=d/'config'/sub/'config.json';p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps(conf))
-            home=d/'home';home.mkdir()
-            result=run_qs(d,dict(env,HOME=str(home),DBUS_SYSTEM_BUS_ADDRESS='unix:path=/nonexistent',FORM_WIDTH=str(a.width),FORM_PAGES=a.pages,FORM_OUT=str(a.output.resolve()),FORM_IMAGES=str(int(a.images))),timeout=160)
-    (a.output/'run.log').write_text(result.stdout)
-    rows=[json.loads(l.split('PAGE_LAYOUT ',1)[1]) for l in result.stdout.splitlines() if 'PAGE_LAYOUT {' in l]
-    (a.output/'pages.json').write_text(json.dumps(rows,indent=2)+'\n')
-    print('Measured',len(rows),'page sections')
-    if not rows:
-        raise AssertionError("No Settings page sections measured")
-    for row in rows:
-        if row.get('clipped'):
-            raise AssertionError(f"Page {row['index']} ({row['key']}) clipped labels: {row['clipped']}")
-        for tab in row.get('tabs', []):
-            if tab.get('name') in ('settingsSectionTabTrack', 'settingsTaskRail'):
-                rx, _, rw, _ = tab['rect']
-                px, _, pw, _ = tab['parent']
-                if pw > 0 and rw > 0:
-                    diff = abs((rx + rw / 2.0) - (px + pw / 2.0))
-                    if diff > 2.0:
-                        raise AssertionError(
-                            f"Page {row['index']} ({row['key']}) {tab['name']} not centered (diff={diff:.2f}px): {tab}"
-                        )
-        if row['index'] == 33:
-            cards = {card['name']: card['rect'] for card in row['cards']}
-            previous = cards['Notifications']
-            following = cards['Corner Hover Triggers']
-            gap = following[1] - previous[1] - previous[3]
-            if not (0 <= gap <= 24) or row['clipped']:
-                raise AssertionError(f"Notifications spacing {gap}, clipped labels {row['clipped']}")
-        if row['index'] == 37 and not row['cards']:
-            raise AssertionError("Optional Companion Settings did not load")
-    if result.returncode or 'FORM_CATALOG_PASS' not in result.stdout or 'FORM_CATALOG_FAIL' in result.stdout: raise SystemExit(1)
+    auto_out = tempfile.TemporaryDirectory(prefix='alis-pages-out-') if a.output is None else None
+    try:
+        out_dir = Path(auto_out.name) if auto_out is not None else a.output
+        if auto_out is None:
+            out_dir.mkdir(parents=True,exist_ok=False)
+        comp_root = a.companion.resolve() if a.companion else None
+        has_companion = comp_root is not None and comp_root.is_dir()
+        with tempfile.TemporaryDirectory(prefix='alis-pages-') as temp:
+            d=Path(temp)
+            for rel in ['modules','services','GlobalStates.qml','qmldir','assets','scripts','defaults','translations','settings.qml']:
+                (d/rel).symlink_to(a.host.resolve()/rel)
+            (d/'shell.qml').write_text(QML)
+            if has_companion:
+                package = d/'optional'/'alis-companion'
+                package.mkdir(parents=True)
+                for entry in comp_root.iterdir():
+                    if entry.name == 'native' and not (comp_root / 'native/bin/alis-companiond').is_file():
+                        continue
+                    (package / entry.name).symlink_to(entry, target_is_directory=entry.is_dir())
+                if not (package / 'native/bin/alis-companiond').is_file():
+                    built = comp_root / 'native/target/release/alis-companiond'
+                    if built.is_file():
+                        (package / 'native/bin').mkdir(parents=True)
+                        (package / 'native/bin/alis-companiond').symlink_to(built)
+            with private_wayland(d) as env:
+                if not env or env.get('QT_QPA_PLATFORM')!='wayland':
+                    print('SKIP: settings page layouts require private Wayland')
+                    return
+                conf=json.loads((a.host/'defaults/config.json').read_text())
+                conf['panelFamily']='abyss';conf.setdefault('weather',{})['enable']=False;conf.setdefault('abyss',{}).setdefault('companion',{})['enabled']=False
+                for sub in ['alis','illogical-impulse']:
+                    p=d/'config'/sub/'config.json';p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps(conf))
+                home=d/'home';home.mkdir()
+                result=run_qs(d,dict(env,HOME=str(home),DBUS_SYSTEM_BUS_ADDRESS='unix:path=/nonexistent',FORM_WIDTH=str(a.width),FORM_PAGES=a.pages,FORM_OUT=str(out_dir.resolve()),FORM_IMAGES=str(int(a.images))),timeout=160)
+        (out_dir/'run.log').write_text(result.stdout)
+        rows=[json.loads(l.split('PAGE_LAYOUT ',1)[1]) for l in result.stdout.splitlines() if 'PAGE_LAYOUT {' in l]
+        (out_dir/'pages.json').write_text(json.dumps(rows,indent=2)+'\n')
+        print('Measured',len(rows),'page sections')
+        if not rows:
+            raise AssertionError("No Settings page sections measured")
+        for row in rows:
+            if row.get('clipped'):
+                raise AssertionError(f"Page {row['index']} ({row['key']}) clipped labels: {row['clipped']}")
+            for tab in row.get('tabs', []):
+                if tab.get('name') in ('settingsSectionTabTrack', 'settingsTaskRail'):
+                    rx, _, rw, _ = tab['rect']
+                    px, _, pw, _ = tab['parent']
+                    if pw > 0 and rw > 0:
+                        diff = abs((rx + rw / 2.0) - (px + pw / 2.0))
+                        if diff > 2.0:
+                            raise AssertionError(
+                                f"Page {row['index']} ({row['key']}) {tab['name']} not centered (diff={diff:.2f}px): {tab}"
+                            )
+            if row['index'] == 33:
+                cards = {card['name']: card['rect'] for card in row['cards']}
+                previous = cards['Notifications']
+                following = cards['Corner Hover Triggers']
+                gap = following[1] - previous[1] - previous[3]
+                if not (0 <= gap <= 24) or row['clipped']:
+                    raise AssertionError(f"Notifications spacing {gap}, clipped labels {row['clipped']}")
+            if has_companion and row['index'] == 37 and not row['cards']:
+                raise AssertionError("Optional Companion Settings did not load")
+        if result.returncode or 'FORM_CATALOG_PASS' not in result.stdout or 'FORM_CATALOG_FAIL' in result.stdout: raise SystemExit(1)
+    finally:
+        if auto_out is not None:
+            auto_out.cleanup()
 
 if __name__=='__main__':main()

@@ -1,65 +1,208 @@
+pragma ComponentBehavior: Bound
+
 import "periodic_table.js" as PTable
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
+import qs.services
 import QtQuick
 import QtQuick.Layouts
 
 Item {
     id: root
-    implicitWidth: legendFlow.implicitWidth
+    objectName: "cheatsheetElementLegend"
+
+    property string activeCategory: "all"
+    property var categoryPalettes: null
+    signal categorySelected(string category)
+
+    // Non-circular height driven solely from the horizontal-first Flow
     implicitHeight: legendFlow.implicitHeight
 
-    // Category color mapping matching ElementTile.qml - dynamically bound to theme
-    function getCategoryColor(category) {
-        switch (category) {
-            case "metal": return Appearance.colors.colSecondary
-            case "nonmetal": return Appearance.colors.colTertiary
-            case "noblegas": return Appearance.colors.colPrimary
-            case "lanthanum": return Appearance.colors.colPrimaryContainer
-            case "actinium": return Appearance.colors.colSecondaryContainer
-            default: return Appearance.colors.colLayer2
+    readonly property bool isDarkSurface: Qt.color(Appearance.colors.colLayer1Base).hslLightness < 0.52
+    readonly property real tonalDir: Qt.color(Appearance.colors.colLayer1Base).hslLightness > 0.86 ? -1 : 1
+    readonly property color pillBg: ColorUtils.tonalStep(Appearance.colors.colLayer1Base, tonalDir * 0.024, 1.08)
+    readonly property color pillBgHover: ColorUtils.tonalStep(Appearance.colors.colLayer1Base, tonalDir * 0.048, 1.10)
+    readonly property color pillBgToggled: Appearance.colors.colPrimaryContainer
+    readonly property color pillBgToggledHover: Appearance.colors.colPrimaryContainerHover
+    readonly property color pillBorder: Qt.alpha(Appearance.colors.colOutlineVariant, isDarkSurface ? 0.24 : 0.30)
+
+    readonly property var filterItems: {
+        const list = [{ key: "all", label: Translation.tr("All") }]
+        for (let i = 0; i < PTable.categoryOrder.length; i++) {
+            const key = PTable.categoryOrder[i]
+            list.push({
+                key: key,
+                label: Translation.tr(PTable.niceTypes[key] ?? key)
+            })
+        }
+        return list
+    }
+
+    function scheduleRecenter(): void {
+        recenterTimer.restart()
+    }
+
+    Timer {
+        id: recenterTimer
+        interval: 0
+        repeat: false
+        onTriggered: root.centerFlowRows()
+    }
+
+    function centerFlowRows(): void {
+        if (legendFlow.width <= 0)
+            return
+        const rows = []
+        for (let i = 0; i < legendRepeater.count; i++) {
+            const item = legendRepeater.itemAt(i)
+            if (!item || !item.visible)
+                continue
+            let group = null
+            for (let r = 0; r < rows.length; r++) {
+                if (Math.abs(rows[r].y - item.y) < 1.5) {
+                    group = rows[r]
+                    break
+                }
+            }
+            if (!group) {
+                group = { y: item.y, items: [] }
+                rows.push(group)
+            }
+            group.items.push(item)
+        }
+        for (let r = 0; r < rows.length; r++) {
+            const items = rows[r].items
+            let minX = items[0].x
+            let maxX = items[0].x + items[0].width
+            for (let j = 1; j < items.length; j++) {
+                if (items[j].x < minX) minX = items[j].x
+                if (items[j].x + items[j].width > maxX) maxX = items[j].x + items[j].width
+            }
+            const rowWidth = maxX - minX
+            const offset = Math.max(0, Math.round((legendFlow.width - rowWidth) / 2 - minX))
+            for (let j = 0; j < items.length; j++)
+                items[j]._centerOffset = offset
         }
     }
 
-    // Category display names from periodic_table.js
-    readonly property var categoryNames: PTable.niceTypes
-
-    // List of categories to display (excluding 'empty')
-    readonly property var categories: ["metal", "nonmetal", "noblegas", "lanthanum", "actinium"]
-
     Flow {
         id: legendFlow
-        anchors.fill: parent
-        spacing: Appearance.sizes.spacingMedium
+        objectName: "elementLegendFlow"
+        width: root.width
+        flow: Flow.LeftToRight
+        spacing: 8
+
+        onPositioningComplete: root.scheduleRecenter()
+        onWidthChanged: root.scheduleRecenter()
+        onImplicitHeightChanged: root.scheduleRecenter()
 
         Repeater {
-            model: root.categories
+            id: legendRepeater
+            model: root.filterItems
 
-            delegate: Row {
-                id: legendItem
-                required property string modelData
-                spacing: Appearance.sizes.spacingSmall
+            delegate: RippleButton {
+                id: pillBtn
+                required property var modelData
+                objectName: "elementLegendPill_" + modelData.key
+                property real _centerOffset: 0
 
-                Rectangle {
-                    id: colorSwatch
-                    width: 16
-                    height: 16
-                    radius: Appearance.rounding.small
-                    color: root.getCategoryColor(legendItem.modelData)
-                    anchors.verticalCenter: parent.verticalCenter
+                transform: Translate { x: pillBtn._centerOffset }
+                onXChanged: root.scheduleRecenter()
+                onYChanged: root.scheduleRecenter()
+                onWidthChanged: root.scheduleRecenter()
 
-                    Behavior on color {
-                        enabled: Appearance.animationsEnabled
-                        animation: ColorAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+                readonly property bool isAll: modelData.key === "all"
+                readonly property bool isActive: root.activeCategory === modelData.key
+                readonly property var catTheme: isAll
+                    ? null
+                    : ((root.categoryPalettes && root.categoryPalettes[modelData.key])
+                        ?? PTable.categoryTheme(
+                            modelData.key,
+                            Appearance.colors.colLayer1Base,
+                            Appearance.colors.colPrimary,
+                            ColorUtils
+                        ))
+
+                toggled: isActive
+                implicitHeight: 28
+                implicitWidth: legendFlow.width > 0
+                    ? Math.min(legendFlow.width, pillContentRow.implicitWidth + 20)
+                    : (pillContentRow.implicitWidth + 20)
+                buttonRadius: Appearance.rounding.full
+
+                colBackground: root.pillBg
+                colBackgroundHover: root.pillBgHover
+                colBackgroundToggled: isAll ? root.pillBgToggled : catTheme.tileSelected
+                colBackgroundToggledHover: isAll
+                    ? root.pillBgToggledHover
+                    : catTheme.tileSelectedHover
+
+                readonly property color resolvedBg: ColorUtils.compositeOver(
+                    pillBtn.buttonColor,
+                    Appearance.colors.colLayer1Base
+                )
+                readonly property color inkColor: isActive
+                    ? (isAll
+                        ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, resolvedBg, 5.0)
+                        : catTheme.symbolColorSelected)
+                    : ColorUtils.ensureReadable(Appearance.colors.colOnLayer1, resolvedBg, 5.0)
+
+                onClicked: {
+                    if (isAll) {
+                        root.categorySelected("all")
+                    } else {
+                        root.categorySelected(isActive ? "all" : modelData.key)
                     }
                 }
 
-                StyledText {
-                    text: root.categoryNames[legendItem.modelData] ?? legendItem.modelData
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colOnLayer1
-                    anchors.verticalCenter: parent.verticalCenter
+                // Crisp tonal outline
+                Rectangle {
+                    anchors.fill: parent
+                    radius: pillBtn.buttonEffectiveRadius
+                    color: "transparent"
+                    border.width: 1
+                    border.color: pillBtn.isActive
+                        ? (pillBtn.isAll ? Qt.alpha(Appearance.colors.colPrimary, 0.45) : pillBtn.catTheme.tileBorderSelected)
+                        : root.pillBorder
+                }
+
+                contentItem: Item {
+                    implicitWidth: pillContentRow.implicitWidth
+                    implicitHeight: pillContentRow.implicitHeight
+
+                    RowLayout {
+                        id: pillContentRow
+                        anchors.centerIn: parent
+                        spacing: 6
+
+                        MaterialSymbol {
+                            visible: pillBtn.isAll
+                            Layout.alignment: Qt.AlignVCenter
+                            text: "grid_view"
+                            iconSize: 14
+                            color: pillBtn.inkColor
+                        }
+
+                        Rectangle {
+                            visible: !pillBtn.isAll
+                            Layout.alignment: Qt.AlignVCenter
+                            implicitWidth: 10
+                            implicitHeight: 10
+                            radius: 5
+                            color: pillBtn.isAll ? "transparent" : pillBtn.catTheme.swatch
+                            border.width: pillBtn.isActive ? 1 : 0
+                            border.color: pillBtn.inkColor
+                        }
+
+                        StyledText {
+                            Layout.alignment: Qt.AlignVCenter
+                            text: pillBtn.modelData.label
+                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.weight: pillBtn.isActive ? Font.DemiBold : Font.Medium
+                            color: pillBtn.inkColor
+                        }
+                    }
                 }
             }
         }

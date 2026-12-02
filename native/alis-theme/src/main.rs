@@ -254,7 +254,11 @@ fn main() -> Result<()> {
             _ => {}
         }
     }
-    if raw_args.iter().skip(1).any(|arg| arg == "--least-busy-region") {
+    if raw_args
+        .iter()
+        .skip(1)
+        .any(|arg| arg == "--least-busy-region")
+    {
         let region_args = region::parse_region_args(&raw_args[1..])?;
         return region::run_region(&region_args);
     }

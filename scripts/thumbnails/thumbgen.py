@@ -100,11 +100,14 @@ def make_thumbnail_imagemagick(fpath: str, size_name: str) -> bool:
     os.makedirs(os.path.dirname(thumb_path), exist_ok=True)
 
     size = thumbnail_pixel_sizes[size_name]
-    # Use [0] suffix to get first frame (works for images and animated gifs)
-    cmd = ["magick", f"{fpath}[0]", "-resize", f"{size}x{size}", thumb_path]
+    # Use [0] suffix to get first frame (works for images and animated gifs).
+    # Cap ImageMagick OpenMP threads per worker so Pool(workers) never pegs all cores.
+    cmd = ["magick", "-limit", "thread", "1", f"{fpath}[0]", "-resize", f"{size}x{size}", thumb_path]
+    env = dict(os.environ)
+    env.setdefault("MAGICK_THREAD_LIMIT", "1")
 
     try:
-        result = subprocess.run(cmd, capture_output=True, timeout=30)
+        result = subprocess.run(cmd, capture_output=True, timeout=30, env=env)
         if result.returncode == 0:
             logger.debug("OK_MAGICK   {}".format(fpath))
             return True

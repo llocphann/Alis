@@ -137,6 +137,7 @@ Region selection tools. Screenshots, OCR, recording. Draw a box, get stuff done.
 | `record` | Record region (no audio) |
 | `recordWithSound` | Record region with audio |
 | `menu` | Open the unified snip menu, optionally restoring its last toolbar choice |
+| `annotate` | Open an existing image file directly in the native annotation editor |
 | `dismiss` | Close the selector overlay |
 | `current` | Return the selector state (open/action/mode) as JSON |
 
@@ -208,6 +209,7 @@ Memory pressure monitoring for JSGCHeap accumulation (Qt V4 memfd leak). Notifie
 |----------|-------------|
 | `stats` | Return JSON with deleted mappings count, threshold, and state |
 | `collect` | Force JavaScript garbage collection |
+| `reclaim` | Evict idle shell caches and run garbage collection |
 | `restart` | Restart the shell to free accumulated memory |
 | `dismiss` | Dismiss the memory warning notification |
 | `reset` | Reset notification state (re-enables warnings) |
@@ -223,6 +225,7 @@ Keyboard shortcuts reference. For when you forget what you just configured five 
 | `toggle` | Open/close cheatsheet |
 | `open` | Show cheatsheet overlay |
 | `close` | Hide cheatsheet overlay |
+| `openKeybinds <action> <label>` | Open Cheatsheet on Keybinds tab, optionally pre-filling a new shortcut action and label |
 
 ```kdl
 bind "Super+Slash" { spawn "alis" "cheatsheet" "toggle"; }
@@ -384,6 +387,7 @@ Wallpaper picker with grid, coverflow and compact launcher styles.
 | `open` | Open wallpaper selector |
 | `close` | Close wallpaper selector |
 | `openLauncher <mode>` | Open the compact launcher in `static` or `animated` mode |
+| `apply(filePath)` | Apply the specified wallpaper image path immediately |
 | `toggleOnMonitor <name>` | Open wallpaper selector on a specific monitor |
 | `random` | Pick a random wallpaper from the current folder |
 | `status` | Return picker style, open surface, target monitor and selection target as JSON |
@@ -837,9 +841,19 @@ sends and Escape closes it.
 | Function | Description |
 |----------|-------------|
 | `chat` | Toggle the Companion chat editor (Super+Alt+Comma) |
+| `voice` | Open Companion and start voice input listening |
+| `toggleVoice` | Toggle Companion voice listening or stop active voice speech |
+| `stopSpeaking` | Stop active Companion voice TTS playback immediately |
+| `panicStop` | Emergency stop for all Companion turns, workers, voice, and rules |
 | `pocket` | Toggle the Companion pocket state |
+| `sendFiles(pathsJson)` | Send JSON-encoded file paths to Companion Pocket / attachments |
+| `attachFiles(pathsJson)` | Attach JSON-encoded file paths directly to Companion chat composer |
+| `askWithFiles(pathsJson, promptText)` | Open Companion with JSON-encoded file paths and optional prompt |
 | `prop(kind)` | Trigger a Companion prop animation or interaction |
 | `previewProp(kind)` | Preview a Companion prop animation |
+| `previewTurn` | Preview the next companion take-turns handoff animation |
+| `trick(kind)` | Play a companion signature trick animation |
+| `celebrate(kind)` | Trigger a reward celebration starburst around companion |
 | `status` | Return bounded JSON explaining Companion visibility and placement on each output |
 
 ```bash
@@ -855,9 +869,20 @@ Manage discovery of the separately installed [Alis-Companion](https://github.com
 | Function | Description |
 |----------|-------------|
 | `refresh` | Recheck the optional package after installation, update or removal |
+| `chat` | Toggle the Companion chat editor |
+| `voice` | Open Companion and start voice input listening |
+| `toggleVoice` | Toggle Companion voice listening or stop active voice speech |
+| `stopSpeaking` | Stop active Companion voice TTS playback immediately |
+| `panicStop` | Emergency stop for all Companion turns, workers, voice, and rules |
 | `pocket` | Toggle the Companion pocket state |
+| `sendFiles(pathsJson)` | Send JSON-encoded file paths to Companion Pocket / attachments |
+| `attachFiles(pathsJson)` | Attach JSON-encoded file paths directly to Companion chat composer |
+| `askWithFiles(pathsJson, promptText)` | Open Companion with JSON-encoded file paths and optional prompt |
 | `prop(kind)` | Trigger a Companion prop animation or interaction |
 | `previewProp(kind)` | Preview a Companion prop animation |
+| `previewTurn` | Preview the next companion take-turns handoff animation |
+| `trick(kind)` | Play a companion signature trick animation |
+| `celebrate(kind)` | Trigger a reward celebration starburst around companion |
 | `status` | Report optional installation and Companion runtime status |
 
 ```bash
@@ -1108,6 +1133,7 @@ Alis Nexus native knowledge-base workspace. Open, toggle, or jump to today's dai
 | `openWindow` | Open the Alis Nexus workspace in window mode |
 | `close` | Close the Alis Nexus workspace |
 | `daily` | Open today's daily journal note in Alis Nexus |
+| `openPath(absPath)` | Open a specific Markdown note or path inside Alis Nexus |
 
 ---
 
@@ -1133,3 +1159,4 @@ Optional Alis Files native file manager plugin (overlay or window mode).
 | `openWindow` | Open the Alis Files workspace in native GTK4 window mode |
 | `close` | Close the Alis Files workspace |
 | `openPath(path)` | Open Alis Files directly at `path` |
+| `revealPath(absPath)` | Open Alis Files overlay at parent directory and select `absPath` |

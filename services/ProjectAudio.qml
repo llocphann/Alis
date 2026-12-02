@@ -15,6 +15,7 @@ Singleton {
     property string statusMessage: ""
     property string lastError: ""
     property string _sessionOutput: ""
+    property string _outputHint: ""
     property string _wirelessUuid: ""
     property string _previousName: ""
     property string _selectedName: ""
@@ -30,6 +31,7 @@ Singleton {
     readonly property bool busy: routeProcess.running || _endRequested
     readonly property bool audioRoutedToTv: _owned
         && Policy.name(Audio.rawSink) === _selectedName
+    readonly property var tvAudioSinks: Policy.listTvSinks(Audio.outputDevices)
 
     function beginWired(outputName): void {
         const output = String(outputName || "")
@@ -52,6 +54,7 @@ Singleton {
             return
         }
         _sessionOutput = output
+        _outputHint = DisplayMode.outputLabel(output)
         _previousName = previous
         _selectedName = ""
         _owned = false
@@ -62,6 +65,38 @@ Singleton {
         lastError = ""
         probeTimer.start()
         _probe()
+    }
+
+    function selectTvSink(sinkNode): void {
+        if (!sinkNode || routeProcess.running) return
+        const id = Number(sinkNode.id ?? 0)
+        const targetName = Policy.name(sinkNode)
+        if (!Number.isFinite(id) || id <= 0 || !targetName) return
+        probeTimer.stop()
+        restoreTimer.stop()
+        const previous = Policy.name(Audio.rawSink)
+        if (!_owned && previous && previous !== targetName)
+            _previousName = previous
+        if (!_sessionOutput || _sessionOutput.startsWith("hdmi-manual:")) {
+            const externals = DisplayMode.externalOutputs ?? []
+            _sessionOutput = externals.length === 1 ? externals[0] : ("hdmi-manual:" + targetName)
+        }
+        _wirelessUuid = ""
+        _selectedName = targetName
+        _manualOverride = false
+        _endRequested = false
+        _operation = "select"
+        lastError = ""
+        routeProcess.command = ["wpctl", "set-default", String(id)]
+        routeProcess.running = true
+        statusMessage = "Switching playback to HDMI/TV audio…"
+    }
+
+    function restorePreviousAudio(): void {
+        if (!_previousName || routeProcess.running) return
+        _endRequested = true
+        _restoreAttempts = 0
+        _maybeRestore()
     }
 
     function beginWireless(uuid): void {
@@ -83,6 +118,7 @@ Singleton {
             return
         }
         _sessionOutput = "wireless:" + id
+        _outputHint = ""
         _wirelessUuid = id
         _previousName = previous
         _selectedName = ""
@@ -101,7 +137,8 @@ Singleton {
             return
         const found = _wirelessUuid
             ? Policy.findWirelessSink(Audio.outputDevices, _wirelessUuid)
-            : Policy.chooseTvSink(Audio.outputDevices)
+            : (Policy.chooseTvSink(Audio.outputDevices)
+                ?? Policy.chooseTvSinkByHint(Audio.outputDevices, _outputHint))
         if (found) {
             probeTimer.stop()
             _selectedName = Policy.name(found)
@@ -118,7 +155,7 @@ Singleton {
             return
         }
         _probeAttempts++
-        if (_probeAttempts >= (_wirelessUuid ? 75 : 10)) {
+        if (_probeAttempts >= (_wirelessUuid ? 75 : 15)) {
             probeTimer.stop()
             statusMessage = _wirelessUuid
                 ? "No matching wireless TV audio sink. Choose an output in Sound."
@@ -140,7 +177,7 @@ Singleton {
 
     function endWired(): void {
         probeTimer.stop()
-        if (!_sessionOutput && !_endRequested) return
+        if (!_sessionOutput && !_owned && !_endRequested) return
         _sessionOutput = ""
         _endRequested = true
         _restoreAttempts = 0
@@ -152,6 +189,7 @@ Singleton {
         _owned = false
         _manualOverride = false
         _endRequested = false
+        _sessionOutput = ""
         _previousName = ""
         _selectedName = ""
         _wirelessUuid = ""

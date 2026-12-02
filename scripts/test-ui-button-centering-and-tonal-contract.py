@@ -15,17 +15,22 @@ import tempfile
 from native_test_session import run_qs
 
 ROOT = Path(__file__).resolve().parents[1]
-INTERGRATION_ROOT = ROOT.parent / "Alis-Intergration"
-COMPANION_ROOT = ROOT.parent / "Alis-Companion"
+INTERGRATION_ROOT = Path(os.environ.get("ALIS_INTERGRATION_ROOT", str(ROOT.parent / "Alis-Intergration"))).resolve()
+COMPANION_ROOT = Path(os.environ.get("ALIS_COMPANION_ROOT", str(ROOT.parent / "Alis-Companion"))).resolve()
+HAS_INTERGRATION = (INTERGRATION_ROOT / "plugins").is_dir()
+HAS_COMPANION = (COMPANION_ROOT / "modules").is_dir()
 
 QML_TARGETS = [
     ROOT / "modules/sidebarRight/pomodoro/PomodoroTimer.qml",
     ROOT / "modules/sidebarRight/pomodoro/CountdownTimer.qml",
     ROOT / "modules/dashboard/DashboardWeeklyPlanner.qml",
     ROOT / "modules/dashboard/DashboardYearlyPlanner.qml",
-    INTERGRATION_ROOT / "plugins/spaced_repetition/modules/dashboard/DashboardSpacedRepetition.qml",
-    INTERGRATION_ROOT / "plugins/exercises_tracker/modules/dashboard/DashboardExercisesTracker.qml",
 ]
+if HAS_INTERGRATION:
+    QML_TARGETS.extend([
+        INTERGRATION_ROOT / "plugins/spaced_repetition/modules/dashboard/DashboardSpacedRepetition.qml",
+        INTERGRATION_ROOT / "plugins/exercises_tracker/modules/dashboard/DashboardExercisesTracker.qml",
+    ])
 
 
 def _extract_brace_block(src: str, open_brace_idx: int) -> str:
@@ -99,18 +104,24 @@ def check_static_contracts() -> None:
             )
 
     # 3. Stepped solid tonal elevation invariant (Layer 1 matches Home Dashboard colLayer1Base, gentle steps, zero neutral washes / flat-card Gradients)
-    tonal_synced_files = (
+    tonal_synced_files = [
         ROOT / "modules/dashboard/DashboardYearlyPlanner.qml",
         ROOT / "modules/dashboard/DashboardWeeklyPlanner.qml",
-        INTERGRATION_ROOT / "plugins/local_music/modules/dashboard/DashboardMusic.qml",
         ROOT / "modules/dashboard/DashboardHeader.qml",
         ROOT / "modules/dashboard/DashboardEditToolbar.qml",
-        INTERGRATION_ROOT / "plugins/spaced_repetition/modules/dashboard/DashboardSpacedRepetition.qml",
-        INTERGRATION_ROOT / "plugins/exercises_tracker/modules/dashboard/DashboardExercisesTracker.qml",
-        COMPANION_ROOT / "modules/abyss/companion/AquaTalkCloud.qml",
-        COMPANION_ROOT / "modules/abyss/companion/AquaSwarmPane.qml",
-        COMPANION_ROOT / "modules/abyss/companion/AquaPocketPane.qml",
-    )
+    ]
+    if HAS_INTERGRATION:
+        tonal_synced_files.extend([
+            INTERGRATION_ROOT / "plugins/local_music/modules/dashboard/DashboardMusic.qml",
+            INTERGRATION_ROOT / "plugins/spaced_repetition/modules/dashboard/DashboardSpacedRepetition.qml",
+            INTERGRATION_ROOT / "plugins/exercises_tracker/modules/dashboard/DashboardExercisesTracker.qml",
+        ])
+    if HAS_COMPANION:
+        tonal_synced_files.extend([
+            COMPANION_ROOT / "modules/abyss/companion/AquaTalkCloud.qml",
+            COMPANION_ROOT / "modules/abyss/companion/AquaSwarmPane.qml",
+            COMPANION_ROOT / "modules/abyss/companion/AquaPocketPane.qml",
+        ])
     no_gradient_files = {
         INTERGRATION_ROOT / "plugins/spaced_repetition/modules/dashboard/DashboardSpacedRepetition.qml",
         INTERGRATION_ROOT / "plugins/exercises_tracker/modules/dashboard/DashboardExercisesTracker.qml",
@@ -185,10 +196,11 @@ def check_static_contracts() -> None:
     assert not (ROOT / "modules/dashboard/DashboardSpacedRepetition.qml").exists(), (
         "Core Alis must not ship fallback DashboardSpacedRepetition.qml outside the plugin"
     )
-    integ_sr_src = (INTERGRATION_ROOT / "plugins/spaced_repetition/modules/dashboard/DashboardSpacedRepetition.qml").read_text(encoding="utf-8")
-    assert "property bool _captureLoaded: false" in integ_sr_src, (
-        "Plugin DashboardSpacedRepetition.qml must define _captureLoaded marker"
-    )
+    if HAS_INTERGRATION:
+        integ_sr_src = (INTERGRATION_ROOT / "plugins/spaced_repetition/modules/dashboard/DashboardSpacedRepetition.qml").read_text(encoding="utf-8")
+        assert "property bool _captureLoaded: false" in integ_sr_src, (
+            "Plugin DashboardSpacedRepetition.qml must define _captureLoaded marker"
+        )
 
     # 4. Hourglass-only Timers (no classic arc style or Key_T shortcut)
     for timer_file in (
@@ -203,6 +215,137 @@ def check_static_contracts() -> None:
         assert 'styleKey === "classic"' not in text and "classicMode" not in text, (
             f"{timer_file.name} must not keep Classic visual style branches"
         )
+
+    # 5. Cross-repo toggled button contrast & calm colPrimaryContainer guard
+    def _iter_top_level_blocks(src: str):
+        stack: list[tuple[str, int, list[str]]] = []
+        out: list[tuple[str, int, str]] = []
+        i = 0
+        n = len(src)
+        line = 1
+        in_str: str | None = None
+        while i < n:
+            ch = src[i]
+            nxt = src[i + 1] if i + 1 < n else ""
+            if in_str is not None:
+                if stack:
+                    stack[-1][2].append(ch)
+                if ch == "\n":
+                    line += 1
+                if ch == "\\" and i + 1 < n:
+                    if stack:
+                        stack[-1][2].append(nxt)
+                    if nxt == "\n":
+                        line += 1
+                    i += 2
+                    continue
+                if ch == in_str:
+                    in_str = None
+            else:
+                if ch == "/" and nxt == "/":
+                    nl = src.find("\n", i)
+                    i = n if nl < 0 else nl
+                    continue
+                if ch == "/" and nxt == "*":
+                    end = src.find("*/", i + 2)
+                    if end < 0:
+                        break
+                    line += src[i : end + 2].count("\n")
+                    i = end + 2
+                    continue
+                if ch in ('"', "'", "`"):
+                    in_str = ch
+                    if stack:
+                        stack[-1][2].append(ch)
+                elif ch == "{":
+                    ls = src.rfind("\n", 0, i)
+                    hdr = src[ls + 1 : i].strip()
+                    stack.append((hdr, line, []))
+                elif ch == "}":
+                    if stack:
+                        hdr, sl, buf = stack.pop()
+                        out.append((hdr, sl, "".join(buf)))
+                else:
+                    if ch == "\n":
+                        line += 1
+                    if stack:
+                        stack[-1][2].append(ch)
+            i += 1
+        return out
+
+    failing_mix_re = re.compile(
+        r"ColorUtils\.mix\(\s*Appearance\.colors\.colPrimaryContainer\s*,\s*Appearance\.colors\.colPrimary\b"
+    )
+    prop_toggled_re = re.compile(r"(?:^|\n)\s*toggled\s*:")
+    prop_bg_re = re.compile(r"(?:^|\n)\s*colBackground\s*:")
+    prop_bg_hov_re = re.compile(r"(?:^|\n)\s*colBackgroundHover\s*:")
+    prop_tog_re = re.compile(r"(?:^|\n)\s*(?:property\s+color\s+)?colBackgroundToggled\s*:")
+    prop_tog_hov_re = re.compile(r"(?:^|\n)\s*(?:property\s+color\s+)?colBackgroundToggledHover\s*:")
+    raw_primary_tog_re = re.compile(
+        r"(?:^|\n)\s*(?:property\s+color\s+)?colBackgroundToggled\s*:[^\n]*(?:\n\s*[?:][^\n]*)*"
+    )
+    raw_primary_token_re = re.compile(r"Appearance\.colors\.colPrimary\b(?!Container)")
+
+    scan_roots = [
+        ROOT / "modules",
+        COMPANION_ROOT / "modules",
+        INTERGRATION_ROOT / "plugins",
+    ]
+    for scan_root in scan_roots:
+        if not scan_root.exists():
+            continue
+        for qml_path in sorted(scan_root.rglob("*.qml")):
+            src = qml_path.read_text(encoding="utf-8", errors="replace")
+            if qml_path.name != "LiquidOrbitalField.qml":
+                m_mix = failing_mix_re.search(src)
+                assert m_mix is None, (
+                    f"{qml_path}:{src[:m_mix.start()].count(chr(10)) + 1}: "
+                    "must not use bright ColorUtils.mix(colPrimaryContainer, colPrimary, ...) button fill"
+                )
+            if "toggled" not in src and "colBackgroundToggled" not in src:
+                continue
+            for hdr, sl, top in _iter_top_level_blocks(src):
+                has_toggled = bool(prop_toggled_re.search(top))
+                has_bg = bool(prop_bg_re.search(top))
+                has_bg_hov = bool(prop_bg_hov_re.search(top))
+                has_tog = bool(prop_tog_re.search(top))
+                has_tog_hov = bool(prop_tog_hov_re.search(top))
+                if has_toggled and (has_bg or has_bg_hov or has_tog or has_tog_hov):
+                    assert has_tog and has_tog_hov, (
+                        f"{qml_path}:{sl} [{hdr[:40]}]: toggled button with explicit background "
+                        "must declare BOTH colBackgroundToggled and colBackgroundToggledHover"
+                    )
+                if has_tog:
+                    assert has_tog_hov, (
+                        f"{qml_path}:{sl} [{hdr[:40]}]: colBackgroundToggled must be paired with colBackgroundToggledHover"
+                    )
+                if qml_path.name != "AiChat.qml":
+                    for m_tog in raw_primary_tog_re.finditer(top):
+                        expr = m_tog.group(0)
+                        if raw_primary_token_re.search(expr) and not any(
+                            fn in expr for fn in ("Qt.alpha", "applyAlpha", "transparentize", "mix(")
+                        ):
+                            raise AssertionError(
+                                f"{qml_path}:{sl} [{hdr[:40]}]: colBackgroundToggled must use calm colPrimaryContainer, not raw Tone-80 colPrimary"
+                            )
+
+    for shared_widget in (
+        ROOT / "modules/common/widgets/SelectionGroupButton.qml",
+        ROOT / "modules/common/widgets/RippleButton.qml",
+        ROOT / "modules/common/widgets/GroupButton.qml",
+        ROOT / "modules/common/widgets/RippleButtonWithIcon.qml",
+    ):
+        wsrc = shared_widget.read_text(encoding="utf-8")
+        assert "ColorUtils.ensureReadable(" in wsrc, (
+            f"{shared_widget.name} must enforce WCAG readable toggled foreground via ColorUtils.ensureReadable"
+        )
+        assert "ColorUtils.compositeOver(" in wsrc, (
+            f"{shared_widget.name} must composite translucent surfaces via ColorUtils.compositeOver before contrast checks"
+        )
+        if shared_widget.name != "RippleButtonWithIcon.qml":
+            assert "Appearance.colors.colPrimaryContainer" in wsrc, (
+                f"{shared_widget.name} must default toggled fills to calm Appearance.colors.colPrimaryContainer"
+            )
 
 
 OFFSCREEN_CONTEXT_MENU_STUB = """import QtQuick
@@ -269,10 +412,50 @@ def _install_offscreen_modules_overlay(folder: Path, host_root: Path) -> None:
 
 
 def check_tonal_step_runtime() -> None:
+    modules_to_compile = [
+        "modules/dashboard/DashboardHeader.qml",
+        "modules/dashboard/DashboardEditToolbar.qml",
+        "modules/dashboard/DashboardYearlyPlanner.qml",
+        "modules/dashboard/DashboardWeeklyPlanner.qml",
+        "modules/common/widgets/SelectionGroupButton.qml",
+        "modules/common/widgets/RippleButton.qml",
+        "modules/common/widgets/GroupButton.qml",
+        "modules/common/widgets/RippleButtonWithIcon.qml",
+        "modules/settings/ThemesConfig.qml",
+        "modules/settings/CustomThemeEditor.qml",
+        "modules/settings/AudioConfig.qml",
+        "modules/settings/NiriConfig.qml",
+        "modules/polkit/PolkitContent.qml",
+        "modules/sidebarLeft/aiChat/MessageCodeBlock.qml",
+        "modules/sidebarRight/notifications/NotificationStatusButton.qml",
+        "modules/sidebarRight/calendar/CalendarDayButton.qml",
+        "modules/sidebarRight/quickToggles/androidStyle/AndroidQuickToggleButton.qml",
+        "modules/onScreenKeyboard/AbyssKeyboardContent.qml",
+        "modules/onScreenKeyboard/OskKey.qml",
+    ]
+    if HAS_INTERGRATION:
+        modules_to_compile.extend([
+            "optional/alis-intergration/plugins/local_music/modules/dashboard/DashboardMusic.qml",
+            "optional/alis-intergration/plugins/spaced_repetition/modules/dashboard/DashboardSpacedRepetition.qml",
+            "optional/alis-intergration/plugins/alis_files/modules/files/components/AlisFilesQuickLook.qml",
+            "optional/alis-intergration/plugins/alis_files/modules/files/components/AlisFilesBulkRenameModal.qml",
+            "optional/alis-intergration/plugins/alis_files/modules/files/components/AlisFilesConflictModal.qml",
+            "optional/alis-intergration/plugins/alis_files/modules/files/components/AlisFilesPromptModal.qml",
+        ])
+    if HAS_COMPANION:
+        modules_to_compile.extend([
+            "optional/alis-companion/modules/abyss/companion/AquaPocketPane.qml",
+            "optional/alis-companion/modules/abyss/companion/AquaSwarmPane.qml",
+            "optional/alis-companion/modules/abyss/companion/AquaTalkCloud.qml",
+            "optional/alis-companion/modules/abyss/companion/AquaWardrobePane.qml",
+        ])
+    modules_json = json.dumps(modules_to_compile)
+    has_intergration_js = "true" if HAS_INTERGRATION else "false"
     shell_qml = """
 import QtQuick
 import Quickshell
 import qs.services
+import qs.modules.common
 import qs.modules.common.functions
 
 ShellRoot {
@@ -332,17 +515,7 @@ ShellRoot {
                 return
             }
 
-            const modulesToCompile = [
-                "modules/dashboard/DashboardHeader.qml",
-                "modules/dashboard/DashboardEditToolbar.qml",
-                "optional/alis-intergration/plugins/local_music/modules/dashboard/DashboardMusic.qml",
-                "modules/dashboard/DashboardYearlyPlanner.qml",
-                "modules/dashboard/DashboardWeeklyPlanner.qml",
-                "optional/alis-intergration/plugins/spaced_repetition/modules/dashboard/DashboardSpacedRepetition.qml",
-                "optional/alis-companion/modules/abyss/companion/AquaPocketPane.qml",
-                "optional/alis-companion/modules/abyss/companion/AquaSwarmPane.qml",
-                "optional/alis-companion/modules/abyss/companion/AquaTalkCloud.qml"
-            ]
+            const modulesToCompile = __MODULES_TO_COMPILE__
             const compiled = {}
             for (const rel of modulesToCompile) {
                 const comp = Qt.createComponent(Qt.resolvedUrl(rel))
@@ -354,11 +527,125 @@ ShellRoot {
                 compiled[rel] = comp
             }
 
+            // Runtime WCAG >= 5.0 contrast verification for shared buttons (toggled AND untoggled,
+            // Abyss translucent AND Classic ii surfaces) across palettes & widgets
+            const contrastScenarios = [
+                {
+                    name: "dark-tonal-spot",
+                    darkmode: true,
+                    m3background: "#111318",
+                    m3surface: "#111318",
+                    m3surfaceContainerLow: "#191c20",
+                    m3surfaceContainer: "#1d2024",
+                    m3surfaceContainerHigh: "#262a31",
+                    m3onSurface: "#e2e2e9",
+                    m3onSurfaceVariant: "#c4c6d0",
+                    m3primary: "#a7c8ff",
+                    m3onPrimary: "#06305f",
+                    m3primaryContainer: "#244777",
+                    m3onPrimaryContainer: "#d5e3ff"
+                },
+                {
+                    name: "dark-nord-like-low-contrast-container",
+                    darkmode: true,
+                    m3background: "#2e3440",
+                    m3surface: "#2e3440",
+                    m3surfaceContainerLow: "#323946",
+                    m3surfaceContainer: "#353c4a",
+                    m3surfaceContainerHigh: "#3b4252",
+                    m3onSurface: "#eceff4",
+                    m3onSurfaceVariant: "#d8dee9",
+                    m3primary: "#88c0d0",
+                    m3onPrimary: "#2e3440",
+                    m3primaryContainer: "#4c566a",
+                    m3onPrimaryContainer: "#88c0d0"
+                },
+                {
+                    name: "light-sky-blue",
+                    darkmode: false,
+                    m3background: "#f8f9ff",
+                    m3surface: "#f8f9ff",
+                    m3surfaceContainerLow: "#f0f2f9",
+                    m3surfaceContainer: "#ecedf4",
+                    m3surfaceContainerHigh: "#e4e7ee",
+                    m3onSurface: "#191c20",
+                    m3onSurfaceVariant: "#44474e",
+                    m3primary: "#2a5ea7",
+                    m3onPrimary: "#ffffff",
+                    m3primaryContainer: "#d6e3ff",
+                    m3onPrimaryContainer: "#001b3d"
+                }
+            ]
+            let contrastChecks = 0
+            for (const fam of ["abyss", "ii"]) {
+                Config.setNestedValue("panelFamily", fam)
+                for (const sc of contrastScenarios) {
+                    Appearance.m3colors.darkmode = sc.darkmode
+                    Appearance.m3colors.m3background = sc.m3background
+                    Appearance.m3colors.m3surface = sc.m3surface
+                    Appearance.m3colors.m3surfaceContainerLow = sc.m3surfaceContainerLow
+                    Appearance.m3colors.m3surfaceContainer = sc.m3surfaceContainer
+                    Appearance.m3colors.m3surfaceContainerHigh = sc.m3surfaceContainerHigh
+                    Appearance.m3colors.m3onSurface = sc.m3onSurface
+                    Appearance.m3colors.m3onSurfaceVariant = sc.m3onSurfaceVariant
+                    Appearance.m3colors.m3primary = sc.m3primary
+                    Appearance.m3colors.m3onPrimary = sc.m3onPrimary
+                    Appearance.m3colors.m3primaryContainer = sc.m3primaryContainer
+                    Appearance.m3colors.m3onPrimaryContainer = sc.m3onPrimaryContainer
+
+                    const backdrop = Appearance.colors.colLayer1Base
+                    for (const tog of [true, false]) {
+                        const sgb = compiled["modules/common/widgets/SelectionGroupButton.qml"].createObject(
+                            probeHost, { toggled: tog, buttonText: "Tonal Spot" }
+                        )
+                        const rb = compiled["modules/common/widgets/RippleButton.qml"].createObject(
+                            probeHost, { toggled: tog, buttonText: "Kitty" }
+                        )
+                        const gb = compiled["modules/common/widgets/GroupButton.qml"].createObject(
+                            probeHost, { toggled: tog, buttonText: "Balanced" }
+                        )
+                        const rbi = compiled["modules/common/widgets/RippleButtonWithIcon.qml"].createObject(
+                            probeHost, { toggled: tog, mainText: "Apply", materialIcon: "check" }
+                        )
+                        const nsb = compiled["modules/sidebarRight/notifications/NotificationStatusButton.qml"].createObject(
+                            probeHost, { toggled: tog, buttonText: "Silent", buttonIcon: "notifications_off" }
+                        )
+                        const cdb = compiled["modules/sidebarRight/calendar/CalendarDayButton.qml"].createObject(
+                            probeHost, { day: "12", isToday: tog ? 1 : 0, bold: tog }
+                        )
+                        for (const entry of [
+                            { tag: "SelectionGroupButton", obj: sgb, bg: ColorUtils.compositeOver(sgb.color, backdrop), fg: sgb._foregroundInk },
+                            { tag: "RippleButton", obj: rb, bg: ColorUtils.compositeOver(rb.buttonColor, backdrop), fg: rb.contentItem.color },
+                            { tag: "GroupButton", obj: gb, bg: ColorUtils.compositeOver(gb.color, backdrop), fg: gb.contentItem.color },
+                            { tag: "RippleButtonWithIcon", obj: rbi, bg: ColorUtils.compositeOver(rbi._resolvedSurface, backdrop), fg: rbi.contentColor },
+                            { tag: "NotificationStatusButton", obj: nsb, bg: ColorUtils.compositeOver(nsb.color, backdrop), fg: nsb.colText },
+                            { tag: "CalendarDayButton", obj: cdb, bg: ColorUtils.compositeOver(cdb.buttonColor, backdrop), fg: cdb.contentItem.children[0].color }
+                        ]) {
+                            const ratio = ColorUtils.contrastRatio(entry.fg, entry.bg)
+                            if (ratio < 5.0) {
+                                console.error("BUTTON_CONTRAST_FAIL", fam, sc.name, entry.tag, "tog=" + tog, entry.bg, entry.fg, ratio)
+                                Qt.exit(9)
+                                return
+                            }
+                            if (tog && Qt.colorEqual(entry.bg, Qt.color(sc.m3primary))) {
+                                console.error("BUTTON_TOO_BRIGHT_PRIMARY", fam, sc.name, entry.tag, entry.bg)
+                                Qt.exit(10)
+                                return
+                            }
+                            contrastChecks += 1
+                            entry.obj.destroy()
+                        }
+                    }
+                }
+            }
+
             const instChecks = [
                 { rel: "modules/dashboard/DashboardHeader.qml", props: ["colCardBase", "colHoverTonal"], args: {} },
-                { rel: "modules/dashboard/DashboardEditToolbar.qml", props: ["colCardBase", "colHoverTonal"], args: { canvasController: canvasStub } },
-                { rel: "optional/alis-intergration/plugins/local_music/modules/dashboard/DashboardMusic.qml", props: ["colCardBase", "colSurface", "colSurfaceHover"], args: { backend: LocalMusic } }
+                { rel: "modules/dashboard/DashboardEditToolbar.qml", props: ["colCardBase", "colHoverTonal"], args: { canvasController: canvasStub } }
             ]
+            if (__HAS_INTERGRATION__) {
+                instChecks.push({ rel: "optional/alis-intergration/plugins/local_music/modules/dashboard/DashboardMusic.qml", props: ["colCardBase", "colSurface", "colSurfaceHover"], args: { backend: LocalMusic } })
+            }
             for (const spec of instChecks) {
                 const comp = compiled[spec.rel]
                 const obj = comp.createObject(probeHost, spec.args)
@@ -399,8 +686,11 @@ ShellRoot {
             (folder / entry).symlink_to(ROOT / entry)
         _install_offscreen_modules_overlay(folder, ROOT)
         (folder / "optional").mkdir(exist_ok=True)
-        (folder / "optional" / "alis-companion").symlink_to(COMPANION_ROOT)
-        (folder / "optional" / "alis-intergration").symlink_to(INTERGRATION_ROOT)
+        if HAS_COMPANION:
+            (folder / "optional" / "alis-companion").symlink_to(COMPANION_ROOT)
+        if HAS_INTERGRATION:
+            (folder / "optional" / "alis-intergration").symlink_to(INTERGRATION_ROOT)
+        shell_qml = shell_qml.replace("__MODULES_TO_COMPILE__", modules_json).replace("__HAS_INTERGRATION__", has_intergration_js)
         (folder / "shell.qml").write_text(shell_qml, encoding="utf-8")
         config = folder / "config" / "alis"
         config.mkdir(parents=True, exist_ok=True)

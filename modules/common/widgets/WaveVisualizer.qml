@@ -32,7 +32,7 @@ Item {
 
     readonly property color _barRgbColor: Qt.rgba(root.color.r, root.color.g, root.color.b, 1.0)
     readonly property var _edgeFactors: {
-        const count = Math.max(1, root.activeBars)
+        const count = Math.max(0, root.activeBars)
         const factors = new Array(count)
         const denom = Math.max(1, count - 1)
         for (let i = 0; i < count; ++i) {
@@ -43,7 +43,7 @@ Item {
         return factors
     }
 
-    readonly property var _emptyBars: new Array(Math.max(1, root.activeBars)).fill(0.0)
+    readonly property var _emptyBars: new Array(Math.max(0, root.activeBars)).fill(0.0)
 
     // Serpantinum mirrors low frequencies toward the center and higher
     // frequencies toward the edges, then eases the outer bars to zero. Alis

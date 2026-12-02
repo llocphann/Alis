@@ -4,9 +4,14 @@ import json
 import os
 from pathlib import Path
 import resource
+import shutil
 import subprocess
 import tempfile
 from native_test_session import private_wayland, run_qs
+
+if not shutil.which("qs"):
+    print("SKIP: qs binary unavailable for color picker runtime test")
+    raise SystemExit(0)
 
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
@@ -35,27 +40,38 @@ WORKER_TEST = r'''
             sample(view,view.width*.75,view.height*.5,right)
             sample(view,0,0,left)
             sample(view,view.width-1,view.height-1,right)
-            // Moving also paints the actual magnifier Canvas from captured pixels.
+            // Moving also paints the actual circular magnifier Canvas from captured pixels.
             function descendants(item) { let result=[]; for(const child of item.children??[]) result=result.concat([child],descendants(child));return result }
-            const previews=descendants(view.contentItem).filter(item=>item.width===166&&item.height===196)
+            const allItems=descendants(view.contentItem)
+            const previews=allItems.filter(item=>item.objectName==="colorPickerCircularPopup" || (item.width===166&&item.height===196))
             check(previews.length===1,"magnifier preview missing")
             sample(view,view.width*.25,view.height*.5,left)
-            const canvas=previews[0].children.find(item=>item.width===143&&item.height===143)
+            const canvas=allItems.find(item=>item.objectName==="colorPickerMagnifierCanvas" || (item.width===143&&item.height===143))
             check(!!canvas,"magnifier canvas missing")
             canvas.requestPaint()
-            function magnifiedColor(x=20,y=20) {
+            function magnifiedColor(x=29,y=29) {
                 const pixel=canvas.getContext("2d").getImageData(x,y,1,1).data
                 return pixel[3]===255 ? "#"+[pixel[0],pixel[1],pixel[2]].map(value=>Number(value).toString(16).padStart(2,"0")).join("").toUpperCase() : "transparent"
             }
             console.info("COLOR_PICKER_MAGNIFIER_WAIT",root.ticket,previews[0].visible,canvas.available,magnifiedColor())
             tryVerify(()=>magnifiedColor()===left,2000)
             check(magnifiedColor()===left,"magnifier did not paint original pixels: "+magnifiedColor())
-            for (const point of [[1,1],[20,20],[25,25],[40,40],[60,60],[90,90],[120,120],[141,141]])
-                check(magnifiedColor(point[0],point[1])===left,"DPR magnifier gap at "+point)
+            const samplePts = canvas.width >= 140
+                ? [[1,1],[20,20],[25,25],[40,40],[60,60],[90,90],[120,120],[141,141]]
+                : [[20,46],[29,29],[62,29],[29,62],[62,62],[71,46]]
+            for (const point of samplePts)
+                check(magnifiedColor(point[0],point[1])===left,"DPR magnifier gap at "+point+" got="+magnifiedColor(point[0],point[1]))
             console.info("COLOR_PICKER_WORKER_NATIVE_READY",root.ticket,Quickshell.processId,view.width,view.height)
             if (root.ticket===5) { crash.running=true; return }
             if (root.ticket===28 || root.ticket===30) return
-            if (root.ticket===2) mouseClick(view.contentItem,20,20,Qt.RightButton)
+            if (root.ticket===2) {
+                mouseClick(view.contentItem,20,20,Qt.RightButton)
+                tryVerify(()=>view.loupeLocked===true,1000)
+                tryVerify(()=>root.overlays.some(item=>item.contentItem.Window.active),2000)
+                keyClick(Qt.Key_Escape,Qt.NoModifier,0)
+                tryVerify(()=>view.loupeLocked===false,1000)
+                keyClick(Qt.Key_Escape,Qt.NoModifier,0)
+            }
             else if (root.ticket===3) {
                 tryVerify(()=>root.overlays.some(item=>item.contentItem.Window.active),2000)
                 view=root.overlays.find(item=>item.contentItem.Window.active)
@@ -250,8 +266,10 @@ ShellRoot {
         print(result.stdout);raise SystemExit("FAIL: unrelated offscreen service imports")
     print("COLOR_PICKER_OFFSCREEN_IMPORT_PASS")
     (folder/"shell.qml").write_text(PARENT)
-    with private_wayland(folder) as env:
-        if env is None:raise SystemExit("SKIP: private Wayland unavailable")
+    with private_wayland(folder, need_niri=True) as env:
+        if env is None:
+            print("SKIP: private Niri unavailable")
+            raise SystemExit(0)
         if scale:=os.environ.get("ALIS_COLOR_PICKER_TEST_SCALE"):
             outputs=json.loads(subprocess.check_output(["niri","msg","--json","outputs"],env=env,text=True))
             for name in outputs:
@@ -266,8 +284,9 @@ ShellRoot {
         marker="COLOR_PICKER_PREVIEW_PASS" if os.environ.get("ALIS_COLOR_PICKER_PREVIEW_ONLY")=="1" else "COLOR_PICKER_NATIVE_PASS"
         if result.returncode or marker not in result.stdout or "COLOR_PICKER_NATIVE_FAIL" in result.stdout:
             raise SystemExit(1)
-        hist_rows=subprocess.check_output(["cliphist","list"],env=env,text=True).splitlines()
-        pasted=subprocess.check_output(["wl-paste","--no-newline"],env=env,text=True,timeout=2)
+        native_dispatch = str(ROOT / "scripts/native-dispatch")
+        hist_rows=subprocess.check_output([native_dispatch,"clipboard","list"],env=env,text=True).splitlines()
+        pasted=subprocess.check_output([native_dispatch,"clipboard","paste","--no-newline"],env=env,text=True,timeout=2)
     assert hist_rows and hist_rows[0].endswith("\t#D24C0A"), f"cliphist DB missing latest picked hex: {hist_rows[:5]}"
     if os.environ.get("ALIS_COLOR_PICKER_PREVIEW_ONLY") != "1":
         assert any(r.endswith("\t#AB39C4") for r in hist_rows), f"cliphist DB missing keyboard picked hex: {hist_rows[:5]}"

@@ -10,6 +10,9 @@ Item {
     readonly property real minimumUsefulWidth: sidebar.minimumUsefulWidth
     readonly property real minimumUsefulHeight: sidebar.minimumUsefulHeight
     signal closeRequested()
+    function handleEscape(): bool {
+        return sidebar.handleEscape()
+    }
     SidebarLeftContent {
         id:sidebar
         anchors.fill: parent

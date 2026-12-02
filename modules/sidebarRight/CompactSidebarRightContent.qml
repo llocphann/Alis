@@ -76,6 +76,22 @@ Item {
     property bool editMode: false
     property bool layoutEditMode: false // Edit mode for reordering Controls sections
     property var eventsDialogEditEvent: null
+    property bool _destroyed: false
+
+    function handleEscape(): bool {
+        if (root.showAudioOutputDialog) { root.showAudioOutputDialog = false; return true }
+        if (root.showAudioInputDialog) { root.showAudioInputDialog = false; return true }
+        if (root.showBluetoothDialog) { root.showBluetoothDialog = false; return true }
+        if (root.showEventsDialog) { root.showEventsDialog = false; root.eventsDialogEditEvent = null; return true }
+        if (root.showHotspotDialog) { root.showHotspotDialog = false; return true }
+        if (root.showNightLightDialog) { root.showNightLightDialog = false; return true }
+        if (root.showWifiDialog) { root.showWifiDialog = false; return true }
+        if (root.layoutEditMode) { root.layoutEditMode = false; return true }
+        if (root.editMode) { root.editMode = false; return true }
+        return false
+    }
+
+    Component.onDestruction: root._destroyed = true
     property bool reloadButtonEnabled: true
     property bool settingsButtonEnabled: true
     readonly property real preferredContentHeight: Math.max(520,
@@ -161,8 +177,12 @@ Item {
     }
 
     onActiveSectionChanged: {
+        if (root.activeSection !== 0 && root.layoutEditMode)
+            root.layoutEditMode = false
         root.persistActiveSection()
         Qt.callLater(() => {
+            if (typeof root === "undefined" || !root || root._destroyed)
+                return
             // Focus the newly active section's content
             const idx = activeSection
             if (idx >= 0 && idx < sectionRepeater.count) {
@@ -715,6 +735,8 @@ Item {
         target: GlobalStates
         function onSidebarRightOpenChanged() {
             if (!GlobalStates.sidebarRightOpen) {
+                root.layoutEditMode        = false
+                root.editMode              = false
                 root.showWifiDialog        = false
                 root.showBluetoothDialog   = false
                 root.showEventsDialog      = false
@@ -1043,84 +1065,14 @@ Item {
                         color: ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.76)
                     }
 
-                    // ── System action buttons ────────────────────
-                    Repeater {
-                        model: {
-                            const actions = [
-                                { icon: root.layoutEditMode ? "check" : "reorder",
-                                  label: root.layoutEditMode ? Translation.tr("Done editing") : Translation.tr("Reorder sections"),
-                                  action: function() { root.layoutEditMode = !root.layoutEditMode } },
-                            ]
-                            if ((Config.options?.sidebar?.quickToggles?.style ?? "classic") === "android") {
-                                actions.push({
-                                    icon: root.editMode ? "check" : "edit",
-                                    label: Translation.tr("Edit quick toggles"),
-                                    action: function() { root.editMode = !root.editMode }
-                                })
-                            }
-                            actions.push(
-                                { icon: "restart_alt", label: Translation.tr("Reload Quickshell"),
-                                  action: function() { doReload() } },
-                                { icon: "settings", label: Translation.tr("Settings"),
-                                  action: function() { doSettings() } },
-                                { icon: "power_settings_new", label: Translation.tr("Session"),
-                                  action: function() { GlobalStates.sessionOpen = true } }
-                            )
-                            return actions
-                        }
-                        delegate: Item {
-                            id: sysItem
-                            required property int index
-                            required property var modelData
-                            Layout.fillWidth: true
-                            implicitHeight: root.compactActionItemHeight
-
-                            Rectangle {
-                                id: sysActBg
-                                anchors {
-                                    left: parent.left; right: parent.right
-                                    verticalCenter: parent.verticalCenter
-                                }
-                                height: root.compactActionBgHeight
-                                radius: Appearance.rounding.small
-                                color: {
-                                    if (sysMA.containsPress)
-                                        return bg.colDarkSurfaceActive
-                                    if (sysMA.containsMouse)
-                                        return bg.colDarkSurfaceHover
-                                    return "transparent"
-                                }
-                                border.width: 0
-                                border.color: ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.70)
-                                Behavior on color { enabled: Appearance.animationsEnabled; ColorAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-
-                                MaterialSymbol {
-                                    anchors.centerIn: parent
-                                    iconSize: 20
-                                    text: sysItem.modelData.icon
-                                    color: Appearance.colors.colOnLayer1
-                                }
-                                MouseArea {
-                                    id: sysMA
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: sysItem.modelData.action()
-                                }
-                                BubbleToolTip {
-                                    visible: sysMA.containsMouse
-                                    position: "left"
-                                    text: sysItem.modelData.label
-                                }
-                            }
-                        }
-                    }
-
-                    // ── Layout toggle ────────────────────────────
+                    // ── Reorder components button (sole rail action) ────
                     Item {
+                        objectName: "compactSidebarReorderAction"
                         Layout.fillWidth: true
                         implicitHeight: root.compactActionItemHeight
+
                         Rectangle {
+                            id: reorderActBg
                             anchors {
                                 left: parent.left; right: parent.right
                                 verticalCenter: parent.verticalCenter
@@ -1128,33 +1080,46 @@ Item {
                             height: root.compactActionBgHeight
                             radius: Appearance.rounding.small
                             color: {
-                                if (layoutMA.containsPress)
+                                if (root.layoutEditMode)
+                                    return reorderMA.containsMouse
+                                        ? Appearance.colors.colPrimaryHover
+                                        : Appearance.colors.colPrimary
+                                if (reorderMA.containsPress)
                                     return bg.colDarkSurfaceActive
-                                if (layoutMA.containsMouse)
+                                if (reorderMA.containsMouse)
                                     return bg.colDarkSurfaceHover
                                 return "transparent"
                             }
                             border.width: 0
-                            border.color: ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.70)
+                            border.color: "transparent"
                             Behavior on color { enabled: Appearance.animationsEnabled; ColorAnimation { duration: Appearance.animation.elementMoveFast.duration } }
 
                             MaterialSymbol {
                                 anchors.centerIn: parent
-                                iconSize: 18
-                                text: "view_agenda"
-                                color: Appearance.colors.colPrimary
+                                iconSize: 20
+                                fill: root.layoutEditMode ? 1 : 0
+                                animateFill: true
+                                text: root.layoutEditMode ? "check" : "reorder"
+                                color: root.layoutEditMode
+                                    ? Appearance.colors.colOnPrimary
+                                    : Appearance.colors.colOnLayer1
+                                Behavior on color { enabled: Appearance.animationsEnabled; ColorAnimation { duration: Appearance.animation.elementMoveFast.duration } }
                             }
                             MouseArea {
-                                id: layoutMA
+                                id: reorderMA
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: Config.setNestedValue("sidebar.layout", "default")
+                                onClicked: {
+                                    if (!root.layoutEditMode && root.activeSection !== 0)
+                                        root.activeSection = 0
+                                    root.layoutEditMode = !root.layoutEditMode
+                                }
                             }
                             BubbleToolTip {
-                                visible: layoutMA.containsMouse
+                                visible: reorderMA.containsMouse
                                 position: "left"
-                                text: Translation.tr("Switch to default layout")
+                                text: root.layoutEditMode ? Translation.tr("Done editing") : Translation.tr("Reorder sections")
                             }
                         }
                     }
@@ -1362,145 +1327,167 @@ Item {
                                 sourceComponent: ColumnLayout {
                                     spacing: controlsRoot.controlsInlineGap
 
-                                    // Classic compact controls: one intentional row only.
-                                    // Wi-Fi/Bluetooth already have full device rows below; Settings/Lock
-                                    // live in the rail/system actions. Use the scarce header slots for
-                                    // stateful controls that are otherwise harder to reach.
+                                    // Modern Abyss Panel Style 4-column quick toggles grid.
+                                    // Uniform tonal squircle tiles with centered icon + concise label,
+                                    // high-contrast active pills, and subtle right-click settings cues.
                                     Loader {
+                                        id: compactClassicQuickTogglesLoader
                                         Layout.fillWidth: true
                                         active: (Config.options?.sidebar?.quickToggles?.style ?? "classic") === "classic"
-                                        visible: active
-                                        sourceComponent: RowLayout {
-                                            spacing: 0
+                                        visible: active && (item?.visibleToggleCount ?? 0) > 0
+                                        sourceComponent: GridLayout {
+                                            id: abyssQuickTogglesGrid
+                                            objectName: "compactAbyssQuickTogglesGrid"
+                                            // Derive visibility count from declarative state — NEVER from child.visible.
+                                            // QtQuick Item.visible reflects ancestor visibility, so binding container
+                                            // visibility/columns to child.visible deadlocks permanently whenever the
+                                            // sidebar starts closed or switches away from Controls.
+                                            readonly property bool showDarkMode: Config.options?.sidebar?.widgets?.controlsCard?.showDarkMode ?? true
+                                            readonly property bool showDnd: Config.options?.sidebar?.widgets?.controlsCard?.showDnd ?? true
+                                            readonly property bool showNightLight: Config.options?.sidebar?.widgets?.controlsCard?.showNightLight ?? true
+                                            readonly property bool showGameMode: Config.options?.sidebar?.widgets?.controlsCard?.showGameMode ?? true
+                                            readonly property bool showIdleInhibitor: true
+                                            readonly property bool showEasyEffects: toggleEasyEffects.tileAvailable
+                                            readonly property bool showHotspot: true
+                                            readonly property bool showWarp: toggleWarp.warpAvailable
+                                            readonly property int visibleToggleCount: (showDarkMode ? 1 : 0)
+                                                + (showDnd ? 1 : 0)
+                                                + (showNightLight ? 1 : 0)
+                                                + (showGameMode ? 1 : 0)
+                                                + (showIdleInhibitor ? 1 : 0)
+                                                + (showEasyEffects ? 1 : 0)
+                                                + (showHotspot ? 1 : 0)
+                                                + (showWarp ? 1 : 0)
+                                            visible: visibleToggleCount > 0
+                                            columns: visibleToggleCount <= 4
+                                                ? Math.max(1, visibleToggleCount)
+                                                : ((visibleToggleCount === 5 || visibleToggleCount === 6) ? 3 : 4)
+                                            columnSpacing: 6
+                                            rowSpacing: 6
+                                            readonly property int tileHeight: root.compactTightHeight ? 48 : 54
 
-                                            // Ambient / focus / session controls.
-                                            RowLayout {
+                                            QuickToggleButton {
+                                                id: toggleDarkMode
+                                                objectName: "compactToggleDarkMode"
+                                                abyssTile: true
                                                 Layout.fillWidth: true
-                                                spacing: 0
-
-                                                Item {
-                                                    Layout.fillWidth: true
-                                                    implicitHeight: 40
-                                                    visible: Config.options?.sidebar?.widgets?.controlsCard?.showDarkMode ?? true
-
-                                                    QuickToggleButton {
-                                                        anchors.centerIn: parent
-                                                        accessibleName: (Appearance.m3colors?.darkmode ?? false)
-                                                            ? Translation.tr("Switch to light mode")
-                                                            : Translation.tr("Switch to dark mode")
-                                                        buttonIcon: (Appearance.m3colors?.darkmode ?? false)
-                                                            ? "light_mode" : "dark_mode"
-                                                        toggled: Appearance.m3colors?.darkmode ?? false
-                                                        onClicked: Appearance.toggleDarkMode()
-                                                        StyledToolTip {
-                                                            text: (Appearance.m3colors?.darkmode ?? false)
-                                                                ? Translation.tr("Switch to light mode")
-                                                                : Translation.tr("Switch to dark mode")
-                                                        }
-                                                    }
-                                                }
-
-                                                Item {
-                                                    Layout.fillWidth: true
-                                                    implicitHeight: 40
-                                                    visible: Config.options?.sidebar?.widgets?.controlsCard?.showDnd ?? true
-
-                                                    QuickToggleButton {
-                                                        anchors.centerIn: parent
-                                                        accessibleName: Translation.tr("Do not disturb")
-                                                        buttonIcon: "do_not_disturb_on"
-                                                        toggled: Notifications.silent ?? false
-                                                        onClicked: Notifications.toggleSilent()
-                                                        StyledToolTip { text: Translation.tr("Do not disturb") }
-                                                    }
-                                                }
-
-                                                Item {
-                                                    Layout.fillWidth: true
-                                                    implicitHeight: 40
-                                                    visible: Config.options?.sidebar?.widgets?.controlsCard?.showNightLight ?? true
-
-                                                    QuickToggleButton {
-                                                        anchors.centerIn: parent
-                                                        accessibleName: Translation.tr("Night Light")
-                                                        buttonIcon: (Config.options?.light?.night?.automatic ?? false)
-                                                            ? "night_sight_auto" : "bedtime"
-                                                        toggled: Hyprsunset.active ?? false
-                                                        onClicked: Hyprsunset.toggle()
-                                                        altAction: () => { root.showNightLightDialog = true }
-
-                                                        Component.onCompleted: Hyprsunset.fetchState()
-
-                                                        StyledToolTip {
-                                                            text: Translation.tr("Night Light | Right-click for settings")
-                                                        }
-                                                    }
-                                                }
-
-                                                Item {
-                                                    Layout.fillWidth: true
-                                                    implicitHeight: 40
-                                                    visible: Config.options?.sidebar?.widgets?.controlsCard?.showGameMode ?? true
-
-                                                    GameMode {
-                                                        anchors.centerIn: parent
-                                                    }
-                                                }
-                                            }
-
-                                            Rectangle {
+                                                Layout.minimumWidth: 0
                                                 Layout.preferredWidth: 1
-                                                Layout.preferredHeight: 24
-                                                Layout.alignment: Qt.AlignVCenter
-                                                Layout.leftMargin: 3
-                                                Layout.rightMargin: 3
-                                                radius: 0.5
-                                                color: Appearance.colors.colOutlineVariant
-                                                opacity: 0.5
+                                                Layout.preferredHeight: abyssQuickTogglesGrid.tileHeight
+                                                visible: abyssQuickTogglesGrid.showDarkMode
+                                                tileLabel: (Appearance.m3colors?.darkmode ?? false)
+                                                    ? Translation.tr("Dark")
+                                                    : Translation.tr("Light")
+                                                accessibleName: (Appearance.m3colors?.darkmode ?? false)
+                                                    ? Translation.tr("Switch to light mode")
+                                                    : Translation.tr("Switch to dark mode")
+                                                buttonIcon: (Appearance.m3colors?.darkmode ?? false)
+                                                    ? "dark_mode" : "light_mode"
+                                                toggled: Appearance.m3colors?.darkmode ?? false
+                                                onClicked: Appearance.toggleDarkMode()
+                                                StyledToolTip {
+                                                    text: (Appearance.m3colors?.darkmode ?? false)
+                                                        ? Translation.tr("Switch to light mode")
+                                                        : Translation.tr("Switch to dark mode")
+                                                }
                                             }
 
-                                            // Performance / audio / connectivity utilities.
-                                            RowLayout {
+                                            QuickToggleButton {
+                                                id: toggleDnd
+                                                objectName: "compactToggleDnd"
+                                                abyssTile: true
                                                 Layout.fillWidth: true
-                                                spacing: 0
+                                                Layout.minimumWidth: 0
+                                                Layout.preferredWidth: 1
+                                                Layout.preferredHeight: abyssQuickTogglesGrid.tileHeight
+                                                visible: abyssQuickTogglesGrid.showDnd
+                                                tileLabel: Translation.tr("DND")
+                                                accessibleName: Translation.tr("Do not disturb")
+                                                buttonIcon: "do_not_disturb_on"
+                                                toggled: Notifications.silent ?? false
+                                                onClicked: Notifications.toggleSilent()
+                                                StyledToolTip { text: Translation.tr("Do not disturb") }
+                                            }
 
-                                                Item {
-                                                    Layout.fillWidth: true
-                                                    implicitHeight: 40
+                                            QuickToggleButton {
+                                                id: toggleNightLight
+                                                objectName: "compactToggleNightLight"
+                                                abyssTile: true
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                Layout.preferredWidth: 1
+                                                Layout.preferredHeight: abyssQuickTogglesGrid.tileHeight
+                                                visible: abyssQuickTogglesGrid.showNightLight
+                                                tileLabel: Translation.tr("Night")
+                                                accessibleName: Translation.tr("Night Light")
+                                                buttonIcon: (Config.options?.light?.night?.automatic ?? false)
+                                                    ? "night_sight_auto" : "bedtime"
+                                                toggled: Hyprsunset.active ?? false
+                                                onClicked: Hyprsunset.toggle()
+                                                altAction: () => { root.showNightLightDialog = true }
 
-                                                    IdleInhibitor {
-                                                        anchors.centerIn: parent
-                                                    }
+                                                Component.onCompleted: Hyprsunset.fetchState()
+
+                                                StyledToolTip {
+                                                    text: Translation.tr("Night Light | Right-click for settings")
                                                 }
+                                            }
 
-                                                Item {
-                                                    Layout.fillWidth: true
-                                                    implicitHeight: 40
-                                                    visible: EasyEffects.available
+                                            GameMode {
+                                                id: toggleGameMode
+                                                objectName: "compactToggleGameMode"
+                                                abyssTile: true
+                                                tileLabel: Translation.tr("Game")
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                Layout.preferredWidth: 1
+                                                Layout.preferredHeight: abyssQuickTogglesGrid.tileHeight
+                                                visible: abyssQuickTogglesGrid.showGameMode
+                                            }
 
-                                                    EasyEffectsToggle {
-                                                        anchors.centerIn: parent
-                                                    }
-                                                }
+                                            IdleInhibitor {
+                                                id: toggleIdleInhibitor
+                                                objectName: "compactToggleIdleInhibitor"
+                                                abyssTile: true
+                                                tileLabel: Translation.tr("Awake")
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                Layout.preferredWidth: 1
+                                                Layout.preferredHeight: abyssQuickTogglesGrid.tileHeight
+                                            }
 
-                                                Item {
-                                                    Layout.fillWidth: true
-                                                    implicitHeight: 40
+                                            EasyEffectsToggle {
+                                                id: toggleEasyEffects
+                                                objectName: "compactToggleEasyEffects"
+                                                abyssTile: true
+                                                tileLabel: Translation.tr("Audio FX")
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                Layout.preferredWidth: 1
+                                                Layout.preferredHeight: abyssQuickTogglesGrid.tileHeight
+                                            }
 
-                                                    HotspotToggle {
-                                                        anchors.centerIn: parent
-                                                        altAction: () => { root.showHotspotDialog = true }
-                                                    }
-                                                }
+                                            HotspotToggle {
+                                                id: toggleHotspot
+                                                objectName: "compactToggleHotspot"
+                                                abyssTile: true
+                                                tileLabel: Translation.tr("Hotspot")
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                Layout.preferredWidth: 1
+                                                Layout.preferredHeight: abyssQuickTogglesGrid.tileHeight
+                                                altAction: () => { root.showHotspotDialog = true }
+                                            }
 
-                                                Item {
-                                                    Layout.fillWidth: true
-                                                    implicitHeight: 40
-
-                                                    CloudflareWarp {
-                                                        anchors.centerIn: parent
-                                                    }
-                                                }
+                                            CloudflareWarp {
+                                                id: toggleWarp
+                                                objectName: "compactToggleWarp"
+                                                abyssTile: true
+                                                tileLabel: Translation.tr("WARP")
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                Layout.preferredWidth: 1
+                                                Layout.preferredHeight: abyssQuickTogglesGrid.tileHeight
                                             }
                                         }
                                     }
@@ -1537,7 +1524,8 @@ Item {
                                         Layout.fillWidth: true
                                         Layout.leftMargin: 0; Layout.rightMargin: 0
                                         active: (Config.options?.sidebar?.quickToggles?.style ?? "classic") === "android"
-                                        sourceComponent: AndroidQuickPanel { editMode: root.editMode }
+                                        visible: active
+                                        sourceComponent: AndroidQuickPanel { editMode: root.editMode || root.layoutEditMode }
                                         Connections {
                                             target: compactAndroidQuickPanelLoader.item
                                             ignoreUnknownSignals: true
@@ -1667,41 +1655,6 @@ Item {
                 root.eventsDialogEditEvent = null
             }
         }
-    }
-
-    // ── Cooldown timers ───────────────────────────────────────────
-    Timer { id: reloadCooldown;   interval: 500; onTriggered: root.reloadButtonEnabled  = true }
-    Timer { id: settingsCooldown; interval: 500; onTriggered: root.settingsButtonEnabled = true }
-
-    // ── System action implementations ────────────────────────────
-    function doReload() {
-        if (!root.reloadButtonEnabled) return
-        root.reloadButtonEnabled = false
-        reloadCooldown.restart()
-        if (CompositorService.isHyprland)
-            Hyprland.dispatch("reload")
-        else if (CompositorService.isNiri)
-            Quickshell.execDetached(["/usr/bin/niri", "msg", "action", "load-config-file"])
-        Quickshell.execDetached(["/usr/bin/bash", Quickshell.shellPath("scripts/restart-shell.sh")])
-    }
-
-    function doSettings() {
-        if (!root.settingsButtonEnabled) return
-        root.settingsButtonEnabled = false
-        settingsCooldown.restart()
-        if (CompositorService.isNiri) {
-            const wins = NiriService.windows || []
-            for (let i = 0; i < wins.length; i++) {
-                const w = wins[i]
-                if (w.title === "Alis Settings" && w.app_id === "org.quickshell") {
-                    GlobalStates.sidebarRightOpen = false
-                    Qt.callLater(() => NiriService.focusWindow(w.id))
-                    return
-                }
-            }
-        }
-        GlobalStates.sidebarRightOpen = false
-        Qt.callLater(() => Quickshell.execDetached([Quickshell.shellPath("scripts/alis"), "settings"]))
     }
 
     // ═════════════════════════════════════════════════════════════

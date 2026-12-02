@@ -513,6 +513,7 @@ Singleton {
             required property string modelData
             path: modelData
             watchChanges: true
+            printErrors: false
             onFileChanged: reload()
             onLoaded: root._setLockState("caps", modelData, text())
             onLoadFailed: {
@@ -529,6 +530,7 @@ Singleton {
             required property string modelData
             path: modelData
             watchChanges: true
+            printErrors: false
             onFileChanged: reload()
             onLoaded: root._setLockState("num", modelData, text())
             onLoadFailed: {
@@ -560,6 +562,7 @@ Singleton {
         id: touchpadConfigView
         path: root.touchpadConfigPath
         watchChanges: true
+        printErrors: false
         onFileChanged: reload()
         onLoaded: {
             root._setTouchpadState(

@@ -1141,11 +1141,8 @@ mod tests {
         ] {
             assert!(material.contains_key(key), "missing {key}");
         }
-        let fast_primary = primary_theme_color(
-            Argb::from_rgb(0x41, 0x81, 0xEE),
-            "scheme-tonal-spot",
-            true,
-        );
+        let fast_primary =
+            primary_theme_color(Argb::from_rgb(0x41, 0x81, 0xEE), "scheme-tonal-spot", true);
         assert_eq!(fast_primary.to_hex(), material["primary"]);
     }
 }

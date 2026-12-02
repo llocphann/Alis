@@ -110,11 +110,14 @@ Scope {
         target: SettingsPageRegistry
         function onNavigateRequested(pageIndex, section) {
             if (!root.settingsOpen) return
+            const targetPage = SettingsPageRegistry.isPageApplicable(pageIndex)
+                ? pageIndex
+                : SettingsPageRegistry.safePageIndex(pageIndex)
             if (section.length > 0)
-                root.openSearchResult({ pageIndex: pageIndex,
+                root.openSearchResult({ pageIndex: targetPage,
                     section: section, label: section, isSection: true })
             else
-                root.openPage(pageIndex)
+                root.openPage(targetPage)
         }
     }
 
@@ -134,9 +137,12 @@ Scope {
         GlobalStates.settingsOverlayRequestedPage = -1
         GlobalStates.settingsOverlayRequestedSection = ""
 
-        if (requestedPage >= 0 && requestedSection.length > 0) {
+        const targetPage = SettingsPageRegistry.isPageApplicable(requestedPage)
+            ? requestedPage
+            : SettingsPageRegistry.safePageIndex(requestedPage)
+        if (targetPage >= 0 && requestedSection.length > 0) {
             root.openSearchResult({
-                pageIndex: requestedPage,
+                pageIndex: targetPage,
                 pageName: "",
                 section: requestedSection,
                 label: requestedSection,
@@ -144,8 +150,8 @@ Scope {
             })
             return true
         }
-        if (requestedPage >= 0) {
-            root.openPage(requestedPage)
+        if (targetPage >= 0) {
+            root.openPage(targetPage)
             return true
         }
         return false
@@ -159,11 +165,15 @@ Scope {
     // standalone process, so the panel must close before the window appears.
     function setLayout(mode: string): void {
         if (mode === "window") {
+            if (Config.options?.panelFamily === "waffle")
+                Config.setNestedValue("waffles.settings.windowMode", true);
             Config.setNestedValue("settingsUi.overlayMode", false);
             GlobalStates.settingsOverlayOpen = false;
             Quickshell.execDetached([Quickshell.shellPath("scripts/alis"), "settings-window"]);
             return;
         }
+        if (Config.options?.panelFamily === "waffle")
+            Config.setNestedValue("waffles.settings.windowMode", false);
         Config.setNestedValues({
             "settingsUi.overlayMode": true,
             "settingsUi.overlayStyle": mode
@@ -227,10 +237,7 @@ Scope {
     function clearSearch(): void {
         root.searchText = "";
         root.searchResults = [];
-        root._pendingOptionId = -1;
-        root._pendingPageIndex = -1;
-        root._pendingSection = "";
-        root._pendingSectionApplied = false;
+        root._clearPendingSpotlight();
         root._spotlightRetries = 0;
         spotlightTimer.stop();
     }
@@ -255,26 +262,43 @@ Scope {
         var index = SettingsPageRegistry.searchIndex();
         for (var i = 0; i < index.length; i++) {
             var e = index[i];
-            if (!allowed(e.pageIndex))
+            if (!e.actionKey && !allowed(e.pageIndex))
                 continue;
 
             var haystack = [e.label, e.description, e.pageName, e.section,
                 (e.keywords || []).join(" ")].join(" ").toLowerCase();
-            var matched = terms.every(t => haystack.indexOf(t) >= 0);
-            if (!matched)
-                continue;
-
             var label = String(e.label || "").toLowerCase();
-            var score = 500;
+            var fuzzySecondary = [e.section, (e.keywords || []).join(" ")].join(" ");
+            var matchCount = 0;
+            var allExact = true;
+            var score = 0;
             for (var t = 0; t < terms.length; t++) {
-                if (label.indexOf(terms[t]) === 0)
-                    score += 800;
-                else if (label.indexOf(terms[t]) > 0)
-                    score += 400;
+                var term = terms[t];
+                if (haystack.indexOf(term) >= 0) {
+                    matchCount++;
+                    if (label.indexOf(term) === 0)
+                        score += 800;
+                    else if (label.indexOf(term) > 0)
+                        score += 400;
+                } else if (SettingsSearchRegistry.fuzzyTokenMatch(term, label)) {
+                    allExact = false;
+                    matchCount++;
+                    score += 240;
+                } else if (SettingsSearchRegistry.fuzzyTokenMatch(term, fuzzySecondary)) {
+                    allExact = false;
+                    matchCount++;
+                    score += 120;
+                }
             }
+            if (matchCount !== terms.length)
+                continue;
+            if (allExact)
+                score += 500;
 
             results.push({
                 pageIndex: e.pageIndex,
+                actionKey: e.actionKey || "",
+                icon: e.icon || "",
                 pageName: e.pageName,
                 section: e.section,
                 label: e.label,
@@ -289,18 +313,20 @@ Scope {
         if (typeof SettingsSearchRegistry !== "undefined") {
             var live = SettingsSearchRegistry.buildResults(root.searchText)
                 .filter(r => allowed(r.pageIndex));
-            for (var w = 0; w < live.length; w++)
-                live[w].score = (live[w].score || 0) + 2000;
+            for (var w = 0; w < live.length; w++) {
+                if (live[w].allExact !== false)
+                    live[w].score = (live[w].score || 0) + 2000;
+            }
             results = results.concat(live);
         }
 
-        results.sort((a, b) => b.score - a.score);
+        results.sort((a, b) => (b.score - a.score) || ((a.pageIndex ?? 9999) - (b.pageIndex ?? 9999)));
 
         var seen = {};
         var unique = [];
         for (var k = 0; k < results.length; k++) {
             var r = results[k];
-            var key = String(r.pageIndex) + "|" + String(r.label || "").toLowerCase();
+            var key = String(r.actionKey || r.pageIndex) + "|" + String(r.label || "").toLowerCase();
             if (seen[key] === undefined) {
                 seen[key] = unique.length;
                 unique.push(r);
@@ -316,10 +342,19 @@ Scope {
     property int _pendingOptionId: -1
     property int _pendingPageIndex: -1
     property string _pendingSection: ""
+    property string _pendingLabel: ""
     property bool _pendingSectionApplied: false
     property var _activePageHost: null
     property int _spotlightRetries: 0
     readonly property int _spotlightMaxRetries: 15
+
+    function _clearPendingSpotlight(): void {
+        root._pendingOptionId = -1;
+        root._pendingPageIndex = -1;
+        root._pendingSection = "";
+        root._pendingLabel = "";
+        root._pendingSectionApplied = false;
+    }
 
     function openSearchResult(entry): void {
         root.searchText = "";
@@ -327,10 +362,14 @@ Scope {
         root._spotlightRetries = 0;
         root._pendingSectionApplied = false;
 
+        if (entry && entry.actionKey) {
+            root._clearPendingSpotlight();
+            SettingsPageRegistry.invokeSearchAction(entry.actionKey);
+            return;
+        }
+
         if (!entry || entry.pageIndex === undefined || entry.pageIndex < 0) {
-            root._pendingOptionId = -1;
-            root._pendingPageIndex = -1;
-            root._pendingSection = "";
+            root._clearPendingSpotlight();
             return;
         }
 
@@ -338,6 +377,8 @@ Scope {
         root._pendingPageIndex = entry.pageIndex;
         root._pendingSection = (root._pendingOptionId < 0 && entry.section)
             ? String(entry.section) : "";
+        root._pendingLabel = (root._pendingOptionId < 0 && entry.label)
+            ? String(entry.label) : "";
         if (root._pendingSection.length > 0 && root._activePageHost
                 && typeof root._activePageHost._applySectionToPage === "function") {
             root._activePageHost._applySectionToPage(entry.pageIndex, root._pendingSection);
@@ -345,7 +386,7 @@ Scope {
         }
         root.openPage(entry.pageIndex);
 
-        if (root._pendingOptionId >= 0 || root._pendingSection.length > 0)
+        if (root._pendingOptionId >= 0 || root._pendingSection.length > 0 || root._pendingLabel.length > 0)
             spotlightTimer.restart();
         else
             root._pendingPageIndex = -1;
@@ -358,13 +399,10 @@ Scope {
     }
 
     function _trySpotlight(): void {
-        if (root._pendingOptionId < 0 && root._pendingSection.length === 0)
+        if (root._pendingOptionId < 0 && root._pendingSection.length === 0 && root._pendingLabel.length === 0)
             return;
         if (root._pendingPageIndex < 0 || root.level !== 1 || root.currentPage !== root._pendingPageIndex) {
-            root._pendingOptionId = -1;
-            root._pendingPageIndex = -1;
-            root._pendingSection = "";
-            root._pendingSectionApplied = false;
+            root._clearPendingSpotlight();
             spotlightTimer.stop();
             return;
         }
@@ -376,10 +414,7 @@ Scope {
                 root._spotlightRetries++;
                 spotlightTimer.restart();
             } else {
-                root._pendingOptionId = -1;
-                root._pendingPageIndex = -1;
-                root._pendingSection = "";
-                root._pendingSectionApplied = false;
+                root._clearPendingSpotlight();
             }
             return;
         }
@@ -391,16 +426,14 @@ Scope {
 
         var control = root._pendingOptionId >= 0
             ? SettingsSearchRegistry.getControlById(root._pendingOptionId)
-            : SettingsSearchRegistry.findSectionControl(root._pendingPageIndex, root._pendingSection);
+            : (SettingsSearchRegistry.findSectionControl(root._pendingPageIndex, root._pendingLabel)
+               || SettingsSearchRegistry.findSectionControl(root._pendingPageIndex, root._pendingSection));
         if (!control) {
             if (root._spotlightRetries < root._spotlightMaxRetries) {
                 root._spotlightRetries++;
                 spotlightTimer.restart();
             } else {
-                root._pendingOptionId = -1;
-                root._pendingPageIndex = -1;
-                root._pendingSection = "";
-                root._pendingSectionApplied = false;
+                root._clearPendingSpotlight();
             }
             return;
         }
@@ -416,17 +449,14 @@ Scope {
             flick.contentY = Math.max(0, Math.min(target, maxScroll));
         }
 
-        root._pendingOptionId = -1;
-        root._pendingPageIndex = -1;
-        root._pendingSection = "";
-        root._pendingSectionApplied = false;
+        root._clearPendingSpotlight();
     }
 
     function _findParentFlickable(item): var {
         var p = item ? item.parent : null;
         while (p) {
             if (p.hasOwnProperty("contentY") && p.hasOwnProperty("contentHeight")
-                    && p.hasOwnProperty("contentItem"))
+                    && p.hasOwnProperty("contentItem") && p.embedded !== true)
                 return p;
             p = p.parent;
         }
@@ -461,6 +491,9 @@ Scope {
         sourceComponent: PanelWindow {
             id: settingsPanel
 
+            screen: Quickshell.screens.length > 0
+                ? (Quickshell.screens.find(s => s.name === GlobalStates.settingsOverlayPresentationOutput) ?? Quickshell.screens[0])
+                : null
             visible: root.settingsOpen || root._closeAnimRunning
             exclusionMode: ExclusionMode.Ignore
             WlrLayershell.namespace: "quickshell:settingsFocus"
@@ -639,6 +672,7 @@ Scope {
             // ── Bottom-connected settings popup ──
             ConnectedSurfaceAbyssEdgeSurface {
                 id: settingsAbyssSurface
+                visible: Config.options?.panelFamily === "abyss"
                 z: 1
                 anchors.fill: parent
                 edge: "bottom"

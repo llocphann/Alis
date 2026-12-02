@@ -1026,6 +1026,7 @@ Inline w/ backslash and round brackets \\(e^{i\\pi} + 1 = 0\\)
                     buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.small
                     toggled: root.dictating
                     colBackgroundToggled: Appearance.colors.colError
+                    colBackgroundToggledHover: Appearance.colors.colErrorHover
                     onClicked: {
                         if (VoiceSearch.running) {
                             VoiceSearch.stop();

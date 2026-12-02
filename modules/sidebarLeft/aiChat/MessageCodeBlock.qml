@@ -283,10 +283,14 @@ ColumnLayout {
                             }
                             GroupButton {
                                 toggled: true
+                                colBackgroundToggled: Appearance.colors.colPrimaryContainer
+                                colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
+                                colBackgroundToggledActive: Appearance.colors.colPrimaryContainerActive
                                 contentItem: StyledText {
                                     text: Translation.tr("Approve")
+                                    horizontalAlignment: Text.AlignHCenter
                                     font.pixelSize: Appearance.font.pixelSize.small
-                                    color: Appearance.colors.colOnPrimary
+                                    color: ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
                                 }
                                 onClicked: Ai.approveCommand(root.messageData)
                             }

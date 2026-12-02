@@ -12,6 +12,14 @@ Item {
 
     property bool vertical: false
     property real contentRotation: 0
+    property string visualStyle: "bars"
+    property bool editPreview: false
+    readonly property string effectiveVisualStyle: {
+        const s = String(root.visualStyle || "").trim().toLowerCase()
+        if (s === "line" || s === "wave" || s === "ribbon" || s === "dots")
+            return s
+        return "bars"
+    }
     // AbyssBarModule already rotates its Loader by contentRotation while passing
     // vertical: false and horizontal dimensions; only classic vertical BarContent
     // sets vertical: true and expects internal 90° rotation + swapped axes.
@@ -62,13 +70,16 @@ Item {
         ? (root.innerSpan - root.barWidth) / (root.effectiveBarCount - 1)
         : 0
 
+    property bool audioWakeProbe: false
+    readonly property bool audioSignalActive: cavaProcess.audioSignalActive
+
     clip: true
     implicitWidth: root.isVertical ? Number(Appearance.sizes.barHeight) : root.configuredWidth
     implicitHeight: root.isVertical ? root.configuredWidth : Number(Appearance.sizes.barHeight)
 
     CavaProcess {
         id: cavaProcess
-        active: root.visible && (MprisController.anyAudioPlaying || Audio.hasActivePlayback)
+        active: (root.visible || root.audioWakeProbe) && (MprisController.anyAudioPlaying || Audio.hasActivePlayback)
         sampleCount: Math.max(32, root.effectiveBarCount)
     }
 
@@ -79,6 +90,17 @@ Item {
         const count = Math.max(1, root.effectiveBarCount)
         const out = new Array(count)
         out.fill(0)
+        return out
+    }
+    readonly property var _previewNormalized: {
+        const count = Math.max(1, root.effectiveBarCount)
+        const out = new Array(count)
+        for (let i = 0; i < count; ++i) {
+            const t = count > 1 ? (i / (count - 1)) : 0.5
+            const env = Math.pow(Math.sin(t * Math.PI), 1.2)
+            const harmonic = 0.68 + 0.32 * Math.cos((t - 0.5) * Math.PI * 5.0)
+            out[i] = Math.max(0.10, Math.min(0.95, 0.14 + env * harmonic * 0.78))
+        }
         return out
     }
 
@@ -194,11 +216,37 @@ Item {
         // Imperative double-buffered frame rebuild (matching BarCavaVisualizer) avoids
         // self-mutating QML binding loops and redundant ceiling-decay recomputation.
         property var targetNormalized: root._idleNormalized
+        readonly property real activeOpacity: cavaProcess.audioSignalActive
+            ? 0.96
+            : (root.editPreview ? 0.84 : 0.34)
+        readonly property real lineStroke: Math.max(2, Math.min(3.2, barsContainer.height * 0.14))
+
+        function sampleX(idx: int): real {
+            const count = Math.max(1, root.effectiveBarCount)
+            if (count <= 1)
+                return barsContainer.width * 0.5
+            return (idx / (count - 1)) * barsContainer.width
+        }
+
+        function sampleY(level: real): real {
+            const h = barsContainer.height
+            const clamped = Math.max(0, Math.min(1, level))
+            const pad = Math.max(1.5, barsContainer.lineStroke * 0.55)
+            if (root.mirrorBars)
+                return h * 0.5 - clamped * Math.max(1, h * 0.5 - pad)
+            return (h - pad) - clamped * Math.max(1, h - pad * 2)
+        }
 
         function rebuildTargetNormalized(): void {
-            if (!root.visible || !cavaProcess.audioSignalActive) {
+            if (!root.visible) {
                 if (targetNormalized !== root._idleNormalized)
                     targetNormalized = root._idleNormalized
+                return
+            }
+            if (!cavaProcess.audioSignalActive) {
+                const fallback = root.editPreview ? root._previewNormalized : root._idleNormalized
+                if (targetNormalized !== fallback)
+                    targetNormalized = fallback
                 return
             }
             root._scratchFlip = !root._scratchFlip
@@ -222,12 +270,16 @@ Item {
             target: root
             function onVisibleChanged(): void { barsContainer.rebuildTargetNormalized() }
             function onEffectiveBarCountChanged(): void { barsContainer.rebuildTargetNormalized() }
+            function on_PreviewNormalizedChanged(): void { barsContainer.rebuildTargetNormalized() }
+            function on_IdleNormalizedChanged(): void { barsContainer.rebuildTargetNormalized() }
             function onStereoSourceChanged(): void { barsContainer.rebuildTargetNormalized() }
+            function onEditPreviewChanged(): void { barsContainer.rebuildTargetNormalized() }
         }
         Component.onCompleted: barsContainer.rebuildTargetNormalized()
 
+        // 1. Bars (default classic Cava equalizer)
         Repeater {
-            model: root.visible ? root.effectiveBarCount : 0
+            model: (root.visible && root.effectiveVisualStyle === "bars") ? root.effectiveBarCount : 0
 
             Item {
                 id: barSlot
@@ -250,6 +302,7 @@ Item {
                 readonly property color activeColor: root.barColorForIndex(index, root.effectiveBarCount, 0)
 
                 Rectangle {
+                    objectName: "barCavaBarRect"
                     width: barSlot.slotWidth
                     height: barSlot.activeBarHeight
                     topLeftRadius: Math.min(root.barRadius, width / 2)
@@ -261,7 +314,390 @@ Item {
                         ? (barSlot.height - height) / 2
                         : (barSlot.height - height)
                     color: barSlot.activeColor
-                    opacity: cavaProcess.audioSignalActive ? 0.96 : 0.34
+                    opacity: barsContainer.activeOpacity
+                    Behavior on opacity {
+                        enabled: Appearance.animationsEnabled && root.visible
+                        NumberAnimation { duration: 160; easing.type: Easing.OutQuad }
+                    }
+                }
+            }
+        }
+
+        // 2. Line (continuous GPU scene-graph polyline segments)
+        Repeater {
+            model: (root.visible && root.effectiveVisualStyle === "line") ? Math.max(0, root.effectiveBarCount - 1) : 0
+
+            Item {
+                id: lineSeg
+                objectName: "barCavaLineSegment"
+                required property int index
+                property real level0: (index < barsContainer.targetNormalized.length)
+                    ? barsContainer.targetNormalized[index] : 0
+                property real level1: ((index + 1) < barsContainer.targetNormalized.length)
+                    ? barsContainer.targetNormalized[index + 1] : 0
+                Behavior on level0 {
+                    enabled: Appearance.animationsEnabled && root.visible
+                    NumberAnimation { duration: 42; easing.type: Easing.OutQuad }
+                }
+                Behavior on level1 {
+                    enabled: Appearance.animationsEnabled && root.visible
+                    NumberAnimation { duration: 42; easing.type: Easing.OutQuad }
+                }
+                readonly property real x0: barsContainer.sampleX(index)
+                readonly property real x1: barsContainer.sampleX(index + 1)
+                readonly property real y0: barsContainer.sampleY(level0)
+                readonly property real y1: barsContainer.sampleY(level1)
+                readonly property real dx: x1 - x0
+                readonly property real dy: y1 - y0
+                readonly property real segLen: Math.sqrt(dx * dx + dy * dy)
+                readonly property real mirY0: barsContainer.height - y0
+                readonly property real mirY1: barsContainer.height - y1
+                readonly property real mirDy: mirY1 - mirY0
+                readonly property real mirLen: Math.sqrt(dx * dx + mirDy * mirDy)
+                readonly property color segColor: root.barColorForIndex(index, root.effectiveBarCount, 0)
+
+                Rectangle {
+                    x: lineSeg.x0
+                    y: lineSeg.y0 - barsContainer.lineStroke * 0.5
+                    width: lineSeg.segLen + barsContainer.lineStroke * 0.45
+                    height: barsContainer.lineStroke
+                    radius: height * 0.5
+                    transformOrigin: Item.Left
+                    rotation: Math.atan2(lineSeg.dy, lineSeg.dx) * 180 / Math.PI
+                    color: lineSeg.segColor
+                    opacity: barsContainer.activeOpacity
+                    Behavior on opacity {
+                        enabled: Appearance.animationsEnabled && root.visible
+                        NumberAnimation { duration: 160; easing.type: Easing.OutQuad }
+                    }
+                }
+
+                Rectangle {
+                    visible: root.mirrorBars
+                    x: lineSeg.x0
+                    y: lineSeg.mirY0 - barsContainer.lineStroke * 0.5
+                    width: lineSeg.mirLen + barsContainer.lineStroke * 0.45
+                    height: barsContainer.lineStroke
+                    radius: height * 0.5
+                    transformOrigin: Item.Left
+                    rotation: Math.atan2(lineSeg.mirDy, lineSeg.dx) * 180 / Math.PI
+                    color: lineSeg.segColor
+                    opacity: barsContainer.activeOpacity * 0.85
+                    Behavior on opacity {
+                        enabled: Appearance.animationsEnabled && root.visible
+                        NumberAnimation { duration: 160; easing.type: Easing.OutQuad }
+                    }
+                }
+            }
+        }
+
+        // 3 & 4. Wave (continuous smooth filled silhouette + crest) and Ribbon (centered symmetric silk ribbon)
+        // Single unified Canvas polygon eliminates stair-step sub-strip gaps under steep wave slopes.
+        Loader {
+            id: waveRibbonLoader
+            anchors.fill: parent
+            active: root.visible && (root.effectiveVisualStyle === "wave" || root.effectiveVisualStyle === "ribbon")
+            sourceComponent: Canvas {
+                id: waveRibbonCanvas
+                objectName: root.effectiveVisualStyle === "ribbon" ? "barCavaRibbonColumn" : "barCavaWaveColumn"
+                anchors.fill: parent
+                antialiasing: true
+                readonly property bool isRibbon: root.effectiveVisualStyle === "ribbon" || root.mirrorBars
+                readonly property var samples: barsContainer.targetNormalized
+                readonly property int barCount: root.effectiveBarCount
+                readonly property var colors: root.paletteColors
+                readonly property bool stereo: root.stereoSource
+                readonly property real strokeWidth: Math.max(1.8, barsContainer.lineStroke * 0.9)
+                property var _displaySamples: new Float32Array(0)
+                property var _upperX: new Float32Array(0)
+                property var _upperY: new Float32Array(0)
+                property var _lowerX: new Float32Array(0)
+                property var _lowerY: new Float32Array(0)
+                property var _cachedBrush: null
+                property bool _brushDirty: true
+                property real renderOpacity: barsContainer.activeOpacity
+                Behavior on renderOpacity {
+                    enabled: Appearance.animationsEnabled && root.visible
+                    NumberAnimation { duration: 160; easing.type: Easing.OutQuad }
+                }
+
+                function _syncDisplaySamples(immediate: bool): void {
+                    const target = waveRibbonCanvas.samples ?? []
+                    const count = Math.max(1, waveRibbonCanvas.barCount)
+                    const liveAudio = cavaProcess.audioSignalActive
+                    let disp = waveRibbonCanvas._displaySamples
+                    const sizeMatch = disp && disp.length === count
+                    const animate = !immediate && Appearance.animationsEnabled && root.visible && sizeMatch
+                    if (!sizeMatch) {
+                        disp = new Float32Array(count)
+                        waveRibbonCanvas._displaySamples = disp
+                    }
+                    if (!animate) {
+                        for (let i = 0; i < count; ++i)
+                            disp[i] = (i < target.length) ? Math.max(0, Math.min(1, Number(target[i]) || 0)) : 0
+                        waveSmoothTimer.stop()
+                        _schedulePaint()
+                        return
+                    }
+                    let anyDelta = false
+                    for (let i = 0; i < count; ++i) {
+                        const tgt = (i < target.length) ? Math.max(0, Math.min(1, Number(target[i]) || 0)) : 0
+                        const cur = disp[i]
+                        const diff = tgt - cur
+                        if (Math.abs(diff) > 0.008) {
+                            const alpha = tgt >= cur ? 0.56 : 0.42
+                            const nextVal = cur + diff * alpha
+                            disp[i] = nextVal
+                            if (Math.abs(tgt - nextVal) > 0.008)
+                                anyDelta = true
+                        } else {
+                            disp[i] = tgt
+                        }
+                    }
+                    // Restrict waveSmoothTimer strictly to silence decay so live Cava frames never double-step EMA.
+                    if (anyDelta && !liveAudio) {
+                        if (!waveSmoothTimer.running)
+                            waveSmoothTimer.start()
+                    } else {
+                        waveSmoothTimer.stop()
+                    }
+                    _schedulePaint()
+                }
+
+                Timer {
+                    id: waveSmoothTimer
+                    interval: 33
+                    repeat: true
+                    running: false
+                    onTriggered: {
+                        if (cavaProcess.audioSignalActive) {
+                            stop()
+                            return
+                        }
+                        waveRibbonCanvas._syncDisplaySamples(false)
+                    }
+                }
+
+                function _schedulePaint(): void {
+                    if (visible && width > 1 && height > 1)
+                        requestPaint()
+                }
+
+                onSamplesChanged: _syncDisplaySamples(!cavaProcess.audioSignalActive && root.editPreview)
+                onBarCountChanged: _syncDisplaySamples(true)
+                onColorsChanged: { _brushDirty = true; _schedulePaint() }
+                onRenderOpacityChanged: _schedulePaint()
+                onIsRibbonChanged: _schedulePaint()
+                onStereoChanged: { _brushDirty = true; _schedulePaint() }
+                onStrokeWidthChanged: _schedulePaint()
+                onWidthChanged: { _brushDirty = true; _schedulePaint() }
+                onHeightChanged: _schedulePaint()
+                onVisibleChanged: {
+                    if (!visible) waveSmoothTimer.stop()
+                    else _syncDisplaySamples(true)
+                }
+                Component.onCompleted: _syncDisplaySamples(true)
+
+                function _resolveBrush(ctx): var {
+                    if (!waveRibbonCanvas._brushDirty && waveRibbonCanvas._cachedBrush !== null)
+                        return waveRibbonCanvas._cachedBrush
+                    const pal = waveRibbonCanvas.colors
+                    let brush
+                    if (!pal || pal.length === 0) {
+                        brush = String(Qt.color(Appearance.colors.colPrimary))
+                    } else if (pal.length === 1 || width < 1) {
+                        brush = String(Qt.color(pal[0]))
+                    } else {
+                        const grad = ctx.createLinearGradient(0, 0, width, 0)
+                        const last = pal.length - 1
+                        if (waveRibbonCanvas.stereo) {
+                            for (let i = 0; i <= last; ++i) {
+                                const c = String(Qt.color(pal[i]))
+                                const pos = last > 0 ? (i / last) * 0.5 : 0.5
+                                grad.addColorStop(pos, c)
+                                if (pos < 0.5)
+                                    grad.addColorStop(1.0 - pos, c)
+                            }
+                        } else {
+                            for (let i = 0; i <= last; ++i)
+                                grad.addColorStop(last > 0 ? (i / last) : 0, String(Qt.color(pal[i])))
+                        }
+                        brush = grad
+                    }
+                    waveRibbonCanvas._cachedBrush = brush
+                    waveRibbonCanvas._brushDirty = false
+                    return brush
+                }
+
+                function _traceSmoothCoords(ctx, xs, ys, n: int, moveFirst: bool): void {
+                    if (n <= 0)
+                        return
+                    if (moveFirst)
+                        ctx.moveTo(xs[0], ys[0])
+                    else
+                        ctx.lineTo(xs[0], ys[0])
+                    if (n === 1)
+                        return
+                    if (n === 2) {
+                        ctx.lineTo(xs[1], ys[1])
+                        return
+                    }
+                    for (let i = 1; i < n - 1; ++i) {
+                        const xCur = xs[i]
+                        const yCur = ys[i]
+                        ctx.quadraticCurveTo(xCur, yCur, (xCur + xs[i + 1]) * 0.5, (yCur + ys[i + 1]) * 0.5)
+                    }
+                    ctx.lineTo(xs[n - 1], ys[n - 1])
+                }
+
+                onPaint: {
+                    const ctx = getContext("2d")
+                    ctx.reset()
+                    ctx.clearRect(0, 0, width, height)
+                    const count = Math.max(1, root.effectiveBarCount)
+                    const arr = (waveRibbonCanvas._displaySamples && waveRibbonCanvas._displaySamples.length === count)
+                        ? waveRibbonCanvas._displaySamples
+                        : (waveRibbonCanvas.samples ?? [])
+                    const ribbon = waveRibbonCanvas.isRibbon
+                    const centerY = height * 0.5
+                    const pad = Math.max(1.5, barsContainer.lineStroke * 0.5)
+                    const spanY = ribbon ? Math.max(1, centerY - pad) : Math.max(1, height - pad * 2)
+                    const invSpan = count > 1 ? (barsContainer.width / (count - 1)) : 0
+                    const midX = barsContainer.width * 0.5
+
+                    let ux = waveRibbonCanvas._upperX
+                    let uy = waveRibbonCanvas._upperY
+                    if (!ux || ux.length !== count) {
+                        ux = new Float32Array(count)
+                        uy = new Float32Array(count)
+                        waveRibbonCanvas._upperX = ux
+                        waveRibbonCanvas._upperY = uy
+                    }
+                    let lx = waveRibbonCanvas._lowerX
+                    let ly = waveRibbonCanvas._lowerY
+                    if (ribbon && (!lx || lx.length !== count)) {
+                        lx = new Float32Array(count)
+                        ly = new Float32Array(count)
+                        waveRibbonCanvas._lowerX = lx
+                        waveRibbonCanvas._lowerY = ly
+                    }
+
+                    const arrLen = arr.length
+                    for (let i = 0; i < count; ++i) {
+                        const x = count > 1 ? (i * invSpan) : midX
+                        const lvl = (i < arrLen) ? Math.max(0, Math.min(1, Number(arr[i]) || 0)) : 0
+                        const y = ribbon
+                            ? (centerY - Math.max(1, lvl * spanY))
+                            : ((height - pad) - lvl * spanY)
+                        ux[i] = x
+                        uy[i] = y
+                        if (ribbon) {
+                            const revIdx = count - 1 - i
+                            lx[revIdx] = x
+                            ly[revIdx] = centerY + Math.max(1, centerY - y)
+                        }
+                    }
+
+                    const brush = waveRibbonCanvas._resolveBrush(ctx)
+                    ctx.lineJoin = "round"
+                    ctx.lineCap = "round"
+
+                    if (count >= 2) {
+                        ctx.beginPath()
+                        waveRibbonCanvas._traceSmoothCoords(ctx, ux, uy, count, true)
+                        if (ribbon) {
+                            waveRibbonCanvas._traceSmoothCoords(ctx, lx, ly, count, false)
+                        } else {
+                            ctx.lineTo(ux[count - 1], height)
+                            ctx.lineTo(ux[0], height)
+                        }
+                        ctx.closePath()
+                        ctx.globalAlpha = waveRibbonCanvas.renderOpacity * (ribbon ? 0.34 : 0.38)
+                        ctx.fillStyle = brush
+                        ctx.fill()
+                    }
+
+                    ctx.beginPath()
+                    waveRibbonCanvas._traceSmoothCoords(ctx, ux, uy, count, true)
+                    ctx.globalAlpha = waveRibbonCanvas.renderOpacity
+                    ctx.strokeStyle = brush
+                    ctx.lineWidth = waveRibbonCanvas.strokeWidth
+                    ctx.stroke()
+
+                    if (ribbon) {
+                        ctx.beginPath()
+                        waveRibbonCanvas._traceSmoothCoords(ctx, lx, ly, count, true)
+                        ctx.globalAlpha = waveRibbonCanvas.renderOpacity * 0.92
+                        ctx.strokeStyle = brush
+                        ctx.lineWidth = waveRibbonCanvas.strokeWidth
+                        ctx.stroke()
+                    }
+                }
+            }
+        }
+
+        // 5. Dots (floating peak orbs with delicate frequency stems)
+        Repeater {
+            model: (root.visible && root.effectiveVisualStyle === "dots") ? root.effectiveBarCount : 0
+
+            Item {
+                id: dotSlot
+                objectName: "barCavaDotSlot"
+                required property int index
+                readonly property real dotSize: Math.max(3, Math.min(6, root.barWidth + 1.4))
+                x: root.effectiveBarCount > 1
+                    ? (index * root.barPitch)
+                    : (barsContainer.width - root.barWidth) / 2
+                y: 0
+                width: root.barWidth
+                height: barsContainer.height
+
+                property real normalizedPoint: (index < barsContainer.targetNormalized.length)
+                    ? barsContainer.targetNormalized[index] : 0
+                Behavior on normalizedPoint {
+                    enabled: Appearance.animationsEnabled && root.visible
+                    NumberAnimation { duration: 42; easing.type: Easing.OutQuad }
+                }
+                readonly property color dotColor: root.barColorForIndex(index, root.effectiveBarCount, 0)
+                readonly property real topY: root.mirrorBars
+                    ? (dotSlot.height * 0.5 - dotSize * 0.5 - normalizedPoint * Math.max(0, dotSlot.height * 0.5 - dotSize))
+                    : ((dotSlot.height - dotSize) - normalizedPoint * Math.max(0, dotSlot.height - dotSize))
+                readonly property real botY: dotSlot.height - dotSize - topY
+
+                Rectangle {
+                    visible: !root.mirrorBars && dotSlot.normalizedPoint > 0.04
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: dotSlot.topY + dotSlot.dotSize * 0.5
+                    width: Math.max(1.2, dotSlot.dotSize * 0.34)
+                    height: Math.max(0, dotSlot.height - y)
+                    radius: width * 0.5
+                    color: dotSlot.dotColor
+                    opacity: barsContainer.activeOpacity * 0.28
+                }
+
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: dotSlot.topY
+                    width: dotSlot.dotSize
+                    height: dotSlot.dotSize
+                    radius: width * 0.5
+                    color: dotSlot.dotColor
+                    opacity: barsContainer.activeOpacity
+                    Behavior on opacity {
+                        enabled: Appearance.animationsEnabled && root.visible
+                        NumberAnimation { duration: 160; easing.type: Easing.OutQuad }
+                    }
+                }
+
+                Rectangle {
+                    visible: root.mirrorBars
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: dotSlot.botY
+                    width: dotSlot.dotSize
+                    height: dotSlot.dotSize
+                    radius: width * 0.5
+                    color: dotSlot.dotColor
+                    opacity: barsContainer.activeOpacity * 0.88
                     Behavior on opacity {
                         enabled: Appearance.animationsEnabled && root.visible
                         NumberAnimation { duration: 160; easing.type: Easing.OutQuad }

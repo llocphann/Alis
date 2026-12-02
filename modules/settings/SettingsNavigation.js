@@ -1,12 +1,13 @@
 // One persisted arrangement; no renderer injects a second forced heading.
-var SCHEMA_VERSION = 14;
+var SCHEMA_VERSION = 15;
 
 function arrange(raw, defaults, pageCount, retired) {
     var saved = null;
     try { saved = typeof raw === "string" && raw ? JSON.parse(raw) : (raw && typeof raw === "object" ? raw : null); } catch (e) {}
     var hasSavedGroups = Array.isArray(saved) ? saved.length > 0 : (Array.isArray(saved?.groups) && saved.groups.length > 0);
     var savedVersion = Array.isArray(saved) ? 1 : Number(saved?.version || 0);
-    var needsV14Migration = !saved || Array.isArray(saved) || savedVersion < SCHEMA_VERSION;
+    var needsV14Migration = !saved || Array.isArray(saved) || savedVersion < 14;
+    var needsV15Migration = !saved || Array.isArray(saved) || savedVersion < SCHEMA_VERSION;
 
     var groups = Array.isArray(saved) ? saved : saved?.groups;
     if (!Array.isArray(groups) || !groups.length) groups = defaults;
@@ -16,6 +17,9 @@ function arrange(raw, defaults, pageCount, retired) {
         [14, 15, 16].forEach(function(rIdx) {
             if (baseRetired.indexOf(rIdx) < 0) baseRetired.push(rIdx);
         });
+    }
+    if (needsV15Migration) {
+        if (baseRetired.indexOf(9) < 0) baseRetired.push(9);
     }
 
     var hidden = Array.from(new Set(Array.from(saved?.hidden || []).filter(
@@ -90,6 +94,24 @@ function arrange(raw, defaults, pageCount, retired) {
                         panelsGroup.pages.push(p);
                     }
                 });
+            }
+        }
+    }
+
+    if (needsV15Migration && hasSavedGroups) {
+        var existingTools = out.find(function(g) { return g.label.toLowerCase() === "tools"; });
+        for (var gi = out.length - 1; gi >= 0; gi--) {
+            var grp = out[gi];
+            if (!grp || grp.label.toLowerCase() !== "tools & shortcuts")
+                continue;
+            if (existingTools && existingTools !== grp) {
+                grp.pages.forEach(function(p) {
+                    if (existingTools.pages.indexOf(p) < 0) existingTools.pages.push(p);
+                });
+                out.splice(gi, 1);
+            } else {
+                grp.label = "Tools";
+                existingTools = grp;
             }
         }
     }

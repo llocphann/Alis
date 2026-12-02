@@ -15,7 +15,14 @@ AndroidQuickToggleButton {
     readonly property string notifySendPath: "/usr/bin/notify-send"
 
     property bool _daemonRunning: true
+    property bool warpAvailable: false
 
+    visible: root.editMode || root.warpAvailable
+    statusText: !root.warpAvailable
+        ? Translation.tr("Unavailable")
+        : !root._daemonRunning
+            ? Translation.tr("Daemon stopped")
+            : (toggled ? Translation.tr("Connected") : Translation.tr("Disconnected"))
     toggled: false
     buttonIcon: "cloud_lock"
 
@@ -87,11 +94,14 @@ AndroidQuickToggleButton {
     Process {
         id: fetchActiveState
         running: false
-        command: ["/bin/sh", "-c", root.warpCliPath + " status"]
+        command: ["/bin/sh", "-c", 'test -x "$1" || exit 127; "$1" status 2>&1', "sh", root.warpCliPath]
         onExited: (exitCode, exitStatus) => {
-            if (exitCode !== 0) {
-                root.visible = true
+            if (exitCode === 127) {
+                root.warpAvailable = false
+                root.toggled = false
+                return
             }
+            root.warpAvailable = true
         }
         stdout: StdioCollector {
             id: warpStatusCollector
@@ -99,7 +109,7 @@ AndroidQuickToggleButton {
                 const out = warpStatusCollector.text
 
                 if (out.length > 0 || out.includes("Unable")) {
-                    root.visible = true
+                    root.warpAvailable = true
                 }
 
                 if (out.includes("Unable to connect")) {
@@ -146,6 +156,8 @@ AndroidQuickToggleButton {
 
     Component.onCompleted: root.refreshStatus()
     StyledToolTip {
-        text: Translation.tr("Cloudflare WARP (1.1.1.1)")
+        text: root._daemonRunning
+            ? Translation.tr("Cloudflare WARP (1.1.1.1) | Right-click to start service")
+            : Translation.tr("Cloudflare WARP (daemon stopped) | Click to start service")
     }
 }

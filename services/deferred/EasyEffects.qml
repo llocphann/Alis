@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import qs
 import qs.modules.common
+import qs.modules.common.functions
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -18,6 +19,8 @@ Singleton {
     property bool available: false
     property bool active: false
     property bool nativeInstalled: false
+    readonly property string nativeDispatchPath:
+        FileUtils.trimFileProtocol(Directories.scriptPath) + "/native-dispatch"
     readonly property bool uiDemand:
         GlobalStates.sidebarRightOpen || GlobalStates.waffleActionCenterOpen
 
@@ -61,12 +64,12 @@ Singleton {
             if (Quickshell.env("ALIS_AUDIO_I01_LOCK_QUANTUM") !== "0") {
                 const runner = FileUtils.trimFileProtocol(Directories.scriptPath)
                     + "/audio/easyeffects-quantum-guard.sh"
-                Quickshell.execDetached(["/usr/bin/bash", runner, "easyeffects"])
+                ShellExec.execDetachedArgs(["/usr/bin/bash", runner, "easyeffects"], "EasyEffects")
             } else {
-                Quickshell.execDetached(["/usr/bin/env", "easyeffects"])
+                ShellExec.execDetachedArgs(["/usr/bin/env", "easyeffects"], "EasyEffects")
             }
         } else {
-            Quickshell.execDetached(["/usr/bin/env", "flatpak", "run", "com.github.wwmm.easyeffects"])
+            ShellExec.execDetachedArgs(["/usr/bin/env", "flatpak", "run", "com.github.wwmm.easyeffects"], "EasyEffects")
         }
     }
 
@@ -82,12 +85,12 @@ Singleton {
             if (Quickshell.env("ALIS_AUDIO_I01_LOCK_QUANTUM") !== "0") {
                 const runner = FileUtils.trimFileProtocol(Directories.scriptPath)
                     + "/audio/easyeffects-quantum-guard.sh"
-                Quickshell.execDetached(["/usr/bin/bash", runner, "easyeffects", "--service-mode"])
+                ShellExec.execDetachedArgs(["/usr/bin/bash", runner, "easyeffects", "--service-mode"], "EasyEffects Service")
             } else {
-                Quickshell.execDetached(["/usr/bin/env", "easyeffects", "--service-mode"])
+                ShellExec.execDetachedArgs(["/usr/bin/env", "easyeffects", "--service-mode"], "EasyEffects Service")
             }
         } else {
-            Quickshell.execDetached(["/usr/bin/env", "flatpak", "run", "com.github.wwmm.easyeffects", "--service-mode"])
+            ShellExec.execDetachedArgs(["/usr/bin/env", "flatpak", "run", "com.github.wwmm.easyeffects", "--service-mode"], "EasyEffects Service")
         }
         refreshStateTimer.restart()
     }
@@ -160,7 +163,7 @@ Singleton {
         id: whichProc
         running: false
         command: ["/usr/bin/env", "sh", "-c", "command -v easyeffects >/dev/null 2>&1"]
-        onExited: (exitCode, exitStatus) => {
+        onExited: (exitCode, _exitStatus) => {
             if (exitCode === 0) {
                 root.nativeInstalled = true
                 root.available = true
@@ -189,25 +192,7 @@ Singleton {
     Process {
         id: nativeStatusProc
         running: false
-        command: [
-            "/usr/bin/python3",
-            "-c",
-            "import os, socket, subprocess, sys\n"
-            + "if subprocess.run(['pgrep', '-x', 'easyeffects'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:\n"
-            + "    sys.exit(1)\n"
-            + "sock_path = os.path.join(os.environ.get('XDG_RUNTIME_DIR', ''), 'EasyEffectsServer')\n"
-            + "if sock_path != 'EasyEffectsServer' and os.path.exists(sock_path):\n"
-            + "    try:\n"
-            + "        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:\n"
-            + "            s.settimeout(0.5)\n"
-            + "            s.connect(sock_path)\n"
-            + "            s.sendall(b'get_global_bypass\\n')\n"
-            + "            if s.recv(64).decode('utf-8', 'ignore').strip() == '1':\n"
-            + "                sys.exit(1)\n"
-            + "    except OSError:\n"
-            + "        pass\n"
-            + "sys.exit(0)\n"
-        ]
+        command: [root.nativeDispatchPath, "easyeffects-status"]
         onExited: (exitCode, _exitStatus) => {
             root.active = (exitCode === 0)
         }
@@ -216,20 +201,7 @@ Singleton {
     Process {
         id: nativeUnbypassProc
         running: false
-        command: [
-            "/usr/bin/python3",
-            "-c",
-            "import os, socket\n"
-            + "sock_path = os.path.join(os.environ.get('XDG_RUNTIME_DIR', ''), 'EasyEffectsServer')\n"
-            + "if sock_path != 'EasyEffectsServer' and os.path.exists(sock_path):\n"
-            + "    try:\n"
-            + "        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:\n"
-            + "            s.settimeout(0.5)\n"
-            + "            s.connect(sock_path)\n"
-            + "            s.sendall(b'global_bypass:0\\n')\n"
-            + "    except OSError:\n"
-            + "        pass\n"
-        ]
+        command: [root.nativeDispatchPath, "easyeffects-unbypass"]
     }
 
     Process {

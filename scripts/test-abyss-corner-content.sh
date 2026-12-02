@@ -29,8 +29,8 @@ done
 for token in \
     'function niriOverviewOwnsCorner(cornerName: string): bool' \
     'NiriService.isOverviewHotCornerActive(root.outputName, cornerName)' \
-    '!root.niriOverviewOwnsCorner("bottomLeft")' \
-    '!root.niriOverviewOwnsCorner("bottomRight")' \
+    '!root.niriOverviewOwnsCorner(notesPlacement.niriCorner)' \
+    '!root.niriOverviewOwnsCorner(centerPlacement.niriCorner)' \
     'readonly property string cornerName: atBottom' \
     '!root.niriOverviewOwnsCorner(corner.cornerName)'; do
     grep -Fq "$token" "$corners" || { printf 'FAIL: Abyss corner Niri Overview priority missing: %s\n' "$token" >&2; exit 1; }
@@ -48,13 +48,13 @@ assert.equal(policy.canJoin('unknown'),false);
 JS
 # The Join control now has compact IPC and regular position-editor
 # variants; never require the retired unconditional visibility expression.
-grep -Fq 'visible:root.visible && root.compactIpcEditor && Presentation.canJoin(root.kind)' "$positions" \
+grep -Fq '&& root.compactIpcEditor && Presentation.canJoin(root.kind)' "$positions" \
     || { printf 'FAIL: compact IPC Join nearby corner control is missing\n' >&2; exit 1; }
 grep -Fq 'visible:!root.compactIpcEditor && Presentation.canJoin(root.kind)' "$positions" \
     || { printf 'FAIL: standard position editor Join nearby corner control is missing\n' >&2; exit 1; }
 # Popup corner ownership lives in the shared perimeter; the Edit Abyss
 # Layout control only independently positions IPC/OSD surfaces.
-for token in 'buttonText:"IPC"' 'allowedKinds:["osd","volume","brightness","mic","mediaOsd","keyboardLayout","voiceSearch"]' 'joinedEdge:Presentation.joinedEdge(root.previewKind,'; do
+for token in 'buttonText:"IPC"' 'allowedKinds:["osd","volume","brightness","mic","mediaOsd","keyboardLayout","voiceSearch","polkit"]' 'joinedEdge:Presentation.joinedEdge(root.previewKind,'; do
     grep -Fq "$token" "$editor" || { printf 'FAIL: IPC-only edit preview contract missing: %s\n' "$token" >&2; exit 1; }
 done
 for token in 'readonly property string configuredJoinedEdge:' 'Presentation.joinedEdge(presentationKind,'; do

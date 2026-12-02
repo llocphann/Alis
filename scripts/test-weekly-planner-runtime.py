@@ -391,7 +391,10 @@ Window {
    wait(50)
    let options=repeatItems()
    check(options.length===5 && options[0].enabled && !options[1].enabled
-       && options[1].opacity<.5 && options.slice(2).every(item=>item.enabled),
+       && (options[1].dimmed || options[1].opacity<.5)
+       && options[1]._visualDisabled && !options[2]._visualDisabled
+       && String(options[1].color)!==String(options[2].color)
+       && options.slice(2).every(item=>item.enabled && !item.dimmed),
      "same-week dates must gray only Daily")
    const picked=JSON.stringify(inline.plannerSelectedDateKeys)
    inline.setRepeatOption("weekly")

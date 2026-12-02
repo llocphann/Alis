@@ -49,10 +49,16 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Fetch stable ref for packaging contract
+        run: git fetch --no-tags origin +refs/heads/stable:refs/remotes/origin/stable || true
+
       - name: Install local-validation dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y fish jq rsync
+          sudo apt-get install -y fish jq rsync dbus python3-dbus python3-gi python3-pil
+
+      - name: Install Rust 1.95
+        uses: dtolnay/rust-toolchain@1.95.0
 
       - name: Run canonical local validator
         run: bash scripts/validate-maintainer-local.sh --current-repo

@@ -50,7 +50,11 @@ fn hsv_to_rgb(h: f64, s: f64, v: f64) -> (u8, u8, u8) {
 }
 
 fn saturate(rgb: (u8, u8, u8), factor: f64) -> (u8, u8, u8) {
-    let (h, s, v) = rgb_to_hsv(rgb.0 as f64 / 255.0, rgb.1 as f64 / 255.0, rgb.2 as f64 / 255.0);
+    let (h, s, v) = rgb_to_hsv(
+        rgb.0 as f64 / 255.0,
+        rgb.1 as f64 / 255.0,
+        rgb.2 as f64 / 255.0,
+    );
     hsv_to_rgb(h, (s * factor).min(1.0), (v * 1.08).min(1.0))
 }
 
@@ -179,7 +183,15 @@ mod tests {
         let mut img = RgbImage::new(64, 64);
         for y in 0..64 {
             for x in 0..64 {
-                img.put_pixel(x, y, if x < 32 { Rgb([210, 60, 40]) } else { Rgb([40, 120, 210]) });
+                img.put_pixel(
+                    x,
+                    y,
+                    if x < 32 {
+                        Rgb([210, 60, 40])
+                    } else {
+                        Rgb([40, 120, 210])
+                    },
+                );
             }
         }
         let path = std::env::temp_dir().join(format!("alis-cover-test-{}.png", std::process::id()));

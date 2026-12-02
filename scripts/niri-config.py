@@ -119,6 +119,16 @@ window-rule {
 }
 """
 
+WL_MIRROR_WINDOW_RULE = """
+// Keep wl-mirror sharp, opaque, unfocused, and square when duplicating onto HDMI/DP.
+window-rule {
+    match app-id=r#"^at\\.yrlf\\.wl_mirror$"#
+    opacity 1.0
+    geometry-corner-radius 0
+    open-focused false
+}
+"""
+
 
 def read_vrr_modes():
     """Map output name -> configured VRR mode ("off" | "on" | "on-demand").
@@ -162,14 +172,18 @@ def cmd_outputs():
 
     for name, out in data.items():
         modes = out.get("modes", [])
-        current_idx = out.get("current_mode", 0)
+        raw_current_idx = out.get("current_mode")
         logical = out.get("logical") or {}
+        enabled = out.get("logical") is not None
 
         res_map = {}
+        preferred_mode = ""
         for i, m in enumerate(modes):
             key = f"{m['width']}x{m['height']}"
             rate = round(m["refresh_rate"] / 1000, 3)
             rate_string = f"{rate:.3f}"
+            if m.get("is_preferred", False) and not preferred_mode:
+                preferred_mode = f"{key}@{rate_string}"
             if key not in res_map:
                 res_map[key] = {
                     "width": m["width"],
@@ -189,7 +203,16 @@ def cmd_outputs():
             elif m.get("is_preferred", False):
                 res_map[key]["preferred"] = True
 
-        current_mode = modes[current_idx] if current_idx < len(modes) else None
+        if not preferred_mode and modes:
+            first_m = modes[0]
+            first_rate = round(first_m["refresh_rate"] / 1000, 3)
+            preferred_mode = f"{first_m['width']}x{first_m['height']}@{first_rate:.3f}"
+
+        current_mode = (
+            modes[raw_current_idx]
+            if isinstance(raw_current_idx, int) and 0 <= raw_current_idx < len(modes)
+            else None
+        )
         current_res = ""
         current_rate = 0.0
         current_rate_string = ""
@@ -205,6 +228,8 @@ def cmd_outputs():
                 "model": out.get("model", ""),
                 "serial": out.get("serial", ""),
                 "physical_size": out.get("physical_size", [0, 0]),
+                "enabled": enabled,
+                "preferred_mode": preferred_mode,
                 "current_resolution": current_res,
                 "current_rate": current_rate,
                 "current_rate_string": current_rate_string,
@@ -469,6 +494,31 @@ def _ensure_vrr_window_rule():
             rules_file.write_text(backup)
         else:
             rules_file.unlink(missing_ok=True)
+
+
+def cmd_ensure_mirror_rule():
+    """Ensure existing Niri configs have the at.yrlf.wl_mirror rule (idempotent)."""
+    rules_file = resolve_niri_section_file("config.d/30-window-rules.kdl")
+    candidates = [rules_file, get_niri_config_path(), get_niri_config_dir() / "config.d/90-user-extra.kdl"]
+    for path in candidates:
+        if path.exists():
+            try:
+                text = path.read_text()
+            except Exception:
+                continue
+            if re.search(r"^\s*match\b[^\n]*wl_mirror", text, re.MULTILINE):
+                print(json.dumps({"success": True, "changed": False, "file": str(rules_file)}))
+                return 0
+
+    existing = rules_file.read_text() if rules_file.exists() else ""
+    rules_file.parent.mkdir(parents=True, exist_ok=True)
+    updated = (existing.rstrip() + "\n" + WL_MIRROR_WINDOW_RULE) if existing.strip() else WL_MIRROR_WINDOW_RULE.lstrip()
+    rc = _write_validated(rules_file, updated, silent=True)
+    if rc != 0:
+        print(json.dumps({"success": False, "changed": False, "error": "Validation failed while adding wl-mirror rule."}))
+        return 1
+    print(json.dumps({"success": True, "changed": True, "file": str(rules_file)}))
+    return 0
 
 
 def _set_in_block(block_content, key, value):
@@ -3443,12 +3493,83 @@ def cmd_remove_bind(args):
 # ─── Main ─────────────────────────────────────────────────────────────
 
 
+def _load_studio_module():
+    from importlib.util import module_from_spec, spec_from_file_location
+    studio_path = Path(__file__).resolve().parent / "lib" / "niri_studio.py"
+    spec = spec_from_file_location("_alis_niri_studio", studio_path)
+    mod = module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def cmd_get_studio():
+    studio = _load_studio_module()
+    print(json.dumps(studio.get_studio_data(sys.modules[__name__])))
+    return 0
+
+
+def cmd_set_studio(args):
+    return _load_studio_module().cmd_set_studio(sys.modules[__name__], args)
+
+
+def cmd_save_workspace(args):
+    return _load_studio_module().cmd_save_workspace(sys.modules[__name__], args)
+
+
+def cmd_delete_workspace(args):
+    return _load_studio_module().cmd_delete_workspace(sys.modules[__name__], args)
+
+
+def cmd_move_workspace(args):
+    return _load_studio_module().cmd_move_workspace(sys.modules[__name__], args)
+
+
+def cmd_save_window_rule(args):
+    return _load_studio_module().cmd_save_window_rule(sys.modules[__name__], args)
+
+
+def cmd_toggle_window_rule(args):
+    return _load_studio_module().cmd_toggle_window_rule(sys.modules[__name__], args)
+
+
+def cmd_delete_window_rule(args):
+    return _load_studio_module().cmd_delete_window_rule(sys.modules[__name__], args)
+
+
+def cmd_save_layer_rule(args):
+    return _load_studio_module().cmd_save_layer_rule(sys.modules[__name__], args)
+
+
+def cmd_toggle_layer_rule(args):
+    return _load_studio_module().cmd_toggle_layer_rule(sys.modules[__name__], args)
+
+
+def cmd_delete_layer_rule(args):
+    return _load_studio_module().cmd_delete_layer_rule(sys.modules[__name__], args)
+
+
+def cmd_save_env(args):
+    return _load_studio_module().cmd_save_env(sys.modules[__name__], args)
+
+
+def cmd_toggle_env(args):
+    return _load_studio_module().cmd_toggle_env(sys.modules[__name__], args)
+
+
+def cmd_delete_env(args):
+    return _load_studio_module().cmd_delete_env(sys.modules[__name__], args)
+
+
+def cmd_running_windows():
+    return _load_studio_module().cmd_running_windows(sys.modules[__name__])
+
+
 def main():
     if len(sys.argv) < 2:
         print(
             json.dumps(
                 {
-                    "error": "No command. Use: outputs, apply-output, persist-output, persist-layout, get-input, get-hot-corners, get-layout, get-animations, get-window-rules, list-cursor-themes, sync-cursor, validate, detect-customizations, set, get-binds, set-bind, remove-bind"
+                    "error": "No command. Use: outputs, apply-output, persist-output, persist-layout, get-input, get-hot-corners, get-layout, get-animations, get-window-rules, list-cursor-themes, sync-cursor, validate, detect-customizations, set, get-binds, set-bind, remove-bind, get-studio, set-studio, save-workspace, delete-workspace, move-workspace, save-window-rule, toggle-window-rule, delete-window-rule, save-layer-rule, toggle-layer-rule, delete-layer-rule, save-env, toggle-env, delete-env, running-windows"
                 }
             )
         )
@@ -3462,6 +3583,7 @@ def main():
         "apply-output": lambda: cmd_apply_output(args),
         "persist-output": lambda: cmd_persist_output(args),
         "persist-layout": lambda: cmd_persist_layout(args),
+        "ensure-mirror-rule": lambda: cmd_ensure_mirror_rule(),
         "get-input": lambda: cmd_get_input(),
         "get-hot-corners": lambda: cmd_get_hot_corners(),
         "get-layout": lambda: cmd_get_layout(),
@@ -3476,6 +3598,21 @@ def main():
         "get-binds": lambda: cmd_get_binds(),
         "set-bind": lambda: cmd_set_bind(args),
         "remove-bind": lambda: cmd_remove_bind(args),
+        "get-studio": lambda: cmd_get_studio(),
+        "set-studio": lambda: cmd_set_studio(args),
+        "save-workspace": lambda: cmd_save_workspace(args),
+        "delete-workspace": lambda: cmd_delete_workspace(args),
+        "move-workspace": lambda: cmd_move_workspace(args),
+        "save-window-rule": lambda: cmd_save_window_rule(args),
+        "toggle-window-rule": lambda: cmd_toggle_window_rule(args),
+        "delete-window-rule": lambda: cmd_delete_window_rule(args),
+        "save-layer-rule": lambda: cmd_save_layer_rule(args),
+        "toggle-layer-rule": lambda: cmd_toggle_layer_rule(args),
+        "delete-layer-rule": lambda: cmd_delete_layer_rule(args),
+        "save-env": lambda: cmd_save_env(args),
+        "toggle-env": lambda: cmd_toggle_env(args),
+        "delete-env": lambda: cmd_delete_env(args),
+        "running-windows": lambda: cmd_running_windows(),
     }
 
     fn = commands.get(cmd)

@@ -284,9 +284,11 @@ Flow {
                 ? root.revealedSelection != null
                     && root.revealedSelection == modelData.value : paletteButton.toggled
             Accessible.name: modelData.displayName
-            ToolTip.visible: root.activeLabelOnly && paletteButton.hovered
-                && !paletteButton.toggled
-            ToolTip.text: modelData.displayName
+            StyledToolTip {
+                extraVisibleCondition: root.activeLabelOnly && !paletteButton.toggled
+                alternativeVisibleCondition: root.activeLabelOnly && !paletteButton.toggled && parentKeyboardFocusState
+                text: paletteButton.modelData.displayName
+            }
             highContrastSelection: root.highContrastSelection
             useAbyssPillShape: root.useAbyssPillShape
             abyssTaskNavigation: root.taskNavigation && Config.options?.panelFamily === "abyss"
@@ -364,8 +366,7 @@ Flow {
                 event.accepted = root.taskNavigation
                 if (event.accepted) paletteButton.clicked()
             }
-            opacity: modelData?.dimmed === true || !paletteButton.enabled
-                ? 0.42 : 1
+            dimmed: modelData?.dimmed === true || !paletteButton.enabled
             toggled: (root.currentValue != null && root.currentValue == modelData.value) ?? false
             onClicked: {
                 if (paletteButton.enabled) root.selected(modelData.value)

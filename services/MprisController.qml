@@ -71,12 +71,16 @@ Singleton {
 			_manualPlayerSelection = false;
 			trackedPlayer = players[0] ?? null;
 		}
+		const prevMpdPlayer = root.mpdPlayer
 		const nextMpdPlayer = root._findMpdMprisPlayer()
 		if (root.mpdPlayer !== nextMpdPlayer)
 			root.mpdPlayer = nextMpdPlayer
 		if (nextMpdPlayer) {
 			root._mpdBridgeStartAttempted = false
+			root._mpdBridgeRetryCount = 0
 			_mpdBridgeRetry.stop()
+		} else if (prevMpdPlayer !== null && !root._localMusicDaemonOwnsMpris && !root._localMusicPluginWillOwnMpris()) {
+			root._recoverStandaloneMpdMpris()
 		}
 	}
 
@@ -196,12 +200,94 @@ Singleton {
 		return false
 	}
 
+	readonly property bool _mpdBridgeBootstrapReady: Config.ready
+		&& (typeof AlisIntergration === "undefined" || !AlisIntergration
+			|| AlisIntergration.initialProbeDone !== false)
+	readonly property bool _localMusicDaemonOwnsMpris: {
+		if (typeof AlisIntergration === "undefined" || !AlisIntergration)
+			return false
+		const backend = AlisIntergration.localMusic
+		return Boolean(backend && backend.embeddedMprisActive === true)
+	}
+
+	readonly property bool _localMusicConfigEnabled: Config.options?.dashboard?.music?.enable ?? true
+	on_LocalMusicConfigEnabledChanged: {
+		if (!root._localMusicConfigEnabled)
+			root._recoverStandaloneMpdMpris()
+	}
+
+	function _localMusicPluginWillOwnMpris(): bool {
+		if (typeof AlisIntergration === "undefined" || !AlisIntergration)
+			return false
+		if (!AlisIntergration.localMusicEnabled)
+			return false
+		if (!root._localMusicConfigEnabled)
+			return false
+		const backend = AlisIntergration.localMusic
+		if (backend && backend._nativeBackendChecked === true && backend._nativeMpdEligible !== true)
+			return false
+		return true
+	}
+
+	function _recoverStandaloneMpdMpris(): void {
+		if (!root._mpdBridgeBootstrapReady)
+			return
+		if (root._localMusicDaemonOwnsMpris || root._localMusicPluginWillOwnMpris())
+			return
+		if (root._hasMpdMprisPlayer()) {
+			_mpdBridgeSettle.restart()
+			return
+		}
+		root._mpdBridgeStartAttempted = false
+		root._mpdBridgeRetryCount = 0
+		if (root._mpdBridgeAvailable === 0)
+			return
+		if (root._mpdBridgeAvailable < 0
+				|| !(root._mpdBridgeExplicitRequested || root._mpdProcessSeen || root._mpdPlaybackStreamPresent())) {
+			if (!_mpdMprisProbeProc.running)
+				_mpdMprisProbeProc.running = true
+			return
+		}
+		root._maybeStartMpdMprisBridge()
+	}
+
+	on_LocalMusicDaemonOwnsMprisChanged: {
+		if (!root._localMusicDaemonOwnsMpris && !root._localMusicPluginWillOwnMpris())
+			root._recoverStandaloneMpdMpris()
+	}
+
+	function yieldMpdMprisToDaemon(host = "127.0.0.1", port = 6600): void {
+		const nextHost = String(host ?? "").trim().length > 0
+			? String(host).trim() : "127.0.0.1"
+		const numericPort = Number(port)
+		const nextPort = Number.isFinite(numericPort) && numericPort > 0
+			? Math.round(numericPort) : 6600
+		root._mpdBridgeHost = nextHost
+		root._mpdBridgePort = nextPort
+		root._mpdBridgeRustFallbackActive = false
+		root._mpdBridgeStartAttempted = false
+		_mpdBridgeRetry.stop()
+		if (_mpdMprisCustomProc.running)
+			_mpdMprisCustomProc.running = false
+		_mpdBridgeSettle.restart()
+	}
+
 	function _maybeStartMpdMprisBridge(): void {
 		if (root._hasMpdMprisPlayer()) {
 			root._mpdBridgeStartAttempted = false
 			_mpdBridgeRetry.stop()
 			return
 		}
+		if (root._localMusicDaemonOwnsMpris) {
+			if (_mpdMprisCustomProc.running)
+				_mpdMprisCustomProc.running = false
+			root._mpdBridgeStartAttempted = false
+			_mpdBridgeRetry.stop()
+			_mpdBridgeSettle.restart()
+			return
+		}
+		if (!root._mpdBridgeBootstrapReady)
+			return
 		if (root._mpdBridgeAvailable === 0)
 			return
 		if (root._mpdBridgeAvailable < 0) {
@@ -215,6 +301,24 @@ Singleton {
 				|| _mpdMprisStartProc.running
 				|| _mpdMprisCustomProc.running)
 			return
+
+		// When the Local Music plugin is enabled and can run its native
+		// persistent alis-mpdd daemon (--socket), let that single process own
+		// both IPC and embedded MPRIS instead of spawning a duplicate --mpris
+		// process. Fall back to the standalone bridge whenever Local Music is
+		// disabled, absent, or confirmed ineligible for native alis-mpdd.
+		if (root._localMusicPluginWillOwnMpris()) {
+			if (!AlisIntergration.localMusic) {
+				if (typeof AlisIntergration.demandLocalMusicForMpris === "function")
+					AlisIntergration.demandLocalMusicForMpris()
+				else if (typeof AlisIntergration.demandLocalMusic === "function")
+					AlisIntergration.demandLocalMusic()
+			}
+			if (_mpdMprisCustomProc.running)
+				_mpdMprisCustomProc.running = false
+			_mpdBridgeSettle.restart()
+			return
+		}
 
 		root._mpdBridgeStartAttempted = true
 		if (root._mpdBridgeCustomEndpoint) {
@@ -264,6 +368,11 @@ Singleton {
 		onExited: (exitCode, _exitStatus) => {
 			if (exitCode === 0) {
 				root._mpdBridgeRustFallbackActive = false
+				_mpdBridgeSettle.restart()
+				return
+			}
+			if (root._localMusicDaemonOwnsMpris || root._localMusicPluginWillOwnMpris()) {
+				root._mpdBridgeStartAttempted = false
 				_mpdBridgeSettle.restart()
 				return
 			}
@@ -497,10 +606,27 @@ Singleton {
 		}
 	}
 
+	on_MpdBridgeBootstrapReadyChanged: {
+		if (root._mpdBridgeBootstrapReady && root._mpdBridgeAvailable < 0 && !_mpdMprisProbeProc.running && !root._hasMpdMprisPlayer())
+			_mpdMprisProbeProc.running = true
+		else if (root._mpdBridgeBootstrapReady && !root._hasMpdMprisPlayer())
+			root._maybeStartMpdMprisBridge()
+	}
+
+	Connections {
+		target: typeof AlisIntergration !== "undefined" ? AlisIntergration : null
+		ignoreUnknownSignals: true
+		function onLocalMusicEnabledChanged(): void {
+			if (!AlisIntergration.localMusicEnabled)
+				root._recoverStandaloneMpdMpris()
+		}
+	}
+
 	Component.onCompleted: {
 		if ((Audio.outputAppNodes?.length ?? 0) > 0)
 			_streamMetadataRefresh.start()
-		_mpdMprisProbeProc.running = true
+		if (root._mpdBridgeBootstrapReady)
+			_mpdMprisProbeProc.running = true
 		root._ensureBrowserCapabilities()
 	}
 	

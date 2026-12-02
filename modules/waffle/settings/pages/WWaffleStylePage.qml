@@ -274,19 +274,6 @@ WSettingsPage {
     }
 
     WSettingsCard {
-        title: Translation.tr("Family Transition")
-        icon: "arrow-sync"
-
-        WSettingsSwitch {
-            label: Translation.tr("Animated transition")
-            icon: "wand"
-            description: Translation.tr("Smooth animated overlay when switching between panel families")
-            checked: Config.options?.familyTransitionAnimation ?? true
-            onCheckedChanged: Config.setNestedValue("familyTransitionAnimation", checked)
-        }
-    }
-    
-    WSettingsCard {
         visible: root.isWaffleActive
         title: Translation.tr("Widgets Panel")
         icon: "apps"

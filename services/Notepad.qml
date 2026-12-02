@@ -217,6 +217,7 @@ Singleton {
     FileView {
         id: tabsFileView
         path: Qt.resolvedUrl(root.tabsFilePath)
+        printErrors: false
 
         onLoaded: {
             try {
@@ -266,6 +267,7 @@ Singleton {
     // genuinely missing; malformed existing multi-tab storage is preserved.
     FileView {
         id: legacyFileView
+        printErrors: false
 
         onLoaded: {
             const content = legacyFileView.text()

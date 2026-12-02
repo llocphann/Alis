@@ -9,8 +9,9 @@ import Quickshell
 
 QuickToggleButton {
     id: root
+    property bool tileAvailable: EasyEffects.available
     accessibleName: Translation.tr("EasyEffects")
-    visible: EasyEffects.available
+    visible: root.tileAvailable
     toggled: EasyEffects.active
     buttonIcon: "instant_mix"
 

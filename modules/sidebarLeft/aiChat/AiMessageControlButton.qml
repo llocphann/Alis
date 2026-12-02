@@ -1,5 +1,6 @@
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.common.functions
 import qs.services
 import QtQuick
 
@@ -17,13 +18,21 @@ GroupButton {
         : Appearance.alisEverywhere ? Appearance.alis.colLayer2Active
         : Appearance.auroraEverywhere ? Appearance.aurora.colSubSurfaceActive
         : Appearance.zzzEverywhere ? Appearance.colors.colLayer1Active : Appearance.colors.colSecondaryContainerActive
+    colBackgroundToggled: Appearance.alisEverywhere ? Appearance.alis.colPrimaryContainer : Appearance.colors.colPrimaryContainer
+    colBackgroundToggledHover: Appearance.alisEverywhere ? Appearance.alis.colPrimaryContainerHover : Appearance.colors.colPrimaryContainerHover
+    colBackgroundToggledActive: Appearance.alisEverywhere ? Appearance.alis.colPrimaryContainerActive : Appearance.colors.colPrimaryContainerActive
 
     contentItem: MaterialSymbol {
         horizontalAlignment: Text.AlignHCenter
         iconSize: Appearance.font.pixelSize.larger
         text: buttonIcon
-        color: button.activated ? (Appearance.alisEverywhere ? Appearance.alis.colOnPrimary : Appearance.colors.colOnPrimary) :
-            button.enabled ? (Appearance.alisEverywhere ? Appearance.alis.colText : Appearance.colors.colOnSurface) :
+        color: button.activated
+            ? ColorUtils.ensureReadable(
+                Appearance.alisEverywhere ? Appearance.alis.colOnPrimaryContainer : Appearance.colors.colOnPrimaryContainer,
+                button.colBackgroundToggled,
+                5.0
+            )
+            : button.enabled ? (Appearance.alisEverywhere ? Appearance.alis.colText : Appearance.colors.colOnSurface) :
             (Appearance.alisEverywhere ? Appearance.alis.colTextDisabled : Appearance.colors.colOnLayer1Inactive)
 
         Behavior on color {

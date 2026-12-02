@@ -98,6 +98,7 @@ Singleton {
         id: generationReadyFileView
         path: Qt.resolvedUrl(root.generationReadyPath)
         watchChanges: true
+        printErrors: false
         onFileChanged: {
             root._generationReadyFileChanged = true
             generationReadyFileView.reload()
@@ -902,6 +903,7 @@ exec /usr/bin/bash ${_shq(applyColorPath)}
         id: themeFileView
         path: Qt.resolvedUrl(root.filePath)
         watchChanges: true
+        printErrors: false
         onFileChanged: {
             root._log("[MaterialThemeLoader] onFileChanged fired")
             if (root.themeProfileEnabled)

@@ -28,11 +28,17 @@ FocusScope {
     // icon→popup hand-off timing consistent and avoids a second dismissal timer.
     property bool autoDismissOnIdle: true
     property int idleDismissDelay: 650
+    readonly property int effectiveIdleDismissDelay:
+        (root.kind === "dockAppMenu" && GlobalStates.abyssPopupTransient) ? 260 : root.idleDismissDelay
     readonly property bool hoverDismissEnabled: root.autoDismissOnIdle
         && ["wifi","bluetooth","utilities","launcher","dockAppMenu"].includes(root.kind)
     readonly property bool triggerHovered: root.participant?.triggerHovered ?? false
     readonly property bool editorFocusHeld: root.activeFocus && root.Window.active
         && PopupFocus.editableDescendant(root.Window.window?.activeFocusItem, root)
+    property bool peerHovered: false
+    readonly property bool _effectivePeerHovered: root.kind !== "dockAppMenu"
+        && (root.peerHovered || Boolean(root.participant?.peerHovered ?? false))
+    readonly property bool bodyHovered: root.enabled && popupHover.hovered
     signal closeRequested()
 
     function refreshIdleDismiss(): void {
@@ -44,7 +50,16 @@ FocusScope {
                 ctrl.clearHoverSurface(pid)
             return
         }
-        if (root.triggerHovered || popupHover.hovered || root.editorFocusHeld) {
+        if (root.kind === "dockAppMenu") {
+            if (ctrl && ctrl.clearHoverSurface)
+                ctrl.clearHoverSurface(pid)
+            if (root.triggerHovered || popupHover.hovered || root.editorFocusHeld)
+                idleDismiss.stop()
+            else
+                idleDismiss.restart()
+            return
+        }
+        if (root.triggerHovered || popupHover.hovered || root.editorFocusHeld || root._effectivePeerHovered) {
             idleDismiss.stop()
             if (ctrl && ctrl.cancelHoverSurfaceClose)
                 ctrl.cancelHoverSurfaceClose(pid)
@@ -68,27 +83,32 @@ FocusScope {
     onEnabledChanged: root.refreshIdleDismiss()
     onTriggerHoveredChanged: root.refreshIdleDismiss()
     onEditorFocusHeldChanged: root.refreshIdleDismiss()
+    on_EffectivePeerHoveredChanged: root.refreshIdleDismiss()
 
     HoverHandler {
         id: popupHover
         parent: root.participant?.hoverParent ?? root
-        enabled: root.hoverDismissEnabled
+        enabled: root.enabled
         onHoveredChanged: root.refreshIdleDismiss()
     }
 
     Timer {
         id: idleDismiss
-        interval: root.idleDismissDelay
+        interval: root.effectiveIdleDismissDelay
         repeat: false
         onTriggered: {
             if (root.hoverDismissEnabled && root.enabled
-                    && !root.triggerHovered && !popupHover.hovered && !root.editorFocusHeld) {
+                    && !root.triggerHovered && !popupHover.hovered && !root.editorFocusHeld && !root._effectivePeerHovered) {
+                if (root.kind === "dockAppMenu") {
+                    root.closeRequested()
+                    return
+                }
                 const ctrl = root.participant?.controller ?? null
                 const pid = String(root.participant?.identity ?? "popup")
                 if (ctrl && ctrl.requestHoverSurfaceClose) {
                     ctrl.requestHoverSurfaceClose(pid, () => {
                         if (root.hoverDismissEnabled && root.enabled
-                                && !root.triggerHovered && !popupHover.hovered && !root.editorFocusHeld)
+                                && !root.triggerHovered && !popupHover.hovered && !root.editorFocusHeld && !root._effectivePeerHovered)
                             root.closeRequested()
                     })
                 } else {

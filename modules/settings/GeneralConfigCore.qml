@@ -105,7 +105,7 @@ ContentPage {
                                 icon: ""
                                 text: Translation.tr("Output volume")
                                 from: 0
-                                to: (Config.options?.audio?.protection?.enable ?? false)
+                                to: (Config.options?.audio?.protection?.enable ?? true)
                                     ? (Config.options?.audio?.protection?.maxAllowed ?? 100)
                                     : 150
                                 stepSize: 1
@@ -373,40 +373,64 @@ ContentPage {
                     from: 0
                     to: 100
                     stepSize: 5
-                    onValueModified: value => Config.setNestedValue("battery.low", value)
+                    onValueModified: value => {
+                        const nextLow = Math.max(0, Math.min(100, value))
+                        const currentCritical = Config.options?.battery?.critical ?? 5
+                        const currentSuspend = Config.options?.battery?.suspend ?? 3
+                        const nextCritical = Math.min(nextLow, currentCritical)
+                        const updates = { "battery.low": nextLow }
+                        if (currentCritical > nextLow)
+                            updates["battery.critical"] = nextCritical
+                        if (currentSuspend > nextCritical)
+                            updates["battery.suspend"] = nextCritical
+                        Config.setNestedValues(updates)
+                    }
                 }
 
                 ConfigSpinBox {
                     objectName: "batteryCriticalWarningControl"
                     icon: "dangerous"
                     text: Translation.tr("Critical (%)")
-                    value: Config.options?.battery?.critical ?? 10
                     from: 0
-                    to: 100
+                    to: Math.max(0, Config.options?.battery?.low ?? 20)
+                    value: Math.max(0, Math.min(to, Config.options?.battery?.critical ?? 5))
                     stepSize: 5
-                    onValueModified: value => Config.setNestedValue("battery.critical", value)
+                    onValueModified: value => {
+                        const maxCritical = Math.max(0, Config.options?.battery?.low ?? 20)
+                        const nextCritical = Math.max(0, Math.min(maxCritical, value))
+                        const currentSuspend = Config.options?.battery?.suspend ?? 3
+                        const updates = { "battery.critical": nextCritical }
+                        if (currentSuspend > nextCritical)
+                            updates["battery.suspend"] = nextCritical
+                        Config.setNestedValues(updates)
+                    }
                 }
             }
 
             ConfigRow {
                 uniform: true
 
-                ConfigSpinBox {
-                    objectName: "batteryFullWarningControl"
-                    icon: "charger"
-                    text: Translation.tr("Full alert (%)")
-                    value: Config.options?.battery?.full ?? 101
-                    from: 0
-                    to: 101
-                    stepSize: 5
-                    onValueModified: value => Config.setNestedValue("battery.full", value)
-                }
-
                 SettingsSwitch {
                     buttonIcon: "battery_charging_full"
                     text: Translation.tr("Notify when full")
                     checked: Config.options?.battery?.notifyFull ?? true
-                    onCheckedChanged: Config.setNestedValue("battery.notifyFull", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("battery.notifyFull", nextChecked)
+                }
+
+                ConfigSpinBox {
+                    objectName: "batteryFullWarningControl"
+                    enabled: Config.options?.battery?.notifyFull ?? true
+                    icon: "charger"
+                    text: Translation.tr("Full alert (%)")
+                    value: Math.min(100, Math.max(50, Config.options?.battery?.full ?? 100))
+                    from: 50
+                    to: 100
+                    stepSize: 5
+                    onValueModified: value => Config.setNestedValue("battery.full", Math.min(100, Math.max(50, value)))
+                    StyledToolTip {
+                        text: Translation.tr("Notify when battery reaches this level while charging")
+                    }
                 }
             }
 
@@ -429,11 +453,14 @@ ContentPage {
                     Layout.minimumWidth: 0
                     enabled: Config.options?.battery?.automaticSuspend ?? false
                     text: Translation.tr("at (%)")
-                    value: Config.options?.battery?.suspend ?? 5
                     from: 0
-                    to: 100
+                    to: Math.max(0, Math.min(Config.options?.battery?.low ?? 20, Config.options?.battery?.critical ?? 5))
+                    value: Math.max(0, Math.min(to, Config.options?.battery?.suspend ?? 3))
                     stepSize: 5
-                    onValueModified: value => Config.setNestedValue("battery.suspend", value)
+                    onValueModified: value => {
+                        const maxSuspend = Math.max(0, Math.min(Config.options?.battery?.low ?? 20, Config.options?.battery?.critical ?? 5))
+                        Config.setNestedValue("battery.suspend", Math.max(0, Math.min(maxSuspend, value)))
+                    }
                 }
             }
 
@@ -442,7 +469,8 @@ ContentPage {
                 buttonIcon: "power_input"
                 text: Translation.tr("Restore power profile on login")
                 checked: Config.options?.powerProfiles?.restoreOnStart ?? true
-                onCheckedChanged: Config.setNestedValue("powerProfiles.restoreOnStart", checked)
+                autoToggle: false
+                onToggledByUser: nextChecked => Config.setNestedValue("powerProfiles.restoreOnStart", nextChecked)
             }
 
             SettingsDivider {}
@@ -482,8 +510,9 @@ ContentPage {
                 Layout.fillWidth: true
                 buttonIcon: "hearing"
                 text: Translation.tr("Earbang protection")
-                checked: Config.options?.audio?.protection?.enable ?? false
-                onCheckedChanged: Config.setNestedValue("audio.protection.enable", checked)
+                checked: Config.options?.audio?.protection?.enable ?? true
+                autoToggle: false
+                onToggledByUser: nextChecked => Config.setNestedValue("audio.protection.enable", nextChecked)
                 StyledToolTip {
                     text: Translation.tr("Prevents abrupt volume spikes and enforces a safe maximum limit")
                 }
@@ -493,28 +522,28 @@ ContentPage {
                 uniform: true
 
                 ConfigSpinBox {
-                    enabled: Config.options?.audio?.protection?.enable ?? false
+                    enabled: Config.options?.audio?.protection?.enable ?? true
                     icon: "vertical_align_top"
                     text: Translation.tr("Max volume (%)")
                     value: Config.options?.audio?.protection?.maxAllowed ?? 100
                     from: 20
                     to: 154
                     stepSize: 2
-                    onValueChanged: Config.setNestedValue("audio.protection.maxAllowed", value)
+                    onValueModified: value => Config.setNestedValue("audio.protection.maxAllowed", value)
                     StyledToolTip {
                         text: Translation.tr("Maximum allowed volume percentage")
                     }
                 }
 
                 ConfigSpinBox {
-                    enabled: Config.options?.audio?.protection?.enable ?? false
+                    enabled: Config.options?.audio?.protection?.enable ?? true
                     icon: "trending_up"
                     text: Translation.tr("Max step (%)")
                     value: Config.options?.audio?.protection?.maxAllowedIncrease ?? 10
                     from: 2
                     to: 50
                     stepSize: 2
-                    onValueChanged: Config.setNestedValue("audio.protection.maxAllowedIncrease", value)
+                    onValueModified: value => Config.setNestedValue("audio.protection.maxAllowedIncrease", value)
                     StyledToolTip {
                         text: Translation.tr("Maximum volume jump allowed per step")
                     }
@@ -547,13 +576,15 @@ ContentPage {
                     buttonIcon: "notifications"
                     text: Translation.tr("Notifications")
                     checked: Config.options?.sounds?.notifications ?? true
-                    onCheckedChanged: Config.setNestedValue("sounds.notifications", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("sounds.notifications", nextChecked)
                 }
                 SettingsSwitch {
                     buttonIcon: "battery_android_full"
                     text: Translation.tr("Battery alerts")
                     checked: Config.options?.sounds?.battery ?? false
-                    onCheckedChanged: Config.setNestedValue("sounds.battery", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("sounds.battery", nextChecked)
                 }
             }
 
@@ -563,13 +594,15 @@ ContentPage {
                     buttonIcon: "hourglass_empty"
                     text: Translation.tr("Countdown timer")
                     checked: Config.options?.sounds?.timer ?? false
-                    onCheckedChanged: Config.setNestedValue("sounds.timer", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("sounds.timer", nextChecked)
                 }
                 SettingsSwitch {
                     buttonIcon: "av_timer"
                     text: Translation.tr("Pomodoro timer")
                     checked: Config.options?.sounds?.pomodoro ?? false
-                    onCheckedChanged: Config.setNestedValue("sounds.pomodoro", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("sounds.pomodoro", nextChecked)
                 }
             }
         }
@@ -586,78 +619,183 @@ ContentPage {
         title: Translation.tr("Session & Power Actions")
 
         SettingsGroup {
-            ConfigRow {
-                uniform: true
+            GridLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                columns: width >= 460 * Appearance.fontSizeScale ? 2 : 1
+                uniformCellWidths: columns > 1
+                columnSpacing: 16
+                rowSpacing: 8
 
                 SettingsSwitch {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
                     buttonIcon: "help"
                     text: Translation.tr("Confirm window close")
                     checked: Config.options?.closeConfirm?.enabled ?? false
-                    onCheckedChanged: Config.setNestedValue("closeConfirm.enabled", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("closeConfirm.enabled", nextChecked)
                     StyledToolTip {
                         text: Translation.tr("Show a confirmation dialog when pressing Super+Q")
                     }
                 }
 
                 SettingsSwitch {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
                     buttonIcon: "refresh"
                     text: Translation.tr("Shell reload notices")
                     checked: Config.options?.reloadToasts?.enable ?? true
-                    onCheckedChanged: Config.setNestedValue("reloadToasts.enable", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("reloadToasts.enable", nextChecked)
                 }
-            }
-
-            ConfigRow {
-                uniform: true
 
                 SettingsSwitch {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
                     buttonIcon: "waving_hand"
                     text: Translation.tr("Boot greeting")
                     checked: Config.options?.bootGreeting?.enable ?? false
-                    onCheckedChanged: Config.setNestedValue("bootGreeting.enable", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("bootGreeting.enable", nextChecked)
                 }
 
                 SettingsSwitch {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
                     buttonIcon: "layers_clear"
                     text: Translation.tr("Auto-clear tray conflicts")
                     checked: Config.options?.conflictKiller?.autoKillTrays ?? false
-                    onCheckedChanged: Config.setNestedValue("conflictKiller.autoKillTrays", checked)
-                }
-            }
-
-            ConfigRow {
-                uniform: true
-
-                SettingsSwitch {
-                    buttonIcon: "sports_esports"
-                    text: Translation.tr("Auto-detect GameMode")
-                    checked: Config.options?.gameMode?.autoDetect ?? true
-                    onCheckedChanged: Config.setNestedValue("gameMode.autoDetect", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("conflictKiller.autoKillTrays", nextChecked)
                 }
 
                 SettingsSwitch {
-                    buttonIcon: "speed"
-                    text: Translation.tr("GameMode minimal shell")
-                    checked: Config.options?.gameMode?.minimalMode ?? true
-                    onCheckedChanged: Config.setNestedValue("gameMode.minimalMode", checked)
-                }
-            }
-
-            ConfigRow {
-                uniform: true
-
-                SettingsSwitch {
-                    buttonIcon: "notifications_paused"
-                    text: Translation.tr("Suppress GameMode alerts")
-                    checked: Config.options?.gameMode?.suppressNotifications ?? true
-                    onCheckedChanged: Config.setNestedValue("gameMode.suppressNotifications", checked)
-                }
-
-                SettingsSwitch {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
                     buttonIcon: "notifications_off"
                     text: Translation.tr("Clear alert conflicts")
                     checked: Config.options?.conflictKiller?.autoKillNotificationDaemons ?? false
-                    onCheckedChanged: Config.setNestedValue("conflictKiller.autoKillNotificationDaemons", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("conflictKiller.autoKillNotificationDaemons", nextChecked)
+                }
+            }
+        }
+    }
+
+    SettingsCardSection {
+        id: gameModeSection
+        objectName: "systemGameModeSection"
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        settingsTaskSection: "audio"
+        visible: true
+        expanded: true
+        icon: "sports_esports"
+        title: Translation.tr("Game Mode")
+
+        SettingsGroup {
+            GridLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                columns: width >= 460 * Appearance.fontSizeScale ? 2 : 1
+                uniformCellWidths: columns > 1
+                columnSpacing: 16
+                rowSpacing: 8
+
+                SettingsSwitch {
+                    objectName: "gameModeAutoDetectSwitch"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    buttonIcon: "fullscreen"
+                    text: Translation.tr("Auto-detect GameMode")
+                    checked: Config.options?.gameMode?.autoDetect ?? true
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("gameMode.autoDetect", nextChecked)
+                    StyledToolTip {
+                        text: Translation.tr("Automatically enable Game Mode when apps go fullscreen")
+                    }
+                }
+
+                SettingsSwitch {
+                    objectName: "gameModeMinimalShellSwitch"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    buttonIcon: "speed"
+                    text: Translation.tr("Minimal shell")
+                    checked: Config.options?.gameMode?.minimalMode ?? true
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("gameMode.minimalMode", nextChecked)
+                    StyledToolTip {
+                        text: Translation.tr("Pause shadows, spectrum and extra surfaces while gaming")
+                    }
+                }
+
+                SettingsSwitch {
+                    objectName: "gameModeDisableAnimationsSwitch"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    buttonIcon: "animation"
+                    text: Translation.tr("Disable UI animations")
+                    checked: Config.options?.gameMode?.disableAnimations ?? true
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("gameMode.disableAnimations", nextChecked)
+                    StyledToolTip {
+                        text: Translation.tr("Turn off UI animations when Game Mode is active")
+                    }
+                }
+
+                SettingsSwitch {
+                    objectName: "gameModeDisableEffectsSwitch"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    buttonIcon: "blur_off"
+                    text: Translation.tr("Disable visual effects")
+                    checked: Config.options?.gameMode?.disableEffects ?? true
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("gameMode.disableEffects", nextChecked)
+                    StyledToolTip {
+                        text: Translation.tr("Turn off blur and shadows when Game Mode is active")
+                    }
+                }
+
+                SettingsSwitch {
+                    objectName: "gameModeSuppressAlertsSwitch"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    buttonIcon: "notifications_paused"
+                    text: Translation.tr("Suppress notifications")
+                    checked: Config.options?.gameMode?.suppressNotifications ?? true
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("gameMode.suppressNotifications", nextChecked)
+                    StyledToolTip {
+                        text: Translation.tr("Hide notification popups while Game Mode is active")
+                    }
+                }
+
+                SettingsSwitch {
+                    objectName: "gameModeHideReloadToastsSwitch"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    buttonIcon: "subtitles_off"
+                    text: Translation.tr("Hide reload notices")
+                    checked: Config.options?.gameMode?.disableReloadToasts ?? true
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("gameMode.disableReloadToasts", nextChecked)
+                    StyledToolTip {
+                        text: Translation.tr("Automatically suppress reload toasts when Game Mode is active")
+                    }
                 }
             }
         }
@@ -678,7 +816,8 @@ ContentPage {
                 buttonIcon: "water_drop"
                 text: Translation.tr("Use Hyprlock (instead of Quickshell)")
                 checked: Config.options?.lock?.useHyprlock ?? false
-                onCheckedChanged: Config.setNestedValue("lock.useHyprlock", checked)
+                autoToggle: false
+                onToggledByUser: nextChecked => Config.setNestedValue("lock.useHyprlock", nextChecked)
             }
 
             ConfigRow {
@@ -688,14 +827,16 @@ ContentPage {
                     buttonIcon: "account_circle"
                     text: Translation.tr("Lock on startup")
                     checked: Config.options?.lock?.launchOnStartup ?? false
-                    onCheckedChanged: Config.setNestedValue("lock.launchOnStartup", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("lock.launchOnStartup", nextChecked)
                 }
 
                 SettingsSwitch {
                     buttonIcon: "settings_power"
                     text: Translation.tr("Password for power")
                     checked: Config.options?.lock?.security?.requirePasswordToPower ?? true
-                    onCheckedChanged: Config.setNestedValue("lock.security.requirePasswordToPower", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("lock.security.requirePasswordToPower", nextChecked)
                 }
             }
 
@@ -706,14 +847,16 @@ ContentPage {
                     buttonIcon: "key_vertical"
                     text: Translation.tr("Also unlock keyring")
                     checked: Config.options?.lock?.security?.unlockKeyring ?? true
-                    onCheckedChanged: Config.setNestedValue("lock.security.unlockKeyring", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("lock.security.unlockKeyring", nextChecked)
                 }
 
                 SettingsSwitch {
                     buttonIcon: "animation"
                     text: Translation.tr("Lock animations")
                     checked: Config.options?.lock?.enableAnimation ?? true
-                    onCheckedChanged: Config.setNestedValue("lock.enableAnimation", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("lock.enableAnimation", nextChecked)
                 }
             }
 
@@ -723,7 +866,8 @@ ContentPage {
                     buttonIcon: "notifications"
                     text: Translation.tr("Show notifications")
                     checked: Config.options?.lock?.notifications?.enable ?? false
-                    onCheckedChanged: Config.setNestedValue("lock.notifications.enable", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("lock.notifications.enable", nextChecked)
                 }
 
                 SettingsSwitch {
@@ -731,7 +875,8 @@ ContentPage {
                     buttonIcon: "visibility"
                     text: Translation.tr("Notification body")
                     checked: Config.options?.lock?.notifications?.showBody ?? true
-                    onCheckedChanged: Config.setNestedValue("lock.notifications.showBody", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("lock.notifications.showBody", nextChecked)
                 }
             }
 
@@ -742,7 +887,8 @@ ContentPage {
                     buttonIcon: "shapes"
                     text: Translation.tr("Shape password glyphs")
                     checked: Config.options?.lock?.materialShapeChars ?? true
-                    onCheckedChanged: Config.setNestedValue("lock.materialShapeChars", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("lock.materialShapeChars", nextChecked)
                 }
 
                 ConfigSpinBox {
@@ -753,7 +899,7 @@ ContentPage {
                     from: 1
                     to: 10
                     stepSize: 1
-                    onValueChanged: Config.setNestedValue("lock.notifications.maxCount", value)
+                    onValueModified: value => Config.setNestedValue("lock.notifications.maxCount", value)
                 }
             }
         }
@@ -808,7 +954,8 @@ ContentPage {
                     buttonIcon: "blur_on"
                     text: Translation.tr("Background blur")
                     checked: Config.options?.lock?.blur?.enable ?? true
-                    onCheckedChanged: Config.setNestedValue("lock.blur.enable", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("lock.blur.enable", nextChecked)
                 }
 
                 ConfigSpinBox {
@@ -819,7 +966,7 @@ ContentPage {
                     from: 0
                     to: 200
                     stepSize: 10
-                    onValueChanged: Config.setNestedValue("lock.blur.radius", value)
+                    onValueModified: value => Config.setNestedValue("lock.blur.radius", value)
                 }
             }
 
@@ -829,7 +976,8 @@ ContentPage {
                     buttonIcon: "brightness_6"
                     text: Translation.tr("Dim wallpaper")
                     checked: Config.options?.lock?.dim?.enable ?? false
-                    onCheckedChanged: Config.setNestedValue("lock.dim.enable", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("lock.dim.enable", nextChecked)
                 }
 
                 ConfigSpinBox {
@@ -840,7 +988,7 @@ ContentPage {
                     from: 10
                     to: 80
                     stepSize: 5
-                    onValueChanged: Config.setNestedValue("lock.dim.opacity", value / 100)
+                    onValueModified: value => Config.setNestedValue("lock.dim.opacity", value / 100)
                 }
             }
 
@@ -850,13 +998,15 @@ ContentPage {
                     buttonIcon: "info"
                     text: Translation.tr("Status icons")
                     checked: Config.options?.lock?.status?.enable ?? true
-                    onCheckedChanged: Config.setNestedValue("lock.status.enable", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("lock.status.enable", nextChecked)
                 }
                 SettingsSwitch {
                     buttonIcon: "thermostat"
                     text: Translation.tr("Weather")
                     checked: Config.options?.lock?.widgets?.weather ?? true
-                    onCheckedChanged: Config.setNestedValue("lock.widgets.weather", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("lock.widgets.weather", nextChecked)
                 }
             }
 
@@ -866,13 +1016,15 @@ ContentPage {
                     buttonIcon: "music_note"
                     text: Translation.tr("Media player")
                     checked: Config.options?.lock?.widgets?.media ?? true
-                    onCheckedChanged: Config.setNestedValue("lock.widgets.media", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("lock.widgets.media", nextChecked)
                 }
                 SettingsSwitch {
                     buttonIcon: "power_settings_new"
                     text: Translation.tr("Power buttons")
                     checked: Config.options?.lock?.widgets?.powerButtons ?? true
-                    onCheckedChanged: Config.setNestedValue("lock.widgets.powerButtons", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("lock.widgets.powerButtons", nextChecked)
                 }
             }
 
@@ -882,13 +1034,15 @@ ContentPage {
                     buttonIcon: "lightbulb"
                     text: Translation.tr("Unlock hint")
                     checked: Config.options?.lock?.widgets?.hintText ?? true
-                    onCheckedChanged: Config.setNestedValue("lock.widgets.hintText", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("lock.widgets.hintText", nextChecked)
                 }
                 SettingsSwitch {
                     buttonIcon: "badge"
                     text: Translation.tr("Locked label")
                     checked: Config.options?.lock?.showLockedText ?? true
-                    onCheckedChanged: Config.setNestedValue("lock.showLockedText", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("lock.showLockedText", nextChecked)
                 }
             }
         }
@@ -912,7 +1066,8 @@ ContentPage {
                     buttonIcon: "pace"
                     text: Translation.tr("Show clock seconds")
                     checked: Config.options?.time?.secondPrecision ?? false
-                    onCheckedChanged: Config.setNestedValue("time.secondPrecision", checked)
+                    autoToggle: false
+                    onToggledByUser: nextChecked => Config.setNestedValue("time.secondPrecision", nextChecked)
                     StyledToolTip {
                         text: Translation.tr("Show seconds on the bar and lock screen clock")
                     }
@@ -980,7 +1135,7 @@ ContentPage {
                     from: 5
                     to: 120
                     stepSize: 5
-                    onValueChanged: Config.setNestedValue("time.pomodoro.focus", value * 60)
+                    onValueModified: value => Config.setNestedValue("time.pomodoro.focus", value * 60)
                 }
 
                 ConfigSpinBox {
@@ -993,7 +1148,7 @@ ContentPage {
                     from: 1
                     to: 60
                     stepSize: 1
-                    onValueChanged: Config.setNestedValue("time.pomodoro.breakTime", value * 60)
+                    onValueModified: value => Config.setNestedValue("time.pomodoro.breakTime", value * 60)
                 }
             }
         }

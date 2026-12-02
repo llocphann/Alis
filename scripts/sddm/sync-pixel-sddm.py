@@ -267,8 +267,12 @@ def extract_video_frame(video_path, dest_png):
             [
                 "ffmpeg",
                 "-y",
+                "-threads",
+                "1",
                 "-i",
                 video_path,
+                "-threads",
+                "1",
                 "-vframes",
                 "1",
                 "-update",

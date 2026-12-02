@@ -323,6 +323,7 @@ Singleton {
         id: configWatcher
         path: Quickshell.env("HOME") + "/.config/niri/config.kdl"
         watchChanges: true
+        printErrors: false
 
         onFileChanged: {
             reloadDebounce.restart()
@@ -333,6 +334,7 @@ Singleton {
         id: bindsWatcher
         path: Quickshell.env("HOME") + "/.config/niri/config.d/70-binds.kdl"
         watchChanges: true
+        printErrors: false
 
         onFileChanged: reloadDebounce.restart()
     }
@@ -341,6 +343,7 @@ Singleton {
         id: userExtraWatcher
         path: Quickshell.env("HOME") + "/.config/niri/config.d/90-user-extra.kdl"
         watchChanges: true
+        printErrors: false
 
         onFileChanged: reloadDebounce.restart()
     }

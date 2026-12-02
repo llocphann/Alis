@@ -5,7 +5,11 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
-from PIL import Image
+try:
+    from PIL import Image
+except ImportError:
+    print("SKIP: Pillow (PIL) unavailable")
+    raise SystemExit(0)
 
 ROOT = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix="alis-palette-cache-") as name:

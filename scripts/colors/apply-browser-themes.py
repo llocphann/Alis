@@ -294,7 +294,15 @@ def apply_chromium_family(
         if refresh_live and policy_written:
             for bin_name in bins:
                 if shutil.which(bin_name):
-                    running = subprocess.run(["pgrep", "-x", bin_name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+                    try:
+                        running = subprocess.run(
+                            ["pgrep", "-x", bin_name],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            timeout=5,
+                        ).returncode == 0
+                    except (OSError, subprocess.SubprocessError):
+                        running = False
                     if running:
                         subprocess.Popen(
                             [bin_name, "--refresh-platform-policy", "--no-startup-window"],

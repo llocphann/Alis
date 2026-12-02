@@ -155,6 +155,15 @@ Item {
         || notesPopup.entryBridgeHeld
         || notesPopup.popupPinned
         || notesPopup.editorFocused)
+    readonly property bool notesHoverDirectInteracting: Boolean(notesAnchor.pointerHovered
+        || notesPopup._anchorHover?.hovered
+        || notesPopup._bodyHovered
+        || notesPopup.entryBridgeHeld
+        || notesPopup.editorFocused)
+    readonly property bool centerHoverDirectInteracting: Boolean(centerAnchor.pointerHovered
+        || centerPopup._anchorHovered
+        || centerPopup._bodyHovered
+        || centerPopup.entryBridgeHeld)
     readonly property bool centerDirectInteracting: Boolean(centerAnchor.pointerHovered
         || centerPopup._anchorHovered
         || centerPopup._bodyHovered

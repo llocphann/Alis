@@ -280,6 +280,8 @@ def main() -> int:
     scanned = 0
 
     for path in tracked_qml_files():
+        if not path.is_file():
+            continue
         text = path.read_text(encoding="utf-8")
         if path != STYLED_POPUP_PATH and "StyledPopup" not in text:
             continue

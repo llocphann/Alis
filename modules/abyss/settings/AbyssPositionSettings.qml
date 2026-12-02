@@ -93,7 +93,10 @@ ColumnLayout {
             _pendingImmediateGeneration++
             const generation = _pendingImmediateGeneration
             Config.setNestedValue("abyss.positions",next)
-            Qt.callLater(() => root._releaseImmediateShadow(generation))
+            Qt.callLater(() => {
+                if (typeof root !== "undefined" && root)
+                    root._releaseImmediateShadow(generation)
+            })
         } else positionsEdited(next,kind,outputName,values)
     }
     function change(key,value): void {

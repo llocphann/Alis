@@ -60,7 +60,7 @@ done < sdata/runtime-root-files.txt
 
 # Nix-specific packaging/install ownership belongs in this deferred lane rather
 # than the required non-Nix packaging contract.
-grep -Fq 'for doc in docs/*.md; do' "$package" \
+grep -Fq 'for doc in ARCHITECTURE.md STRUCTURE.md CONTRIBUTING.md CHANGELOG.md; do' "$package" \
   || fail 'Nix package no longer installs repository documentation'
 if grep -Fq '"$docs/${doc##*/}"' "$package"; then
   fail 'Nix package docs loop contains an unescaped Bash parameter expansion inside an indented string'
@@ -105,7 +105,7 @@ if grep -Fq '_ii_python=' "$switchwall" || grep -Fq 'source "$_ii_venv/bin/activ
   fail 'switchwall must not eagerly select or activate Python before native-dispatch'
 fi
 
-grep -Fq 'Quickshell.execDetached(["/usr/bin/env", "easyeffects", "--service-mode"])' "$easyeffects_service" \
+grep -Fq 'ShellExec.execDetachedArgs(["/usr/bin/env", "easyeffects", "--service-mode"], "EasyEffects Service")' "$easyeffects_service" \
   || fail 'EasyEffects service no longer exercises the PATH-resolved native runtime contract'
 if grep -Fq '++ optionalTop "easyeffects"' "$package"; then
   fail 'Nix runtime hard-wires optional EasyEffects backend; provide it through programs.alis.extraPackages when desired'

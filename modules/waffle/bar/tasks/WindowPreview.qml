@@ -117,6 +117,11 @@ Button {
 
                     source: previewUrl
                     asynchronous: true
+                    cache: false
+                    sourceSize: Qt.size(
+                        Math.max(64, Math.round(width > 0 ? width : root.previewWidthConstraint)),
+                        Math.max(64, Math.round(height > 0 ? height : root.previewHeightConstraint))
+                    )
                     fillMode: Image.PreserveAspectFit
                     smooth: true
                     mipmap: true

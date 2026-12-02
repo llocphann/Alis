@@ -109,5 +109,6 @@ Singleton {
         id: fileUptime
 
         path: "/proc/uptime"
+        printErrors: false
     }
 }

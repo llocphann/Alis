@@ -51,9 +51,7 @@ AbstractQuickPanel {
             altAction: () => root.openNightLightDialog()
         }
         
-        EasyEffectsToggle {
-            altAction: () => ShellExec.execDetachedArgs(["easyeffects"], "Open EasyEffects")
-        }
+        EasyEffectsToggle {}
         
         IdleInhibitor {}
         

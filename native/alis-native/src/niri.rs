@@ -55,6 +55,7 @@ pub enum NiriCommand {
     PersistLayout {
         layout: String,
     },
+    EnsureMirrorRule,
     GetInput,
     GetHotCorners,
     GetLayout,
@@ -110,6 +111,7 @@ pub fn run(command: NiriCommand) -> Result<Outcome> {
         NiriCommand::ApplyOutput { name, changes } => apply_output(&name, &changes),
         NiriCommand::PersistOutput { name, changes } => persist_output(&name, &changes),
         NiriCommand::PersistLayout { layout } => persist_layout(&layout),
+        NiriCommand::EnsureMirrorRule => ensure_mirror_rule(),
         NiriCommand::GetInput => get_input(),
         NiriCommand::GetHotCorners => get_hot_corners(),
         NiriCommand::GetLayout => get_layout(),
@@ -634,11 +636,13 @@ fn outputs() -> Result<Outcome> {
         let current_index = output
             .get("current_mode")
             .and_then(Value::as_u64)
-            .unwrap_or(0) as usize;
+            .map(|value| value as usize);
         let logical = output.get("logical").and_then(Value::as_object);
+        let enabled = logical.is_some();
 
         let mut resolution_map: BTreeMap<String, usize> = BTreeMap::new();
         let mut resolutions = Vec::new();
+        let mut preferred_mode = String::new();
         for (index, mode) in modes.into_iter().flatten().enumerate() {
             let width = mode.get("width").and_then(Value::as_i64).unwrap_or(0);
             let height = mode.get("height").and_then(Value::as_i64).unwrap_or(0);
@@ -652,6 +656,10 @@ fn outputs() -> Result<Outcome> {
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             let key = format!("{width}x{height}");
+            let rounded = (refresh * 1000.0).round() / 1000.0;
+            if preferred && preferred_mode.is_empty() {
+                preferred_mode = format!("{key}@{rounded:.3}");
+            }
             let position = *resolution_map.entry(key).or_insert_with(|| {
                 resolutions.push(json!({
                     "width": width,
@@ -666,25 +674,38 @@ fn outputs() -> Result<Outcome> {
                 if preferred {
                     object.insert("preferred".into(), Value::Bool(true));
                 }
-                if let Some(rates) = object.get_mut("rates").and_then(Value::as_array_mut) {
-                    let rounded = (refresh * 1000.0).round() / 1000.0;
-                    if !rates.iter().any(|item| {
+                if let Some(rates) = object.get_mut("rates").and_then(Value::as_array_mut)
+                    && !rates.iter().any(|item| {
                         item.get("rate")
                             .and_then(Value::as_f64)
                             .is_some_and(|value| (value - rounded).abs() < 0.0005)
-                    }) {
-                        rates.push(json!({
-                            "rate": rounded,
-                            "rate_string": format!("{rounded:.3}"),
-                            "mode_index": index,
-                            "preferred": preferred,
-                        }));
-                    }
+                    })
+                {
+                    rates.push(json!({
+                        "rate": rounded,
+                        "rate_string": format!("{rounded:.3}"),
+                        "mode_index": index,
+                        "preferred": preferred,
+                    }));
                 }
             }
         }
 
-        let current_mode = modes.and_then(|modes| modes.get(current_index));
+        if preferred_mode.is_empty()
+            && let Some(first) = modes.and_then(|items| items.first())
+        {
+            let width = first.get("width").and_then(Value::as_i64).unwrap_or(0);
+            let height = first.get("height").and_then(Value::as_i64).unwrap_or(0);
+            let refresh = first
+                .get("refresh_rate")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0)
+                / 1000.0;
+            let rounded = (refresh * 1000.0).round() / 1000.0;
+            preferred_mode = format!("{width}x{height}@{rounded:.3}");
+        }
+
+        let current_mode = current_index.and_then(|idx| modes.and_then(|items| items.get(idx)));
         let current_width = current_mode
             .and_then(|mode| mode.get("width"))
             .and_then(Value::as_i64)
@@ -714,6 +735,8 @@ fn outputs() -> Result<Outcome> {
             "model": output.get("model").cloned().unwrap_or(json!("")),
             "serial": output.get("serial").cloned().unwrap_or(json!("")),
             "physical_size": output.get("physical_size").cloned().unwrap_or(json!([0, 0])),
+            "enabled": enabled,
+            "preferred_mode": preferred_mode,
             "current_resolution": current_resolution,
             "current_rate": current_rate,
             "current_rate_string": if current_mode.is_some() { format!("{current_rate:.3}") } else { String::new() },
@@ -840,8 +863,74 @@ window-rule {
     }
 
     let next = format!("{}\n{VRR_WINDOW_RULE}", content.trim_end());
-    let _ = write_validated(&path, &next)?;
+    parse_kdl(&next)?;
+    let backup = fs::read(&path).ok();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&path, &next)?;
+    let (valid, _) = validate_root_config()?;
+    if !valid {
+        if let Some(backup) = backup {
+            fs::write(&path, backup)?;
+        } else {
+            let _ = fs::remove_file(&path);
+        }
+    }
     Ok(())
+}
+
+fn ensure_mirror_rule() -> Result<Outcome> {
+    const WL_MIRROR_WINDOW_RULE: &str = r####"
+// Keep wl-mirror sharp, opaque, unfocused, and square when duplicating onto HDMI/DP.
+window-rule {
+    match app-id=r#"^at\.yrlf\.wl_mirror$"#
+    opacity 1.0
+    geometry-corner-radius 0
+    open-focused false
+}
+"####;
+
+    let rules_file = resolve_section_file("config.d/30-window-rules.kdl");
+    let has_rule = Regex::new(r"(?m)^[ \t]*match\b[^\n]*wl_mirror")?;
+    for candidate in [
+        rules_file.clone(),
+        root_config(),
+        config_dir().join("config.d/90-user-extra.kdl"),
+    ] {
+        if let Ok(text) = fs::read_to_string(&candidate)
+            && has_rule.is_match(&text)
+        {
+            return Ok(Outcome::ok(json!({
+                "success": true,
+                "changed": false,
+                "file": rules_file.to_string_lossy(),
+            })));
+        }
+    }
+
+    let existing = fs::read_to_string(&rules_file).unwrap_or_default();
+    let updated = if existing.trim().is_empty() {
+        WL_MIRROR_WINDOW_RULE.trim_start().to_owned()
+    } else {
+        format!("{}\n{WL_MIRROR_WINDOW_RULE}", existing.trim_end())
+    };
+    let outcome = write_validated(&rules_file, &updated)?;
+    if outcome.code != 0 {
+        return Ok(Outcome::code(
+            json!({
+                "success": false,
+                "changed": false,
+                "error": "Validation failed while adding wl-mirror rule.",
+            }),
+            1,
+        ));
+    }
+    Ok(Outcome::ok(json!({
+        "success": true,
+        "changed": true,
+        "file": rules_file.to_string_lossy(),
+    })))
 }
 
 fn persist_output(name: &str, changes: &[String]) -> Result<Outcome> {
@@ -2223,7 +2312,10 @@ fn set_animations(key: &str, value: &str) -> Result<Outcome> {
                     .into_owned()
             } else {
                 let defaults = animation_defaults(kind);
-                let mut dr = defaults["damping_ratio"].as_f64().unwrap_or(1.0).to_string();
+                let mut dr = defaults["damping_ratio"]
+                    .as_f64()
+                    .unwrap_or(1.0)
+                    .to_string();
                 let mut st = (defaults["stiffness"].as_f64().unwrap_or(800.0) as i64).to_string();
                 let mut ep = defaults["epsilon"].as_f64().unwrap_or(0.0001).to_string();
                 match property {
@@ -2273,8 +2365,7 @@ fn update_global_window_rule(
         if first_rule_start.is_none() {
             first_rule_start = Some(matched.start());
         }
-        let opening =
-            content[matched.start()..matched.end()].rfind('{').unwrap() + matched.start();
+        let opening = content[matched.start()..matched.end()].rfind('{').unwrap() + matched.start();
         let Some(closing) = matching_brace(content, opening) else {
             continue;
         };
@@ -2323,8 +2414,7 @@ fn update_inactive_opacity_rule(
         if brace_depth_before(content, matched.start()) != 0 {
             continue;
         }
-        let opening =
-            content[matched.start()..matched.end()].rfind('{').unwrap() + matched.start();
+        let opening = content[matched.start()..matched.end()].rfind('{').unwrap() + matched.start();
         let Some(closing) = matching_brace(content, opening) else {
             continue;
         };
@@ -2541,7 +2631,11 @@ fn get_binds() -> Result<Outcome> {
             continue;
         };
         for eb in extra_binds {
-            if eb.get("commented").and_then(Value::as_bool).unwrap_or(false) {
+            if eb
+                .get("commented")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
                 continue;
             }
             let Some(eb_combo) = eb.get("key_combo").and_then(Value::as_str) else {
@@ -2654,7 +2748,11 @@ fn find_bind_span(
     None
 }
 
-fn find_any_bind_span(lines: &[String], key_combo: &str, commented: bool) -> Option<(usize, usize)> {
+fn find_any_bind_span(
+    lines: &[String],
+    key_combo: &str,
+    commented: bool,
+) -> Option<(usize, usize)> {
     find_bind_span(lines, key_combo, commented, false)
         .or_else(|| find_bind_span(lines, key_combo, commented, true))
 }
@@ -2757,9 +2855,7 @@ fn set_bind(key_combo: &str, action: &str, options: &str, replace_combo: &str) -
                         .split('\n')
                         .map(str::to_owned)
                         .collect::<Vec<_>>();
-                    if let Some((bs, be)) =
-                        find_bind_span(&b_lines, target_combo, false, false)
-                    {
+                    if let Some((bs, be)) = find_bind_span(&b_lines, target_combo, false, false) {
                         comment_out_bind_span(&mut b_lines, bs, be);
                         let next_b = format!(
                             "{}{}{}",

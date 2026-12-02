@@ -129,9 +129,7 @@ pub fn run(command: PluginsCommand) -> Result<Value> {
                 || fs::read_dir(&plugins_dir)
                     .map(|mut it| it.next().is_none())
                     .unwrap_or(true);
-            if is_empty
-                && let Some(defaults_dir) = resolve_defaults_dir(shell_root.as_deref())
-            {
+            if is_empty && let Some(defaults_dir) = resolve_defaults_dir(shell_root.as_deref()) {
                 bootstrap_defaults(&plugins_dir, &defaults_dir);
             }
 
@@ -187,10 +185,7 @@ pub fn run(command: PluginsCommand) -> Result<Value> {
                     }
                 }
 
-                if let Some(scripts) = data
-                    .get("userscripts")
-                    .and_then(Value::as_array)
-                    .cloned()
+                if let Some(scripts) = data.get("userscripts").and_then(Value::as_array).cloned()
                     && !scripts.is_empty()
                 {
                     let mut resolved: Vec<Value> = Vec::new();
@@ -201,9 +196,8 @@ pub fn run(command: PluginsCommand) -> Result<Value> {
                         };
                         let full_script = plugin_dir.join(rel_script);
                         if full_script.is_file() {
-                            resolved.push(Value::String(
-                                full_script.to_string_lossy().into_owned(),
-                            ));
+                            resolved
+                                .push(Value::String(full_script.to_string_lossy().into_owned()));
                             let src_text = fs::read_to_string(&full_script).unwrap_or_default();
                             sources.push(Value::String(src_text));
                         }

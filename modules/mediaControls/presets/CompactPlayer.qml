@@ -90,6 +90,7 @@ Item {
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             cache: false
+            sourceSize: (width > 0 && height > 0) ? Qt.size(Math.ceil(width), Math.ceil(height)) : Qt.size(360, 140)
             opacity: Appearance.zzzEverywhere ? 0.22 : Appearance.alisEverywhere ? 0.15 : (Appearance.auroraEverywhere ? 0.25 : 0.5)
             visible: playerBase.displayedArtFilePath !== ""
 

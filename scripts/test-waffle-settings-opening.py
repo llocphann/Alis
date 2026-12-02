@@ -206,42 +206,48 @@ def production_shell(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args()
     root = args.root.resolve()
-    output = args.output.resolve()
-    output.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="alis-settings-route-") as tmp:
-        folder = Path(tmp)
-        for name in ("services", "modules", "GlobalStates.qml", "qmldir", "scripts", "defaults", "translations", "assets"):
-            (folder / name).symlink_to(root / name)
-        (folder / "shell.qml").write_text(production_shell(root))
-        standalone = (root / "settings.qml").read_text().replace("import QtQuick\n", "import QtQuick\nimport QtTest\nimport Quickshell.Io\n", 1)
-        window, end = standalone.rsplit("}", 1)
-        (folder / "settings.qml").write_text(window + WINDOW_CHECK + "}" + end)
-        with private_wayland(folder) as env:
-            if not env or env.get("QT_QPA_PLATFORM") != "wayland":
-                raise SystemExit("Private Wayland compositor unavailable")
-            config = json.loads((root / "defaults/config.json").read_text())
-            config["panelFamily"] = "abyss"
-            config.setdefault("weather", {})["enable"] = False
-            config.setdefault("waffles", {}).setdefault("settings", {})["windowMode"] = False
-            config.setdefault("abyss", {}).setdefault("companion", {})["enabled"] = False
-            for name in ("alis", "illogical-impulse"):
-                path = folder / "config" / name / "config.json"
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(json.dumps(config))
-            result = run_qs(folder, dict(env, ALIS_RUNTIME_DIR=str(folder), TMPDIR=str(folder),
-                                        PROOF=str(output)), timeout=85)
-            if result.returncode or "SETTINGS_ROUTE_PASS" not in result.stdout:
-                import subprocess
-                for log in (folder / ".kwin-runtime/quickshell/by-id").glob("*/log.qslog"):
-                    with (output / (log.parent.name + ".log")).open("w") as capture:
-                        subprocess.run(["qs", "log", str(log)], stdout=capture, stderr=subprocess.STDOUT)
-    (output / "runtime.log").write_text(result.stdout)
-    print("\n".join(line for line in result.stdout.splitlines() if "SETTINGS_" in line or "STANDALONE_FAIL" in line))
-    if result.returncode or "SETTINGS_ROUTE_PASS" not in result.stdout:
-        raise SystemExit(1)
+    auto_out = tempfile.TemporaryDirectory(prefix="alis-settings-route-out-") if args.output is None else None
+    try:
+        output = Path(auto_out.name) if auto_out is not None else args.output.resolve()
+        output.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="alis-settings-route-") as tmp:
+            folder = Path(tmp)
+            for name in ("services", "modules", "GlobalStates.qml", "qmldir", "scripts", "defaults", "translations", "assets"):
+                (folder / name).symlink_to(root / name)
+            (folder / "shell.qml").write_text(production_shell(root))
+            standalone = (root / "settings.qml").read_text().replace("import QtQuick\n", "import QtQuick\nimport QtTest\nimport Quickshell.Io\n", 1)
+            window, end = standalone.rsplit("}", 1)
+            (folder / "settings.qml").write_text(window + WINDOW_CHECK + "}" + end)
+            with private_wayland(folder) as env:
+                if not env or env.get("QT_QPA_PLATFORM") != "wayland":
+                    print("SKIP: Private Wayland compositor unavailable")
+                    return
+                config = json.loads((root / "defaults/config.json").read_text())
+                config["panelFamily"] = "abyss"
+                config.setdefault("weather", {})["enable"] = False
+                config.setdefault("waffles", {}).setdefault("settings", {})["windowMode"] = False
+                config.setdefault("abyss", {}).setdefault("companion", {})["enabled"] = False
+                for name in ("alis", "illogical-impulse"):
+                    path = folder / "config" / name / "config.json"
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(json.dumps(config))
+                result = run_qs(folder, dict(env, ALIS_RUNTIME_DIR=str(folder), TMPDIR=str(folder),
+                                            PROOF=str(output)), timeout=85)
+                if result.returncode or "SETTINGS_ROUTE_PASS" not in result.stdout:
+                    import subprocess
+                    for log in (folder / ".kwin-runtime/quickshell/by-id").glob("*/log.qslog"):
+                        with (output / (log.parent.name + ".log")).open("w") as capture:
+                            subprocess.run(["qs", "log", str(log)], stdout=capture, stderr=subprocess.STDOUT)
+        (output / "runtime.log").write_text(result.stdout)
+        print("\n".join(line for line in result.stdout.splitlines() if "SETTINGS_" in line or "STANDALONE_FAIL" in line))
+        if result.returncode or "SETTINGS_ROUTE_PASS" not in result.stdout:
+            raise SystemExit(1)
+    finally:
+        if auto_out is not None:
+            auto_out.cleanup()
 
 
 if __name__ == "__main__":

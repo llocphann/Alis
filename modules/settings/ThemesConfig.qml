@@ -6,6 +6,7 @@ import Quickshell.Io
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.common.functions
 
 ContentPage {
     id: root
@@ -32,6 +33,10 @@ ContentPage {
         }
         Config.setNestedValues(updates)
         themesGroup.activeSavedTheme = preset.id
+        if (customThemeEditorLoader.item) {
+            customThemeEditorLoader.item.refreshOriginalColors()
+            customThemeEditorLoader.item.resetQuickAdjustmentSliders()
+        }
         ThemePresets.applyPreset("custom")
         if (ThemeService.currentTheme !== "custom")
             ThemeService.setTheme("custom")
@@ -154,9 +159,11 @@ ContentPage {
             property string activeSavedTheme: ""
 
             function isDarkTheme(preset) {
-                if (preset.id === "auto" || preset.id === "custom") return true
-                if (!preset.colors) return true
-                const bg = preset.colors.m3background ?? Appearance.colors.colLayer0
+                if (preset.id === "auto") return Boolean(Appearance.m3colors.darkmode)
+                if (preset.id === "custom") return Config.options?.appearance?.customTheme?.darkmode ?? true
+                if (!preset.colors || typeof preset.colors !== "object") return true
+                const bg = String(preset.colors.m3background ?? Appearance.colors.colLayer0)
+                if (!bg.startsWith("#") || bg.length < 7) return true
                 const r = parseInt(bg.slice(1, 3), 16) / 255
                 const g = parseInt(bg.slice(3, 5), 16) / 255
                 const b = parseInt(bg.slice(5, 7), 16) / 255
@@ -168,8 +175,10 @@ ContentPage {
             }
 
             readonly property var filteredPresets: {
-                let result = []
+                const favList = []
+                const otherList = []
                 const favorites = Config.options?.appearance?.favoriteThemes ?? []
+                const favoriteSet = new Set(favorites)
                 const available = ThemePresets.presets.concat(root.savedThemePresets)
                 for (let i = 0; i < available.length; i++) {
                     const preset = available[i]
@@ -185,15 +194,12 @@ ContentPage {
                         const desc = (preset.description ?? "").toLowerCase()
                         if (!name.includes(query) && !desc.includes(query)) continue
                     }
-                    result.push(preset)
+                    if (favoriteSet.has(preset.id))
+                        favList.push(preset)
+                    else
+                        otherList.push(preset)
                 }
-                const favoriteSet = new Set(favorites)
-                result.sort((a, b) => {
-                    const aFav = favoriteSet.has(a.id) ? 0 : 1
-                    const bFav = favoriteSet.has(b.id) ? 0 : 1
-                    return aFav - bFav
-                })
-                return result
+                return favList.concat(otherList)
             }
             readonly property var filteredSavedPresets: filteredPresets.filter(preset => preset.saved === true)
             readonly property var filteredBuiltInPresets: filteredPresets.filter(preset => preset.saved !== true)
@@ -209,7 +215,7 @@ ContentPage {
                     spacing: 2
                     StyledText {
                         Layout.fillWidth: true
-                        text: "Color scheme"
+                        text: Translation.tr("Preset filter")
                         font.pixelSize: Appearance.font.pixelSize.small
                         font.weight: Font.Medium
                         color: Appearance.colors.colOnSurface
@@ -217,7 +223,7 @@ ContentPage {
                     }
                     StyledText {
                         Layout.fillWidth: true
-                        text: "Filter curated presets or follow wallpaper brightness automatically"
+                        text: Translation.tr("Filter presets by dark or light appearance")
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: Appearance.colors.colSubtext
                         wrapMode: Text.WordWrap
@@ -239,9 +245,9 @@ ContentPage {
 
                         Repeater {
                             model: [
-                                { icon: "dark_mode", label: "Dark", tabIndex: 1 },
-                                { icon: "light_mode", label: "Light", tabIndex: 2 },
-                                { icon: "auto_awesome", label: "Auto", tabIndex: 0 }
+                                { icon: "apps", label: Translation.tr("All"), tabIndex: 0 },
+                                { icon: "dark_mode", label: Translation.tr("Dark"), tabIndex: 1 },
+                                { icon: "light_mode", label: Translation.tr("Light"), tabIndex: 2 }
                             ]
 
                             RippleButton {
@@ -361,6 +367,7 @@ ContentPage {
                     onClicked: {
                         const val = !(Config.options?.appearance?.softenColors ?? true)
                         Config.setNestedValue("appearance.softenColors", val)
+                        Config.flushWrites()
                         ThemeService.regenerateAutoTheme()
                     }
                     Rectangle {
@@ -397,7 +404,7 @@ ContentPage {
                             }
                         }
                     }
-                    StyledToolTip { text: Translation.tr("Soften colors (less intense)"); visible: parent.buttonHovered }
+                    StyledToolTip { text: Translation.tr("Soften colors (less intense)") }
                 }
             }
 
@@ -611,7 +618,7 @@ ContentPage {
                                 ? Math.max(_baseW, Math.floor(quickAccessGrid.width) - quickAccessGrid.columnSpacing * (quickAccessGrid.columns - 1) - _baseW * (quickAccessGrid.columns - 1))
                                 : _baseW
                             preset: modelData
-                            onClicked: ThemeService.setTheme(modelData.id)
+                            onClicked: root.applyThemeChoice(modelData)
                         }
                     }
                 }
@@ -758,7 +765,7 @@ ContentPage {
                 spacing: 6
 
                 StyledText {
-                    text: "Style › Presets"
+                    text: Translation.tr("Style › Presets")
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     font.weight: Font.Medium
                     color: Appearance.colors.colSubtext
@@ -812,25 +819,106 @@ ContentPage {
                 columnSpacing: 12
                 rowSpacing: 8
 
-                ConfigSwitch {
+                Item {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    buttonIcon: "contrast"
-                    text: Translation.tr("Auto light/dark from wallpaper")
-                    checked: Config.options?.appearance?.wallpaperTheming?.autoDarkLightMode ?? false
-                    onCheckedChanged: Config.setNestedValue("appearance.wallpaperTheming.autoDarkLightMode", checked)
+                    implicitWidth: autoDarkLightSwitch.implicitWidth
+                    implicitHeight: autoDarkLightSwitch.implicitHeight
+
+                    ConfigSwitch {
+                        id: autoDarkLightSwitch
+                        anchors.fill: parent
+                        buttonIcon: "contrast"
+                        text: Translation.tr("Auto light/dark from wallpaper")
+                        enabled: ThemeService.isAutoTheme
+                        autoToggle: false
+                        checked: Config.options?.appearance?.wallpaperTheming?.autoDarkLightMode ?? false
+                        onToggledByUser: nextChecked => Config.setNestedValue("appearance.wallpaperTheming.autoDarkLightMode", nextChecked)
+                    }
+
+                    HoverHandler { id: autoDarkLightHover }
+
+                    StyledToolTip {
+                        useParentHover: false
+                        externalHoverState: autoDarkLightHover.hovered
+                        alternativeVisibleCondition: autoDarkLightSwitch.visualFocus
+                        extraVisibleCondition: !ThemeService.isAutoTheme
+                        text: Translation.tr("Only available when Auto (Wallpaper) theme is active.")
+                    }
                 }
 
-                ConfigSwitch {
+                Item {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    buttonIcon: "invert_colors"
-                    text: Translation.tr("Invert colors (complementary)")
-                    checked: Config.options?.appearance?.colorInvert ?? false
-                    onCheckedChanged: Config.setNestedValue("appearance.colorInvert", checked)
-                    StyledToolTip {
-                        text: Translation.tr("Use complementary shell colors; external apps retain their colors.")
+                    implicitWidth: colorInvertSwitch.implicitWidth
+                    implicitHeight: colorInvertSwitch.implicitHeight
+
+                    ConfigSwitch {
+                        id: colorInvertSwitch
+                        anchors.fill: parent
+                        buttonIcon: "invert_colors"
+                        text: Translation.tr("Invert colors (complementary)")
+                        enabled: ThemeService.isAutoTheme
+                        autoToggle: false
+                        checked: Config.options?.appearance?.colorInvert ?? false
+                        onToggledByUser: nextChecked => Config.setNestedValue("appearance.colorInvert", nextChecked)
                     }
+
+                    HoverHandler { id: colorInvertHover }
+
+                    StyledToolTip {
+                        useParentHover: false
+                        externalHoverState: colorInvertHover.hovered
+                        alternativeVisibleCondition: colorInvertSwitch.visualFocus
+                        text: ThemeService.isAutoTheme
+                            ? Translation.tr("Use complementary shell colors; external apps retain their colors.")
+                            : Translation.tr("Only available when Auto (Wallpaper) theme is active.")
+                    }
+                }
+            }
+
+            SettingsDivider {}
+
+            Item {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                implicitWidth: colorStrengthRow.implicitWidth
+                implicitHeight: colorStrengthRow.implicitHeight
+
+                SettingsPresetRow {
+                    id: colorStrengthRow
+                    objectName: "wallpaperColorStrengthRow"
+                    anchors.fill: parent
+                    enabled: ThemeService.isAutoTheme
+                    icon: "colorize"
+                    text: Translation.tr("Color strength")
+                    from: 0.6
+                    to: 1.8
+                    stepSize: 0.05
+                    value: Config.options?.appearance?.wallpaperTheming?.colorStrength ?? 1.0
+                    displayValue: Math.round(liveValue * 100) + "%"
+                    presets: [
+                        { label: "75%", value: 0.75 },
+                        { label: "100%", value: 1.0 },
+                        { label: "125%", value: 1.25 },
+                        { label: "150%", value: 1.5 },
+                        { label: "180%", value: 1.8 }
+                    ]
+                    settingsSearchLabel: Translation.tr("Color strength")
+                    settingsSearchKeywords: ["color", "strength", "saturation", "vivid", "wallpaper", "accent"]
+                    onMoved: nextVal => {
+                        Config.setNestedValue("appearance.wallpaperTheming.colorStrength", Math.round(nextVal * 100) / 100)
+                        Config.flushWrites()
+                    }
+                }
+
+                HoverHandler { id: colorStrengthHover }
+
+                StyledToolTip {
+                    useParentHover: false
+                    externalHoverState: colorStrengthHover.hovered
+                    extraVisibleCondition: !ThemeService.isAutoTheme
+                    text: Translation.tr("Only available when Auto (Wallpaper) theme is active.")
                 }
             }
         }
@@ -862,9 +950,20 @@ ContentPage {
                     onSelected: newValue => {
                         Config.setNestedValue("appearance.palette.type", newValue)
                         if (!ThemeService.isAutoTheme) {
-                            const hex = MaterialThemeLoader.colorToHex(Appearance.m3colors.m3primary)
-                            const mode = Appearance.m3colors.darkmode ? "dark" : "light"
-                            MaterialThemeLoader.applySchemeVariant(hex, newValue, mode)
+                            if (newValue === "auto") {
+                                Config.setNestedValue("appearance.palette.accentColor", "")
+                                ThemePresets.applyPreset(ThemeService.currentTheme)
+                            } else {
+                                const presetColors = ThemePresets.getPreset(ThemeService.currentTheme)?.colors
+                                const seedSource = (presetColors && typeof presetColors === "object" && presetColors.m3primary)
+                                    ? presetColors.m3primary
+                                    : (ThemeService.currentTheme === "custom"
+                                        ? (Config.options?.appearance?.customTheme?.m3primary ?? Appearance.m3colors.m3primary)
+                                        : Appearance.m3colors.m3primary)
+                                const hex = MaterialThemeLoader.colorToHex(seedSource)
+                                const mode = Appearance.m3colors.darkmode ? "dark" : "light"
+                                MaterialThemeLoader.applySchemeVariant(hex, newValue, mode)
+                            }
                         }
                     }
                     options: [
@@ -979,8 +1078,10 @@ ContentPage {
                         implicitHeight: 32
                         buttonRadius: Appearance.rounding.verysmall
                         toggled: targetEnabled
-                        colBackground: targetEnabled ? Appearance.colors.colSecondaryContainer : Appearance.colors.colLayer1
-                        colBackgroundHover: targetEnabled ? Appearance.colors.colSecondaryContainerHover : Appearance.colors.colLayer1Hover
+                        colBackground: Appearance.colors.colLayer2
+                        colBackgroundHover: Appearance.colors.colLayer2Hover
+                        colBackgroundToggled: Appearance.colors.colPrimaryContainer
+                        colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
                         onClicked: Config.setNestedValue(`appearance.wallpaperTheming.terminals.${modelData.key}`, !targetEnabled)
 
                         contentItem: Item {
@@ -994,13 +1095,17 @@ ContentPage {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: targetEnabled ? "check_circle" : modelData.icon
                                     iconSize: 14
-                                    color: targetEnabled ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colSubtext
+                                    color: targetEnabled
+                                        ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
+                                        : Appearance.colors.colSubtext
                                 }
                                 StyledText {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: modelData.label
                                     font.pixelSize: Appearance.font.pixelSize.smaller
-                                    color: targetEnabled ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
+                                    color: targetEnabled
+                                        ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
+                                        : Appearance.colors.colOnLayer1
                                 }
                             }
                         }
@@ -1303,12 +1408,21 @@ ContentPage {
         icon: "schedule"
         title: Translation.tr("Theme Scheduling")
 
+        function _scheduleTimePart(timeStr, partIndex, fallback, maxVal): int {
+            const parts = String(timeStr ?? "").split(":")
+            if (parts.length <= partIndex)
+                return fallback
+            const parsed = Number.parseInt(parts[partIndex], 10)
+            return Number.isFinite(parsed) ? Math.max(0, Math.min(maxVal, parsed)) : fallback
+        }
+
         SettingsGroup {
             ConfigSwitch {
                 buttonIcon: "schedule"
                 text: Translation.tr("Enable automatic theme switching")
+                autoToggle: false
                 checked: Config.options?.appearance?.themeSchedule?.enabled ?? false
-                onCheckedChanged: Config.setNestedValue("appearance.themeSchedule.enabled", checked)
+                onToggledByUser: nextChecked => Config.setNestedValue("appearance.themeSchedule.enabled", nextChecked)
             }
 
             SettingsDivider {}
@@ -1316,6 +1430,9 @@ ContentPage {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
+                enabled: Config.options?.appearance?.themeSchedule?.enabled ?? false
+                opacity: enabled ? 1.0 : 0.5
+                onEnabledChanged: if (!enabled) dayThemePopup.close()
 
                 MaterialSymbol { Layout.alignment: Qt.AlignVCenter; text: "wb_sunny"; iconSize: 18; color: Appearance.colors.colSubtext }
                 StyledText {
@@ -1345,7 +1462,7 @@ ContentPage {
                                 Layout.alignment: Qt.AlignVCenter
                                 Layout.fillWidth: true
                                 verticalAlignment: Text.AlignVCenter
-                                text: ThemePresets.presets.find(p => p.id === (Config.options?.appearance?.themeSchedule?.dayTheme ?? "auto"))?.name ?? "Auto"
+                                text: ThemePresets.presets.find(p => p.id === (Config.options?.appearance?.themeSchedule?.dayTheme ?? "auto"))?.name ?? Translation.tr("Auto")
                                 font.pixelSize: Appearance.font.pixelSize.smaller
                                 elide: Text.ElideRight
                             }
@@ -1403,22 +1520,28 @@ ContentPage {
                     id: dayHourSpin
                     baseHeight: 32
                     from: 0; to: 23
-                    value: parseInt((Config.options?.appearance?.themeSchedule?.dayStart ?? "06:00").split(":")[0]) || 6
+                    value: themeSchedulingCard._scheduleTimePart(Config.options?.appearance?.themeSchedule?.dayStart, 0, 6, 23)
                     textFromValue: (v) => v.toString().padStart(2, '0')
-                    onValueChanged: Config.setNestedValue("appearance.themeSchedule.dayStart",
-                        `${textFromValue(value)}:${dayMinSpin.textFromValue(dayMinSpin.value)}`)
-                    StyledToolTip { text: Translation.tr("Day starts at"); visible: dayHourSpin.hovered }
+                    onValueModified: {
+                        const mins = themeSchedulingCard._scheduleTimePart(Config.options?.appearance?.themeSchedule?.dayStart, 1, 0, 59)
+                        Config.setNestedValue("appearance.themeSchedule.dayStart",
+                            `${String(value).padStart(2, '0')}:${String(mins).padStart(2, '0')}`)
+                    }
+                    StyledToolTip { text: Translation.tr("Day starts at") }
                 }
                 StyledText { Layout.alignment: Qt.AlignVCenter; verticalAlignment: Text.AlignVCenter; text: ":"; font.pixelSize: Appearance.font.pixelSize.normal; color: Appearance.colors.colSubtext }
                 StyledSpinBox {
                     id: dayMinSpin
                     baseHeight: 32
                     from: 0; to: 59; stepSize: 5
-                    value: parseInt((Config.options?.appearance?.themeSchedule?.dayStart ?? "06:00").split(":")[1]) || 0
+                    value: themeSchedulingCard._scheduleTimePart(Config.options?.appearance?.themeSchedule?.dayStart, 1, 0, 59)
                     textFromValue: (v) => v.toString().padStart(2, '0')
-                    onValueChanged: Config.setNestedValue("appearance.themeSchedule.dayStart",
-                        `${dayHourSpin.textFromValue(dayHourSpin.value)}:${textFromValue(value)}`)
-                    StyledToolTip { text: Translation.tr("Day starts at"); visible: dayMinSpin.hovered }
+                    onValueModified: {
+                        const hrs = themeSchedulingCard._scheduleTimePart(Config.options?.appearance?.themeSchedule?.dayStart, 0, 6, 23)
+                        Config.setNestedValue("appearance.themeSchedule.dayStart",
+                            `${String(hrs).padStart(2, '0')}:${String(value).padStart(2, '0')}`)
+                    }
+                    StyledToolTip { text: Translation.tr("Day starts at") }
                 }
             }
 
@@ -1427,6 +1550,9 @@ ContentPage {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
+                enabled: Config.options?.appearance?.themeSchedule?.enabled ?? false
+                opacity: enabled ? 1.0 : 0.5
+                onEnabledChanged: if (!enabled) nightThemePopup.close()
 
                 MaterialSymbol { Layout.alignment: Qt.AlignVCenter; text: "bedtime"; iconSize: 18; color: Appearance.colors.colSubtext }
                 StyledText {
@@ -1456,7 +1582,7 @@ ContentPage {
                                 Layout.alignment: Qt.AlignVCenter
                                 Layout.fillWidth: true
                                 verticalAlignment: Text.AlignVCenter
-                                text: ThemePresets.presets.find(p => p.id === (Config.options?.appearance?.themeSchedule?.nightTheme ?? "auto"))?.name ?? "Auto"
+                                text: ThemePresets.presets.find(p => p.id === (Config.options?.appearance?.themeSchedule?.nightTheme ?? "auto"))?.name ?? Translation.tr("Auto")
                                 font.pixelSize: Appearance.font.pixelSize.smaller
                                 elide: Text.ElideRight
                             }
@@ -1514,22 +1640,28 @@ ContentPage {
                     id: nightHourSpin
                     baseHeight: 32
                     from: 0; to: 23
-                    value: parseInt((Config.options?.appearance?.themeSchedule?.nightStart ?? "18:00").split(":")[0]) || 18
+                    value: themeSchedulingCard._scheduleTimePart(Config.options?.appearance?.themeSchedule?.nightStart, 0, 18, 23)
                     textFromValue: (v) => v.toString().padStart(2, '0')
-                    onValueChanged: Config.setNestedValue("appearance.themeSchedule.nightStart",
-                        `${textFromValue(value)}:${nightMinSpin.textFromValue(nightMinSpin.value)}`)
-                    StyledToolTip { text: Translation.tr("Night starts at"); visible: nightHourSpin.hovered }
+                    onValueModified: {
+                        const mins = themeSchedulingCard._scheduleTimePart(Config.options?.appearance?.themeSchedule?.nightStart, 1, 0, 59)
+                        Config.setNestedValue("appearance.themeSchedule.nightStart",
+                            `${String(value).padStart(2, '0')}:${String(mins).padStart(2, '0')}`)
+                    }
+                    StyledToolTip { text: Translation.tr("Night starts at") }
                 }
                 StyledText { Layout.alignment: Qt.AlignVCenter; verticalAlignment: Text.AlignVCenter; text: ":"; font.pixelSize: Appearance.font.pixelSize.normal; color: Appearance.colors.colSubtext }
                 StyledSpinBox {
                     id: nightMinSpin
                     baseHeight: 32
                     from: 0; to: 59; stepSize: 5
-                    value: parseInt((Config.options?.appearance?.themeSchedule?.nightStart ?? "18:00").split(":")[1]) || 0
+                    value: themeSchedulingCard._scheduleTimePart(Config.options?.appearance?.themeSchedule?.nightStart, 1, 0, 59)
                     textFromValue: (v) => v.toString().padStart(2, '0')
-                    onValueChanged: Config.setNestedValue("appearance.themeSchedule.nightStart",
-                        `${nightHourSpin.textFromValue(nightHourSpin.value)}:${textFromValue(value)}`)
-                    StyledToolTip { text: Translation.tr("Night starts at"); visible: nightMinSpin.hovered }
+                    onValueModified: {
+                        const hrs = themeSchedulingCard._scheduleTimePart(Config.options?.appearance?.themeSchedule?.nightStart, 0, 18, 23)
+                        Config.setNestedValue("appearance.themeSchedule.nightStart",
+                            `${String(hrs).padStart(2, '0')}:${String(value).padStart(2, '0')}`)
+                    }
+                    StyledToolTip { text: Translation.tr("Night starts at") }
                 }
             }
         }

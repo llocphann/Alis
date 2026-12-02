@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression checks for docs/IPC.md metadata parsing and completeness."""
+"""Regression checks for scripts/lib/ipc-reference.md metadata parsing and completeness."""
 
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ missing_descriptions = sorted(
 )
 if missing_descriptions:
     raise SystemExit(
-        "FAIL: live IPC functions are missing docs/IPC.md descriptions: "
+        "FAIL: live IPC functions are missing scripts/lib/ipc-reference.md descriptions: "
         + ", ".join(missing_descriptions)
     )
 

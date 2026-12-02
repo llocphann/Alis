@@ -42,9 +42,12 @@ ContentPage {
     function activateSettingsSearchSection(section: string): bool {
         const label = String(section ?? "").toLowerCase()
         if (label.includes("taskbar")) root.activeSection = "taskbar"
-        else if (label.includes("style") || label.includes("theme"))
+        else if (label.includes("panels") || label.includes("switcher") || label.includes("start")
+                || label.includes("calendar") || label.includes("alt") || label.includes("widget"))
+            root.activeSection = "panels"
+        else if (label.includes("style") || label.includes("theme") || label.includes("theming")
+                || label.includes("behavior") || label.includes("tweak"))
             root.activeSection = "style"
-        else if (label.includes("transition")) root.activeSection = "transition"
         else root.activeSection = "wallpaper"
         return true
     }
@@ -54,14 +57,14 @@ ContentPage {
         icon: "window"
         title: Translation.tr("Waffle Style")
         description: Translation.tr("Waffle wallpaper, taskbar, themes and switching.")
-        summary: Translation.tr("Wallpaper \u00b7 Taskbar \u00b7 Style \u00b7 Transition")
+        summary: Translation.tr("Wallpaper · Taskbar · Style · Panels & Switcher")
         currentValue: root.activeSection
         onSelected: value => root.activeSection = value
         options: [
             { displayName: Translation.tr("Wallpaper"), icon: "wallpaper_slideshow", value: "wallpaper" },
             { displayName: Translation.tr("Taskbar"), icon: "toolbar", value: "taskbar" },
             { displayName: Translation.tr("Style"), icon: "palette", value: "style" },
-            { displayName: Translation.tr("Transition"), icon: "swap_horiz", value: "transition" }
+            { displayName: Translation.tr("Panels & Switcher"), icon: "dashboard", value: "panels" }
         ]
     }
 
@@ -265,19 +268,19 @@ ContentPage {
             ConfigSpinBox {
                 visible: Config.options?.waffles?.background?.backdrop?.enable ?? true
                 icon: "contrast"
-                text: Translation.tr("Saturation")
-                from: 0; to: 200; stepSize: 10
-                value: Math.round((Config.options?.waffles?.background?.backdrop?.saturation ?? 1.0) * 100)
-                onValueChanged: Config.setNestedValue("waffles.background.backdrop.saturation", value / 100.0)
+                text: Translation.tr("Saturation (%)")
+                from: -100; to: 100; stepSize: 10
+                value: Math.round(Config.options?.waffles?.background?.backdrop?.saturation ?? 0)
+                onValueModified: value => Config.setNestedValue("waffles.background.backdrop.saturation", value)
             }
 
             ConfigSpinBox {
                 visible: Config.options?.waffles?.background?.backdrop?.enable ?? true
                 icon: "exposure"
-                text: Translation.tr("Contrast")
-                from: 0; to: 200; stepSize: 10
-                value: Math.round((Config.options?.waffles?.background?.backdrop?.contrast ?? 1.0) * 100)
-                onValueChanged: Config.setNestedValue("waffles.background.backdrop.contrast", value / 100.0)
+                text: Translation.tr("Contrast (%)")
+                from: -100; to: 100; stepSize: 10
+                value: Math.round(Config.options?.waffles?.background?.backdrop?.contrast ?? 0)
+                onValueModified: value => Config.setNestedValue("waffles.background.backdrop.contrast", value)
             }
 
             SettingsSwitch {
@@ -369,10 +372,17 @@ ContentPage {
             }
 
             FontSelector {
+                id: customFontSelector
                 label: Translation.tr("Custom font")
                 icon: "font_download"
                 selectedFont: themingSection.currentFontFamily
-                onSelectedFontChanged: Config.setNestedValue("waffles.theming.font.family", selectedFont)
+                onFontChosen: fontFamily => Config.setNestedValue("waffles.theming.font.family", fontFamily)
+                Connections {
+                    target: Config.options?.waffles?.theming?.font ?? null
+                    function onFamilyChanged() {
+                        customFontSelector.selectedFont = Config.options?.waffles?.theming?.font?.family ?? themingSection.defaultFont
+                    }
+                }
             }
 
             ConfigSpinBox {
@@ -438,63 +448,22 @@ ContentPage {
     }
 
     SettingsCardSection {
-        settingsTaskSection: "transition"
-        visible: root.activeSection === "transition"
-        expanded: true
-        title: Translation.tr("Family Transition")
-
-        SettingsGroup {
-            StyledText {
-                Layout.fillWidth: true
-                text: Translation.tr("Settings for switching between Material ii and Waffle panel styles.")
-                color: Appearance.colors.colSubtext
-                font.pixelSize: Appearance.font.pixelSize.small
-                wrapMode: Text.WordWrap
-            }
-
-            SettingsSwitch {
-                buttonIcon: "animation"
-                text: Translation.tr("Animated transition")
-                checked: Config.options?.familyTransitionAnimation ?? true
-                onCheckedChanged: Config.setNestedValue("familyTransitionAnimation", checked)
-                StyledToolTip { text: Translation.tr("Show a smooth animated overlay when switching between panel families") }
-            }
-        }
-    }
-
-    SettingsCardSection {
-        visible: root.isWaffleActive && root.isPanelEnabled("wStartMenu")
+        settingsTaskSection: "panels"
+        visible: root.isWaffleActive && root.isPanelEnabled("wStartMenu") && root.activeSection === "panels"
         expanded: true
         icon: "grid_view"
         title: Translation.tr("Start Menu")
 
         SettingsGroup {
-            ConfigSelectionArray {
-                fillWidthSegments: true
-                options: [
-                    { displayName: Translation.tr("Mini"), icon: "crop_square", value: "mini" },
-                    { displayName: Translation.tr("Compact"), icon: "view_compact", value: "compact" },
-                    { displayName: Translation.tr("Normal"), icon: "grid_view", value: "normal" },
-                    { displayName: Translation.tr("Large"), icon: "grid_on", value: "large" },
-                    { displayName: Translation.tr("Wide"), icon: "view_week", value: "wide" }
-                ]
-                currentValue: Config.options?.waffles?.startMenu?.sizePreset ?? "normal"
-                onSelected: (newValue) => Config.setNestedValue("waffles.startMenu.sizePreset", newValue)
-            }
-
-            ConfigSpinBox {
-                icon: "format_size"
-                text: Translation.tr("Text scale (%)")
-                from: 80; to: 150; stepSize: 5
-                value: Math.round((Config.options?.waffles?.startMenu?.scale ?? 1.0) * 100)
-                onValueChanged: Config.setNestedValue("waffles.startMenu.scale", value / 100.0)
-                StyledToolTip { text: Translation.tr("Scale text in the start menu (80% - 150%)") }
+            SettingsNote {
+                text: Translation.tr("Start Menu scaling follows Style → Theming; pinned apps are shared with Dock.")
             }
         }
     }
 
     SettingsCardSection {
-        visible: root.isWaffleActive
+        settingsTaskSection: "style"
+        visible: root.isWaffleActive && root.activeSection === "style"
         expanded: true
         icon: "tune"
         title: Translation.tr("Tweaks")
@@ -517,7 +486,8 @@ ContentPage {
     }
 
     SettingsCardSection {
-        visible: root.isWaffleActive && root.isPanelEnabled("wNotificationCenter")
+        settingsTaskSection: "panels"
+        visible: root.isWaffleActive && root.isPanelEnabled("wNotificationCenter") && root.activeSection === "panels"
         expanded: true
         icon: "calendar_month"
         title: Translation.tr("Calendar")
@@ -533,7 +503,8 @@ ContentPage {
     }
 
     SettingsCardSection {
-        visible: root.isWaffleActive
+        settingsTaskSection: "panels"
+        visible: root.isWaffleActive && root.activeSection === "panels"
         expanded: true
         icon: "swap_horiz"
         title: Translation.tr("Alt+Tab Switcher")
@@ -546,6 +517,7 @@ ContentPage {
                 }
                 buttonIcon: "visibility_off"
                 text: Translation.tr("No visual UI (cycle windows only)")
+                autoToggle: false
                 checked: {
                     const preset = Config.options?.waffles?.altSwitcher?.preset ?? "thumbnails"
                     if (preset === "none")
@@ -554,7 +526,7 @@ ContentPage {
                         return false
                     return Config.options?.waffles?.altSwitcher?.noVisualUi ?? false
                 }
-                onCheckedChanged: Config.setNestedValue("waffles.altSwitcher.noVisualUi", checked)
+                onToggledByUser: nextChecked => Config.setNestedValue("waffles.altSwitcher.noVisualUi", nextChecked)
                 StyledToolTip { text: Translation.tr("Use Alt+Tab to switch windows without showing the switcher overlay") }
             }
 
@@ -660,7 +632,8 @@ ContentPage {
     }
 
     SettingsCardSection {
-        visible: root.isWaffleActive && root.isPanelEnabled("wWidgets")
+        settingsTaskSection: "panels"
+        visible: root.isWaffleActive && root.isPanelEnabled("wWidgets") && root.activeSection === "panels"
         expanded: true
         icon: "widgets"
         title: Translation.tr("Widgets Panel")

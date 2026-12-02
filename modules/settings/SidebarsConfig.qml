@@ -31,11 +31,6 @@ ContentPage {
     property bool isIiActive: Config.options?.panelFamily !== "waffle"
     property string activeSection: "left_right"
 
-    Component.onCompleted: {
-        if (Config.options?.overview?.workspaceHover?.enable === false)
-            Config.setNestedValue("overview.workspaceHover.enable", true);
-    }
-
     SettingsTaskNavigator {
         showTabBar: false
         showIntro: false
@@ -55,14 +50,37 @@ ContentPage {
         id: sizing
         required property string role
         readonly property var state: ShellLayoutController.currentState(role, "")
+        readonly property string currentSizeMode: (sizing.state?.sizeMode ?? "full") === "custom" ? "custom" : "fit"
+
+        ConfigSelectionArray {
+            objectName: "sidebarHeightMode_" + sizing.role
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            fillWidthSegments: true
+            currentValue: sizing.currentSizeMode
+            options: [
+                { displayName: Translation.tr("Auto"), icon: "fit_screen", value: "fit" },
+                { displayName: Translation.tr("Custom"), icon: "tune", value: "custom" }
+            ]
+            onSelected: newValue => {
+                ShellLayoutController.setProperty(sizing.role, "sizeMode", newValue, "")
+                if (newValue === "custom" && sizing.role === "featureSidebar")
+                    Config.setNestedValue("sidebar.collapseWidgetsTab", false)
+            }
+        }
+
         GridLayout {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             columns: width >= 480 * Appearance.fontSizeScale ? 2 : 1
             uniformCellWidths: columns > 1
             columnSpacing: 10
             rowSpacing: 10
 
             SettingsMetricControl {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                Layout.minimumWidth: 0
                 icon: "width"
                 text: Translation.tr("Width")
                 from: 320
@@ -73,6 +91,10 @@ ContentPage {
                 onMoved: val => ShellLayoutController.setProperty(sizing.role, "thickness", Math.round(val), "")
             }
             SettingsMetricControl {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                Layout.minimumWidth: 0
+                opacity: sizing.currentSizeMode === "custom" ? 1.0 : 0.72
                 icon: "height"
                 text: Translation.tr("Height")
                 from: 320
@@ -87,6 +109,10 @@ ContentPage {
                             Config.setNestedValue("sidebar.collapseWidgetsTab", false);
                     }
                     ShellLayoutController.setProperty(sizing.role, "height", Math.round(val), "");
+                }
+                StyledToolTip {
+                    extraVisibleCondition: sizing.currentSizeMode !== "custom"
+                    text: Translation.tr("Drag to switch to custom height")
                 }
             }
         }
@@ -313,12 +339,13 @@ ContentPage {
                 objectName: "abyssSettingsQuickNotesTimersIcon"
                 buttonIcon: "sticky_note_2"
                 text: Translation.tr("Convert to Screen Edge module")
+                autoToggle: false
                 checked: root.unifiedLauncherIconShown("notesTimers")
                 // Supersedes legacy abyss.modules.iconVisibility.notesTimers
                 // Off: remove this module hover and use Corner Edgebar.
-                onCheckedChanged: {
-                    if (checked !== root.unifiedLauncherIconShown("notesTimers"))
-                        Config.setNestedValue("abyss.modules.notesTimersMode",checked ? "module" : "edgebar");
+                onToggledByUser: nextChecked => {
+                    if (nextChecked !== root.unifiedLauncherIconShown("notesTimers"))
+                        Config.setNestedValue("abyss.modules.notesTimersMode", nextChecked ? "module" : "edgebar");
                 }
                 StyledToolTip {
                     text: Translation.tr("Show Quick Notes & Timers icon on Screen Edge instead of Left Edgebar hover")
@@ -369,22 +396,30 @@ ContentPage {
                     Layout.fillWidth: true
                     icon: "timer"
                     text: Translation.tr("Hover delay (ms)")
-                    value: Config.options?.quickNotes?.hoverDelayMs ?? 220
+                    enabled: !ModuleLayout.moduleOwnsCornerHover(
+                        Config.options?.abyss?.modules,
+                        Config.options?.panelFamily ?? "abyss",
+                        "notesTimers")
                     from: 0
-                    to: 1000
+                    to: 1200
                     stepSize: 20
-                    onValueChanged: Config.setNestedValue("quickNotes.hoverDelayMs", value)
+                    value: Config.options?.quickNotes?.hoverDelayMs ?? 220
+                    onValueModified: value => Config.setNestedValue("quickNotes.hoverDelayMs", value)
                 }
 
                 ConfigSpinBox {
                     Layout.fillWidth: true
                     icon: "rounded_corner"
                     text: Translation.tr("Corner zone (px)")
-                    value: Config.options?.quickNotes?.cornerSize ?? 14
+                    enabled: !ModuleLayout.moduleOwnsCornerHover(
+                        Config.options?.abyss?.modules,
+                        Config.options?.panelFamily ?? "abyss",
+                        "notesTimers")
                     from: 4
                     to: 48
-                    stepSize: 2
-                    onValueChanged: Config.setNestedValue("quickNotes.cornerSize", value)
+                    stepSize: 1
+                    value: Config.options?.quickNotes?.cornerSize ?? 14
+                    onValueModified: value => Config.setNestedValue("quickNotes.cornerSize", value)
                 }
             }
         }
@@ -405,12 +440,13 @@ ContentPage {
                 objectName: "abyssSettingsNotificationActivityIcon"
                 buttonIcon: "notifications"
                 text: Translation.tr("Convert to Screen Edge module")
+                autoToggle: false
                 checked: root.unifiedLauncherIconShown("notificationActivity")
                 // Supersedes legacy abyss.modules.iconVisibility.notificationActivity
                 // Off: remove this module hover and use Corner Edgebar.
-                onCheckedChanged: {
-                    if (checked !== root.unifiedLauncherIconShown("notificationActivity"))
-                        Config.setNestedValue("abyss.modules.notificationActivityMode",checked ? "module" : "edgebar");
+                onToggledByUser: nextChecked => {
+                    if (nextChecked !== root.unifiedLauncherIconShown("notificationActivity"))
+                        Config.setNestedValue("abyss.modules.notificationActivityMode", nextChecked ? "module" : "edgebar");
                 }
                 StyledToolTip {
                     text: Translation.tr("Show Notifications & Activities icon on Screen Edge instead of Right Edgebar hover")
@@ -461,22 +497,26 @@ ContentPage {
                     Layout.fillWidth: true
                     icon: "timer"
                     text: Translation.tr("Hover delay (ms)")
-                    value: Config.options?.notificationCenter?.hoverDelayMs ?? 220
+                    enabled: !ModuleLayout.moduleOwnsCornerHover(
+                        Config.options?.abyss?.modules,
+                        Config.options?.panelFamily ?? "abyss",
+                        "notificationActivity")
                     from: 0
-                    to: 1000
+                    to: 1200
                     stepSize: 20
-                    onValueChanged: Config.setNestedValue("notificationCenter.hoverDelayMs", value)
+                    value: Config.options?.notificationCenter?.hoverDelayMs ?? 220
+                    onValueModified: value => Config.setNestedValue("notificationCenter.hoverDelayMs", value)
                 }
 
                 ConfigSpinBox {
                     Layout.fillWidth: true
                     icon: "timer_off"
                     text: Translation.tr("Close grace (ms)")
-                    value: Config.options?.notificationCenter?.closeGraceMs ?? 280
                     from: 0
-                    to: 1000
+                    to: 1200
                     stepSize: 20
-                    onValueChanged: Config.setNestedValue("notificationCenter.closeGraceMs", value)
+                    value: Config.options?.notificationCenter?.closeGraceMs ?? 280
+                    onValueModified: value => Config.setNestedValue("notificationCenter.closeGraceMs", value)
                 }
             }
         }
@@ -649,11 +689,12 @@ ContentPage {
                         icon: "timer"
                         text: Translation.tr("Open (ms)")
                         // contract: Translation.tr("Open")
-                        value: Config.options?.overview?.workspaceHover?.delayMs ?? 280
+                        enabled: Config.options?.overview?.workspaceHover?.enable ?? true
                         from: 0
                         to: 1200
                         stepSize: 20
-                        onValueChanged: Config.setNestedValue("overview.workspaceHover.delayMs", value)
+                        value: Config.options?.overview?.workspaceHover?.delayMs ?? 280
+                        onValueModified: value => Config.setNestedValue("overview.workspaceHover.delayMs", value)
                     }
 
                     ConfigSpinBox {
@@ -661,11 +702,12 @@ ContentPage {
                         icon: "timer_off"
                         text: Translation.tr("Close (ms)")
                         // contract: Translation.tr("Close")
-                        value: Config.options?.overview?.workspaceHover?.closeDelayMs ?? 220
+                        enabled: Config.options?.overview?.workspaceHover?.enable ?? true
                         from: 0
                         to: 1200
                         stepSize: 20
-                        onValueChanged: Config.setNestedValue("overview.workspaceHover.closeDelayMs", value)
+                        value: Config.options?.overview?.workspaceHover?.closeDelayMs ?? 220
+                        onValueModified: value => Config.setNestedValue("overview.workspaceHover.closeDelayMs", value)
                     }
                 }
 
@@ -750,8 +792,9 @@ ContentPage {
                         buttonIcon: "highlight_mouse_cursor"
                         text: Translation.tr("Hover popup")
                         // contract: Translation.tr("Workspace hover popup")
+                        autoToggle: false
                         checked: Config.options?.overview?.workspaceHover?.enable ?? true
-                        onCheckedChanged: Config.setNestedValue("overview.workspaceHover.enable", checked)
+                        onToggledByUser: nextChecked => Config.setNestedValue("overview.workspaceHover.enable", nextChecked)
                     }
                 }
             }

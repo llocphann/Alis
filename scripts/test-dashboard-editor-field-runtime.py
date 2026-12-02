@@ -102,14 +102,15 @@ ShellRoot {
    tryVerify(()=>root.capturedFrames>before,3000)
   }
   function sampleSlide(popup,canvas,dimensions){
-   const toolbar=popup.children.find(i=>i.canvasController===canvas)
+   const toolbar=popup.toolbar ?? popup.children.find(i=>i.canvasController===canvas)
+   const slideHost=toolbar?.parent && toolbar.parent!==popup ? toolbar.parent : toolbar
    check(toolbar?.visible,"toolbar content vanished during slide")
    check(canvas.width===dimensions[0] && canvas.height===dimensions[1],"slide resized widget canvas")
    check(toolbar.width===popup.width && toolbar.height===popup.height,"slide scaled/repacked toolbar")
    check(popup.opacity===1 && toolbar.opacity===1 && popup.scale===1 && toolbar.scale===1,"toolbar must translate without fade/scale")
-   const top=popup.y+toolbar.y,bottom=popup.y+popup.height
+   const top=popup.y+slideHost.y,bottom=popup.y+popup.height
    check(top>=popup.y-.1 && top<=bottom+.1,"toolbar moved outside reveal viewport")
-   check(popup.clip && toolbar.y>=0,"toolbar did not slide under its attachment")
+   check(popup.clip && slideHost.y>=0,"toolbar did not slide under its attachment")
    const participant=liquid.participants.dashboardEditor
    check(Math.abs(participant.geometry.content.y-top)<.1,"field detached from sliding controls")
    check(Math.abs(participant.geometry.content.height-(bottom-top))<.1,"field did not follow clipped content")

@@ -76,7 +76,21 @@ Item {
     }
 
     function _pathForProbe(): string {
-        return FileUtils.trimFileProtocol(root.target)
+        const stripped = FileUtils.trimFileProtocol(root.target)
+        try {
+            return decodeURIComponent(stripped)
+        } catch (_e) {
+            return stripped
+        }
+    }
+
+    function _openTargetUri(): string {
+        if (!root.target)
+            return ""
+        if (!root.target.startsWith("file://"))
+            return root.target
+        const decoded = root._pathForProbe()
+        return "file://" + decoded.split("/").map(seg => encodeURIComponent(seg)).join("/")
     }
 
     function _refreshTarget(): void {
@@ -169,16 +183,18 @@ Item {
             if (entry)
                 AppSearch.launchEntry(entry)
         } else {
-            ShellExec.execDetachedArgs(["xdg-open", root.target], "Open desktop item")
+            ShellExec.execDetachedArgs(["xdg-open", root._openTargetUri()], "Open desktop item")
         }
     }
 
     function _openTargetParent(): void {
         if (root.isApplication || /^https?:\/\//i.test(root.target))
             return
-        const parent = FileUtils.parentDirectory(root.target)
+        const decoded = root._pathForProbe()
+        const slash = decoded.lastIndexOf("/")
+        const parent = slash > 0 ? decoded.slice(0, slash) : (slash === 0 ? "/" : "")
         if (parent.length > 0)
-            ShellExec.execDetachedArgs(["xdg-open", "file://" + parent], "Open desktop item folder")
+            ShellExec.execDetachedArgs(["xdg-open", "file://" + parent.split("/").map(seg => encodeURIComponent(seg)).join("/")], "Open desktop item folder")
     }
 
     function _remove(): void {

@@ -301,7 +301,7 @@ Rectangle {
 
                                         MaterialSymbol {
                                             Layout.alignment: Qt.AlignVCenter
-                                            text: SettingsPageRegistry.iconForPage(Number(hitRowWrap.modelData?.pageIndex ?? -1))
+                                            text: String(hitRowWrap.modelData?.icon ?? "") || SettingsPageRegistry.iconForPage(Number(hitRowWrap.modelData?.pageIndex ?? -1))
                                             iconSize: 18
                                             color: hitRowWrap.selected ? IrisTheme.accent : IrisTheme.textMuted
                                         }

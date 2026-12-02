@@ -309,7 +309,8 @@ require "$power_profiles" 'interval: root._tlpSafetyProbeIntervalMs' 'tlp-pd own
 require "$power_profiles" 'Date.now() - root._lastTlpProbeAt >= root._tlpProbeFreshnessMs' 'power-profile changes must demand-refresh stale tlp-pd ownership'
 
 require "$memory_pressure" 'path: "/proc/self/maps"' 'memory pressure monitoring must read the shell process maps directly'
-require "$memory_pressure" 'blockLoading: true' 'memory pressure proc-map reads must complete before parsing the snapshot'
+require "$memory_pressure" 'blockLoading: false' 'memory pressure proc-map reads must stay non-blocking async'
+require "$memory_pressure" 'onLoaded:' 'memory pressure proc-map reads must parse asynchronously onLoaded'
 require "$memory_pressure" 'root._applyMapsText(mapsFile.text())' 'memory pressure monitoring must parse the direct proc-map snapshot'
 reject "$memory_pressure" 'Process {' 'memory pressure monitoring must not spawn a helper process for periodic proc-map reads'
 reject "$memory_pressure" '/proc/$PPID/maps' 'memory pressure monitoring must not depend on a child-process parent PID workaround'
@@ -350,7 +351,8 @@ reject "$global_actions" 'Component.onCompleted: { setupScanner.running = false;
 
 require "$first_run" 'id: firstRunMarker' 'first-run marker detection must use in-process file I/O'
 require "$first_run" 'firstRunMarker.reload()' 'first-run load must refresh the marker directly'
-require "$first_run" 'blockLoading: true' 'first-run marker reload must resolve before deciding whether to launch first-run work'
+require "$first_run" 'blockLoading: false' 'first-run marker reload must stay non-blocking async'
+require "$first_run" 'onLoaded:' 'first-run marker reload must handle completion asynchronously'
 reject "$first_run" 'id: checkFirstRunProc' 'normal shell startup must not spawn a process just to test the first-run marker'
 reject "$first_run" 'command: ["/usr/bin/test", "-f", root.firstRunFilePath]' 'first-run marker detection must not shell out to test -f'
 
@@ -545,5 +547,11 @@ reject "$system_updates" 'command -v checkupdates' 'system updates must not shel
 require "$util_buttons" '(root.QsWindow.window?.visible ?? true)' 'ii Bar status pulses must sleep with the Bar window'
 require "$waffle_system_button" '(root.Window.window?.visible ?? true)' 'Waffle system status pulses must sleep with the taskbar window'
 require "$waffle_timer_button" '(root.Window.window?.visible ?? true)' 'Waffle timer pulse must sleep with the taskbar window'
+
+services_config="$repo_root/modules/settings/ServicesConfig.qml"
+require "$services_config" 'readonly property bool _isStandaloneProcess: Quickshell.env("ALIS_STANDALONE_WINDOW") === "1"' 'ServicesConfig must detect standalone Settings strictly via ALIS_STANDALONE_WINDOW'
+reject "$services_config" '|| !(Config.options?.settingsUi?.overlayMode ?? true)' 'ServicesConfig must not conflate overlayMode preference with standalone process identity'
+require "$services_config" 'id: remoteMemoryStatsTimeout' 'ServicesConfig standalone memory stats probe must define a bounded timeout'
+require "$services_config" 'remoteMemoryStatsTimeout.stop()' 'ServicesConfig teardown and exit paths must stop the remote memory probe timeout'
 
 printf 'performance lifecycle guards: ok\n'

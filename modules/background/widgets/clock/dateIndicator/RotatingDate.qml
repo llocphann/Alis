@@ -13,7 +13,8 @@ Item {
     property real angleStep: 12 * Math.PI / 180
     property string dateText: Qt.locale().toString(DateTime.todayDate, "ddd dd")
     
-    readonly property int clockSecond: DateTime.clock.seconds
+    readonly property bool secondPrecision: Config.options?.time?.secondPrecision ?? false
+    readonly property int clockSecond: root.secondPrecision ? DateTime.clock.seconds : 0
     readonly property string dialStyle: Config.getNestedValue("background.widgets.clock.cookie.dialNumberStyle", "full")
     readonly property bool timeIndicators: Config.getNestedValue("background.widgets.clock.cookie.timeIndicators", false)
 
@@ -23,8 +24,8 @@ Item {
     }
 
     rotation: {
-        if (!Config.options.time.secondPrecision) return 0
-        else return (360 / 60 * clockSecond) + 180 - (angleStep / Math.PI * 180 * dateText.length) / 2
+        if (!root.secondPrecision) return 0
+        else return (360 / 60 * root.clockSecond) + 180 - (angleStep / Math.PI * 180 * dateText.length) / 2
     }
 
     Repeater {

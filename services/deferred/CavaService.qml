@@ -357,7 +357,8 @@ Singleton {
                 configGen.running = false
                 cavaProc.running = false
                 root._warmBars = 0
-                signalRelease.restart()
+                signalRelease.stop()
+                root.audioSignalActive = false
                 frameClear.restart()
             }
         }
@@ -462,7 +463,8 @@ Singleton {
                     signalRelease.restart()
                     root._scheduleSourceRefresh()
                 } else if (!root.active) {
-                    signalRelease.restart()
+                    signalRelease.stop()
+                    root.audioSignalActive = false
                     frameClear.restart()
                 }
             }

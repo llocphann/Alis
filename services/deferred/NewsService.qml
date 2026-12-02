@@ -23,12 +23,42 @@ Singleton {
     property var articles: []
     property bool loading: false
     property string lastError: ""
+    property string activeFeedKey: ""
 
     // Cache per feed key
     property var _cache: ({})
     property var _cacheTimestamps: ({})
     property int _requestGeneration: 0
+    property var _activeXhr: null
     readonly property int cacheValidityMs: 15 * 60 * 1000
+
+    function _abortActiveRequest(): void {
+        const xhr = root._activeXhr
+        root._activeXhr = null
+        if (xhr) {
+            try {
+                xhr.onreadystatechange = null
+                xhr.abort()
+            } catch (_e) {}
+        }
+    }
+
+    Timer {
+        id: requestTimeoutTimer
+        interval: 15000
+        repeat: false
+        onTriggered: {
+            ++root._requestGeneration
+            root._abortActiveRequest()
+            root.loading = false
+            root.lastError = Translation.tr("Request timed out. Please try again.")
+        }
+    }
+
+    Component.onDestruction: {
+        requestTimeoutTimer.stop()
+        root._abortActiveRequest()
+    }
 
     readonly property var topics: ["WORLD", "NATION", "BUSINESS", "TECHNOLOGY", "ENTERTAINMENT", "SCIENCE", "SPORTS", "HEALTH"]
 
@@ -93,12 +123,30 @@ Singleton {
 
     function _fetchLocalSearchSupplement(cacheKeyUrl, generation, baseArticles) {
         const searchUrl = root.localSearchUrl()
+        root._abortActiveRequest()
         const xhr = new XMLHttpRequest()
+        root._activeXhr = xhr
+        requestTimeoutTimer.restart()
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return
+            if (root._activeXhr === xhr)
+                root._activeXhr = null
             if (generation !== root._requestGeneration)
                 return
+            requestTimeoutTimer.stop()
+            if (xhr.status === 0) {
+                root.loading = false
+                if (Array.isArray(baseArticles) && baseArticles.length > 0) {
+                    root._cache[cacheKeyUrl] = baseArticles
+                    root._cacheTimestamps[cacheKeyUrl] = Date.now()
+                    root.lastError = ""
+                    root.articles = baseArticles
+                } else {
+                    root.lastError = Translation.tr("Unable to connect. Check your internet connection.")
+                }
+                return
+            }
             let combined = Array.isArray(baseArticles) ? baseArticles : []
             if (xhr.status === 200) {
                 const extra = root._parseRss(xhr.responseText)
@@ -122,7 +170,13 @@ Singleton {
     function fetch(mode, topic) {
         const url = root.feedUrl(mode, topic)
         const generation = ++root._requestGeneration
+        const boardChanged = root.activeFeedKey !== url
+        root.activeFeedKey = url
+        if (boardChanged)
+            root.articles = []
+        root._abortActiveRequest()
         if (root._isCacheValid(url) && root._cache[url]) {
+            requestTimeoutTimer.stop()
             root.loading = false
             root.lastError = ""
             root.articles = root._cache[url]
@@ -131,23 +185,31 @@ Singleton {
         root.loading = true
         root.lastError = ""
         const xhr = new XMLHttpRequest()
+        root._activeXhr = xhr
+        requestTimeoutTimer.restart()
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return
+            if (root._activeXhr === xhr)
+                root._activeXhr = null
+            if (generation !== root._requestGeneration)
+                return
+            requestTimeoutTimer.stop()
+            if (xhr.status === 0) {
+                root.loading = false
+                root.lastError = Translation.tr("Unable to connect. Check your internet connection.")
+                return
+            }
             if (xhr.status !== 200) {
-                if (generation === root._requestGeneration) {
-                    if (mode === "local" && root.localCity.length > 0) {
-                        root._fetchLocalSearchSupplement(url, generation, [])
-                        return
-                    }
-                    root.loading = false
-                    root.lastError = "HTTP " + xhr.status
+                if (mode === "local" && root.localCity.length > 0) {
+                    root._fetchLocalSearchSupplement(url, generation, [])
+                    return
                 }
+                root.loading = false
+                root.lastError = "HTTP " + xhr.status
                 return
             }
             const parsed = root._parseRss(xhr.responseText)
-            if (generation !== root._requestGeneration)
-                return
             if (mode === "local" && root.localCity.length > 0 && parsed.length < 6) {
                 root._fetchLocalSearchSupplement(url, generation, parsed)
                 return
@@ -212,17 +274,26 @@ Singleton {
         return m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/, "$1").trim()
     }
 
-    function _tag(block, name) {
-        const m = block.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`))
-        if (!m)
-            return ""
-        return m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/, "$1").trim()
-    }
-
     function _decodeHtml(html) {
         if (!html)
             return ""
-        return html.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&apos;/g, "'")
+        return String(html)
+            .replace(/&lt;/g, "<")
+            .replace(/&gt;/g, ">")
+            .replace(/&quot;/g, '"')
+            .replace(/&#39;|&apos;/g, "'")
+            .replace(/&nbsp;/g, " ")
+            .replace(/&ndash;/g, "\u2013")
+            .replace(/&mdash;/g, "\u2014")
+            .replace(/&#(\d+);/g, (_m, dec) => {
+                const cp = Number(dec)
+                return Number.isFinite(cp) && cp > 0 ? String.fromCodePoint(cp) : ""
+            })
+            .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => {
+                const cp = parseInt(hex, 16)
+                return Number.isFinite(cp) && cp > 0 ? String.fromCodePoint(cp) : ""
+            })
+            .replace(/&amp;/g, "&")
     }
 
     function formatTime(timestamp) {
@@ -237,6 +308,9 @@ Singleton {
     }
 
     function openArticle(article) {
+        const rawUrl = String(article?.url ?? "").trim()
+        if (!/^https?:\/\//i.test(rawUrl))
+            return
         // Focus an existing browser window first so the link doesn't open unseen.
         if (typeof NiriService !== "undefined" && NiriService.windows) {
             const browserPatterns = ["firefox", "chromium", "chrome", "brave", "zen", "librewolf", "vivaldi", "opera"]
@@ -249,6 +323,6 @@ Singleton {
                 }
             }
         }
-        Qt.openUrlExternally(article.url)
+        Qt.openUrlExternally(rawUrl)
     }
 }

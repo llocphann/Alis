@@ -500,7 +500,7 @@ PanelWindow {
                     editCropProc.running = true;
                     return; // editCropProc.onExited opens the native editor and dismisses
                 }
-                snipProc.command = ["/usr/bin/bash", "-c", `if command -v ${annotationBin} >/dev/null 2>&1; then ${cropToStdout} | ${annotationCommand} && ${cleanup}; else _edit='${StringUtils.shellSingleQuoteEscape(`${root.screenshotDir}/edit-${root.screen.name}.png`)}'; ${cropBase} "$_edit" && ${cleanup} && qs -p '${StringUtils.shellSingleQuoteEscape(Quickshell.shellDir)}' ipc call annotationEditor open "$_edit" >/dev/null 2>&1 || true; fi`]
+                snipProc.command = ["/usr/bin/bash", "-c", `if command -v ${annotationBin} >/dev/null 2>&1; then ${cropToStdout} | ${annotationCommand} && ${cleanup}; else _edit='${StringUtils.shellSingleQuoteEscape(`${root.screenshotDir}/edit-${root.screen.name}.png`)}'; ${cropBase} "$_edit" && ${cleanup} && qs -p '${StringUtils.shellSingleQuoteEscape(Quickshell.shellDir)}' ipc call region annotate "$_edit" >/dev/null 2>&1 || true; fi`]
                 break;
             case RegionSelection.SnipAction.Search:
                 snipProc.command = [
@@ -511,7 +511,7 @@ PanelWindow {
                 ]
                 break;
             case RegionSelection.SnipAction.CharRecognition:
-                snipProc.command = ["/usr/bin/bash", "-c", `${cropInPlace} && /usr/bin/tesseract '${StringUtils.shellSingleQuoteEscape(root.screenshotPath)}' stdout -l $(/usr/bin/tesseract --list-langs | /usr/bin/awk 'NR>1{print $1}' | /usr/bin/tr '\\n' '+' | /usr/bin/sed 's/\\+$/\\n/') | tee >('${nativeDispatch}' clipboard copy --primary) | '${nativeDispatch}' clipboard copy && ${cleanup} && /usr/bin/notify-send "Text recognized" "OCR text copied to clipboard" -a "OCR" -i edit-find -t 3000`]
+                snipProc.command = ["/usr/bin/bash", "-c", `${cropInPlace} && OMP_THREAD_LIMIT=2 /usr/bin/tesseract '${StringUtils.shellSingleQuoteEscape(root.screenshotPath)}' stdout -l $(/usr/bin/tesseract --list-langs | /usr/bin/awk 'NR>1{print $1}' | /usr/bin/tr '\\n' '+' | /usr/bin/sed 's/\\+$/\\n/') | tee >('${nativeDispatch}' clipboard copy --primary) | '${nativeDispatch}' clipboard copy && ${cleanup} && /usr/bin/notify-send "Text recognized" "OCR text copied to clipboard" -a "OCR" -i edit-find -t 3000`]
                 break;
             case RegionSelection.SnipAction.Record:
                 snipProc.command = ["/usr/bin/bash", Directories.recordScriptPath, "--region", slurpRegion]
@@ -570,7 +570,7 @@ PanelWindow {
             const screenshotSaveDir = StringUtils.shellSingleQuoteEscape(Directories.screenshotsPath);
 
             if (root.action === RegionSelection.SnipAction.CharRecognition) {
-                snipProc.command = ["/usr/bin/bash", "-c", `${cropBase} '${escapedComposite}' && /usr/bin/tesseract '${escapedComposite}' stdout -l $(/usr/bin/tesseract --list-langs | /usr/bin/awk 'NR>1{print $1}' | /usr/bin/tr '\\n' '+' | /usr/bin/sed 's/\\+$/\\n/') | tee >('${nativeDispatch}' clipboard copy --primary) | '${nativeDispatch}' clipboard copy && ${cleanup} && /usr/bin/notify-send "Text recognized" "OCR text copied to clipboard" -a "OCR" -i edit-find -t 3000`];
+                snipProc.command = ["/usr/bin/bash", "-c", `${cropBase} '${escapedComposite}' && OMP_THREAD_LIMIT=2 /usr/bin/tesseract '${escapedComposite}' stdout -l $(/usr/bin/tesseract --list-langs | /usr/bin/awk 'NR>1{print $1}' | /usr/bin/tr '\\n' '+' | /usr/bin/sed 's/\\+$/\\n/') | tee >('${nativeDispatch}' clipboard copy --primary) | '${nativeDispatch}' clipboard copy && ${cleanup} && /usr/bin/notify-send "Text recognized" "OCR text copied to clipboard" -a "OCR" -i edit-find -t 3000`];
             } else {
                 snipProc.command = ["/usr/bin/bash", "-c", `_dir='${screenshotSaveDir}' && mkdir -p "$_dir" && _ss="$_dir/$(date +'${StringUtils.shellSingleQuoteEscape(root.screenshotNameFormat)}').png" && ${cropBase} - | tee "$_ss" | '${nativeDispatch}' clipboard copy --type image/png && echo -n "$_ss" | '${nativeDispatch}' clipboard copy --primary && ${cleanup} && /usr/bin/sleep 0.08 && /usr/bin/notify-send "Screenshot copied" "${cropW}x${cropH} annotated capture saved to $_ss" -a "Screenshot" -i camera-photo -t 3000`];
             }
@@ -1018,6 +1018,7 @@ PanelWindow {
                         colBackground: "transparent"
                         colBackgroundHover: Qt.alpha(AbyssStyle.accent, 0.16)
                         colBackgroundToggled: Qt.alpha(AbyssStyle.accent, 0.28)
+                        colBackgroundToggledHover: Qt.alpha(AbyssStyle.accent, 0.36)
                         onClicked: root.annotationStrokeWidth = widthBtn.modelData.width
                         contentItem: StyledText {
                             anchors.centerIn: parent

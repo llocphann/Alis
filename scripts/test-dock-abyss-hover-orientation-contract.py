@@ -54,7 +54,8 @@ assert 'placeholderText: Translation.tr("Search applications...")' in settings
 assert "property bool addApplicationsOpen: false" in settings
 assert "id: dockPrimaryToggles" in settings
 assert "id: revealModeToggles" in settings
-assert "id: dockSecondaryToggles" in settings
+assert 'text: Translation.tr("Highlight focused window")' in settings
+assert 'text: Translation.tr("Dots for inactive apps")' in settings
 assert 'text: Translation.tr("Drag to reorder · eye hides · minus removes.")' in settings
 assert "id: addApplicationsToggle" in settings
 assert "Layout.topMargin: 8" in settings

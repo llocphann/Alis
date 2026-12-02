@@ -6,7 +6,6 @@ import Quickshell
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-import "../common/widgets/SettingsLayoutPolicy.js" as LayoutPolicy
 import qs.modules.common.functions
 
 ContentPage {
@@ -21,6 +20,15 @@ ContentPage {
     onActiveSectionChanged: {
         if (activeSection === "effects" || activeSection === "motion" || activeSection === "screens")
             activeSection = "source"
+    }
+
+    function normalizeFolderPath(rawText: string): string {
+        const trimmed = String(rawText ?? "").trim()
+        if (trimmed === "~")
+            return Directories.homePath
+        if (trimmed.startsWith("~/"))
+            return Directories.homePath + trimmed.slice(1)
+        return trimmed
     }
 
     SettingsTaskNavigator {
@@ -583,7 +591,7 @@ ContentPage {
         Layout.alignment: Qt.AlignTop
         Layout.fillWidth: true
         settingsTaskSection: "source"
-        visible: true
+        visible: root.isIiActive
         expanded: true
         icon: "folder"
         title: Translation.tr("Wallpaper Source & Shuffle")
@@ -601,7 +609,10 @@ ContentPage {
                     wrapMode: TextEdit.NoWrap
                     placeholderText: "~/Pictures/Wallpapers"
                     text: Config.options?.wallpapers?.directory ?? ""
-                    onEditingFinished: Config.setNestedValue("wallpapers.directory", text)
+                    onEditingFinished: {
+                        Config.setNestedValue("wallpapers.directory", root.normalizeFolderPath(text))
+                        text = Qt.binding(() => Config.options?.wallpapers?.directory ?? "")
+                    }
                 }
             }
 
@@ -680,7 +691,10 @@ ContentPage {
                     enabled: Config.options?.background?.autoWallpaper?.enable ?? false
                     placeholderText: Translation.tr("Use current wallpapers folder")
                     text: Config.options?.background?.autoWallpaper?.folder ?? ""
-                    onEditingFinished: Config.setNestedValue("background.autoWallpaper.folder", text)
+                    onEditingFinished: {
+                        Config.setNestedValue("background.autoWallpaper.folder", root.normalizeFolderPath(text))
+                        text = Qt.binding(() => Config.options?.background?.autoWallpaper?.folder ?? "")
+                    }
                 }
             }
 
@@ -868,14 +882,16 @@ ContentPage {
             }
 
             ConfigSpinBox {
-                visible: Config.options?.background?.transition?.enable ?? true
+                visible: (Config.options?.background?.transition?.enable ?? true)
+                    && ((Config.options?.background?.backend?.provider ?? "internal") === "awww")
+                    && AwwwBackend.enabled
                 icon: "speed"
                 text: Translation.tr("Transition frame rate (FPS)")
                 value: Config.options?.background?.backend?.awww?.transitionFps ?? 60
                 from: 30
                 to: 240
                 stepSize: 15
-                onValueChanged: Config.setNestedValue("background.backend.awww.transitionFps", value)
+                onValueModified: value => Config.setNestedValue("background.backend.awww.transitionFps", value)
             }
 
             SettingsDivider {
@@ -1121,7 +1137,7 @@ ContentPage {
                                     ? Appearance.colors.colPrimary : "transparent"
                                 clip: true
 
-                                layer.enabled: true
+                                layer.enabled: bgBackdropCard.visible && bgBackdropCard.width > 0 && bgBackdropCard.height > 0
                                 layer.smooth: true
                                 layer.effect: OpacityMask {
                                     maskSource: Rectangle {
@@ -1140,10 +1156,10 @@ ContentPage {
                                     anchors.fill: parent
                                     anchors.margins: parent.border.width
                                     fillMode: Image.PreserveAspectCrop
-                                    source: root.screensTaskActive && !WallpaperListener.isVideoPath(bgMonDelegate.backdropWpPath) && !WallpaperListener.isGifPath(bgMonDelegate.backdropWpPath) ? (bgMonDelegate.backdropWpPath || "") : ""
+                                    source: visible && root.screensTaskActive ? (bgMonDelegate.backdropWpPath || "") : ""
                                     sourceSize.width: 200
                                     sourceSize.height: 200
-                                    cache: true
+                                    cache: false
                                 }
                                 AnimatedImage {
                                     visible: WallpaperListener.isGifPath(bgMonDelegate.backdropWpPath)
@@ -1151,13 +1167,12 @@ ContentPage {
                                     anchors.margins: parent.border.width
                                     fillMode: Image.PreserveAspectCrop
                                     source: {
-                                        if (!root.screensTaskActive) return ""
-                                        if (!WallpaperListener.isGifPath(bgMonDelegate.backdropWpPath)) return ""
+                                        if (!visible || !root.screensTaskActive) return ""
                                         const p = bgMonDelegate.backdropWpPath
                                         return p.startsWith("file://") ? p : "file://" + p
                                     }
                                     asynchronous: true
-                                    cache: true
+                                    cache: false
                                     playing: false
                                 }
                                 StyledImage {
@@ -1166,13 +1181,13 @@ ContentPage {
                                     anchors.margins: parent.border.width
                                     fillMode: Image.PreserveAspectCrop
                                     source: {
-                                        if (!root.screensTaskActive) return ""
+                                        if (!visible || !root.screensTaskActive) return ""
                                         const ff = Wallpapers.videoFirstFrames[bgMonDelegate.backdropWpPath]
                                         return ff ? (ff.startsWith("file://") ? ff : "file://" + ff) : ""
                                     }
-                                    cache: true
+                                    cache: false
                                     Component.onCompleted: {
-                                        if (root.screensTaskActive && WallpaperListener.isVideoPath(bgMonDelegate.backdropWpPath))
+                                        if (visible && root.screensTaskActive)
                                             Wallpapers.ensureVideoFirstFrame(bgMonDelegate.backdropWpPath)
                                     }
                                 }
@@ -1230,7 +1245,7 @@ ContentPage {
                                     ? Appearance.colors.colPrimary : "transparent"
                                 clip: true
 
-                                layer.enabled: true
+                                layer.enabled: bgMonCard.visible && bgMonCard.width > 0 && bgMonCard.height > 0
                                 layer.smooth: true
                                 layer.effect: OpacityMask {
                                     maskSource: Rectangle {
@@ -1266,10 +1281,10 @@ ContentPage {
                                     anchors.fill: parent
                                     anchors.margins: bgMonCard.border.width
                                     fillMode: Image.PreserveAspectCrop
-                                    source: root.screensTaskActive && !WallpaperListener.isVideoPath(bgMonDelegate.wpPath) && !WallpaperListener.isGifPath(bgMonDelegate.wpPath) ? (bgMonDelegate.wpPath || "") : ""
+                                    source: visible && root.screensTaskActive ? (bgMonDelegate.wpPath || "") : ""
                                     sourceSize.width: 240
                                     sourceSize.height: 240
-                                    cache: true
+                                    cache: false
                                 }
                                 AnimatedImage {
                                     visible: WallpaperListener.isGifPath(bgMonDelegate.wpPath)
@@ -1277,13 +1292,12 @@ ContentPage {
                                     anchors.margins: bgMonCard.border.width
                                     fillMode: Image.PreserveAspectCrop
                                     source: {
-                                        if (!root.screensTaskActive) return ""
-                                        if (!WallpaperListener.isGifPath(bgMonDelegate.wpPath)) return ""
+                                        if (!visible || !root.screensTaskActive) return ""
                                         const p = bgMonDelegate.wpPath
                                         return p.startsWith("file://") ? p : "file://" + p
                                     }
                                     asynchronous: true
-                                    cache: true
+                                    cache: false
                                     playing: false
                                 }
                                 StyledImage {
@@ -1292,13 +1306,13 @@ ContentPage {
                                     anchors.margins: bgMonCard.border.width
                                     fillMode: Image.PreserveAspectCrop
                                     source: {
-                                        if (!root.screensTaskActive) return ""
+                                        if (!visible || !root.screensTaskActive) return ""
                                         const ff = Wallpapers.videoFirstFrames[bgMonDelegate.wpPath]
                                         return ff ? (ff.startsWith("file://") ? ff : "file://" + ff) : ""
                                     }
-                                    cache: true
+                                    cache: false
                                     Component.onCompleted: {
-                                        if (root.screensTaskActive && WallpaperListener.isVideoPath(bgMonDelegate.wpPath))
+                                        if (visible && root.screensTaskActive)
                                             Wallpapers.ensureVideoFirstFrame(bgMonDelegate.wpPath)
                                     }
                                 }
@@ -1845,6 +1859,25 @@ ContentPage {
         }
     }
 
+    // 07: Gowall Wallpaper Editor
+    SettingsCardSection {
+        id: gowallEditorCard
+        Layout.alignment: Qt.AlignTop
+        Layout.fillWidth: true
+        settingsTaskSection: "source"
+        visible: root.isIiActive
+        expanded: true
+        icon: "auto_fix"
+        title: Translation.tr("Gowall Wallpaper Editor")
+
+        Loader {
+            id: gowallEditorLoader
+            Layout.fillWidth: true
+            active: root.isIiActive && gowallEditorCard.expanded
+            source: "GowallWallpaperEditor.qml"
+        }
+    }
+
     // Waffle fallback Overview Backdrop
     SettingsCardSection {
         Layout.alignment: Qt.AlignTop
@@ -1859,70 +1892,73 @@ ContentPage {
             SettingsSwitch {
                 buttonIcon: "texture"
                 text: Translation.tr("Enable backdrop layer for overview")
-                checked: Config.options?.background?.backdrop?.enable ?? true
-                onCheckedChanged: Config.setNestedValue("background.backdrop.enable", checked)
+                autoToggle: false
+                checked: Config.options?.waffles?.background?.backdrop?.enable ?? true
+                onToggledByUser: nextChecked => Config.setNestedValue("waffles.background.backdrop.enable", nextChecked)
             }
 
             SettingsSwitch {
-                visible: Config.options?.background?.backdrop?.enable ?? true
+                visible: Config.options?.waffles?.background?.backdrop?.enable ?? true
                 buttonIcon: "palette"
                 text: Translation.tr("Derive theme colors from backdrop")
+                autoToggle: false
                 checked: Config.options?.appearance?.wallpaperTheming?.useBackdropForColors ?? false
-                onCheckedChanged: {
-                    Config.setNestedValue("appearance.wallpaperTheming.useBackdropForColors", checked)
-                    if (!(Config.options?.background?.backdrop?.useMainWallpaper ?? true)) {
+                onToggledByUser: nextChecked => {
+                    Config.setNestedValue("appearance.wallpaperTheming.useBackdropForColors", nextChecked)
+                    if (!(Config.options?.waffles?.background?.backdrop?.useMainWallpaper ?? true)) {
                         Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, "--noswitch"])
                     }
                 }
             }
 
             SettingsSwitch {
-                visible: (Config.options?.background?.backdrop?.enable ?? true) && !(Config.options?.background?.backdrop?.hideWallpaper ?? false)
+                visible: (Config.options?.waffles?.background?.backdrop?.enable ?? true) && !(Config.options?.waffles?.background?.backdrop?.hideWallpaper ?? false)
                 buttonIcon: "image"
                 text: Translation.tr("Use main wallpaper")
-                checked: Config.options?.background?.backdrop?.useMainWallpaper ?? true
-                onCheckedChanged: {
-                    Config.setNestedValue("background.backdrop.useMainWallpaper", checked)
-                    if (checked) {
-                        Config.setNestedValue("background.backdrop.wallpaperPath", "")
+                autoToggle: false
+                checked: Config.options?.waffles?.background?.backdrop?.useMainWallpaper ?? true
+                onToggledByUser: nextChecked => {
+                    Config.setNestedValue("waffles.background.backdrop.useMainWallpaper", nextChecked)
+                    if (nextChecked) {
+                        Config.setNestedValue("waffles.background.backdrop.wallpaperPath", "")
                     }
                 }
             }
 
             RippleButtonWithIcon {
-                visible: !(Config.options?.background?.backdrop?.useMainWallpaper ?? true)
+                visible: (Config.options?.waffles?.background?.backdrop?.enable ?? true) && !(Config.options?.waffles?.background?.backdrop?.useMainWallpaper ?? true)
                 Layout.fillWidth: true
                 buttonRadius: Appearance.rounding.small
                 materialIcon: "wallpaper"
                 mainText: Translation.tr("Pick backdrop wallpaper")
                 onClicked: {
-                    Config.setNestedValue("wallpaperSelector.selectionTarget", "backdrop")
+                    Config.setNestedValue("wallpaperSelector.selectionTarget", "waffle-backdrop")
                     Quickshell.execDetached([Quickshell.shellPath("scripts/alis"), "wallpaperSelector", "toggle"])
                 }
             }
 
             ConfigRow {
                 uniform: true
-                visible: Config.options?.background?.backdrop?.enable ?? true
+                visible: Config.options?.waffles?.background?.backdrop?.enable ?? true
 
                 ConfigSpinBox {
                     icon: "blur_on"
                     text: Translation.tr("Blur radius")
-                    value: Config.options?.background?.backdrop?.blurRadius ?? 64
+                    value: Config.options?.waffles?.background?.backdrop?.blurRadius ?? 32
                     from: 0
                     to: 100
                     stepSize: 2
-                    onValueChanged: Config.setNestedValue("background.backdrop.blurRadius", value)
+                    onValueModified: value => Config.setNestedValue("waffles.background.backdrop.blurRadius", value)
                 }
 
                 ConfigSpinBox {
                     icon: "brightness_5"
                     text: Translation.tr("Dim (%)")
-                    value: Config.options?.background?.backdrop?.dim ?? 20
+                    value: Config.options?.waffles?.background?.backdrop?.dim ?? 35
                     from: 0
                     to: 100
                     stepSize: 5
-                    onValueChanged: Config.setNestedValue("background.backdrop.dim", value)
+                    onValueModified: value => Config.setNestedValue("waffles.background.backdrop.dim", value)
                 }
             }
         }

@@ -42,11 +42,12 @@ else:sys.exit(83)
     qs.chmod(0o755)
     cli = bindir / "alis"
     source = (ROOT / "scripts/alis").read_text()
-    assert source.count('qs_bin="/usr/bin/qs"') == 1
-    cli.write_text(source.replace('qs_bin="/usr/bin/qs"', 'qs_bin="'+str(qs)+'"'))
+    assert source.count('qs_bin="${ALIS_QS_BIN:-/usr/bin/qs}"') == 1
+    cli.write_text(source)
     (bindir / "lib").symlink_to(ROOT / "scripts/lib")
     env = dict(os.environ, HOME=str(base), XDG_CONFIG_HOME=str(base/"config"),
                XDG_STATE_HOME=str(base/"state"), XDG_CACHE_HOME=str(base/"cache"),
+               ALIS_QS_BIN=str(qs),
                CALLS=str(calls), INVENTORY=str(inventory), CURRENT_CONFIGS=json.dumps([str(current),str(foreign)]),
                OTHER_DISPLAY_ALIAS=str(other_display), REAL_CONFIG=str(current),
                ALIS_SYSTEM_RUNTIME_DIR=str(base/"absent-system"),

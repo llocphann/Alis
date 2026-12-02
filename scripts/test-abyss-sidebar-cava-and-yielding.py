@@ -51,7 +51,7 @@ def test_source_and_js_contracts() -> None:
     assert "rightSidebarRecord: rightPanel.progress > 0.001 ? rightPanel.record : null" in perimeter
     bar_block = perimeter.split("AbyssBar {", 1)[1].split("onInteraction:", 1)[0]
     assert "z:" not in bar_block, "AbyssBar must stay at default z:0 below z:1 popups so barHover never steals popup hover"
-    assert "HoverHandler { id: barHover; blocking: false;" in bar_block, "barHover must never block sibling popup HoverHandlers"
+    assert re.search(r"HoverHandler\s*\{[^}]*id:\s*barHover[^}]*blocking:\s*false", bar_block, re.S), "barHover must never block sibling popup HoverHandlers"
 
     # (F) Fixed non-swapping popup/sidebar positions & Companion obstacle awareness
     assert "promoteInteractionOrder" not in perimeter, (
@@ -61,7 +61,7 @@ def test_source_and_js_contracts() -> None:
     assert "idleSurfaceWarmupTimer" not in perimeter, "idleSurfaceWarmupTimer causes mid-session main-thread freezes"
     assert "!window.dockBlockedByPopups(popupCheckSurface)" in perimeter
     assert "popupObstacleRects: window.popupObstacleRects" in perimeter
-    assert "readonly property var obstacleRects:" in companion_surface
+    assert "property var obstacleRects:" in companion_surface
     assert "externalBlockers: companionExtension.obstacleRects" in perimeter
 
     # Extract production cavaAdjustedGeometry & cavaProtrusionForRecord bodies from AbyssBar.qml
@@ -137,8 +137,8 @@ const clockRec = {
 const surfs = L.localSurfaces([cavaRec, clockRec], 1920, 1080, opts, 1, 36);
 assert.equal(surfs.length, 1, "only protruding cava emits localSurface on standard edge");
 assert.equal(surfs[0].kind, "cava");
-assert.equal(surfs[0].depth, (32 + 16) + 460);
-assert.equal(surfs[0].surface.x + surfs[0].surface.width, 508, "capsule reaches 32px past 476px sidebar");
+assert.equal(surfs[0].depth, (26 + 4) + 460);
+assert.equal(surfs[0].surface.x + surfs[0].surface.width, 490, "capsule extends tightly past 476px sidebar for 26px Cava cross-depth + 2px pad");
 
 // Sidebars ignore cava in clearanceInsets so leftPanel/rightPanel stay flush to nativeInsets
 const cleared = L.clearanceInsets({ left: 16, top: 16, right: 16, bottom: 16 }, surfs, "left", 180, 720, "cava");
@@ -171,7 +171,7 @@ if (blocked.styledPopup0.vacancyBorrowed) {
 console.log("SLICE4_JS_PASS");
 """
     )
-    res = subprocess.run(["node", "-e", js_prog], cwd=ROOT, capture_output=True, text=True)
+    res = subprocess.run(["node", "-"], input=js_prog, cwd=ROOT, capture_output=True, text=True)
     assert res.returncode == 0 and "SLICE4_JS_PASS" in res.stdout, res.stderr + res.stdout
 
 

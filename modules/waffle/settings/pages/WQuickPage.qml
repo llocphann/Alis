@@ -225,7 +225,7 @@ WSettingsPage {
         color: Looks.colors.bg1Base
         clip: true
 
-        layer.enabled: true
+        layer.enabled: heroCard.visible && heroCard.width > 0 && heroCard.height > 0
         layer.smooth: true
         layer.effect: OpacityMask {
             maskSource: Rectangle {
@@ -245,9 +245,10 @@ WSettingsPage {
             asynchronous: true
             cache: false
             smooth: true
-            mipmap: true
-            sourceSize.width: Math.round(heroCard.width * root._dpr * 2)
-            sourceSize.height: Math.round(heroCard.height * root._dpr * 2)
+            mipmap: false
+            sourceSize: (heroCard.width > 0 && heroCard.height > 0)
+                ? Qt.size(Math.round(heroCard.width * root._dpr * 2), Math.round(heroCard.height * root._dpr * 2))
+                : undefined
         }
 
         AnimatedImage {
@@ -261,16 +262,30 @@ WSettingsPage {
         }
 
         Image {
+            id: heroVideoImage
             visible: root.wpIsVideo
             anchors.fill: parent
             fillMode: Image.PreserveAspectCrop
             source: {
+                if (!visible) return ""
                 const frame = Wallpapers.videoFirstFrames[root.displayWallpaperPath]
                 return frame ? (frame.startsWith("file://") ? frame : "file://" + frame) : ""
             }
+            sourceSize: (heroCard.width > 0 && heroCard.height > 0)
+                ? Qt.size(Math.round(heroCard.width * root._dpr * 2), Math.round(heroCard.height * root._dpr * 2))
+                : undefined
             asynchronous: true
             cache: false
-            Component.onCompleted: Wallpapers.ensureVideoFirstFrame(root.displayWallpaperPath)
+            function _ensureFrame(): void {
+                if (visible && root.displayWallpaperPath)
+                    Wallpapers.ensureVideoFirstFrame(root.displayWallpaperPath)
+            }
+            Component.onCompleted: _ensureFrame()
+            onVisibleChanged: _ensureFrame()
+            Connections {
+                target: root
+                function onDisplayWallpaperPathChanged(): void { heroVideoImage._ensureFrame() }
+            }
         }
 
         // Top gradient — fades from dark to transparent for upper controls
@@ -593,7 +608,7 @@ WSettingsPage {
         border.color: Looks.colors.bg1Border
         clip: true
 
-        layer.enabled: true
+        layer.enabled: gridCard.visible && gridCard.width > 0 && gridCard.height > 0
         layer.smooth: true
         layer.effect: OpacityMask {
             maskSource: Rectangle {
@@ -739,10 +754,10 @@ WSettingsPage {
                         anchors.margins: parent.border.width
                         fillMode: Image.PreserveAspectCrop
                         sourcePath: visible ? wpDelegateItem.filePath : ""
-                        cache: true
+                        cache: false
                         thumbnailSizeName: root.gridThumbnailSizeName
                         smooth: true
-                        mipmap: true
+                        mipmap: false
                         sourceSize.width: root.gridThumbnailDecodeWidth
                         sourceSize.height: root.gridThumbnailDecodeHeight
                     }
@@ -754,7 +769,7 @@ WSettingsPage {
                         fillMode: Image.PreserveAspectCrop
                         source: visible ? (wpDelegateItem.filePath.startsWith("file://") ? wpDelegateItem.filePath : "file://" + wpDelegateItem.filePath) : ""
                         asynchronous: true
-                        cache: true
+                        cache: false
                         playing: false
                     }
 
@@ -764,12 +779,15 @@ WSettingsPage {
                         anchors.margins: parent.border.width
                         fillMode: Image.PreserveAspectCrop
                         source: {
+                            if (!visible) return ""
                             const ff = Wallpapers.videoFirstFrames[wpDelegateItem.filePath]
                             return ff ? (ff.startsWith("file://") ? ff : "file://" + ff) : ""
                         }
+                        sourceSize.width: root.gridThumbnailDecodeWidth
+                        sourceSize.height: root.gridThumbnailDecodeHeight
                         asynchronous: true
-                        cache: true
-                        Component.onCompleted: Wallpapers.ensureVideoFirstFrame(wpDelegateItem.filePath)
+                        cache: false
+                        Component.onCompleted: if (visible) Wallpapers.ensureVideoFirstFrame(wpDelegateItem.filePath)
                     }
 
                     // Folder overlay

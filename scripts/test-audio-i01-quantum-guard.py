@@ -84,6 +84,6 @@ qml = QML.read_text()
 assert 'function openSettings()' in qml
 assert qml.count('Quickshell.env("ALIS_AUDIO_I01_LOCK_QUANTUM") !== "0"') == 2
 assert '"/audio/easyeffects-quantum-guard.sh"' in qml
-assert 'Quickshell.execDetached(["/usr/bin/env", "easyeffects", "--service-mode"])' in qml
-assert 'Quickshell.execDetached(["/usr/bin/env", "flatpak", "run", "com.github.wwmm.easyeffects", "--service-mode"])' in qml
+assert 'ShellExec.execDetachedArgs(["/usr/bin/env", "easyeffects", "--service-mode"], "EasyEffects Service")' in qml
+assert 'ShellExec.execDetachedArgs(["/usr/bin/env", "flatpak", "run", "com.github.wwmm.easyeffects", "--service-mode"], "EasyEffects Service")' in qml
 print("AUDIO_I01_LOCK_PASS native default-on; explicit opt-out; owner PipeWire overrides preserved; argv literal; no DSP/PipeWire process")

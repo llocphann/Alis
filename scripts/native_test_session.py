@@ -58,16 +58,26 @@ def run_qs(folder: Path, env: dict, timeout: int = 25):
     # Never inherit the live desktop WAYLAND_DISPLAY if caller requested offscreen or forgot private_wayland.
     host_wayland = os.environ.get("WAYLAND_DISPLAY", "")
     preset_socket = env.get("ALIS_TEST_WAYLAND_SOCKET") or os.environ.get("ALIS_TEST_WAYLAND_SOCKET")
-    if preset_socket and Path(preset_socket).exists() and env.get("QT_QPA_PLATFORM") == "offscreen":
-        sock_path = Path(preset_socket)
+    preset_path = Path(preset_socket).resolve() if preset_socket and Path(preset_socket).exists() else None
+    cur_wl_path = (
+        (Path(env["XDG_RUNTIME_DIR"]) / env["WAYLAND_DISPLAY"]).resolve()
+        if env.get("XDG_RUNTIME_DIR") and env.get("WAYLAND_DISPLAY")
+        else None
+    )
+    using_preset_silent_wayland = preset_path is not None and (
+        cur_wl_path == preset_path
+        or env.get("ALIS_SILENT_TEST_MODE") == "1"
+    )
+    if preset_path is not None and env.get("QT_QPA_PLATFORM") == "offscreen":
         env = dict(
             env,
-            XDG_RUNTIME_DIR=str(sock_path.parent),
-            WAYLAND_DISPLAY=sock_path.name,
+            XDG_RUNTIME_DIR=str(preset_path.parent),
+            WAYLAND_DISPLAY=preset_path.name,
             QT_QPA_PLATFORM="wayland",
         )
     elif env.get("QT_QPA_PLATFORM") != "wayland" or (
-        host_wayland
+        not using_preset_silent_wayland
+        and host_wayland
         and env.get("WAYLAND_DISPLAY") == host_wayland
         and env.get("XDG_RUNTIME_DIR") == os.environ.get("XDG_RUNTIME_DIR")
     ):
@@ -103,6 +113,10 @@ def private_wayland(
     isolate_xdg: bool = True,
 ):
     """Yield an invisible, zero-focus Wayland environment backed by `kwin_wayland --virtual`."""
+    if not shutil.which("qs") or not shutil.which("dbus-run-session"):
+        yield None
+        return
+
     test_bin = folder / ".test-bin"
     test_bin.mkdir(parents=True, exist_ok=True)
     for mock_cmd, mock_out in (

@@ -363,8 +363,8 @@ Singleton {
                     backgroundWidgets: Config.options?.background?.widgets !== undefined
                         ? _cloneWidgetConfigValue(Config.options.background.widgets)
                         : undefined,
-                    backgroundPowerSaving: Config.options?.background?.powerSaving !== undefined
-                        ? _cloneWidgetConfigValue(Config.options.background.powerSaving)
+                    backgroundPowerSaving: Config.options?.background?.widgets?.powerSaving !== undefined
+                        ? _cloneWidgetConfigValue(Config.options.background.widgets.powerSaving)
                         : undefined,
                     wafflesBackgroundWidgets: Config.options?.waffles?.background?.widgets !== undefined
                         ? _cloneWidgetConfigValue(Config.options.waffles.background.widgets)
@@ -399,9 +399,9 @@ Singleton {
                     updates["background.widgets"] = snap.backgroundWidgets
             }
             if (snap.backgroundPowerSaving !== undefined) {
-                const cur = _cloneWidgetConfigValue(Config.options?.background?.powerSaving)
+                const cur = _cloneWidgetConfigValue(Config.options?.background?.widgets?.powerSaving)
                 if (JSON.stringify(cur) !== JSON.stringify(snap.backgroundPowerSaving))
-                    updates["background.powerSaving"] = snap.backgroundPowerSaving
+                    updates["background.widgets.powerSaving"] = snap.backgroundPowerSaving
             }
             if (snap.wafflesBackgroundWidgets !== undefined) {
                 const cur = _cloneWidgetConfigValue(Config.options?.waffles?.background?.widgets)

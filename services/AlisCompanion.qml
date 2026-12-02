@@ -74,9 +74,18 @@ Singleton {
         function onResponseFinished(): void {if(!Ai.waitingForApproval)contextFeed.finished()}
     }
     function chat(): void { if (session) session.chat() }
+    function voice(): void { if (session?.voice) session.voice() }
+    function toggleVoice(): void { if (session?.toggleVoice) session.toggleVoice() }
+    function stopSpeaking(): void { if (session?.stopSpeaking) session.stopSpeaking() }
+    function panicStop(): void { if (session?.panicStop) session.panicStop() }
     function pocket(): void { if (session?.pocket) session.pocket() }
-    function sendFiles(pathsJson): void { if (session?.sendFiles) session.sendFiles(pathsJson) }
+    function sendFiles(pathsJson, openFloating = true): void { if (session?.sendFiles) session.sendFiles(pathsJson, openFloating) }
+    function attachFiles(pathsJson, openFloating = true): void { if (session?.attachFiles) session.attachFiles(pathsJson, openFloating) }
+    function askWithFiles(pathsJson, promptText): void { if (session?.askWithFiles) session.askWithFiles(pathsJson, promptText) }
     function prop(kind): void { if (session?.previewProp) session.previewProp(kind) }
+    function previewTurn(): bool { return Boolean(session?.previewTurn && session.previewTurn()) }
+    function trick(kind = ""): bool { return Boolean(session?.trick && session.trick(kind)) }
+    function celebrate(kind = "confetti"): void { if (session?.celebrate) session.celebrate(kind) }
     function status(): string {
         if (session) return JSON.stringify(Object.assign(
             {available:available,version:version,sourceSha:sourceSha,diagnostic:diagnostic},
@@ -86,7 +95,7 @@ Singleton {
     }
     Loader {
         id: sessionLoader
-        active: root.enabled
+        active: root.enabled && !GlobalStates.abyssColdPerimeterRecreatePending
         asynchronous: status !== Loader.Ready && Quickshell.env("QT_QUICK_BACKEND") !== "software"
         onStatusChanged: if(status===Loader.Error) root.failLoad()
         onActiveChanged: {
@@ -114,19 +123,38 @@ Singleton {
     IpcHandler {
         target: "aqua"
         function chat(): void {root.chat()}
+        function voice(): void {root.voice()}
+        function toggleVoice(): void {root.toggleVoice()}
+        function stopSpeaking(): void {root.stopSpeaking()}
+        function panicStop(): void {root.panicStop()}
         function pocket(): void {root.pocket()}
         function sendFiles(pathsJson: string): void {root.sendFiles(pathsJson)}
+        function attachFiles(pathsJson: string): void {root.attachFiles(pathsJson)}
+        function askWithFiles(pathsJson: string, promptText: string): void {root.askWithFiles(pathsJson, promptText)}
         function prop(kind: string): void {root.prop(kind)}
         function previewProp(kind: string): void {root.prop(kind)}
+        function previewTurn(): bool {return root.previewTurn()}
+        function trick(kind: string): bool {return root.trick(kind)}
+        function celebrate(kind: string): void {root.celebrate(kind)}
         function status(): string {return root.status()}
     }
     IpcHandler {
         target: "alisCompanion"
         function refresh(): void {root.refresh()}
+        function chat(): void {root.chat()}
+        function voice(): void {root.voice()}
+        function toggleVoice(): void {root.toggleVoice()}
+        function stopSpeaking(): void {root.stopSpeaking()}
+        function panicStop(): void {root.panicStop()}
         function pocket(): void {root.pocket()}
         function sendFiles(pathsJson: string): void {root.sendFiles(pathsJson)}
+        function attachFiles(pathsJson: string): void {root.attachFiles(pathsJson)}
+        function askWithFiles(pathsJson: string, promptText: string): void {root.askWithFiles(pathsJson, promptText)}
         function prop(kind: string): void {root.prop(kind)}
         function previewProp(kind: string): void {root.prop(kind)}
+        function previewTurn(): bool {return root.previewTurn()}
+        function trick(kind: string): bool {return root.trick(kind)}
+        function celebrate(kind: string): void {root.celebrate(kind)}
         function status(): string {return root.status()}
     }
     Component.onCompleted: root.refresh()

@@ -1302,7 +1302,7 @@ Singleton {
     }
 
     Connections {
-        target: AiProviderCatalog
+        target: root._initialized ? AiProviderCatalog : null
         function onCatalogUpdated() {
             root._syncExtraModels();
             root._syncCatalogModels();
@@ -1426,6 +1426,7 @@ Singleton {
     FileView {
         id: promptLoader
         watchChanges: false
+        printErrors: false
         onLoadedChanged: {
             if (!promptLoader.loaded)
                 return;
@@ -1624,6 +1625,7 @@ Singleton {
 
     FileView {
         id: requesterScriptFile
+        printErrors: false
     }
 
     Process {
@@ -2151,6 +2153,7 @@ Singleton {
         property string chatName: ""
         path: chatName.length > 0 ? `${Directories.aiChats}/${chatName}.json` : ""
         blockLoading: true // Prevent race conditions
+        printErrors: false
     }
 
     /**

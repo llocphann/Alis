@@ -244,8 +244,8 @@ DashCard {
                             toggled: holidayChip.added
                             colBackground: Appearance.colors.colLayer2
                             colBackgroundHover: Appearance.colors.colLayer2Hover
-                            colBackgroundToggled: Appearance.colors.colPrimary
-                            colBackgroundToggledHover: Appearance.colors.colPrimaryHover
+                            colBackgroundToggled: Appearance.colors.colPrimaryContainer
+                            colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
                             onClicked: CalendarSync.toggleHolidayPreset(holidayChip.modelData.id)
 
                             contentItem: Item {
@@ -259,7 +259,7 @@ DashCard {
                                         text: holidayChip.added ? "check" : "add"
                                         iconSize: 13
                                         color: holidayChip.added
-                                            ? Appearance.colors.colOnPrimary
+                                            ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
                                             : Appearance.colors.colPrimary
                                     }
 
@@ -269,7 +269,7 @@ DashCard {
                                         font.pixelSize: Appearance.font.pixelSize.smallest
                                         font.weight: Font.Medium
                                         color: holidayChip.added
-                                            ? Appearance.colors.colOnPrimary
+                                            ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
                                             : Appearance.colors.colOnLayer1
                                     }
                                 }

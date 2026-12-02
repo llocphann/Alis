@@ -175,7 +175,7 @@ exec_rust_daemon_or_fallback() {
 
 cmd="${1:-}"
 [[ -n "$cmd" ]] || {
-    echo "usage: native-dispatch <backend-info|input-lock|input-keys|input-type|input-key|input-paste|input-session|input-pointer|niri|clipboard|clipboard-store|mpd-mpris|theme|theme-preview|least-busy-region|color-tags|find-regions|thumbgen|cover-colors|gowall|image|vscode-theme|opencode-theme|zed-theme|codex-theme|claude-theme|scan-plugins|telemetry|desktop-icons|desktop-fonts|desktop-kdeconfig|file-dialog|check-updates|audio-spectrum|mic-meter|gamma|idle|screencopy|backlight|calc|translate> [args...]" >&2
+    echo "usage: native-dispatch <backend-info|input-lock|input-keys|input-type|input-key|input-paste|input-session|input-pointer|niri|clipboard|clipboard-store|mpd-mpris|theme|theme-preview|least-busy-region|color-tags|find-regions|thumbgen|cover-colors|gowall|image|vscode-theme|opencode-theme|zed-theme|codex-theme|claude-theme|scan-plugins|telemetry|desktop-icons|desktop-fonts|desktop-kdeconfig|file-dialog|check-updates|audio-spectrum|mic-meter|easyeffects-status|easyeffects-unbypass|gamma|idle|screencopy|backlight|calc|translate> [args...]" >&2
     exit 64
 }
 shift
@@ -184,7 +184,7 @@ if [[ "$MODE" == rust && "$STRICT" == 1 ]]; then
     required_binary=""
     case "$cmd" in
         input-lock|input-keys|input-type|input-key|input-paste|input-session|input-pointer) required_binary=alis-inputd ;;
-        niri|clipboard|clipboard-store|audio-spectrum|mic-meter|gamma|idle|screencopy|desktop-icons|desktop-fonts|desktop-kdeconfig|file-dialog|check-updates|scan-plugins|telemetry|backlight|calc|translate) required_binary=alis-native ;;
+        niri|clipboard|clipboard-store|audio-spectrum|mic-meter|easyeffects-status|easyeffects-unbypass|gamma|idle|screencopy|desktop-icons|desktop-fonts|desktop-kdeconfig|file-dialog|check-updates|scan-plugins|telemetry|backlight|calc|translate) required_binary=alis-native ;;
         theme|theme-preview|least-busy-region|color-tags|find-regions|thumbgen|cover-colors|gowall|image|vscode-theme|opencode-theme|zed-theme|codex-theme|claude-theme) required_binary=alis-theme ;;
     esac
     if [[ -n "$required_binary" ]] && ! rust_ready "$required_binary"; then
@@ -233,6 +233,11 @@ case "$cmd" in
         ;;
 
     niri)
+        case "${1:-}" in
+            get-studio|set-studio|save-workspace|delete-workspace|move-workspace|save-window-rule|toggle-window-rule|delete-window-rule|save-layer-rule|toggle-layer-rule|delete-layer-rule|save-env|toggle-env|delete-env|running-windows)
+                exec /usr/bin/python3 "$ROOT_DIR/scripts/niri-config.py" "$@"
+                ;;
+        esac
         if want_rust && rust_ready alis-native; then
             # Niri helpers return machine-readable JSON on stdout. Capture it
             # until the Rust attempt has succeeded so a failed Rust response
@@ -494,6 +499,49 @@ case "$cmd" in
             exec_rust_daemon_or_fallback alis-native "" audio mic-meter -- audio mic-meter "$@" || true
         fi
         exec /usr/bin/python3 -u "$ROOT_DIR/scripts/audio/mic-level-meter.py" "$@"
+        ;;
+
+    easyeffects-status)
+        if want_rust; then
+            exec_rust_or_fallback alis-native audio easyeffects-status || true
+        fi
+        py="$(python_bin)"
+        exec "$py" -c '
+import os, socket, subprocess, sys
+if subprocess.run(["pgrep", "-x", "easyeffects"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+    sys.exit(1)
+sock_path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", ""), "EasyEffectsServer")
+if sock_path != "EasyEffectsServer" and os.path.exists(sock_path):
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(0.5)
+            s.connect(sock_path)
+            s.sendall(b"get_global_bypass\n")
+            if s.recv(64).decode("utf-8", "ignore").strip() == "1":
+                sys.exit(1)
+    except OSError:
+        pass
+sys.exit(0)
+'
+        ;;
+
+    easyeffects-unbypass)
+        if want_rust; then
+            exec_rust_or_fallback alis-native audio easyeffects-unbypass || true
+        fi
+        py="$(python_bin)"
+        exec "$py" -c '
+import os, socket
+sock_path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", ""), "EasyEffectsServer")
+if sock_path != "EasyEffectsServer" and os.path.exists(sock_path):
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(0.5)
+            s.connect(sock_path)
+            s.sendall(b"global_bypass:0\n")
+    except OSError:
+        pass
+'
         ;;
 
     gamma)

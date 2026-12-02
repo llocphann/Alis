@@ -298,6 +298,8 @@ ContentPage {
                             toggled: appStreamItem.streamMuted
                             colBackground: Appearance.colors.colLayer2
                             colBackgroundHover: Appearance.colors.colLayer2Hover
+                            colBackgroundToggled: Appearance.colors.colPrimaryContainer
+                            colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
                             onClicked: {
                                 if (appStreamItem.modelData?.audio)
                                     appStreamItem.modelData.audio.muted = !appStreamItem.streamMuted
@@ -307,7 +309,9 @@ ContentPage {
                                 anchors.centerIn: parent
                                 text: appStreamItem.streamMuted ? "volume_off" : "graphic_eq"
                                 iconSize: Appearance.font.pixelSize.normal
-                                color: appStreamItem.streamMuted ? Appearance.colors.colOnPrimary : Appearance.colors.colPrimary
+                                color: appStreamItem.streamMuted
+                                    ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
+                                    : Appearance.colors.colPrimary
                             }
                         }
 

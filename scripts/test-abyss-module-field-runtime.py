@@ -2,7 +2,11 @@
 """Actual GPU local field: inherited/square/rounded backing and corner weld."""
 import json,os,shutil,subprocess,tempfile
 from pathlib import Path
-from PIL import Image,ImageChops
+try:
+    from PIL import Image,ImageChops
+except ImportError:
+    print("SKIP: Pillow (PIL) unavailable")
+    raise SystemExit(0)
 ROOT=Path(__file__).resolve().parents[1]
 if not shutil.which('qs') or not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
  print('SKIP: module field GPU requires Quickshell/display');raise SystemExit(0)

@@ -75,7 +75,8 @@ pub fn run(command: AccelCommand) -> Result<i32> {
             desktop_entry,
             track_title,
         } => {
-            let (source, _) = resolve_cava_audio_source_and_method(&desktop_entry, &track_title, false);
+            let (source, _) =
+                resolve_cava_audio_source_and_method(&desktop_entry, &track_title, false);
             println!("{source}");
             Ok(0)
         }
@@ -95,7 +96,8 @@ pub fn run(command: AccelCommand) -> Result<i32> {
                 monitor = default_sink_monitor();
             }
             let is_stereo = stereo.eq_ignore_ascii_case("true") || stereo == "1";
-            let content = render_cava_config(bars, framerate, sensitivity, is_stereo, &method, &monitor);
+            let content =
+                render_cava_config(bars, framerate, sensitivity, is_stereo, &method, &monitor);
             if print_config {
                 print!("{content}");
             }
@@ -357,14 +359,40 @@ const DESKTOP_ENTRY_BINARIES: &[(&str, &[&str])] = &[
     ("vlc", &["vlc"]),
     ("firefox", &["firefox", "firefox-bin", "zen", "zen-bin"]),
     ("zen", &["zen", "zen-bin", "firefox", "firefox-bin"]),
-    ("app.zen_browser.zen", &["zen", "zen-bin", "firefox", "firefox-bin"]),
-    ("chromium", &["chromium", "chrome", "brave", "google-chrome", "google-chrome-stable"]),
-    ("chrome", &["chrome", "google-chrome", "google-chrome-stable", "brave"]),
-    ("google-chrome", &["chrome", "chromium", "google-chrome", "google-chrome-stable"]),
+    (
+        "app.zen_browser.zen",
+        &["zen", "zen-bin", "firefox", "firefox-bin"],
+    ),
+    (
+        "chromium",
+        &[
+            "chromium",
+            "chrome",
+            "brave",
+            "google-chrome",
+            "google-chrome-stable",
+        ],
+    ),
+    (
+        "chrome",
+        &["chrome", "google-chrome", "google-chrome-stable", "brave"],
+    ),
+    (
+        "google-chrome",
+        &[
+            "chrome",
+            "chromium",
+            "google-chrome",
+            "google-chrome-stable",
+        ],
+    ),
     ("brave", &["brave"]),
     ("brave-browser", &["brave", "chrome", "chromium"]),
     ("org.chromium.chromium", &["chromium", "chrome"]),
-    ("com.google.chrome", &["chrome", "google-chrome", "google-chrome-stable"]),
+    (
+        "com.google.chrome",
+        &["chrome", "google-chrome", "google-chrome-stable"],
+    ),
     ("org.mozilla.firefox", &["firefox", "firefox-bin"]),
     ("strawberry", &["strawberry"]),
     ("audacious", &["audacious"]),
@@ -414,7 +442,14 @@ fn hint_binaries_for_entry(desktop_entry: &str) -> HashSet<String> {
         hints.insert(base.to_string());
     }
     if entry.contains("chrom") || entry.contains("brave") {
-        for b in ["chromium", "chrome", "google-chrome", "google-chrome-stable", "brave", "electron"] {
+        for b in [
+            "chromium",
+            "chrome",
+            "google-chrome",
+            "google-chrome-stable",
+            "brave",
+            "electron",
+        ] {
             hints.insert(b.to_string());
         }
     }
@@ -522,10 +557,16 @@ fn score_sink_stream(st: &SinkStream, hint_binaries: &HashSet<String>, track_tit
             }
         }
     }
-    if media_name.contains("youtube") || media_name.contains("music") || media_name.contains("spotify") {
+    if media_name.contains("youtube")
+        || media_name.contains("music")
+        || media_name.contains("spotify")
+    {
         score += 60;
     }
-    if PREFERRED_PLAYBACK_TOKENS.iter().any(|t| identity.contains(t)) {
+    if PREFERRED_PLAYBACK_TOKENS
+        .iter()
+        .any(|t| identity.contains(t))
+    {
         score += 40;
     }
     score
@@ -623,13 +664,27 @@ pub fn parse_cava_audio_source_from_pactl(
             index,
             node_name,
             object_serial: blk.get("object.serial").cloned().unwrap_or_default(),
-            media_role: blk.get("media.role").cloned().unwrap_or_default().to_ascii_lowercase(),
-            media_name: blk.get("media.name").cloned().unwrap_or_default().to_ascii_lowercase(),
+            media_role: blk
+                .get("media.role")
+                .cloned()
+                .unwrap_or_default()
+                .to_ascii_lowercase(),
+            media_name: blk
+                .get("media.name")
+                .cloned()
+                .unwrap_or_default()
+                .to_ascii_lowercase(),
             app_name,
             app_id,
             binary,
-            corked: matches!(corked_raw.to_ascii_lowercase().as_str(), "yes" | "true" | "1"),
-            muted: matches!(muted_raw.to_ascii_lowercase().as_str(), "yes" | "true" | "1"),
+            corked: matches!(
+                corked_raw.to_ascii_lowercase().as_str(),
+                "yes" | "true" | "1"
+            ),
+            muted: matches!(
+                muted_raw.to_ascii_lowercase().as_str(),
+                "yes" | "true" | "1"
+            ),
         });
         blk.clear();
     };
@@ -1107,7 +1162,12 @@ fn bounded_edit_similarity(a: &str, b: &str) -> f64 {
     1.0 - (prev[n] as f64 / max_len)
 }
 
-pub fn score_desktop_entry(entry: &NativeAppEntry, q_lower: &str, q_mask: u32, sloppy: bool) -> f64 {
+pub fn score_desktop_entry(
+    entry: &NativeAppEntry,
+    q_lower: &str,
+    q_mask: u32,
+    sloppy: bool,
+) -> f64 {
     if !sloppy && (entry.char_mask & q_mask) != q_mask {
         return 0.0;
     }
@@ -1145,11 +1205,7 @@ pub fn score_desktop_entry(entry: &NativeAppEntry, q_lower: &str, q_mask: u32, s
     let sub = subsequence_score(&entry.name_lower, q_lower)
         .max(subsequence_score(&entry.id_lower, q_lower) * 0.85)
         .max(subsequence_score(&entry.keywords_lower, q_lower) * 0.75);
-    if sub > 0.0 {
-        sub * 3.0
-    } else {
-        0.0
-    }
+    if sub > 0.0 { sub * 3.0 } else { 0.0 }
 }
 
 pub fn query_desktop_entries(
@@ -1194,28 +1250,21 @@ pub fn query_desktop_entries(
 
 pub fn md5_hex(data: &[u8]) -> String {
     const S: [u32; 64] = [
-        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
-        5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
-        4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
-        6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5,
+        9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10,
+        15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
     ];
     const K: [u32; 64] = [
-        0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee,
-        0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
-        0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be,
-        0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
-        0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa,
-        0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
-        0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed,
-        0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
-        0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c,
-        0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
-        0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05,
-        0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
-        0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039,
-        0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
-        0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1,
-        0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
+        0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613,
+        0xfd469501, 0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193,
+        0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d,
+        0x02441453, 0xd8a1e681, 0xe7d3fbc8, 0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed,
+        0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122,
+        0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa,
+        0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665, 0xf4292244,
+        0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
+        0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb,
+        0xeb86d391,
     ];
 
     let bit_len = (data.len() as u64).wrapping_mul(8);
@@ -1235,7 +1284,12 @@ pub fn md5_hex(data: &[u8]) -> String {
         let mut m = [0u32; 16];
         for (i, word) in m.iter_mut().enumerate() {
             let base = i * 4;
-            *word = u32::from_le_bytes([chunk[base], chunk[base + 1], chunk[base + 2], chunk[base + 3]]);
+            *word = u32::from_le_bytes([
+                chunk[base],
+                chunk[base + 1],
+                chunk[base + 2],
+                chunk[base + 3],
+            ]);
         }
         let mut a = a0;
         let mut b = b0;
@@ -1251,7 +1305,12 @@ pub fn md5_hex(data: &[u8]) -> String {
             let temp = d;
             d = c;
             c = b;
-            b = b.wrapping_add(a.wrapping_add(f).wrapping_add(K[i]).wrapping_add(m[g]).rotate_left(S[i]));
+            b = b.wrapping_add(
+                a.wrapping_add(f)
+                    .wrapping_add(K[i])
+                    .wrapping_add(m[g])
+                    .rotate_left(S[i]),
+            );
             a = temp;
         }
         a0 = a0.wrapping_add(a);
@@ -1283,7 +1342,23 @@ pub fn canonical_file_uri(path: &Path) -> String {
         let unreserved = b.is_ascii_alphanumeric()
             || matches!(
                 b,
-                b'/' | b'-' | b'_' | b'.' | b'~' | b':' | b'@' | b'!' | b'$' | b'&' | b'\'' | b'(' | b')' | b'*' | b'+' | b',' | b';' | b'='
+                b'/' | b'-'
+                    | b'_'
+                    | b'.'
+                    | b'~'
+                    | b':'
+                    | b'@'
+                    | b'!'
+                    | b'$'
+                    | b'&'
+                    | b'\''
+                    | b'('
+                    | b')'
+                    | b'*'
+                    | b'+'
+                    | b','
+                    | b';'
+                    | b'='
             );
         if unreserved {
             uri.push(b as char);
@@ -1307,7 +1382,11 @@ fn inspect_thumbnail_and_dimensions(raw_path: &str, size_bucket: &str) -> Result
         .ok()
         .filter(|s| !s.trim().is_empty())
         .map(PathBuf::from)
-        .or_else(|| env::var("HOME").ok().map(|h| PathBuf::from(h).join(".cache")))
+        .or_else(|| {
+            env::var("HOME")
+                .ok()
+                .map(|h| PathBuf::from(h).join(".cache"))
+        })
         .unwrap_or_else(|| PathBuf::from("/tmp"));
     let thumb_path = cache_base
         .join("thumbnails")
@@ -1335,7 +1414,10 @@ mod tests {
         png.extend_from_slice(&1920u32.to_be_bytes());
         png.extend_from_slice(&1080u32.to_be_bytes());
         png.extend_from_slice(&[8, 6, 0, 0, 0]);
-        assert_eq!(parse_image_dimensions_from_bytes(&png).unwrap(), (1920, 1080));
+        assert_eq!(
+            parse_image_dimensions_from_bytes(&png).unwrap(),
+            (1920, 1080)
+        );
 
         // GIF 640x480
         let mut gif = b"GIF89a".to_vec();
@@ -1349,7 +1431,10 @@ mod tests {
         bmp[14..18].copy_from_slice(&40u32.to_le_bytes());
         bmp[18..22].copy_from_slice(&2560i32.to_le_bytes());
         bmp[22..26].copy_from_slice(&(-1440i32).to_le_bytes());
-        assert_eq!(parse_image_dimensions_from_bytes(&bmp).unwrap(), (2560, 1440));
+        assert_eq!(
+            parse_image_dimensions_from_bytes(&bmp).unwrap(),
+            (2560, 1440)
+        );
 
         // WebP VP8X 3840x2160
         let mut webp = b"RIFF\x24\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x00\x00\x00\x00".to_vec();
@@ -1357,7 +1442,10 @@ mod tests {
         let hm1 = 2160u32 - 1;
         webp.extend_from_slice(&[wm1 as u8, (wm1 >> 8) as u8, (wm1 >> 16) as u8]);
         webp.extend_from_slice(&[hm1 as u8, (hm1 >> 8) as u8, (hm1 >> 16) as u8]);
-        assert_eq!(parse_image_dimensions_from_bytes(&webp).unwrap(), (3840, 2160));
+        assert_eq!(
+            parse_image_dimensions_from_bytes(&webp).unwrap(),
+            (3840, 2160)
+        );
 
         // JPEG with APP1 EXIF segment skipped before SOF2 (progressive 3440x1440)
         let mut jpeg = vec![0xff, 0xd8, 0xff, 0xe1, 0x00, 0x08, 1, 2, 3, 4, 5, 6];
@@ -1365,14 +1453,20 @@ mod tests {
         jpeg.extend_from_slice(&1440u16.to_be_bytes());
         jpeg.extend_from_slice(&3440u16.to_be_bytes());
         jpeg.extend_from_slice(&[0; 10]);
-        assert_eq!(parse_image_dimensions_from_bytes(&jpeg).unwrap(), (3440, 1440));
+        assert_eq!(
+            parse_image_dimensions_from_bytes(&jpeg).unwrap(),
+            (3440, 1440)
+        );
     }
 
     #[test]
     fn test_rfc1321_md5_vectors() {
         assert_eq!(md5_hex(b""), "d41d8cd98f00b204e9800998ecf8427e");
         assert_eq!(md5_hex(b"abc"), "900150983cd24fb0d6963f7d28e17f72");
-        assert_eq!(md5_hex(b"message digest"), "f96b697d7cb7938d525a2f31aaf161d0");
+        assert_eq!(
+            md5_hex(b"message digest"),
+            "f96b697d7cb7938d525a2f31aaf161d0"
+        );
     }
 
     #[test]
@@ -1415,7 +1509,14 @@ Sink Input #103
             "1048.monitor"
         );
         assert_eq!(
-            parse_cava_audio_source_from_pactl("", "", info, "", "", Some("alsa_output.pci-0000_00_1f.3.analog-stereo")),
+            parse_cava_audio_source_from_pactl(
+                "",
+                "",
+                info,
+                "",
+                "",
+                Some("alsa_output.pci-0000_00_1f.3.analog-stereo")
+            ),
             "alsa_output.pci-0000_00_1f.3.analog-stereo.monitor"
         );
     }
@@ -1435,7 +1536,10 @@ Sink Input #103
 
         let apps = vec![entry];
         assert_eq!(query_desktop_entries(&apps, "fwb", 10, false).len(), 1);
-        assert_eq!(query_desktop_entries(&apps, "fire", 10, false)[0].entry.id, "org.mozilla.firefox");
+        assert_eq!(
+            query_desktop_entries(&apps, "fire", 10, false)[0].entry.id,
+            "org.mozilla.firefox"
+        );
         assert!(query_desktop_entries(&apps, "zzzzzz", 10, false).is_empty());
     }
 }

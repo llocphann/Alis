@@ -45,7 +45,7 @@ Item {
             bottomMargin: 28
         }
         visible: opacity > 0
-        opacity: (listview.count === 0 && !root.collapsed) ? 1 : 0
+        opacity: (!listview.clearingAll && listview.count === 0 && !root.collapsed) ? 1 : 0
 
         Behavior on opacity {
             NumberAnimation {
@@ -120,12 +120,12 @@ Item {
             buttonText: Translation.tr("%1 notifications").arg(Notifications.list.length)
         }
         NotificationStatusButton {
-            enabled: Notifications.list.length > 0
+            enabled: Notifications.list.length > 0 && !listview.clearingAll
             Layout.fillWidth: false
             buttonIcon: "delete_sweep"
             Accessible.name: Translation.tr("Clear notifications")
             onClicked: () => {
-                Notifications.discardAllNotifications()
+                listview.clearAllWithAnimation()
             }
         }
     }

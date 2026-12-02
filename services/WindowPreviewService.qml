@@ -302,7 +302,7 @@ Singleton {
         id: sessionFileView
         property bool readPending: false
         path: root.sessionMarkerPath
-        blockLoading: true
+        blockLoading: false
         atomicWrites: true
         printErrors: false
 

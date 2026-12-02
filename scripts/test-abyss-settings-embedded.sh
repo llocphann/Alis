@@ -107,7 +107,7 @@ ShellRoot {
                 GlobalStates.openSettingsSection(22,"")
             }
             if(root.step===15) {
-                if(!root.check(GlobalStates.settingsOverlayCurrentPage===22 && body.contentItem.item.currentPage?.settingsPageName==="Dock","mature Dock page keeps stable route")) return
+                if(!root.check(GlobalStates.settingsOverlayCurrentPage===22 && body.contentItem.item.currentPage?.settingsPageName==="Dock & Dashboard","mature Dock page keeps stable route")) return
                 GlobalStates.openSettingsSection(2,"bar")
             }
             if(root.step===17) {
@@ -117,7 +117,7 @@ ShellRoot {
                 GlobalStates.openSettingsSection(23,"")
             }
             if(root.step===19) {
-                if(!root.check(GlobalStates.settingsOverlayCurrentPage===23 && body.contentItem.item.currentPage?.settingsPageName==="Sidebars","mature Sidebars page keeps stable route")) return
+                if(!root.check(GlobalStates.settingsOverlayCurrentPage===23 && body.contentItem.item.currentPage?.settingsPageName==="Sidebars & Overview","mature Sidebars page keeps stable route")) return
             }
             if(root.step===21) {
                 GlobalStates.settingsOverlayOpen=false

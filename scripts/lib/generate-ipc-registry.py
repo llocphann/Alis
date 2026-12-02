@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Generate scripts/lib/ipc-registry.sh from QML IpcHandler declarations + docs/IPC.md metadata.
+"""Generate scripts/lib/ipc-registry.sh from QML IpcHandler declarations + scripts/lib/ipc-reference.md metadata.
 
 QML is the ground truth for targets and functions.
-IPC.md enriches with descriptions, keybind examples, and family scope.
+scripts/lib/ipc-reference.md enriches with descriptions, keybind examples, and family scope.
 
 Usage:
     python3 scripts/lib/generate-ipc-registry.py           # generate
@@ -198,7 +198,7 @@ def _split_markdown_table_row(row: str) -> list[str]:
 
 
 def parse_ipc_md() -> dict[str, IpcMdEntry]:
-    """Parse docs/IPC.md for target metadata."""
+    """Parse scripts/lib/ipc-reference.md for target metadata."""
     if not IPC_MD.exists():
         print(
             f"WARNING: {IPC_MD} not found, skipping metadata enrichment",
@@ -373,7 +373,7 @@ def merge(
             target.family = _infer_family_from_path(target.qml_file)
             print(
                 f"WARNING: target '{name}' found in QML ({target.qml_file}) "
-                f"but missing from docs/IPC.md",
+                f"but missing from scripts/lib/ipc-reference.md",
                 file=sys.stderr,
             )
 
@@ -383,7 +383,7 @@ def merge(
     for name in sorted(md_entries):
         if name not in qml_targets:
             print(
-                f"WARNING: target '{name}' documented in docs/IPC.md "
+                f"WARNING: target '{name}' documented in scripts/lib/ipc-reference.md "
                 f"but not found in any QML IpcHandler",
                 file=sys.stderr,
             )
@@ -442,11 +442,11 @@ def generate_bash(targets: list[IpcTarget], aliases: dict[str, str]) -> str:
 
     lines.append("#!/usr/bin/env bash")
     lines.append(
-        "# Auto-generated from QML IpcHandler declarations + docs/IPC.md metadata."
+        "# Auto-generated from QML IpcHandler declarations + scripts/lib/ipc-reference.md metadata."
     )
     lines.append("# Do not edit manually.")
     lines.append("# Regenerate: python3 scripts/lib/generate-ipc-registry.py")
-    lines.append("# IPC.md metadata: docs/IPC.md")
+    lines.append("# IPC metadata: scripts/lib/ipc-reference.md")
     lines.append(f"# Targets: {len(targets)}")
     lines.append("")
 

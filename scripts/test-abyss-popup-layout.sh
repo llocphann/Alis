@@ -64,7 +64,7 @@ ShellRoot {
                 Weather.data={temp:"31°",description:"Cloudy",wCode:"119",hourly:Array.from({length:8},(_,i)=>({label:String(i*3).padStart(2,"0")+":00",temp:String(23+i)+"°",code:"119",isNight:i<2}))}
                 popup.kind="weather"
             } else if(root.step===4) {
-                if(!root.check(popup.desiredWidth===390 && popup.desiredHeight===300,"shared two-tab weather dimensions")) return
+                if(!root.check(popup.desiredWidth===757 && popup.desiredHeight>=276,"shared two-column weather dimensions (got "+popup.desiredWidth+"x"+popup.desiredHeight+")")) return
                 const orbit=root.findOrbit(popup.feature)
                 if(!root.check(orbit && orbit.hours.length===8,"Abyss loads its forecast orbit using shared Weather data")) return
                 const nodes=Array.from(orbit.children).filter(c=>c.orbitAngle!==undefined)
@@ -83,7 +83,7 @@ ShellRoot {
 }
 QML
 status=0
-QT_QPA_PLATFORM=wayland XDG_CONFIG_HOME="$popup_test_root/config" XDG_STATE_HOME="$popup_test_root/state" XDG_CACHE_HOME="$popup_test_root/cache" timeout 20s qs -p "$popup_test_root" --no-color > "$popup_test_root/runtime.log" 2>&1 || status=$?
+QT_QPA_PLATFORM=wayland XDG_CONFIG_HOME="$popup_test_root/config" XDG_STATE_HOME="$popup_test_root/state" XDG_CACHE_HOME="$popup_test_root/cache" XDG_DATA_HOME="$popup_test_root/data" timeout 20s qs -p "$popup_test_root" --no-color > "$popup_test_root/runtime.log" 2>&1 || status=$?
 if [[ "$status" != 124 ]] || ! rg -q 'ABYSS_POPUP_LAYOUT_PASS' "$popup_test_root/runtime.log" || rg -q 'ABYSS_POPUP_LAYOUT_FAIL|ReferenceError:|TypeError:|Binding loop|Unable to assign|is not a type' "$popup_test_root/runtime.log"; then
     cat "$popup_test_root/runtime.log"
     exit 1

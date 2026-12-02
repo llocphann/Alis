@@ -17,7 +17,7 @@ assert "Config.options?.bar?.activeWindow?.width ?? 220" in active
 assert "Math.max(120, Math.min(420, configured))" in active
 assert "readonly property real maxContentWidth:" in active
 assert "Math.min(item.maxContentWidth ?? 220," in bar
-assert "Math.max(60,item.contentImplicitWidth)" in bar
+assert "Math.max(item.verticalContent ? 28 : 60, item.contentImplicitWidth)" in bar
 assert "Math.min(_awItem.contentImplicitWidth, _awItem.maxContentWidth)" in classic
 assert 'text: Translation.tr("Active window max width (px)")' in settings
 assert 'Config.setNestedValue("bar.activeWindow.width", value)' in settings

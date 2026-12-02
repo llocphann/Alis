@@ -1075,7 +1075,14 @@ _doctor_abi_rebuild_cmd() {
             fi
         elif pacman -Qi quickshell &>/dev/null; then
             install_pkg="quickshell"
-            if pacman -Qm quickshell &>/dev/null; then
+            local qi_info="" qs_ver=""
+            qi_info="$(LANG=C pacman -Qi quickshell 2>/dev/null || true)"
+            if command -v qs >/dev/null 2>&1; then
+                qs_ver="$(qs --version 2>&1 || true)"
+            fi
+            if [[ "$qi_info" == *"Pinned Quickshell runtime for Alis"* ]] || [[ "$qs_ver" == *"Alis Pinned Runtime"* ]]; then
+                install_kind="alis-pinned"
+            elif pacman -Qm quickshell &>/dev/null; then
                 install_kind="arch-aur-foreign"
             else
                 install_kind="arch-repo-official"
@@ -1105,6 +1112,14 @@ _doctor_abi_rebuild_cmd() {
     fi
 
     case "$install_kind" in
+        alis-pinned)
+            local pinned_builder="${REPO_ROOT:-}/scripts/lib/quickshell-pinned-build.sh"
+            if [[ -f "$pinned_builder" ]]; then
+                printf 'bash %q --arch-pkg --noconfirm' "$pinned_builder"
+            else
+                printf 'alis doctor --fix-abi --noninteractive'
+            fi
+            ;;
         arch-aur-foreign)
             if [[ -n "$rebuild_helper" ]]; then
                 printf '%s -S --rebuild --noconfirm %s' "$rebuild_helper" "$install_pkg"
@@ -1151,6 +1166,18 @@ check_quickshell_abi() {
 
     if _doctor_abi_detect; then
         doctor_pass "Quickshell/Qt ABI compatible"
+        local run_pid="" run_exe=""
+        if command -v systemctl >/dev/null 2>&1; then
+            run_pid="$(systemctl --user show alis.service -p MainPID --value 2>/dev/null || true)"
+            [[ "$run_pid" =~ ^[0-9]+$ && "$run_pid" -gt 1 ]] || run_pid=""
+        fi
+        [[ -z "$run_pid" ]] && run_pid="$(pgrep -u "${USER:-$(id -un)}" -fn '(/qs|quickshell).*shell\.qml|(^|/)qs -n' 2>/dev/null | head -1 || true)"
+        if [[ "$run_pid" =~ ^[0-9]+$ && "$run_pid" -gt 1 && -e "/proc/$run_pid/exe" ]]; then
+            run_exe="$(readlink "/proc/$run_pid/exe" 2>/dev/null || true)"
+            if [[ "$run_exe" == *" (deleted)" ]]; then
+                tui_warn "Running qs PID ${run_pid} uses a replaced binary (${run_exe}) — run 'alis restart'"
+            fi
+        fi
         return 0
     fi
 

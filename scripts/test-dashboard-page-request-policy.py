@@ -54,7 +54,8 @@ assert "root.flushPageSelection()" in source.split("onPresentationActiveChanged:
 planner = (root / "modules/dashboard/DashboardWeeklyPlanner.qml").read_text()
 assert 'function refreshFollowingToday(): void {' in planner
 assert 'Qt.formatDate(root.selectedDate, "yyyy-MM-dd")' in planner
-assert 'onPresentationActiveChanged: if (presentationActive) root.refreshFollowingToday()' in planner
+assert 'onPresentationActiveChanged:' in planner
+assert 'if (presentationActive) {' in planner and 'root.refreshFollowingToday()' in planner.split('onPresentationActiveChanged:', 1)[1][:180]
 assert 'onTodayKeyChanged: root.refreshFollowingToday()' in planner
 methods = []
 for name in ["selectPage", "requestPage", "commitPendingPage", "pageLoadFailed"]:

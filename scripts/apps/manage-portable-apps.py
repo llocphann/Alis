@@ -657,11 +657,13 @@ def _extract_appimage_metadata(appimage_path: Path, slug: str) -> tuple[dict[str
                 ).stdout
                 if "Type = SquashFS" in listing:
                     extracted_root.mkdir(parents=True, exist_ok=True)
+                    mmt_arg = f"-mmt={max(1, min(4, (os.cpu_count() or 4) // 3))}"
                     subprocess.run(
                         [
                             seven_z,
                             "x",
                             "-y",
+                            mmt_arg,
                             f"-o{extracted_root}",
                             str(appimage_path),
                             "*.desktop",
@@ -838,11 +840,16 @@ def _safe_extract_tar(tar_path: Path, dest_dir: Path) -> None:
             )
         elif gtar:
             cmd = [gtar, "--zstd", "-xf", str(tar_path), "-C", str(dest_resolved)] if tar_path.name.lower().endswith((".zst", ".tzst")) else [gtar, "-xf", str(tar_path), "-C", str(dest_resolved)]
+            arc_workers = max(1, min(4, (os.cpu_count() or 4) // 3))
+            tar_env = dict(os.environ)
+            tar_env.setdefault("ZSTD_NBTHREADS", str(arc_workers))
+            tar_env.setdefault("XZ_OPT", f"-T{arc_workers}")
             subprocess.run(
                 cmd,
                 check=True,
                 capture_output=True,
                 timeout=120,
+                env=tar_env,
             )
         else:
             raise RuntimeError(f"No archive extractor (bsdtar/tar) available for {tar_path.name}")
@@ -1959,9 +1966,10 @@ def _detect_update_metadata(item: dict[str, Any]) -> bool:
                     if jv:
                         jar_version = jv
 
+            mmt_arg = f"-mmt={max(1, min(4, (os.cpu_count() or 4) // 3))}"
             for d_rel in root_desktop_files[:2]:
                 out_d = subprocess.run(
-                    [seven_z, "e", "-so", str(stored_p), d_rel],
+                    [seven_z, "e", "-so", mmt_arg, str(stored_p), d_rel],
                     capture_output=True,
                     text=True,
                     timeout=5,
@@ -1974,7 +1982,7 @@ def _detect_update_metadata(item: dict[str, Any]) -> bool:
 
             if has_pkg_json and not detected_ver:
                 out_p = subprocess.run(
-                    [seven_z, "e", "-so", str(stored_p), "resources/app/package.json"],
+                    [seven_z, "e", "-so", mmt_arg, str(stored_p), "resources/app/package.json"],
                     capture_output=True,
                     text=True,
                     timeout=5,
@@ -1993,7 +2001,7 @@ def _detect_update_metadata(item: dict[str, Any]) -> bool:
 
             if not has_remote_source and has_app_update_yml:
                 out_y = subprocess.run(
-                    [seven_z, "e", "-so", str(stored_p), "resources/app-update.yml"],
+                    [seven_z, "e", "-so", mmt_arg, str(stored_p), "resources/app-update.yml"],
                     capture_output=True,
                     text=True,
                     timeout=5,
@@ -2015,7 +2023,7 @@ def _detect_update_metadata(item: dict[str, Any]) -> bool:
             if not has_remote_source and not has_app_update_yml and usr_bin_files:
                 for bin_rel in usr_bin_files[:2]:
                     out_b = subprocess.run(
-                        [seven_z, "e", "-so", str(stored_p), bin_rel],
+                        [seven_z, "e", "-so", mmt_arg, str(stored_p), bin_rel],
                         capture_output=True,
                         timeout=8,
                     )

@@ -348,7 +348,7 @@
         "taskManager": "missioncenter",
         "terminal": "kitty",
         "volumeMixer": "pavucontrol",
-        "update": "kitty -e arch-update",
+        "update": "",
         "desktopIds": {
             "terminal": "",
             "browser": "",
@@ -930,7 +930,7 @@
             "showKeyboardToggle": false,
             "showKeyboardLayoutSwitch": false,
             "showMicToggle": true,
-            "showNotepad": true,
+            "showNotepad": false,
             "showUtilitiesLauncher": true,
             "showPerformanceProfileToggle": false,
             "showScreenRecord": true,
@@ -941,7 +941,6 @@
                 "screenSnip",
                 "screenRecord",
                 "colorPicker",
-                "notepad",
                 "keyboard",
                 "keyboardLayout",
                 "mic",
@@ -979,6 +978,7 @@
             ],
             "perMonitor": true,
             "scrollBehavior": "workspace",
+            "style": "default",
             "invertScroll": false,
             "showAppIcons": false,
             "showNumberDelay": 300,
@@ -1019,7 +1019,7 @@
     "battery": {
         "automaticSuspend": false,
         "critical": 5,
-        "full": 101,
+        "full": 100,
         "low": 20,
         "notifyFull": true,
         "suspend": 3,
@@ -1046,7 +1046,20 @@
         "autoKillTrays": true
     },
     "display": {
-        "primaryMonitor": ""
+        "primaryMonitor": "",
+        "hdmi": {
+            "autoMode": "keep",
+            "autoSwitchAudio": true,
+            "autoRecoverInternal": true,
+            "mirrorScaling": "fit",
+            "mirrorShowCursor": true
+        },
+        "wireless": {
+            "autoAudioRouting": true,
+            "showSignalQuality": true,
+            "preferredEncoder": "auto",
+            "autoScanOnOpen": false
+        }
     },
     "dock": {
         "enable": true,
@@ -1241,6 +1254,7 @@
     "settingsUi": {
         "overlayMode": true,
         "overlayStyle": "rail",
+        "easyMode": false,
         "categories": "",
         "chromeLayout": "",
         "moduleLayout": "",
@@ -1462,9 +1476,12 @@
     },
     "resources": {
         "updateInterval": 3000,
-        "monitorGpu": true
+        "monitorGpu": true,
+        "autoStopDelay": 15000,
+        "historyLength": 60
     },
     "clipboard": {
+        "autoPaste": false,
         "pinned": []
     },
     "search": {
@@ -1904,6 +1921,7 @@
         },
         "tweaks": {
             "smootherMenuAnimations": true,
+            "smootherSearchBar": false,
             "switchHandlePositionFix": true
         },
         "altSwitcher": {
@@ -2080,7 +2098,7 @@
             "closeOnSelect": false
         }
     },
-    "familyTransitionAnimation": true,
+    "familyTransitionAnimation": false,
     "abyss": {
         "layoutPresets": [],
         "sidebars": {
@@ -2130,7 +2148,9 @@
             "temperature": 0.7,
             "hasTemperatureOverride": false,
             "ragUseNexus": true,
-            "plannerRemindersEnabled": false
+            "plannerRemindersEnabled": false,
+            "continuousVoice": false,
+            "allowCloudVoice": false
         },
         "companion": {
             "enabled": false,
@@ -2141,6 +2161,7 @@
             "ambientFocusEnabled": false,
             "ambientBatteryEnabled": true,
             "ambientMediaEnabled": true,
+            "ambientLiveliness": "balanced",
             "pocketEnabled": true,
             "character": "aqua",
             "alternateCompanions": false,

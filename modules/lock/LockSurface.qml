@@ -1809,7 +1809,7 @@ MouseArea {
             if (root._zzz) {
                 return "transparent"
             }
-            if (toggled) return Appearance.colors.colPrimary
+            if (toggled) return lockBtnMouse.containsMouse ? Appearance.colors.colPrimaryContainerHover : Appearance.colors.colPrimaryContainer
             if (lockBtnMouse.pressed) return ColorUtils.transparentize(Appearance.colors.colOnSurface, 0.7)
             if (lockBtnMouse.containsMouse) return ColorUtils.transparentize(Appearance.colors.colOnSurface, 0.85)
             return ColorUtils.transparentize(Appearance.colors.colLayer1, 0.3)
@@ -1840,7 +1840,9 @@ MouseArea {
             iconSize: 22
             color: root._zzz
                 ? (lockBtn.toggled ? Appearance.zzz.onSticker : Appearance.zzz.onColor)
-                : (lockBtn.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface)
+                : (lockBtn.toggled
+                    ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
+                    : Appearance.colors.colOnSurface)
         }
         
         MouseArea {

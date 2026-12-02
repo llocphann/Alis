@@ -23,6 +23,7 @@ HyprlandXkbIndicator 1.0 HyprlandXkbIndicator.qml
 LeftSidebarButton 1.0 LeftSidebarButton.qml
 Media 1.0 Media.qml
 NotificationUnreadCount 1.0 NotificationUnreadCount.qml
+PacmanWorkspaceStrip 1.0 PacmanWorkspaceStrip.qml
 Resource 1.0 Resource.qml
 ResourcesPopup 1.0 ResourcesPopup.qml
 Resources 1.0 Resources.qml

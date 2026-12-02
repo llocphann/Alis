@@ -57,14 +57,14 @@ GroupButton {
             Math.max(0.12, Appearance.aurora.subSurfaceTransparentize - 0.14)
         )
         : ColorUtils.transparentize(Appearance.colors.colLayer2Active, 0.18)
-    enableImplicitWidthAnimation: !editMode && root.mouseArea.containsMouse
-    enableImplicitHeightAnimation: !editMode && root.mouseArea.containsMouse
+    enableImplicitWidthAnimation: !editMode && (root.hovered || root.down)
+    enableImplicitHeightAnimation: !editMode && (root.hovered || root.down)
     Behavior on baseWidth {
-        enabled: Appearance.animationsEnabled
+        enabled: Appearance.animationsEnabled && root.editMode
         animation: NumberAnimation { duration: Appearance.animation.elementMove.duration; easing.type: Appearance.animation.elementMove.type; easing.bezierCurve: Appearance.animation.elementMove.bezierCurve }
     }
     Behavior on baseHeight {
-        enabled: Appearance.animationsEnabled
+        enabled: Appearance.animationsEnabled && root.editMode
         animation: NumberAnimation { duration: Appearance.animation.elementMove.duration; easing.type: Appearance.animation.elementMove.type; easing.bezierCurve: Appearance.animation.elementMove.bezierCurve }
     }
     opacity: 0
@@ -94,24 +94,39 @@ GroupButton {
         : Appearance.angelEverywhere ? Appearance.angel.colGlassCardHover
         : Appearance.alisEverywhere ? Appearance.alis.colLayer2Hover
         : root.colDarkSurfaceHover
+    readonly property color _toggledPillBg: ColorUtils.ensureContrastSurface(
+        Appearance.colors.colPrimaryContainer,
+        Appearance.m3colors?.darkmode ?? true,
+        5.15
+    )
+    readonly property color _toggledPillHoverBg: ColorUtils.ensureContrastSurface(
+        Appearance.colors.colPrimaryContainerHover,
+        Appearance.m3colors?.darkmode ?? true,
+        5.15
+    )
+    readonly property color _toggledPillActiveBg: ColorUtils.ensureContrastSurface(
+        Appearance.colors.colPrimaryContainerActive,
+        Appearance.m3colors?.darkmode ?? true,
+        5.15
+    )
     colBackgroundToggled: Appearance.regaliaEverywhere ? Appearance.regalia.primaryPlate
         : Appearance.zzzEverywhere ? "transparent"
         : Appearance.angelEverywhere ? ColorUtils.transparentize(Appearance.angel.colPrimary, 0.45)
         : Appearance.alisEverywhere
         ? Appearance.alis.colPrimaryContainer
-        : Appearance.colors.colPrimary
+        : root._toggledPillBg
     colBackgroundToggledHover: Appearance.regaliaEverywhere ? Appearance.regalia.primaryPlateHover
         : Appearance.zzzEverywhere ? "transparent"
         : Appearance.angelEverywhere ? ColorUtils.transparentize(Appearance.angel.colPrimaryHover, 0.35)
         : Appearance.alisEverywhere
         ? Appearance.alis.colPrimaryContainerHover
-        : Appearance.colors.colPrimaryHover
+        : root._toggledPillHoverBg
     colBackgroundToggledActive: Appearance.regaliaEverywhere ? Appearance.regalia.primaryPlateActive
         : Appearance.zzzEverywhere ? "transparent"
         : Appearance.angelEverywhere ? ColorUtils.transparentize(Appearance.angel.colPrimaryActive, 0.30)
         : Appearance.alisEverywhere
         ? Appearance.alis.colPrimaryContainerActive
-        : Appearance.colors.colPrimaryActive
+        : root._toggledPillActiveBg
     buttonRadius: Appearance.regaliaEverywhere ? Appearance.regalia.controlRadius
         : Appearance.zzzEverywhere ? Appearance.zzz.controlRadius
         : Appearance.angelEverywhere ? Appearance.angel.roundingSmall
@@ -122,6 +137,20 @@ GroupButton {
         : Appearance.zzzEverywhere ? Appearance.zzz.cornerRadius
         : Appearance.angelEverywhere ? Appearance.angel.roundingSmall
         : Appearance.alisEverywhere ? Appearance.alis.roundingSmall : Appearance.rounding.normal
+    readonly property color _resolvedSurfaceBg: ColorUtils.compositeOver(
+        root.color,
+        Appearance.colors.colLayer0Base
+    )
+    readonly property color _toggledInk: ColorUtils.ensureReadable(
+        Appearance.colors.colOnPrimaryContainer,
+        root._resolvedSurfaceBg,
+        5.0
+    )
+    readonly property color _idleInk: ColorUtils.ensureReadable(
+        Appearance.auroraEverywhere ? Appearance.colors.colOnSurface : Appearance.colors.colOnLayer2,
+        root._resolvedSurfaceBg,
+        5.0
+    )
     property color colText: Appearance.regaliaEverywhere
         ? (toggled ? Appearance.regalia.primaryPlateInk : Appearance.regalia.onMuted)
         : Appearance.zzzEverywhere
@@ -130,9 +159,7 @@ GroupButton {
         ? (toggled ? Appearance.angel.colOnPrimary : Appearance.angel.colText)
         : Appearance.alisEverywhere
         ? (toggled ? Appearance.alis.colOnPrimaryContainer : Appearance.alis.colText)
-        : Appearance.auroraEverywhere
-        ? (toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface)
-        : toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer2
+        : toggled ? root._toggledInk : root._idleInk
     property color colIcon: Appearance.regaliaEverywhere
         ? (toggled ? Appearance.regalia.primaryPlateInk : Appearance.regalia.onColor)
         : Appearance.zzzEverywhere
@@ -141,9 +168,7 @@ GroupButton {
         ? (toggled ? Appearance.angel.colOnPrimary : Appearance.angel.colText)
         : Appearance.alisEverywhere
         ? (toggled ? Appearance.alis.colOnPrimaryContainer : Appearance.alis.colText)
-        : Appearance.auroraEverywhere
-        ? (toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface)
-        : toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer2
+        : toggled ? root._toggledInk : root._idleInk
 
     onClicked: {
         root.mainAction();
@@ -155,11 +180,11 @@ GroupButton {
         ZzzPlate {
             anchors.fill: parent
             visible: Appearance.zzzEverywhere
-            chamfer: root.buttonHovered ? Appearance.zzz.cutCorner : Appearance.zzz.cutCorner * 0.65
+            chamfer: root.hovered ? Appearance.zzz.cutCorner : Appearance.zzz.cutCorner * 0.65
             fillColor: root.toggled ? Appearance.zzz.accentSoft
-                : root.buttonHovered ? Appearance.zzz.sticker : Appearance.zzz.paperAlt
+                : root.hovered ? Appearance.zzz.sticker : Appearance.zzz.paperAlt
             strokeColor: root.toggled ? "transparent"
-                : root.buttonHovered ? Appearance.zzz.accentSoft : Appearance.zzz.hairline
+                : root.hovered ? Appearance.zzz.accentSoft : Appearance.zzz.hairline
             strokeWidth: 1
         }
 

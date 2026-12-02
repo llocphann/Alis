@@ -14,9 +14,7 @@ pub enum BacklightCommand {
         json: bool,
     },
     /// Read `<current> <max>` for a backlight device (auto-selects highest-range device if omitted).
-    Get {
-        device: Option<String>,
-    },
+    Get { device: Option<String> },
     /// Set backlight brightness (`32768`, `50%`, `+5%`, `-5%`, `5%+`, `5%-`).
     Set(SetArgs),
 }
@@ -50,8 +48,8 @@ fn sysfs_root() -> PathBuf {
 }
 
 fn read_u64_trimmed(path: &Path) -> Result<u64> {
-    let raw = fs::read_to_string(path)
-        .with_context(|| format!("failed to read {}", path.display()))?;
+    let raw =
+        fs::read_to_string(path).with_context(|| format!("failed to read {}", path.display()))?;
     raw.trim()
         .parse::<u64>()
         .with_context(|| format!("invalid integer in {}", path.display()))
@@ -191,8 +189,7 @@ fn write_brightness(dev: &BacklightDevice, raw: u64) -> Result<()> {
         let _ = fs::write(&brightness_file, format!("{raw}\n"));
         let mut prev = fs::read_to_string(&log_path).unwrap_or_default();
         prev.push_str(&format!("{raw}\n"));
-        fs::write(&log_path, prev)
-            .context("failed writing ALIS_BACKLIGHT_WRITE_LOG")?;
+        fs::write(&log_path, prev).context("failed writing ALIS_BACKLIGHT_WRITE_LOG")?;
         return Ok(());
     }
 

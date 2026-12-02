@@ -274,7 +274,7 @@ Rectangle {
                     sourceSize.width: root.imageWidth * root.scale
                     sourceSize.height: root.imageHeight * root.scale
 
-                    layer.enabled: true
+                    layer.enabled: visible && status === Image.Ready
                     layer.effect: OpacityMask {
                         maskSource: Rectangle {
                             width: imagePreview.width

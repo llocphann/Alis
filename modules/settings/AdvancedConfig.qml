@@ -59,6 +59,26 @@ ContentPage {
         colorRegenTimer.restart()
     }
 
+    function setAppThemingValue(path, nextChecked): void {
+        Config.setNestedValue(path, nextChecked)
+        colorRegenTimer.restart()
+    }
+
+    function setVsCodeEditorEnabled(editorKey, nextChecked): void {
+        const wt = Config.options?.appearance?.wallpaperTheming
+        const masterOn = wt?.enableVSCode ?? true
+        const codeOn = editorKey === "code" ? nextChecked : (masterOn && (wt?.vscodeEditors?.code ?? true))
+        const codiumOn = editorKey === "codium" ? nextChecked : (masterOn && (wt?.vscodeEditors?.codium ?? true))
+        const antigravityOn = editorKey === "antigravity" ? nextChecked : (masterOn && (wt?.vscodeEditors?.antigravity ?? true))
+        Config.setNestedValues({
+            "appearance.wallpaperTheming.vscodeEditors.code": codeOn,
+            "appearance.wallpaperTheming.vscodeEditors.codium": codiumOn,
+            "appearance.wallpaperTheming.vscodeEditors.antigravity": antigravityOn,
+            "appearance.wallpaperTheming.enableVSCode": codeOn || codiumOn || antigravityOn
+        })
+        colorRegenTimer.restart()
+    }
+
     Timer {
         id: colorRegenTimer
         interval: 350  // Reduced for faster terminal and app color previews
@@ -101,11 +121,9 @@ ContentPage {
                         Layout.minimumWidth: 0
                         buttonIcon: "hardware"
                         text: Translation.tr("Shell & utilities")
+                        autoToggle: false
                         checked: Config.options?.appearance?.wallpaperTheming?.enableAppsAndShell ?? true
-                        onCheckedChanged: {
-                            Config.setNestedValue("appearance.wallpaperTheming.enableAppsAndShell", checked);
-                            colorRegenTimer.restart();
-                        }
+                        onToggledByUser: nextChecked => root.setAppThemingValue("appearance.wallpaperTheming.enableAppsAndShell", nextChecked)
                         StyledToolTip {
                             text: Translation.tr("Generate colors for GTK apps, fuzzel, and other utilities from wallpaper")
                         }
@@ -115,11 +133,9 @@ ContentPage {
                         Layout.minimumWidth: 0
                         buttonIcon: "tv_options_input_settings"
                         text: Translation.tr("Qt apps")
+                        autoToggle: false
                         checked: Config.options?.appearance?.wallpaperTheming?.enableQtApps ?? true
-                        onCheckedChanged: {
-                            Config.setNestedValue("appearance.wallpaperTheming.enableQtApps", checked);
-                            colorRegenTimer.restart();
-                        }
+                        onToggledByUser: nextChecked => root.setAppThemingValue("appearance.wallpaperTheming.enableQtApps", nextChecked)
                         StyledToolTip {
                             text: Translation.tr("Generate colors for Qt/KDE apps (requires Shell & utilities)")
                         }
@@ -129,11 +145,9 @@ ContentPage {
                         Layout.minimumWidth: 0
                         buttonIcon: "chat"
                         text: Translation.tr("Vesktop/Discord")
+                        autoToggle: false
                         checked: Config.options?.appearance?.wallpaperTheming?.enableVesktop ?? true
-                        onCheckedChanged: {
-                            Config.setNestedValue("appearance.wallpaperTheming.enableVesktop", checked);
-                            colorRegenTimer.restart();
-                        }
+                        onToggledByUser: nextChecked => root.setAppThemingValue("appearance.wallpaperTheming.enableVesktop", nextChecked)
                         StyledToolTip {
                             text: Translation.tr("Generate Discord theme from wallpaper colors (requires Vesktop with system24 theme)")
                         }
@@ -143,11 +157,9 @@ ContentPage {
                         Layout.minimumWidth: 0
                         buttonIcon: "music_note"
                         text: Translation.tr("Spotify (Spicetify)")
+                        autoToggle: false
                         checked: Config.options?.appearance?.wallpaperTheming?.enableSpicetify ?? false
-                        onCheckedChanged: {
-                            Config.setNestedValue("appearance.wallpaperTheming.enableSpicetify", checked);
-                            colorRegenTimer.restart();
-                        }
+                        onToggledByUser: nextChecked => root.setAppThemingValue("appearance.wallpaperTheming.enableSpicetify", nextChecked)
                         StyledToolTip {
                             text: Translation.tr("Generate and apply a Spicetify theme from wallpaper colors")
                         }
@@ -156,11 +168,9 @@ ContentPage {
                         Layout.fillWidth: true
                         buttonIcon: "sports_esports"
                         text: Translation.tr("Steam (Millennium)")
+                        autoToggle: false
                         checked: Config.options?.appearance?.wallpaperTheming?.enableSteam ?? false
-                        onCheckedChanged: {
-                            Config.setNestedValue("appearance.wallpaperTheming.enableSteam", checked);
-                            colorRegenTimer.restart();
-                        }
+                        onToggledByUser: nextChecked => root.setAppThemingValue("appearance.wallpaperTheming.enableSteam", nextChecked)
                         StyledToolTip {
                             text: Translation.tr("Apply Material You colors to Steam via Millennium Material-Theme")
                         }
@@ -171,11 +181,9 @@ ContentPage {
                         Layout.minimumWidth: 0
                         buttonIcon: "music_note"
                         text: Translation.tr("Pear Desktop (YouTube Music)")
+                        autoToggle: false
                         checked: Config.options?.appearance?.wallpaperTheming?.enablePearDesktop ?? true
-                        onCheckedChanged: {
-                            Config.setNestedValue("appearance.wallpaperTheming.enablePearDesktop", checked);
-                            colorRegenTimer.restart();
-                        }
+                        onToggledByUser: nextChecked => root.setAppThemingValue("appearance.wallpaperTheming.enablePearDesktop", nextChecked)
                         StyledToolTip {
                             text: Translation.tr("Apply Material You colors to YouTube Music Desktop App")
                         }
@@ -184,11 +192,9 @@ ContentPage {
                         Layout.fillWidth: true
                         buttonIcon: "code"
                         text: Translation.tr("Zed editor")
+                        autoToggle: false
                         checked: Config.options?.appearance?.wallpaperTheming?.enableZed ?? true
-                        onCheckedChanged: {
-                            Config.setNestedValue("appearance.wallpaperTheming.enableZed", checked);
-                            colorRegenTimer.restart();
-                        }
+                        onToggledByUser: nextChecked => root.setAppThemingValue("appearance.wallpaperTheming.enableZed", nextChecked)
                         StyledToolTip {
                             text: Translation.tr("Generate Zed editor theme from wallpaper colors")
                         }
@@ -197,18 +203,10 @@ ContentPage {
                         Layout.fillWidth: true
                         buttonIcon: "code"
                         text: Translation.tr("VSCode")
+                        autoToggle: false
                         checked: (Config.options?.appearance?.wallpaperTheming?.enableVSCode ?? true)
                             && (Config.options?.appearance?.wallpaperTheming?.vscodeEditors?.code ?? true)
-                        onCheckedChanged: {
-                            const codiumOn = (Config.options?.appearance?.wallpaperTheming?.enableVSCode ?? true)
-                                && (Config.options?.appearance?.wallpaperTheming?.vscodeEditors?.codium ?? true);
-                            Config.setNestedValues({
-                                "appearance.wallpaperTheming.vscodeEditors.code": checked,
-                                "appearance.wallpaperTheming.vscodeEditors.codium": codiumOn,
-                                "appearance.wallpaperTheming.enableVSCode": checked || codiumOn
-                            });
-                            colorRegenTimer.restart();
-                        }
+                        onToggledByUser: nextChecked => root.setVsCodeEditorEnabled("code", nextChecked)
                         StyledToolTip {
                             text: Translation.tr("Generate and auto-apply Material You theme for VSCode")
                         }
@@ -217,18 +215,10 @@ ContentPage {
                         Layout.fillWidth: true
                         buttonIcon: "code"
                         text: Translation.tr("VSCodium")
+                        autoToggle: false
                         checked: (Config.options?.appearance?.wallpaperTheming?.enableVSCode ?? true)
                             && (Config.options?.appearance?.wallpaperTheming?.vscodeEditors?.codium ?? true)
-                        onCheckedChanged: {
-                            const codeOn = (Config.options?.appearance?.wallpaperTheming?.enableVSCode ?? true)
-                                && (Config.options?.appearance?.wallpaperTheming?.vscodeEditors?.code ?? true);
-                            Config.setNestedValues({
-                                "appearance.wallpaperTheming.vscodeEditors.codium": checked,
-                                "appearance.wallpaperTheming.vscodeEditors.code": codeOn,
-                                "appearance.wallpaperTheming.enableVSCode": codeOn || checked
-                            });
-                            colorRegenTimer.restart();
-                        }
+                        onToggledByUser: nextChecked => root.setVsCodeEditorEnabled("codium", nextChecked)
                         StyledToolTip {
                             text: Translation.tr("Generate and auto-apply Material You theme for VSCodium")
                         }
@@ -237,12 +227,10 @@ ContentPage {
                         Layout.fillWidth: true
                         buttonIcon: "code"
                         text: Translation.tr("Antigravity")
+                        autoToggle: false
                         checked: (Config.options?.appearance?.wallpaperTheming?.enableVSCode ?? true)
                             && (Config.options?.appearance?.wallpaperTheming?.vscodeEditors?.antigravity ?? true)
-                        onCheckedChanged: {
-                            Config.setNestedValue("appearance.wallpaperTheming.vscodeEditors.antigravity", checked);
-                            colorRegenTimer.restart();
-                        }
+                        onToggledByUser: nextChecked => root.setVsCodeEditorEnabled("antigravity", nextChecked)
                         StyledToolTip {
                             text: Translation.tr("Generate and auto-apply Material theme for Antigravity editor")
                         }
@@ -251,11 +239,9 @@ ContentPage {
                         Layout.fillWidth: true
                         buttonIcon: "code"
                         text: Translation.tr("OpenAI Codex")
+                        autoToggle: false
                         checked: Config.options?.appearance?.wallpaperTheming?.enableCodex ?? true
-                        onCheckedChanged: {
-                            Config.setNestedValue("appearance.wallpaperTheming.enableCodex", checked);
-                            colorRegenTimer.restart();
-                        }
+                        onToggledByUser: nextChecked => root.setAppThemingValue("appearance.wallpaperTheming.enableCodex", nextChecked)
                         StyledToolTip {
                             text: Translation.tr("Generate and auto-apply theme for OpenAI Codex CLI")
                         }
@@ -264,11 +250,9 @@ ContentPage {
                         Layout.fillWidth: true
                         buttonIcon: "code"
                         text: Translation.tr("Claude (CLI & Desktop)")
+                        autoToggle: false
                         checked: Config.options?.appearance?.wallpaperTheming?.enableClaude ?? true
-                        onCheckedChanged: {
-                            Config.setNestedValue("appearance.wallpaperTheming.enableClaude", checked);
-                            colorRegenTimer.restart();
-                        }
+                        onToggledByUser: nextChecked => root.setAppThemingValue("appearance.wallpaperTheming.enableClaude", nextChecked)
                         StyledToolTip {
                             text: Translation.tr("Generate and auto-apply theme for Claude Code CLI and Claude Desktop")
                         }
@@ -277,11 +261,9 @@ ContentPage {
                         Layout.fillWidth: true
                         buttonIcon: "language"
                         text: Translation.tr("Web browsers")
+                        autoToggle: false
                         checked: Config.options?.appearance?.wallpaperTheming?.enableChrome ?? true
-                        onCheckedChanged: {
-                            Config.setNestedValue("appearance.wallpaperTheming.enableChrome", checked);
-                            colorRegenTimer.restart();
-                        }
+                        onToggledByUser: nextChecked => root.setAppThemingValue("appearance.wallpaperTheming.enableChrome", nextChecked)
                         StyledToolTip {
                             text: Translation.tr("Auto-apply wallpaper Material You colors to Zen Browser, Brave, Vivaldi, Chrome, Chromium, Edge, and Firefox (live Zen/Firefox extension available at http://127.0.0.1:43821)")
                         }
@@ -290,11 +272,9 @@ ContentPage {
                         Layout.fillWidth: true
                         buttonIcon: "code"
                         text: Translation.tr("OpenCode")
+                        autoToggle: false
                         checked: Config.options?.appearance?.wallpaperTheming?.enableOpenCode ?? false
-                        onCheckedChanged: {
-                            Config.setNestedValue("appearance.wallpaperTheming.enableOpenCode", checked);
-                            colorRegenTimer.restart();
-                        }
+                        onToggledByUser: nextChecked => root.setAppThemingValue("appearance.wallpaperTheming.enableOpenCode", nextChecked)
                         StyledToolTip {
                             text: Translation.tr("Apply wallpaper-derived theme to OpenCode AI editor")
                         }
@@ -305,11 +285,9 @@ ContentPage {
                         Layout.minimumWidth: 0
                         buttonIcon: "code"
                         text: Translation.tr("Neovim / LazyVim")
+                        autoToggle: false
                         checked: Config.options?.appearance?.wallpaperTheming?.enableNeovim ?? false
-                        onCheckedChanged: {
-                            Config.setNestedValue("appearance.wallpaperTheming.enableNeovim", checked);
-                            colorRegenTimer.restart();
-                        }
+                        onToggledByUser: nextChecked => root.setAppThemingValue("appearance.wallpaperTheming.enableNeovim", nextChecked)
                         StyledToolTip {
                             text: Translation.tr("Generate Neovim/LazyVim theme at ~/.config/nvim/lua/plugins/neovim.lua.")
                         }
@@ -325,6 +303,10 @@ ContentPage {
                         fillWidthSegments: true
                         currentValue: Config.options?.appearance?.wallpaperTheming?.spicetifyTheme ?? "Alis"
                         onSelected: newValue => {
+                            if (!root.cavaControlsReady)
+                                return
+                            if (newValue === (Config.options?.appearance?.wallpaperTheming?.spicetifyTheme ?? "Alis"))
+                                return
                             Config.setNestedValue("appearance.wallpaperTheming.spicetifyTheme", newValue)
                             colorRegenTimer.restart()
                         }

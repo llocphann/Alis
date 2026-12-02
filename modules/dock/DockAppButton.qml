@@ -1,3 +1,4 @@
+import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -104,9 +105,13 @@ DockButton {
 
     // Dock hover has one semantic result: the app popup/context menu.
     // Bar/Workspace preview surfaces remain independent WindowPreviewService users.
+    readonly property bool _abyssMenuOpenHere: root.abyssStyle
+        && GlobalStates.abyssPopupKind === "dockAppMenu"
+        && (!(root.appListRoot?.outputName)
+            || GlobalStates.abyssPopupTargetOutput === root.appListRoot.outputName)
     Timer {
         id: hoverDelayTimer
-        interval: 400
+        interval: root._abyssMenuOpenHere ? 50 : 340
         onTriggered: {
             if (root.buttonHovered && !root.down
                     && !root.pointerDragActive
@@ -123,8 +128,12 @@ DockButton {
             root.appListRoot.endAppDrag()
         if (root.down && root.appListRoot)
             root.appListRoot.buttonPressed = false
-        if (root.abyssStyle && root.appListRoot)
-            root.appListRoot.setAbyssContextMenuHover(root, false)
+        if (root.appListRoot) {
+            if (root.appListRoot.lastHoveredButton === root)
+                root.appListRoot.buttonHovered = false
+            if (root.abyssStyle)
+                root.appListRoot.setAbyssContextMenuHover(root, false)
+        }
     }
 
     // Determine focused window index for smart indicator.
@@ -297,7 +306,8 @@ DockButton {
                 if (!root.down && !root.appListRoot.reorderingActive
                         && !root.appListRoot.buttonPressed
                         && !root.appListRoot._committingReorder) {
-                    root.appListRoot.suppressHoverPopup = false
+                    if (root.appListRoot.hasOwnProperty("suppressHoverPopup"))
+                        root.appListRoot.suppressHoverPopup = false
                     hoverDelayTimer.restart()
                     if (root.abyssStyle)
                         root.appListRoot.setAbyssContextMenuHover(root, true)
@@ -682,6 +692,8 @@ DockButton {
                     property int _candidateIdx: 0
                     property bool _useSystemFallback: false
                     property string _systemFallbackName: ""
+                    property bool _destroyed: false
+                    Component.onDestruction: _destroyed = true
 
                     // Reset fallback state whenever iconName changes (delegate recycled for different app)
                     onIconNameChanged: {
@@ -710,6 +722,8 @@ DockButton {
                             // Defer state changes to break binding loop:
                             // source → status → onStatusChanged → state → source
                             Qt.callLater(() => {
+                                if (typeof dockIcon === "undefined" || !dockIcon || dockIcon._destroyed)
+                                    return;
                                 if (isAbsolutePath && !_useSystemFallback) {
                                     const path = iconName.startsWith("file://") ? iconName.substring(7) : iconName;
                                     const fileName = path.split("/").pop();

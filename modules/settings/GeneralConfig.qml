@@ -27,8 +27,7 @@ GeneralConfigCore {
                 || value.includes("session") || value.includes("close")) {
             root.activeSection = "audio"
             return true
-        } else if (value.includes("language") || value.includes("locale")
-                || value.includes("time") || value.includes("date") || value.includes("format")
+        } else if (value.includes("time") || value.includes("date") || value.includes("format")
                 || value.includes("input") || value.includes("keyboard")) {
             root.activeSection = "locale"
             return true

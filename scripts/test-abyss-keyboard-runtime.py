@@ -6,9 +6,12 @@ from native_test_session import private_wayland,run_qs
 ROOT=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix='alis-abyss-keyboard-') as name:
  folder=Path(name)
- for entry in ['modules','services','GlobalStates.qml','qmldir','assets','scripts','defaults','translations']:(folder/entry).symlink_to(ROOT/entry)
- binary=folder/'bin';binary.mkdir();stub=binary/'ydotool'
- stub.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$OSK_LOG"\n');stub.chmod(0o700)
+ for entry in ['modules','services','GlobalStates.qml','qmldir','assets','defaults','translations']:(folder/entry).symlink_to(ROOT/entry)
+ scripts_dir=folder/'scripts';scripts_dir.mkdir()
+ for entry in (ROOT/'scripts').iterdir():
+  if entry.name!='native-dispatch':(scripts_dir/entry.name).symlink_to(entry)
+ stub=scripts_dir/'native-dispatch'
+ stub.write_text('#!/bin/sh\nif [ "$1" = "input-session" ]; then\n  while IFS= read -r line; do\n    printf "%s\\n" "$line" >> "$OSK_LOG"\n    [ "$line" = "quit" ] && break\n  done\n  exit 0\nfi\nprintf "%s\\n" "$*" >> "$OSK_LOG"\n');stub.chmod(0o700)
  (folder/'shell.qml').write_text(r"""
 import QtQuick
 import QtTest
@@ -67,12 +70,12 @@ ShellRoot {
 """)
  with private_wayland(folder) as env:
   if env is None:print('SKIP: connected keyboard requires private Niri');raise SystemExit(0)
-  config=folder/'config/illogical-impulse';config.mkdir(parents=True,exist_ok=True)
+  config=folder/'config/alis';config.mkdir(parents=True,exist_ok=True)
   value=json.loads((ROOT/'defaults/config.json').read_text());value['panelFamily']='abyss';value['enabledPanels']=['iiOnScreenKeyboard'];value['abyss']['companion']['enabled']=False;(config/'config.json').write_text(json.dumps(value))
-  env.update(PATH=str(binary)+os.pathsep+env['PATH'],OSK_LOG=str(folder/'input.log'),QSG_RHI_BACKEND='opengl')
+  env.update(OSK_LOG=str(folder/'input.log'),QSG_RHI_BACKEND='opengl')
   result=run_qs(folder,env,timeout=40);output=result.stdout
   if result.returncode or 'ABYSS_KEYBOARD_PASS' not in output or any(e in output for e in ['ABYSS_KEYBOARD_FAIL','ReferenceError:','TypeError:','Unable to assign','Binding loop','Failed to load configuration']):print(output);raise SystemExit(1)
   lines=(folder/'input.log').read_text().splitlines()
-  assert any(line.endswith('30:1') for line in lines) and any(line.endswith('30:0') for line in lines),'typing transport lost press/release: '+repr(lines)
-  assert any('248:0' in line for line in lines),'Close did not release held modifiers'
+  assert 'press 30' in lines and 'release 30' in lines,'typing transport lost press/release: '+repr(lines)
+  assert 'release_all' in lines,'Close did not release held modifiers: '+repr(lines)
   print('ABYSS_KEYBOARD_PASS shared-field key-down-up Pin drag output-save close reopen modifier-release (isolated fake input backend)')

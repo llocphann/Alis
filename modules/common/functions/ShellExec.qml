@@ -111,8 +111,9 @@ Singleton {
                 QML_USE_GLYPHCACHE_WORKAROUND QT_ENABLE_GLYPH_CACHE_WORKAROUND \
                 QT_QPA_PLATFORMTHEME QT_STYLE_OVERRIDE QS_DISABLE_CRASH_HANDLER \
                 ELECTRON_OZONE_PLATFORM_HINT QT_IM_MODULE XMODIFIERS \
+                LC_ALL LC_CTYPE \
                 LD_LIBRARY_PATH QT_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH \
-                MALLOC_CONF DRIRC_CONFIGDIR; do
+                MALLOC_CONF MALLOC_ARENA_MAX MALLOC_MMAP_THRESHOLD_ DRIRC_CONFIGDIR; do
                 restore_from_manager "$_var"
             done
             if [ "\${_ALIS_ORIG_MALLOC_CONF_SET:-}" = "1" ] && [ -z "\${MALLOC_CONF+x}" ]; then
@@ -136,7 +137,7 @@ Singleton {
             for _var in \
                 XDG_RUNTIME_DIR XDG_SESSION_TYPE XDG_CURRENT_DESKTOP \
                 XDG_SESSION_DESKTOP DESKTOP_SESSION XCURSOR_THEME XCURSOR_SIZE \
-                LANG LC_ALL XDG_MENU_PREFIX GDK_BACKEND XAUTHORITY \
+                LANG XDG_MENU_PREFIX GDK_BACKEND XAUTHORITY \
                 DBUS_SESSION_BUS_ADDRESS SSH_AUTH_SOCK; do
                 import_if_missing "$_var"
             done

@@ -105,6 +105,7 @@ ShellRoot {
                     const x=edge==="left" ? 10 : edge==="right" ? editor.width-10 : editor.width/2
                     const y=edge==="top" ? 10 : edge==="bottom" ? editor.height-10 : editor.height/2
                     editor.move("clock",x,y,false)
+                    editor.change("rotation", edge==="left" ? 270 : edge==="right" ? 90 : 0)
                     editor.edgeSizes=Object.assign({},editor.edgeSizes,{[edge]:1.4})
                     editor.singleModuleExpansion=Object.assign({},editor.singleModuleExpansion,{[edge]:"local"})
                     const record=layer.layoutRecords[0]
@@ -154,6 +155,7 @@ ShellRoot {
                 }
                 editor.move("clock",editor.width*.6,10)
                 editor.move("clock",editor.width-10,editor.height/2)
+                editor.change("rotation",90)
                 if(!root.check(layer.itemForId("clock")===root.originalModule,"drag preserves the mature module instance")) return
                 if(!root.check(layer.layoutRecords[0].edge==="right","cross edge live placement")) return
                 editor.move("clock",editor.width-10,40);editor.change("joinCorner",true)

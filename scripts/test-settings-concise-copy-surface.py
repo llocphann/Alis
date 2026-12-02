@@ -389,7 +389,6 @@ for rel_page in (
     "modules/settings/DefaultAppsConfig.qml",
     "modules/settings/AutostartConfig.qml",
     "modules/settings/ToolsConfig.qml",
-    "modules/settings/CheatsheetConfig.qml",
     "modules/settings/AboutConfig.qml",
     "modules/settings/AudioConfig.qml",
     "modules/settings/BluetoothConfig.qml",

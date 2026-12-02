@@ -89,15 +89,30 @@ def proposal(declarations: dict[str, str]) -> dict[str, str]:
 
 def component(declarations: dict[str, str]) -> str:
     return """import QtQuick
+import "Geometry.js" as Geometry
 QtObject {
     id: root
     property var participants: ({})
     property var moduleRecords: []
     property int activeBars: 4
+    property bool visible: true
     property bool live: true
     property list<var> points: []
     property real maxVisualizerValue: 1000
     property int smoothing: 2
+    property real connectionSoftness: 24
+    readonly property var _edgeFactors: {
+        const count = Math.max(0, root.activeBars)
+        const factors = new Array(count)
+        const denom = Math.max(1, count - 1)
+        for (let i = 0; i < count; ++i) {
+            const edgeNorm = Math.sin((i / denom) * Math.PI)
+            const rawEdgeFactor = Math.min(1.0, edgeNorm * 2.0)
+            factors[i] = rawEdgeFactor * rawEdgeFactor * (3.0 - 2.0 * rawEdgeFactor)
+        }
+        return factors
+    }
+    readonly property var _emptyBars: new Array(Math.max(0, root.activeBars)).fill(0.0)
     property var notifications: [0,0,0,0]
     function notify(index) { notifications[index]++ }
     onProcessedBarsChanged: notify(0)
@@ -108,7 +123,9 @@ QtObject {
 
 
 def functions(declarations: dict[str, str], suffix: str) -> str:
-    result = []
+    result = [
+        "var Geometry = { trimCoplanarOverlap: function(list) { return list; } };"
+    ] if suffix == "Old" else []
     for name, decl in declarations.items():
         expression = decl.split(":", 1)[1].strip()
         body = expression[1:-1] if expression.startswith("{") else "return " + expression
@@ -158,7 +175,8 @@ ShellRoot {
         assertSame(a.trace,b.trace,name+": read order")
         if (!before.error) {
             const again=Oracle[name+"New"].apply(null,b.args)
-            if (again===after.value) throw new Error(name+": reused publication")
+            const silentCachedBars = name === "processedBars" && (!b.args[0].live || !b.args[0].points || b.args[0].points.length === 0)
+            if (!silentCachedBars && again===after.value) throw new Error(name+": reused publication")
         }
         cases++
     }
@@ -192,7 +210,27 @@ ShellRoot {
         Object.defineProperty(modules,"concat",{value:function(other) {
             trace.push("concat.call");return Array.prototype.concat.call(this,other)
         }})
-        return {args:[null,pool,modules],trace:trace}
+        return {args:[{connectionSoftness:24},pool,modules],trace:trace}
+    }
+    function waveCtx(activeBars, points, smoothing, maxVisualizerValue, live) {
+        const count = Math.max(0, activeBars)
+        const factors = new Array(count)
+        const denom = Math.max(1, count - 1)
+        for (let i = 0; i < count; ++i) {
+            const edgeNorm = Math.sin((i / denom) * Math.PI)
+            const rawEdgeFactor = Math.min(1.0, edgeNorm * 2.0)
+            factors[i] = rawEdgeFactor * rawEdgeFactor * (3.0 - 2.0 * rawEdgeFactor)
+        }
+        return {
+            visible: true,
+            activeBars: activeBars,
+            points: points,
+            smoothing: smoothing,
+            maxVisualizerValue: maxVisualizerValue,
+            live: live,
+            _edgeFactors: factors,
+            _emptyBars: new Array(count).fill(0.0)
+        }
     }
     function runPureOracle() {
         const samples=[[],[0],[1],[1000],[Infinity],[-Infinity],[NaN],[-0],
@@ -203,21 +241,20 @@ ShellRoot {
             for(const points of samples) {
                 for(const smoothing of [-3,0,1,2,3,7]) {
                     for(const max of maxima) {
-                        compare("processedBars",[{activeBars:count,points:points,
-                            smoothing:smoothing,maxVisualizerValue:max,live:true},null,null])
+                        compare("processedBars",[waveCtx(count,points,smoothing,max,true),null,null])
                     }
                 }
             }
         }
         for(const live of [false,true]) compare("processedBars",[
-            {activeBars:4,points:[],smoothing:2,maxVisualizerValue:1000,live:live},null,null])
+            waveCtx(4,[],2,1000,live),null,null])
         for(const name of ["placementRequests","records","inputBounds"]) {
             for(const mode of ["ordinary","throw","nan","infinity","negativeZero"])
                 compare(name,null,()=>tracedParticipants(mode))
             for(const pool of [{},null,undefined,{a:null,b:undefined},
                     {a:{geometry:{surface:null},inputBounds:null}},
                     {a:{placementRequest:false,geometry:{surface:{width:-0,height:1}},inputBounds:{width:1,height:0}}}])
-                compare(name,[null,pool,[]])
+                compare(name,[{connectionSoftness:24},pool,[]])
         }
     }
     function checkBindings() {
@@ -279,6 +316,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="alis-abyss-allocation-oracle-") as temp:
         directory = Path(temp)
         baseline = fixture["declarations"]
+        (directory / "Geometry.js").write_text("function trimCoplanarOverlap(list) { return list; }\n")
         (directory / "Baseline.qml").write_text(component(baseline))
         (directory / "Candidate.qml").write_text(component(candidate))
         (directory / "Oracle.js").write_text(functions(baseline, "Old") + "\n" + functions(candidate, "New"))

@@ -11,6 +11,7 @@ Item {
     property bool centerMode: true
     // Timer-to-Bar pin keeps its original meaning outside Quick Notes.
     property bool showPinButton: true
+    property bool showTabBar: true
     property int currentTab: Persistent.states?.timer?.tab ?? 0
     // Materialize only the visible timer face on first entry. Once a face has
     // been visited, keep it resident for this widget instance so transient UI
@@ -82,11 +83,13 @@ Item {
         // Tab bar row with pin button
         Item {
             Layout.fillWidth: true
-            implicitHeight: tabBar.implicitHeight
+            visible: root.showTabBar || root.showPinButton
+            implicitHeight: visible ? tabBar.implicitHeight : 0
 
             PillTabBar {
                 id: tabBar
-                objectName: "timerModeTabBar"
+                objectName: root.showTabBar ? "timerModeTabBar" : "timerModeTabBarHidden"
+                visible: root.showTabBar
                 anchors.horizontalCenter: parent.horizontalCenter
                 // Compact corner mode gets enough width for Pomodoro/Timer/
                 // Stopwatch without changing the popup's outer dimensions,

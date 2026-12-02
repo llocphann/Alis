@@ -245,6 +245,7 @@ Scope {
         id: uncachedJsonWriter
         FileView {
             preload: false
+            printErrors: false
             onSaved: root._finishUncachedSave(this, "")
             onSaveFailed: error => root._finishUncachedSave(this, String(error))
         }
@@ -353,6 +354,7 @@ Scope {
     FileView {
         id: todoFileView
         path: Qt.resolvedUrl(root.filePath)
+        printErrors: false
         onLoaded: {
             if (root.persistenceBusy) return
 
@@ -430,6 +432,7 @@ Scope {
         id: txtFileView
         path: Qt.resolvedUrl(root.txtFilePath)
         watchChanges: true
+        printErrors: false
         onFileChanged: {
             if (!root._startupLock) {
                 txtDebounce.restart()

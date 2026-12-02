@@ -69,7 +69,8 @@ if "width:Layout.preferredWidth" not in edge_col_block:
     fail("AbyssEdgeEditor edgeEditorColumn must initialize width:Layout.preferredWidth to avoid recursive rearrange")
 
 # BOOT-I01: AbyssBar delegate teardown must guard root references against null.
-if "onNaturalSpanChanged: if (root) root.measure(modelData,naturalSpan)" not in abyss_bar:
+if ("if (!root)\n                    return" not in abyss_bar
+        or "onNaturalSpanChanged: syncMeasuredSpan()" not in abyss_bar):
     fail("AbyssBar must guard root.measure during delegate teardown")
 if "enabled: !(root?.editing ?? false) && visible" not in abyss_bar:
     fail("AbyssBar must guard root.editing during delegate teardown")

@@ -37,16 +37,57 @@ Scope {
     readonly property bool cheatsheetOpen: GlobalStates.cheatsheetOpen
     property int currentPage: Persistent.states?.cheatsheet?.tabIndex ?? 0
     onCurrentPageChanged: {
-        if (Persistent.states?.cheatsheet)
+        if (Persistent.states?.cheatsheet && Persistent.states.cheatsheet.tabIndex !== currentPage)
             Persistent.states.cheatsheet.tabIndex = currentPage
+    }
+
+    property int _repeaterRev: 0
+    readonly property var activePageLoader: {
+        const _r = root._repeaterRev
+        return (pageRepeater.count > root.currentPage && root.currentPage >= 0)
+            ? pageRepeater.itemAt(root.currentPage) : null
+    }
+    readonly property var activePage: activePageLoader?.item ?? null
+    readonly property bool activePageReady: activePageLoader ? activePageLoader.status === Loader.Ready : false
+    readonly property bool contentReady: !root.cheatsheetOpen || activePageReady
+
+    Connections {
+        target: Persistent.states?.cheatsheet ?? null
+        ignoreUnknownSignals: true
+        function onTabIndexChanged(): void {
+            const idx = Number(Persistent.states?.cheatsheet?.tabIndex ?? 0)
+            if (idx >= 0 && idx < root.pages.length && idx !== root.currentPage)
+                root.currentPage = idx
+        }
+    }
+
+    Connections {
+        target: AppLauncher
+        function onPendingShortcutActionChanged(): void {
+            if (String(AppLauncher.pendingShortcutAction ?? "").trim().length > 0 && root.currentPage !== 0)
+                root.currentPage = 0
+        }
+        function on_ShortcutRequestNonceChanged(): void {
+            if (String(AppLauncher.pendingShortcutAction ?? "").trim().length > 0 && root.currentPage !== 0)
+                root.currentPage = 0
+        }
     }
 
     function open() { GlobalStates.cheatsheetOpen = true; }
     function close() { GlobalStates.cheatsheetOpen = false; }
     function toggle() { GlobalStates.cheatsheetOpen = !GlobalStates.cheatsheetOpen; }
 
+    function handleEscape(): bool {
+        if (root.activePage && typeof root.activePage.handleEscape === "function")
+            return root.activePage.handleEscape()
+        return false
+    }
+
     function focusPrimarySurface(): void {
-        cheatsheetBackground.forceActiveFocus()
+        if (root.activePage && typeof root.activePage.focusPrimarySurface === "function")
+            root.activePage.focusPrimarySurface()
+        else
+            cheatsheetBackground.forceActiveFocus()
     }
 
     function armFocusLoss(): void {
@@ -230,9 +271,10 @@ Scope {
                 if (!root.cheatsheetOpen) return
 
                 if (event.key === Qt.Key_Escape) {
-                    root.close()
+                    if (!root.handleEscape())
+                        root.close()
                     event.accepted = true
-                } else if (event.modifiers === Qt.ControlModifier) {
+                } else if (event.modifiers === Qt.ControlModifier && !(root.activePage?.capturingKey === true)) {
                     if (event.key === Qt.Key_PageDown || event.key === Qt.Key_Tab) {
                         root.currentPage = (root.currentPage + 1) % root.pages.length
                         event.accepted = true
@@ -243,20 +285,23 @@ Scope {
                 }
             }
 
-            // Scale animation for open/close
-            scale: root.embeddedHost ? 1 : root._presentedOpen ? 1.0 : 0.95
+            // Pure vertical slide at native size (zero horizontal expand/scale)
+            scale: 1
             opacity: root.embeddedHost ? 1 : root._presentedOpen ? 1 : 0
 
-            Behavior on scale {
-                enabled: Appearance.animationsEnabled
-                NumberAnimation {
-                    duration: root.cheatsheetOpen ?
-                        (Appearance.animation?.elementMoveEnter?.duration ?? 400) :
-                        (Appearance.animation?.elementMoveExit?.duration ?? 200)
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: root.cheatsheetOpen ?
-                        (Appearance.animationCurves?.emphasizedDecel ?? [0.05, 0.7, 0.1, 1, 1, 1]) :
-                        (Appearance.animationCurves?.emphasizedAccel ?? [0.3, 0, 0.8, 0.15, 1, 1])
+            transform: Translate {
+                y: root.embeddedHost ? 0 : (root._presentedOpen ? 0 : 28)
+                Behavior on y {
+                    enabled: Appearance.animationsEnabled && !root.embeddedHost
+                    NumberAnimation {
+                        duration: root.cheatsheetOpen ?
+                            (Appearance.animation?.elementMoveEnter?.duration ?? 320) :
+                            (Appearance.animation?.elementMoveExit?.duration ?? 200)
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: root.cheatsheetOpen ?
+                            (Appearance.animationCurves?.emphasizedDecel ?? [0.05, 0.7, 0.1, 1, 1, 1]) :
+                            (Appearance.animationCurves?.emphasizedAccel ?? [0.3, 0, 0.8, 0.15, 1, 1])
+                    }
                 }
             }
 
@@ -352,7 +397,10 @@ Scope {
                         anchors.fill: parent
 
                         Repeater {
+                            id: pageRepeater
                             model: root.pages.length
+                            onItemAdded: root._repeaterRev++
+                            onItemRemoved: root._repeaterRev++
                             delegate: Loader {
                                 anchors.fill: parent
                                 active: root.cheatsheetOpen && (index === root.currentPage || status === Loader.Ready)

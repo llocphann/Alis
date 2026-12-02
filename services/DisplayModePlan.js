@@ -116,3 +116,73 @@ function recoveryTarget(connected, active, expectedExternal, internal) {
         return "";
     return internal;
 }
+
+// Classify a Niri DRM connector name for UI badges and hotplug policy.
+function classifyConnector(name) {
+    const connector = String(name || "");
+    if (/^(edp|lvds|dsi)([-_0-9]|$)/i.test(connector))
+        return "internal";
+    if (/^hdmi([-_a-z0-9]|$)/i.test(connector))
+        return "hdmi";
+    if (/^(dp|displayport)([-_0-9]|$)/i.test(connector))
+        return "dp";
+    return "external";
+}
+
+function externalOutputs(names) {
+    return normalizedNames(names).filter(name => classifyConnector(name) !== "internal");
+}
+
+// Newly attached external outputs between two known connector snapshots.
+// Requires a non-empty previous snapshot so shell startup never triggers hotplug.
+function addedExternalOutputs(previousNames, currentNames) {
+    const prev = normalizedNames(previousNames);
+    if (!prev.length) return [];
+    const prevSet = {};
+    prev.forEach(name => prevSet[name] = true);
+    return externalOutputs(currentNames).filter(name => !prevSet[name]);
+}
+
+// Safety net when an external display vanishes (even after shell restart or
+// manual output disable) leaving zero active outputs while an internal panel exists.
+function zeroActiveFallback(connected, active, previousConnected) {
+    connected = normalizedNames(connected);
+    active = normalizedNames(active);
+    const prev = normalizedNames(previousConnected);
+    if (active.length > 0 || !connected.length || !prev.length)
+        return "";
+    const lostExternal = externalOutputs(prev).some(name => !connected.includes(name));
+    if (!lostExternal)
+        return "";
+    return internalOutput(connected);
+}
+
+// Build wl-mirror command arguments with validated scaling & cursor options.
+function mirrorCommandArgs(source, target, scaling, showCursor) {
+    const src = String(source || "");
+    const dst = String(target || "");
+    if (!src || !dst || src === dst) return [];
+    const args = ["wl-mirror", "--fullscreen-output", dst];
+    const mode = String(scaling || "fit").toLowerCase();
+    if (mode === "cover" || mode === "exact" || mode === "fit")
+        args.push("--scaling", mode);
+    if (showCursor === false)
+        args.push("--no-show-cursor");
+    else
+        args.push("--show-cursor");
+    args.push(src);
+    return args;
+}
+
+// Resolve bar Screen Cast target cleanly when configured output is "auto" or disconnected.
+function resolveScreenCastOutput(configured, connected, primaryName) {
+    const names = normalizedNames(connected);
+    if (!names.length) return "";
+    const pref = String(configured || "").trim();
+    if (pref && pref.toLowerCase() !== "auto" && names.includes(pref))
+        return pref;
+    const externals = externalOutputs(names);
+    if (externals.length > 0)
+        return externals[0];
+    return primary(names, primaryName);
+}

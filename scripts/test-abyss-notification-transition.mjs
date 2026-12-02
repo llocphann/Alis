@@ -222,11 +222,11 @@ same('transient notification omits the overshoot amplitude',
     host.includes('(root.monotonicNotificationReveal ? 0 : AbyssStyle.motionOvershoot)'),true);
 same('transient notification skips the entire settle pass',
     host.includes('duration: !root.monotonicNotificationReveal')
-    && host.includes('&& root.presented && AbyssStyle.motionOvershoot > 0'),true);
+    && host.includes('&& availabilityMotion.targetValue > 0 && AbyssStyle.motionOvershoot > 0'),true);
 same('notification close eases to rest while other hosts retain their cubic policy',
-    host.includes('easing.type: root.monotonicNotificationReveal && !root.presented')
+    host.includes('easing.type: root.monotonicNotificationReveal && availabilityMotion.targetValue <= 0')
     && host.includes('? Easing.InOutSine')
-    && host.includes('(root.presented ? Easing.OutCubic : Easing.InCubic)'),true);
+    && host.includes('(availabilityMotion.targetValue > 0 ? Easing.OutCubic : Easing.InCubic)'),true);
 same('notification slide-under clip does not also fade out its contents',
     host.includes('root.pyramidPresentationActive || root.monotonicNotificationReveal')
     && host.includes('Math.min(1,root.progress*1.5)'),true);

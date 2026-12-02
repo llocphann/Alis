@@ -13,10 +13,12 @@ QuickToggleButton {
     readonly property string notifySendPath: "/usr/bin/notify-send"
 
     property bool _daemonRunning: true
+    property bool warpAvailable: false
 
     accessibleName: Translation.tr("Cloudflare WARP")
+    customIconSource: "cloudflare-dns-symbolic"
     toggled: false
-    visible: false
+    visible: root.warpAvailable
 
     function refreshStatus() {
         fetchActiveState.running = false;
@@ -25,23 +27,6 @@ QuickToggleButton {
 
     altAction: () => {
         startServiceProc.running = true;
-    }
-    
-    contentItem: Item {
-        CustomIcon {
-            id: distroIcon
-            source: 'cloudflare-dns-symbolic'
-            anchors.centerIn: parent
-            width: 16
-            height: 16
-            colorize: true
-            color: root.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
-
-            Behavior on color {
-                enabled: Appearance.animationsEnabled
-                animation: ColorAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
-            }
-        }
     }
 
     onClicked: {
@@ -103,11 +88,14 @@ QuickToggleButton {
     Process {
         id: fetchActiveState
         running: false
-        command: ["/bin/sh", "-c", root.warpCliPath + " status"]
+        command: ["/bin/sh", "-c", 'test -x "$1" || exit 127; "$1" status 2>&1', "sh", root.warpCliPath]
         onExited: (exitCode, exitStatus) => {
-            if (exitCode !== 0) {
-                root.visible = true
+            if (exitCode === 127) {
+                root.warpAvailable = false
+                root.toggled = false
+                return
             }
+            root.warpAvailable = true
         }
         stdout: StdioCollector {
             id: warpStatusCollector
@@ -115,7 +103,7 @@ QuickToggleButton {
                 const out = warpStatusCollector.text
 
                 if (out.length > 0 || out.includes("Unable")) {
-                    root.visible = true
+                    root.warpAvailable = true
                 }
 
                 if (out.includes("Unable to connect")) {
@@ -161,6 +149,8 @@ QuickToggleButton {
 
     Component.onCompleted: root.refreshStatus()
     StyledToolTip {
-        text: Translation.tr("Cloudflare WARP (1.1.1.1)")
+        text: root._daemonRunning
+            ? Translation.tr("Cloudflare WARP (1.1.1.1) | Right-click to start service")
+            : Translation.tr("Cloudflare WARP (daemon stopped) | Click to start service")
     }
 }

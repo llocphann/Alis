@@ -97,7 +97,7 @@ ContentPage {
                 border.color: Appearance.angelEverywhere ? Appearance.angel.colCardBorder
                            : Appearance.alisEverywhere ? Appearance.alis.colBorder
                            : Appearance.colors.colLayer0Border
-                layer.enabled: heroCard.visible
+                layer.enabled: heroCard.visible && heroCard.width > 0 && heroCard.height > 0
                 layer.smooth: true
                 layer.effect: OpacityMask {
                     maskSource: Rectangle {
@@ -194,7 +194,7 @@ ContentPage {
                     colBackground: Qt.rgba(Appearance.colors.colLayer1.r, Appearance.colors.colLayer1.g, Appearance.colors.colLayer1.b, 0.75)
                     colBackgroundHover: Qt.rgba(Appearance.colors.colLayer1.r, Appearance.colors.colLayer1.g, Appearance.colors.colLayer1.b, 0.85)
                     onClicked: {
-                        Quickshell.execDetached(`${Directories.wallpaperSwitchScriptPath}`);
+                        Quickshell.execDetached(["/usr/bin/bash", Directories.wallpaperSwitchScriptPath]);
                     }
                     mainContentComponent: Component {
                         RowLayout {
@@ -226,6 +226,16 @@ ContentPage {
 
             // ── Color scheme variant chips ──
 
+            Timer {
+                id: colorStrengthRegenTimer
+                interval: 300
+                repeat: false
+                onTriggered: {
+                    if (ThemeService.isAutoTheme)
+                        Quickshell.execDetached(["/usr/bin/bash", Directories.wallpaperSwitchScriptPath, "--noswitch"])
+                }
+            }
+
             ConfigSpinBox {
                 icon: "palette"
                 text: Translation.tr("Wallpaper color strength") + " (%)"
@@ -233,13 +243,11 @@ ContentPage {
                 from: 60
                 to: 180
                 stepSize: 5
-                property bool _ready: false
-                Component.onCompleted: _ready = true
-                onValueChanged: {
-                    if (!_ready) return;
+                onValueModified: value => {
                     Config.setNestedValue("appearance.wallpaperTheming.colorStrength", value / 100)
+                    Config.flushWrites()
                     if (ThemeService.isAutoTheme)
-                        Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, "--noswitch"])
+                        colorStrengthRegenTimer.restart()
                 }
 
                 StyledToolTip {
@@ -634,13 +642,6 @@ ContentPage {
                     return p.startsWith("file://") ? p : "file://" + p
                 }
 
-                // Delayed color regeneration (waits for config file write before script reads)
-                Timer {
-                    id: colorRegenTimer
-                    interval: 1000
-                    onTriggered: Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, "--noswitch"])
-                }
-
                 // Visual monitor layout
                 Rectangle {
                     Layout.fillWidth: true
@@ -722,7 +723,7 @@ ContentPage {
                                     z: monitorStack.showingBackdrop ? 2 : 0
                                     opacity: monitorStack.showingBackdrop ? 1.0 : 0.6
 
-                                    layer.enabled: true
+                                    layer.enabled: backdropPeekCard.visible && backdropPeekCard.width > 0 && backdropPeekCard.height > 0
                                     layer.smooth: true
                                     layer.effect: OpacityMask {
                                         maskSource: Rectangle {
@@ -745,18 +746,19 @@ ContentPage {
                                         visible: !WallpaperListener.isVideoPath(monitorStack.backdropPath) && !WallpaperListener.isGifPath(monitorStack.backdropPath)
                                         anchors.fill: parent
                                         fillMode: Image.PreserveAspectCrop
-                                        source: (!WallpaperListener.isVideoPath(monitorStack.backdropPath) && !WallpaperListener.isGifPath(monitorStack.backdropPath)) ? (monitorStack.backdropPath || "") : ""
-                                        sourceSize.width: backdropPeekCard.width * 2
-                                        sourceSize.height: backdropPeekCard.height * 2
-                                        cache: true
+                                        source: visible ? (monitorStack.backdropPath || "") : ""
+                                        sourceSize: (backdropPeekCard.width > 0 && backdropPeekCard.height > 0)
+                                            ? Qt.size(Math.round(backdropPeekCard.width * 2), Math.round(backdropPeekCard.height * 2))
+                                            : undefined
+                                        cache: false
                                     }
                                     AnimatedImage {
                                         visible: WallpaperListener.isGifPath(monitorStack.backdropPath)
                                         anchors.fill: parent
                                         fillMode: Image.PreserveAspectCrop
-                                        source: WallpaperListener.isGifPath(monitorStack.backdropPath) ? monitorStack.backdropUrl : ""
+                                        source: visible ? monitorStack.backdropUrl : ""
                                         asynchronous: true
-                                        cache: true
+                                        cache: false
                                         playing: false
                                     }
                                     StyledImage {
@@ -764,11 +766,12 @@ ContentPage {
                                         anchors.fill: parent
                                         fillMode: Image.PreserveAspectCrop
                                         source: {
+                                            if (!visible) return ""
                                             const ff = Wallpapers.videoFirstFrames[monitorStack.backdropPath]
                                             return ff ? (ff.startsWith("file://") ? ff : "file://" + ff) : ""
                                         }
-                                        cache: true
-                                        Component.onCompleted: Wallpapers.ensureVideoFirstFrame(monitorStack.backdropPath)
+                                        cache: false
+                                        Component.onCompleted: if (visible) Wallpapers.ensureVideoFirstFrame(monitorStack.backdropPath)
                                     }
 
                                     // Backdrop label
@@ -843,7 +846,7 @@ ContentPage {
                                         : (Appearance.angelEverywhere ? Appearance.angel.colCardBorder : Appearance.alisEverywhere ? Appearance.alis.colBorder : "transparent")
                                     clip: true
 
-                                    layer.enabled: true
+                                    layer.enabled: monitorCard.visible && monitorCard.width > 0 && monitorCard.height > 0
                                     layer.smooth: true
                                     layer.effect: OpacityMask {
                                         maskSource: Rectangle {
@@ -887,10 +890,11 @@ ContentPage {
                                         visible: !monitorStack.isGif && !monitorStack.isVideo
                                         anchors.fill: parent
                                         fillMode: Image.PreserveAspectCrop
-                                        source: (!monitorStack.isGif && !monitorStack.isVideo) ? (monitorStack.wpPath || "") : ""
-                                        sourceSize.width: monitorCard.width * 2
-                                        sourceSize.height: monitorCard.height * 2
-                                        cache: true
+                                        source: visible ? (monitorStack.wpPath || "") : ""
+                                        sourceSize: (monitorCard.width > 0 && monitorCard.height > 0)
+                                            ? Qt.size(Math.round(monitorCard.width * 2), Math.round(monitorCard.height * 2))
+                                            : undefined
+                                        cache: false
                                     }
 
                                     // Video first-frame (frozen)
@@ -899,11 +903,12 @@ ContentPage {
                                         anchors.fill: parent
                                         fillMode: Image.PreserveAspectCrop
                                         source: {
+                                            if (!visible) return ""
                                             const ff = Wallpapers.videoFirstFrames[monitorStack.wpPath]
                                             return ff ? (ff.startsWith("file://") ? ff : "file://" + ff) : ""
                                         }
-                                        cache: true
-                                        Component.onCompleted: Wallpapers.ensureVideoFirstFrame(monitorStack.wpPath)
+                                        cache: false
+                                        Component.onCompleted: if (visible) Wallpapers.ensureVideoFirstFrame(monitorStack.wpPath)
                                     }
 
                                     // GIF
@@ -912,12 +917,12 @@ ContentPage {
                                         anchors.fill: parent
                                         fillMode: Image.PreserveAspectCrop
                                         source: {
-                                            if (!monitorStack.isGif || !monitorStack.wpPath) return ""
+                                            if (!visible || !monitorStack.wpPath) return ""
                                             const p = monitorStack.wpPath
                                             return p.startsWith("file://") ? p : "file://" + p
                                         }
                                         asynchronous: true
-                                        cache: true
+                                        cache: false
                                         playing: false
                                     }
 
@@ -1120,11 +1125,12 @@ ContentPage {
                                             visible: !splitMonCard.isGif && !splitMonCard.isVideo
                                             anchors.fill: parent
                                             fillMode: Image.PreserveAspectCrop
-                                            source: (!splitMonCard.isGif && !splitMonCard.isVideo) ? (splitMonCard.wpPath || "") : ""
-                                            sourceSize.width: splitMonCard.width * 2
-                                            sourceSize.height: splitMonCard.height * 2
-                                            cache: true
-                                            layer.enabled: true
+                                            source: visible ? (splitMonCard.wpPath || "") : ""
+                                            sourceSize: (splitMonCard.width > 0 && splitMonCard.height > 0)
+                                                ? Qt.size(Math.round(splitMonCard.width * 2), Math.round(splitMonCard.height * 2))
+                                                : undefined
+                                            cache: false
+                                            layer.enabled: visible && splitMonCard.width > 0 && splitMonCard.height > 0
                                             layer.smooth: true
                                             layer.effect: OpacityMask {
                                                 maskSource: Rectangle {
@@ -1141,14 +1147,14 @@ ContentPage {
                                             anchors.fill: parent
                                             fillMode: Image.PreserveAspectCrop
                                             source: {
-                                                if (!splitMonCard.isGif || !splitMonCard.wpPath) return ""
+                                                if (!visible || !splitMonCard.wpPath) return ""
                                                 const p = splitMonCard.wpPath
                                                 return p.startsWith("file://") ? p : "file://" + p
                                             }
                                             asynchronous: true
-                                            cache: true
+                                            cache: false
                                             playing: false
-                                            layer.enabled: true
+                                            layer.enabled: visible && splitMonCard.width > 0 && splitMonCard.height > 0
                                             layer.smooth: true
                                             layer.effect: OpacityMask {
                                                 maskSource: Rectangle {
@@ -1165,11 +1171,12 @@ ContentPage {
                                             anchors.fill: parent
                                             fillMode: Image.PreserveAspectCrop
                                             source: {
+                                                if (!visible) return ""
                                                 const ff = Wallpapers.videoFirstFrames[splitMonCard.wpPath]
                                                 return ff ? (ff.startsWith("file://") ? ff : "file://" + ff) : ""
                                             }
-                                            cache: true
-                                            layer.enabled: true
+                                            cache: false
+                                            layer.enabled: visible && splitMonCard.width > 0 && splitMonCard.height > 0
                                             layer.smooth: true
                                             layer.effect: OpacityMask {
                                                 maskSource: Rectangle {
@@ -1178,7 +1185,7 @@ ContentPage {
                                                     radius: splitMonCard.radius
                                                 }
                                             }
-                                            Component.onCompleted: Wallpapers.ensureVideoFirstFrame(splitMonCard.wpPath)
+                                            Component.onCompleted: if (visible) Wallpapers.ensureVideoFirstFrame(splitMonCard.wpPath)
                                         }
 
                                         // Bottom gradient overlay with monitor name
@@ -1660,8 +1667,8 @@ SettingsCardSection {
                 Layout.fillWidth: true
                 buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.small
                 materialIcon: "keyboard"
-                mainText: Translation.tr("Shortcuts")
-                onClicked: Quickshell.execDetached([Quickshell.shellPath("scripts/alis"), "cheatsheet", "toggle"])
+                mainText: Translation.tr("Keybinds")
+                onClicked: SettingsPageRegistry.openKeybindsPopup()
             }
         }
 

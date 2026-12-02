@@ -22,6 +22,10 @@ Item {
         : ((Config.options?.bar?.bottom ?? false) ? "bottom" : "top")
     property Item lastHoveredWorkspaceButton: null
     property bool workspaceButtonHovered: false
+    property Item lastHoveredAnyWorkspaceButton: null
+    property bool anyWorkspaceButtonHovered: false
+    property Item lastHoveredColumnButton: null
+    property bool columnButtonHovered: false
     readonly property bool workspaceHoverPopupEnabled: !root.vertical
     readonly property bool workspaceOverviewHoverEnabled:
         root.workspaceHoverPopupEnabled
@@ -35,6 +39,7 @@ Item {
     property bool useNerdFont: false
     property bool monochromeIcons: true
     property string indicatorStyle: "dot"
+    property bool pacmanMode: false
     property var numberMap: []
     property bool forceMaterialStyle: false
     property bool syncGlobalWorkspaceConfig: true
@@ -109,6 +114,7 @@ Item {
         root.wrapAround = typeof config?.wrapAround === "boolean" ? config.wrapAround : true
         root.scrollSteps = Math.max(1, root._intOr(config?.scrollSteps, 3))
         root.invertScroll = typeof config?.invertScroll === "boolean" ? config.invertScroll : false
+        root.pacmanMode = (config?.style === "pacman")
         root.updateWorkspaceOccupied()
     }
 
@@ -248,13 +254,42 @@ Item {
     // Column mode: windows in current workspace
     readonly property var currentWorkspaceWindows: {
         if (!columnMode) return []
-        const currentWs = root.outputWorkspaces.find(w => w.is_active)
+        const currentWs = root.outputWorkspaces.find(w => Boolean(w?.is_focused))
+            ?? root.outputWorkspaces.find(w => Boolean(w?.is_active))
         if (!currentWs) return []
         return NiriService.windows?.filter(w => w.workspace_id === currentWs.id) ?? []
     }
     readonly property int currentWindowIndex: {
         if (!columnMode) return -1
         return currentWorkspaceWindows.findIndex(w => w.is_focused)
+    }
+    property int _lastFocusedColumnIndex: 0
+    onCurrentWindowIndexChanged: {
+        if (root.currentWindowIndex >= 0)
+            root._lastFocusedColumnIndex = root.currentWindowIndex
+    }
+    onCurrentWorkspaceWindowsChanged: {
+        if (root.currentWindowIndex >= 0)
+            root._lastFocusedColumnIndex = root.currentWindowIndex
+        else if (root._lastFocusedColumnIndex >= root.currentWorkspaceWindows.length)
+            root._lastFocusedColumnIndex = Math.max(0, root.currentWorkspaceWindows.length - 1)
+    }
+    readonly property int effectiveColumnSlot: {
+        const count = root.currentWorkspaceWindows.length
+        if (count <= 0)
+            return 0
+        if (root.currentWindowIndex >= 0 && root.currentWindowIndex < count)
+            return root.currentWindowIndex
+        return Math.max(0, Math.min(count - 1, root._lastFocusedColumnIndex))
+    }
+    readonly property var columnOccupied: {
+        const count = root.currentWorkspaceWindows.length
+        if (count <= 0)
+            return [false]
+        const out = []
+        for (let i = 0; i < count; ++i)
+            out.push(true)
+        return out
     }
     readonly property int columnsShown: columnMode ? Math.max(currentWorkspaceWindows.length, 1) : workspacesShown
 
@@ -391,6 +426,7 @@ Item {
             if (root.invertScroll) delta = -delta
             const direction = delta > 0 ? 1 : -1
 
+            pacmanStripLoader.item?.cancelMicroEffect?.()
             if (CompositorService.isNiri) {
                 if (root.columnMode) {
                     // Column mode with wrap-around
@@ -398,7 +434,7 @@ Item {
                     if (windowCount <= 1) return
                     
                     if (root.wrapAround) {
-                        const currentIdx = root.currentWindowIndex
+                        const currentIdx = root.effectiveColumnSlot
                         if (direction > 0 && currentIdx >= windowCount - 1) {
                             // At last, go to first
                             NiriService.focusColumnFirst()
@@ -447,9 +483,10 @@ Item {
 
     // Workspaces/Columns - background
     Grid {
+        objectName: "workspaceOccupiedGrid"
         z: 1
         anchors.centerIn: parent
-        visible: !root.columnMode
+        visible: !root.columnMode && !root.pacmanMode
 
         rowSpacing: 0
         columnSpacing: 0
@@ -499,8 +536,9 @@ Item {
 
     // Active workspace indicator (workspace mode only)
     Rectangle {
+        objectName: "workspaceActiveIndicator"
         z: 2
-        visible: !root.columnMode
+        visible: !root.columnMode && !root.pacmanMode
         // Make active ws indicator, which has a brighter color, smaller to look like it is of the same size as ws occupied highlight
         radius: Math.min(width, height) / 2
         color: root.workspaceIndicatorColor
@@ -527,6 +565,45 @@ Item {
 
     }
 
+    Loader {
+        id: pacmanStripLoader
+        objectName: "pacmanStripLoader"
+        z: 2
+        readonly property int stripSlotCount: Math.max(1, root.columnMode ? root.columnsShown : root.renderedWorkspaceCount)
+        width: root.vertical ? root.width : (root.workspaceButtonWidth * stripSlotCount)
+        height: root.vertical ? (root.workspaceButtonWidth * stripSlotCount) : root.height
+        x: root.columnMode
+            ? (root.width - width) * 0.5
+            : (root.vertical ? (root.width - width) * 0.5 : 0)
+        y: root.columnMode
+            ? (root.height - height) * 0.5
+            : (root.vertical ? 0 : (root.height - height) * 0.5)
+        active: root.pacmanMode
+        visible: active
+        opacity: root.showNumbers ? 0.22 : 1
+        source: active ? Qt.resolvedUrl("PacmanWorkspaceStrip.qml") : ""
+        onLoaded: item?.markInitialized?.()
+        Behavior on opacity {
+            enabled: Appearance.animationsEnabled
+            NumberAnimation {
+                duration: Appearance.animation.elementMoveFast.duration
+                easing.type: Appearance.animation.elementMoveFast.type
+                easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
+            }
+        }
+        Binding { target: pacmanStripLoader.item; property: "workspaceCount"; value: root.columnMode ? root.columnsShown : root.renderedWorkspaceCount; when: pacmanStripLoader.status === Loader.Ready && pacmanStripLoader.item !== null }
+        Binding { target: pacmanStripLoader.item; property: "activeSlot"; value: root.columnMode ? root.effectiveColumnSlot : Math.max(0, Math.min(root.renderedWorkspaceCount - 1, root.workspaceIndexInGroup)); when: pacmanStripLoader.status === Loader.Ready && pacmanStripLoader.item !== null }
+        Binding { target: pacmanStripLoader.item; property: "workspaceOccupied"; value: root.columnMode ? root.columnOccupied : root.workspaceOccupied; when: pacmanStripLoader.status === Loader.Ready && pacmanStripLoader.item !== null }
+        Binding { target: pacmanStripLoader.item; property: "slotSize"; value: root.workspaceButtonWidth; when: pacmanStripLoader.status === Loader.Ready && pacmanStripLoader.item !== null }
+        Binding { target: pacmanStripLoader.item; property: "activeMargin"; value: root.activeWorkspaceMargin; when: pacmanStripLoader.status === Loader.Ready && pacmanStripLoader.item !== null }
+        Binding { target: pacmanStripLoader.item; property: "vertical"; value: root.vertical; when: pacmanStripLoader.status === Loader.Ready && pacmanStripLoader.item !== null }
+        Binding { target: pacmanStripLoader.item; property: "contentRotation"; value: root.contentRotation; when: pacmanStripLoader.status === Loader.Ready && pacmanStripLoader.item !== null }
+        Binding { target: pacmanStripLoader.item; property: "indicatorColor"; value: root.workspaceIndicatorColor; when: pacmanStripLoader.status === Loader.Ready && pacmanStripLoader.item !== null }
+        Binding { target: pacmanStripLoader.item; property: "inactiveColor"; value: root.workspaceInactiveReadable; when: pacmanStripLoader.status === Loader.Ready && pacmanStripLoader.item !== null }
+        Binding { target: pacmanStripLoader.item; property: "showNumbers"; value: root.showNumbers; when: pacmanStripLoader.status === Loader.Ready && pacmanStripLoader.item !== null }
+        Binding { target: pacmanStripLoader.item; property: "stripHovered"; value: root.anyWorkspaceButtonHovered || root.columnButtonHovered; when: pacmanStripLoader.status === Loader.Ready && pacmanStripLoader.item !== null }
+    }
+
     // Workspaces - numbers (workspace mode)
     Grid {
         z: 3
@@ -549,6 +626,7 @@ Item {
                 implicitHeight: vertical ? Appearance.sizes.verticalBarWidth : Appearance.sizes.barHeight
                 implicitWidth: vertical ? Appearance.sizes.verticalBarWidth : Appearance.sizes.verticalBarWidth
                 onPressed: {
+                    pacmanStripLoader.item?.cancelMicroEffect?.()
                     workspaceHoverDelay.stop()
                     workspacePreviewPopup.close()
                     workspaceOverviewPopup.close()
@@ -560,6 +638,12 @@ Item {
                 }
 
                 onHoveredChanged: {
+                    if (hovered) {
+                        root.lastHoveredAnyWorkspaceButton = button
+                        root.anyWorkspaceButtonHovered = true
+                    } else if (root.lastHoveredAnyWorkspaceButton === button) {
+                        root.anyWorkspaceButtonHovered = false
+                    }
                     if (hovered && root.workspaceHoverPopupEnabled) {
                         root.lastHoveredWorkspaceButton = button
                         root.workspaceButtonHovered = true
@@ -570,6 +654,19 @@ Item {
                         workspaceHoverDelay.stop()
                         if (root.lastHoveredWorkspaceButton === button)
                             root.workspaceButtonHovered = false
+                    }
+                }
+
+                Component.onDestruction: {
+                    if (!root)
+                        return
+                    if (root.lastHoveredAnyWorkspaceButton === button) {
+                        root.lastHoveredAnyWorkspaceButton = null
+                        root.anyWorkspaceButtonHovered = false
+                    }
+                    if (root.lastHoveredWorkspaceButton === button) {
+                        root.lastHoveredWorkspaceButton = null
+                        root.workspaceButtonHovered = false
                     }
                 }
 
@@ -619,11 +716,14 @@ Item {
                         : ""
 
                     StyledText { // Workspace number text
+                        objectName: "workspaceNumberText"
                         rotation: -root.contentRotation
-                        opacity: root.showNumbers
-                            || ((root.alwaysShowNumbers && (!root.showAppIcons || !workspaceButtonBackground.biggestWindow || root.showNumbers))
-                            || (root.showNumbers && !root.showAppIcons)
-                            )  ? 1 : 0
+                        opacity: root.pacmanMode
+                            ? (root.showNumbers ? 1 : 0)
+                            : (root.showNumbers
+                                || ((root.alwaysShowNumbers && (!root.showAppIcons || !workspaceButtonBackground.biggestWindow || root.showNumbers))
+                                || (root.showNumbers && !root.showAppIcons)
+                                ) ? 1 : 0)
                         z: 3
 
                         anchors.centerIn: parent
@@ -640,10 +740,14 @@ Item {
                             return typeof label === "string" ? label : ""
                         }
                         elide: Text.ElideRight
-                        color: (currentWorkspaceNumber == button.workspaceValue)
-                            ? root.workspaceOnPrimaryReadable
-                            : (workspaceOccupied[index] ? root.workspaceOnSecondaryReadable
-                                : root.workspaceInactiveReadable)
+                        color: root.pacmanMode
+                            ? ((currentWorkspaceNumber == button.workspaceValue)
+                                ? ColorUtils.ensureReadable(root.workspacePrimary, Appearance.colors.colLayer0Base, 4.5)
+                                : ColorUtils.ensureReadable(Appearance.colors.colOnLayer0, Appearance.colors.colLayer0Base, 4.5))
+                            : ((currentWorkspaceNumber == button.workspaceValue)
+                                ? root.workspaceOnPrimaryReadable
+                                : (workspaceOccupied[index] ? root.workspaceOnSecondaryReadable
+                                    : root.workspaceInactiveReadable))
 
                         Behavior on opacity {
                             animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
@@ -656,7 +760,7 @@ Item {
                             || root.showNumbers
                             || (root.showAppIcons && workspaceButtonBackground.biggestWindow)
                             ) ? 0 : 1
-                        visible: opacity > 0
+                        visible: !root.pacmanMode && opacity > 0
                         anchors.centerIn: parent
                         readonly property color markerColor: (currentWorkspaceNumber == button.workspaceValue)
                             ? root.workspaceOnPrimaryReadable
@@ -709,7 +813,7 @@ Item {
                         opacity: !root.showAppIcons ? 0 :
                             (workspaceButtonBackground.biggestWindow && !root.showNumbers && root.showAppIcons) ?
                             1 : workspaceButtonBackground.biggestWindow ? workspaceIconOpacityShrinked : 0
-                            visible: opacity > 0
+                        visible: !root.pacmanMode && opacity > 0
                         IconImage {
                             id: mainAppIcon
                             anchors.bottom: parent.bottom
@@ -737,7 +841,9 @@ Item {
                         }
 
                         Loader {
-                            active: root.monochromeIcons
+                            id: mainAppIconMonochromeLoader
+                            objectName: "workspaceAppIconMonochromeLoader"
+                            active: root.monochromeIcons && !root.pacmanMode
                             anchors.fill: mainAppIcon
                             sourceComponent: Item {
                                 Desaturate {
@@ -780,17 +886,25 @@ Item {
     }
 
     onColumnModeChanged: {
+        pacmanStripLoader.item?.cancelMicroEffect?.()
         if (root.columnMode) {
             workspaceOverviewPopup.close()
             workspacePreviewPopup.close()
+            root.workspaceButtonHovered = false
+            root.anyWorkspaceButtonHovered = false
+            root.lastHoveredAnyWorkspaceButton = null
+        } else {
+            root.columnButtonHovered = false
+            root.lastHoveredColumnButton = null
         }
     }
 
     // Column mode - background (same style as workspace mode)
     Grid {
+        objectName: "columnOccupiedGrid"
         z: 1
         anchors.centerIn: parent
-        visible: root.columnMode && root.currentWorkspaceWindows.length > 0
+        visible: root.columnMode && !root.pacmanMode && root.currentWorkspaceWindows.length > 0
 
         rowSpacing: 0
         columnSpacing: 0
@@ -830,8 +944,9 @@ Item {
 
     // Column mode - active indicator
     Rectangle {
+        objectName: "columnActiveIndicator"
         z: 2
-        visible: root.columnMode && root.currentWindowIndex >= 0
+        visible: root.columnMode && !root.pacmanMode && root.currentWindowIndex >= 0
         radius: Math.min(width, height) / 2
         color: root.workspacePrimary
         Behavior on radius { enabled: Appearance.animationsEnabled; NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve } }
@@ -874,6 +989,7 @@ Item {
                 id: columnButton
                 required property var modelData
                 required property int index
+                hoverEnabled: true
                 
                 implicitHeight: vertical ? Appearance.sizes.verticalBarWidth : Appearance.sizes.barHeight
                 implicitWidth: vertical ? Appearance.sizes.verticalBarWidth : workspaceButtonWidth
@@ -881,8 +997,25 @@ Item {
                 height: vertical ? workspaceButtonWidth : undefined
                 
                 onPressed: {
+                    pacmanStripLoader.item?.cancelMicroEffect?.()
                     if (modelData?.id !== undefined) {
                         NiriService.focusWindow(modelData.id)
+                    }
+                }
+
+                onHoveredChanged: {
+                    if (hovered) {
+                        root.lastHoveredColumnButton = columnButton
+                        root.columnButtonHovered = true
+                    } else if (root.lastHoveredColumnButton === columnButton) {
+                        root.columnButtonHovered = false
+                    }
+                }
+
+                Component.onDestruction: {
+                    if (root.lastHoveredColumnButton === columnButton) {
+                        root.lastHoveredColumnButton = null
+                        root.columnButtonHovered = false
                     }
                 }
 
@@ -891,8 +1024,29 @@ Item {
                     implicitHeight: workspaceButtonWidth
                     
                     property string appIconSource: AppSearch.getIconSource(AppSearch.resolveWindowIdentity(columnButton.modelData))
-                    property bool isActive: columnButton.index === root.currentWindowIndex
+                    property bool isActive: columnButton.index === root.effectiveColumnSlot
                     property color dotColor: isActive ? root.workspaceOnPrimary : root.workspaceOnSecondaryContainer
+
+                    StyledText {
+                        objectName: "columnNumberText"
+                        rotation: -root.contentRotation
+                        opacity: root.pacmanMode && root.showNumbers ? 1 : 0
+                        visible: root.pacmanMode && opacity > 0
+                        z: 3
+                        anchors.centerIn: parent
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        font.pixelSize: Math.max(8, Math.round(Appearance.font.pixelSize.small * Appearance.sizes.barModuleScale))
+                        text: String(columnButton.index + 1)
+                        color: parent.isActive
+                            ? ColorUtils.ensureReadable(root.workspacePrimary, Appearance.colors.colLayer0Base, 4.5)
+                            : ColorUtils.ensureReadable(Appearance.colors.colOnLayer0, Appearance.colors.colLayer0Base, 4.5)
+
+                        Behavior on opacity {
+                            enabled: Appearance.animationsEnabled
+                            animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+                        }
+                    }
 
                     // Dot (when showAppIcons is off) - always hidden in column mode
                     Rectangle {
@@ -911,14 +1065,15 @@ Item {
                         }
                     }
 
-                    // App icon - always visible in column mode
+                    // App icon - visible in default column mode, hidden in Pacman mode
                     Item {
+                        objectName: "columnAppIconContainer"
                         anchors.centerIn: parent
                         rotation: -root.contentRotation
                         width: workspaceButtonWidth
                         height: workspaceButtonWidth
-                        opacity: 1
-                        visible: true
+                        opacity: root.pacmanMode ? 0 : 1
+                        visible: !root.pacmanMode
 
                         IconImage {
                             id: columnAppIcon
@@ -932,7 +1087,9 @@ Item {
                         }
 
                         Loader {
-                            active: root.monochromeIcons
+                            id: colMonochromeLoader
+                            objectName: "columnAppIconMonochromeLoader"
+                            active: root.monochromeIcons && !root.pacmanMode
                             anchors.fill: columnAppIcon
                             sourceComponent: Item {
                                 Desaturate {

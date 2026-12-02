@@ -99,7 +99,7 @@ build_arch_pkg() {
 # Maintainer: Alis pinned Quickshell runtime builder
 pkgname=quickshell
 pkgver=${ALIS_QUICKSHELL_VERSION}
-pkgrel=99alis1
+pkgrel=99.1
 pkgdesc="Pinned Quickshell runtime for Alis (built against host Qt6)"
 arch=('x86_64' 'aarch64')
 url="https://git.outfoxxed.me/quickshell/quickshell"
@@ -162,12 +162,15 @@ package() {
 EOF
 
     bash -n "$workdir/PKGBUILD"
+    if command -v makepkg >/dev/null 2>&1; then
+        (cd "$workdir" && makepkg --printsrcinfo >/dev/null)
+    fi
     if (( dry_run == 1 )); then
         printf 'DRY_RUN_OK mode=arch-pkg ref=%s workdir=%s\n' "$ALIS_QUICKSHELL_REF" "$workdir"
         return 0
     fi
 
-    local makepkg_flags=(-si --needed)
+    local makepkg_flags=(-si)
     (( noconfirm == 1 )) && makepkg_flags+=(--noconfirm)
     (
         cd "$workdir"

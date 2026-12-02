@@ -38,7 +38,7 @@ Item {
             overflowAutoCloseTimer.stop();
             return;
         }
-        const hovering = trayOverflowButton.hovered || overflowPopup.popupHovered
+        const hovering = trayOverflowButton.hovered || overflowPopup.popupHovered || overflowPopup._sharedEdgeSessionHeld
         if (hovering) overflowAutoCloseTimer.stop();
         else overflowAutoCloseTimer.restart();
     }
@@ -173,6 +173,7 @@ Item {
                 closeOnOutsideClick: false
                 onRequestClose: root.trayOverflowOpen = false
                 onPopupHoveredChanged: root.updateOverflowAutoClose()
+                on_SharedEdgeSessionHeldChanged: root.updateOverflowAutoClose()
                 onActiveChanged: root.updateOverflowAutoClose()
 
                 GridLayout {

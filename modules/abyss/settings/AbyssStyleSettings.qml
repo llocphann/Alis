@@ -6,7 +6,6 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-import "../../common/widgets/SettingsLayoutPolicy.js" as LayoutPolicy
 import qs.modules.abyss.looks
 import "../../common/PanelFamilyPolicy.js" as FamilyPolicy
 import "../looks/AbyssWave.js" as Wave
@@ -440,13 +439,6 @@ ColumnLayout {
                 }
             }
 
-            AbyssWavePreview {
-                id: wavePreview
-                Layout.fillWidth: true
-                implicitHeight: Math.round(112 * Appearance.fontSizeScale)
-                Layout.preferredHeight: implicitHeight
-            }
-
             GridLayout {
                 id: wavesCommonSlidersGrid
                 Layout.fillWidth: true
@@ -714,33 +706,14 @@ ColumnLayout {
         SettingsGroup {
             id: interactionMotionGroup
 
-            GridLayout {
+            SettingsSwitch {
                 Layout.fillWidth: true
-                columns: width >= 500 * Appearance.fontSizeScale ? 2 : 1
-                uniformCellWidths: columns === 2
-                columnSpacing: 20
-                rowSpacing: 6
-
-                SettingsSwitch {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    buttonIcon: "swap_horiz"
-                    text: "Family transition"
-                    autoToggle: false
-                    checked: Config.options?.familyTransitionAnimation ?? true
-                    onToggledByUser: checked => Config.setNestedValue("familyTransitionAnimation", checked)
-                    StyledToolTip { text: "Animate when switching panel families" }
-                }
-
-                SettingsSwitch {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    buttonIcon: "motion_photos_off"
-                    text: "Reduce animations"
-                    autoToggle: false
-                    checked: Config.options?.performance?.reduceAnimations ?? false
-                    onToggledByUser: checked => Config.setNestedValue("performance.reduceAnimations", checked)
-                }
+                Layout.minimumWidth: 0
+                buttonIcon: "motion_photos_off"
+                text: "Reduce animations"
+                autoToggle: false
+                checked: Config.options?.performance?.reduceAnimations ?? false
+                onToggledByUser: checked => Config.setNestedValue("performance.reduceAnimations", checked)
             }
 
             SettingsDivider {}

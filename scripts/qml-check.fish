@@ -118,7 +118,7 @@ for file in $qml_files
 
     # Advisory checks. Keep these non-fatal because the repository still has
     # intentional legacy patterns that should be cleaned independently.
-    if grep -qE 'Config\.options\.[a-zA-Z]+\.[a-zA-Z]+[^?]' $file 2>/dev/null
+    if grep -vE '^[[:space:]]*(//|\*|/\*)' $file 2>/dev/null | grep -qE 'Config\.options\.[a-zA-Z]+\.[a-zA-Z]+[^?]'
         if not grep -qE 'Config\.options\?\.' $file 2>/dev/null
             echo "WARN: $basename: Config access may need optional chaining (?.)"
             set warnings (math $warnings + 1)

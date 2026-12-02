@@ -25,19 +25,22 @@ GroupButton {
     property real customIconSpacing: -1
     // Opt-in high contrast for compact category tabs on dense Settings pages.
     property bool highContrastSelection: false
+    property bool dimmed: false
+    readonly property bool _visualDisabled: !root.enabled || root.dimmed
     selectionOutlineWidth: root.abyssTaskNavigation && root.visualFocus ? 1
         : root.highContrastSelection && root.toggled ? 2 : 0
-    selectionOutlineColor: root.abyssTaskNavigation ? SettingsMaterialPreset.taskTabFocusColor : Appearance.colors.colPrimary
-    colBackgroundToggled: root.abyssTaskNavigation ? SettingsMaterialPreset.taskTabSelectedColor : root.highContrastSelection
-        ? Appearance.colors.colPrimaryContainer : Appearance.colors.colPrimary
-    colBackgroundToggledHover: root.abyssTaskNavigation ? ColorUtils.mix(SettingsMaterialPreset.taskTabSelectedColor,
-        SettingsMaterialPreset.taskTabHoverColor, .88) : root.highContrastSelection
-        ? Qt.darker(Appearance.colors.colPrimaryContainer, 1.06)
-        : Appearance.colors.colPrimaryHover
-    colBackgroundToggledActive: root.abyssTaskNavigation ? ColorUtils.mix(SettingsMaterialPreset.taskTabSelectedColor,
-        SettingsMaterialPreset.taskTabPressedColor, .8) : root.highContrastSelection
-        ? Qt.darker(Appearance.colors.colPrimaryContainer, 1.12)
-        : Appearance.colors.colPrimaryActive
+    selectionOutlineColor: root.abyssTaskNavigation
+        ? SettingsMaterialPreset.taskTabFocusColor
+        : (root._visualDisabled ? Appearance.colors.colOutlineVariant : Appearance.colors.colPrimary)
+    colBackgroundToggled: root.abyssTaskNavigation
+        ? SettingsMaterialPreset.taskTabSelectedColor
+        : Appearance.colors.colPrimaryContainer
+    colBackgroundToggledHover: root.abyssTaskNavigation
+        ? ColorUtils.mix(SettingsMaterialPreset.taskTabSelectedColor, SettingsMaterialPreset.taskTabHoverColor, .88)
+        : Appearance.colors.colPrimaryContainerHover
+    colBackgroundToggledActive: root.abyssTaskNavigation
+        ? ColorUtils.mix(SettingsMaterialPreset.taskTabSelectedColor, SettingsMaterialPreset.taskTabPressedColor, .8)
+        : Appearance.colors.colPrimaryContainerActive
     property string buttonPreviewKind: ""
     property real maxTextWidth: 180
     // Opt-in only. Most segmented controls keep their centered label; callers
@@ -69,11 +72,11 @@ GroupButton {
         animation: NumberAnimation { duration: Appearance.animation.elementResize.duration; easing.type: Appearance.animation.elementResize.type; easing.bezierCurve: Appearance.animation.elementResize.bezierCurve }
     }
     colBackground: root.abyssTaskNavigation ? "transparent" : root.useAbyssPillShape && Config.options?.panelFamily === "abyss"
-        ? Qt.alpha(Appearance.colors.colPrimary,.1) : Appearance.colors.colSecondaryContainer
+        ? Qt.alpha(Appearance.colors.colPrimary,.1) : Appearance.colors.colLayer2
     colBackgroundHover: root.abyssTaskNavigation ? SettingsMaterialPreset.taskTabHoverColor : root.useAbyssPillShape && Config.options?.panelFamily === "abyss"
-        ? Qt.alpha(Appearance.colors.colPrimary,.18) : Appearance.colors.colSecondaryContainerHover
+        ? Qt.alpha(Appearance.colors.colPrimary,.18) : Appearance.colors.colLayer2Hover
     colBackgroundActive: root.abyssTaskNavigation ? SettingsMaterialPreset.taskTabPressedColor : root.useAbyssPillShape && Config.options?.panelFamily === "abyss"
-        ? Qt.alpha(Appearance.colors.colPrimary,.26) : Appearance.colors.colSecondaryContainerActive
+        ? Qt.alpha(Appearance.colors.colPrimary,.26) : Appearance.colors.colLayer2Active
 
     readonly property color _unselectedInk: (root.useAbyssPillShape && Config.options?.panelFamily === "abyss")
         ? ColorUtils.ensureReadable(
@@ -81,7 +84,46 @@ GroupButton {
             ColorUtils.mix(Appearance.colors.colPrimary, Appearance.colors.colLayer1Base, 0.14),
             5.0
         )
-        : Appearance.colors.colOnSecondaryContainer
+        : ColorUtils.ensureReadable(Appearance.colors.colOnLayer2, Appearance.colors.colLayer2, 5.0)
+    readonly property color _disabledSelectedFill: root.abyssTaskNavigation
+        ? Appearance.colors.colLayer2Base
+        : Appearance.colors.colSecondaryContainer
+    readonly property color _disabledUnselectedFill: root.abyssTaskNavigation
+        ? "transparent"
+        : ColorUtils.mix(Appearance.colors.colLayer2Base, Appearance.colors.colLayer1Base, 0.45)
+    readonly property color _disabledSelectedInk: ColorUtils.ensureReadable(
+        Appearance.colors.colOnLayer1,
+        root._disabledSelectedFill,
+        5.0
+    )
+    readonly property color _disabledUnselectedInk: ColorUtils.ensureReadable(
+        Appearance.colors.colSubtext,
+        root.abyssTaskNavigation ? SettingsMaterialPreset.taskRailBase : root._disabledUnselectedFill,
+        5.0
+    )
+    readonly property color _foregroundInk: root._visualDisabled
+        ? (root.toggled ? root._disabledSelectedInk : root._disabledUnselectedInk)
+        : root.abyssTaskNavigation
+            ? (root.toggled ? SettingsMaterialPreset.taskTabSelectedInk : SettingsMaterialPreset.taskTabInk)
+            : root.toggled
+                ? ColorUtils.ensureReadable(
+                    Appearance.colors.colOnPrimaryContainer,
+                    ColorUtils.compositeOver(
+                        root.color.a > 0.01 ? root.color : Appearance.colors.colPrimaryContainer,
+                        Appearance.colors.colLayer1Base
+                    ),
+                    5.0
+                )
+                : root._unselectedInk
+    color: root._visualDisabled
+        ? (root.toggled ? root._disabledSelectedFill : root._disabledUnselectedFill)
+        : (root.toggled
+            ? (root.down ? root.colBackgroundToggledActive
+                : root.hovered ? root.colBackgroundToggledHover
+                : root.colBackgroundToggled)
+            : (root.down ? root.colBackgroundActive
+                : root.hovered ? root.colBackgroundHover
+                : root.colBackground))
 
     contentItem: Item {
         implicitWidth: innerRow.implicitWidth
@@ -127,12 +169,7 @@ GroupButton {
                     verticalAlignment: Text.AlignVCenter
                     text: root.buttonIcon
                     iconSize: root.customIconSize > 0 ? root.customIconSize : Appearance.font.pixelSize.normal
-                    color: root.abyssTaskNavigation
-                        ? (root.toggled ? SettingsMaterialPreset.taskTabSelectedInk : SettingsMaterialPreset.taskTabInk)
-                        : root.toggled
-                        ? (root.highContrastSelection ? Appearance.colors.colOnPrimaryContainer
-                            : Appearance.colors.colOnPrimary)
-                        : root._unselectedInk
+                    color: root._foregroundInk
                 }
             }
 
@@ -179,12 +216,7 @@ GroupButton {
                     marquee: !root.revealActiveLabelOnly
                     elide: Text.ElideNone
                     maximumLineCount: 1
-                    color: root.abyssTaskNavigation
-                        ? (root.toggled ? SettingsMaterialPreset.taskTabSelectedInk : SettingsMaterialPreset.taskTabInk)
-                        : root.toggled
-                        ? (root.highContrastSelection ? Appearance.colors.colOnPrimaryContainer
-                            : Appearance.colors.colOnPrimary)
-                        : root._unselectedInk
+                    color: root._foregroundInk
                     font.weight: root.highContrastSelection && root.toggled
                         ? Font.DemiBold : Font.Normal
                     text: root.buttonText

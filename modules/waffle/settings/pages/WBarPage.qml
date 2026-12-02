@@ -149,25 +149,45 @@ WSettingsPage {
             suffix: "m"
             from: 15; to: 1440; stepSize: 15
             value: Config.options?.updates?.checkInterval ?? 120
-            onValueChanged: Config.setNestedValue("updates.checkInterval", value)
+            onValueModified: newValue => Config.setNestedValue("updates.checkInterval", newValue)
         }
         
         WSettingsSpinBox {
+            id: adviseThresholdSpin
             label: Translation.tr("Show icon threshold")
             icon: "alert"
             description: Translation.tr("Show update icon when packages exceed this")
-            from: 1; to: 200; stepSize: 5
-            value: Config.options?.updates?.adviseUpdateThreshold ?? 10
-            onValueChanged: Config.setNestedValue("updates.adviseUpdateThreshold", value)
+            suffix: " " + Translation.tr("packages")
+            from: 1; to: 500; stepSize: 5
+            value: Config.options?.updates?.adviseUpdateThreshold ?? 75
+            onValueModified: newValue => {
+                const currentStrong = Config.options?.updates?.stronglyAdviseUpdateThreshold ?? 200
+                if (currentStrong < newValue) {
+                    Config.setNestedValues({
+                        "updates.adviseUpdateThreshold": newValue,
+                        "updates.stronglyAdviseUpdateThreshold": newValue
+                    })
+                    stronglyAdviseThresholdSpin.value = Qt.binding(() => Config.options?.updates?.stronglyAdviseUpdateThreshold ?? 200)
+                } else {
+                    Config.setNestedValue("updates.adviseUpdateThreshold", newValue)
+                }
+                adviseThresholdSpin.value = Qt.binding(() => Config.options?.updates?.adviseUpdateThreshold ?? 75)
+            }
         }
         
         WSettingsSpinBox {
+            id: stronglyAdviseThresholdSpin
             label: Translation.tr("Warning threshold")
             icon: "alert"
             description: Translation.tr("Show warning color when packages exceed this")
-            from: 10; to: 500; stepSize: 10
-            value: Config.options?.updates?.stronglyAdviseUpdateThreshold ?? 50
-            onValueChanged: Config.setNestedValue("updates.stronglyAdviseUpdateThreshold", value)
+            suffix: " " + Translation.tr("packages")
+            from: Math.max(1, Config.options?.updates?.adviseUpdateThreshold ?? 75); to: 1000; stepSize: 10
+            value: Config.options?.updates?.stronglyAdviseUpdateThreshold ?? 200
+            onValueModified: newValue => {
+                const currentAdvise = Config.options?.updates?.adviseUpdateThreshold ?? 75
+                Config.setNestedValue("updates.stronglyAdviseUpdateThreshold", Math.max(currentAdvise, newValue))
+                stronglyAdviseThresholdSpin.value = Qt.binding(() => Config.options?.updates?.stronglyAdviseUpdateThreshold ?? 200)
+            }
         }
     }
 }

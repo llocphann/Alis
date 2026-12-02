@@ -965,6 +965,7 @@ WSettingsPage {
                             anchors.margins: 2
                             fillMode: Image.PreserveAspectCrop
                             source: root.sourceUrl
+                            sourceSize: Qt.size(Math.max(320, Math.round(width)), Math.max(160, Math.round(height)))
                             cache: false
                             asynchronous: true
                         }
@@ -995,6 +996,7 @@ WSettingsPage {
                             anchors.margins: 2
                             fillMode: Image.PreserveAspectCrop
                             source: GowallService.previewUrl
+                            sourceSize: Qt.size(Math.max(320, Math.round(width)), Math.max(160, Math.round(height)))
                             cache: false
                             asynchronous: true
                             visible: GowallService.previewUrl.length > 0

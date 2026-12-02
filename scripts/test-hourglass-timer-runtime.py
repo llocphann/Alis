@@ -186,12 +186,34 @@ Window {
                 TimerService.cycleVisualStyle()
                 check(TimerService.visualStyle === "turned", "cycleVisualStyle must loop 3 styles back to turned")
 
-                // 4. Visual flip & overtime/paused states
+                // 4. Visual flip, resting bottom-bulb sand & overtime/paused states
                 for (const s of ["turned", "matrix", "square"]) {
                     probeVisual.visualStyle = s
                     probeVisual.triggerFlip()
                     wait(20)
                 }
+                probeVisual.overtime = false
+                probeVisual.paused = false
+                probeVisual.running = false
+                probeVisual.progress = 1.0
+                wait(20)
+                check(probeVisual.resting === true && probeVisual.visualSandProgress === 0.0,
+                    "Ready unstarted hourglass must rest sand in the bottom bulb")
+                probeVisual.running = true
+                wait(20)
+                check(probeVisual.resting === false && probeVisual.visualSandProgress === 1.0,
+                    "Starting hourglass must flip sand to the top bulb")
+                probeVisual.paused = true
+                probeVisual.progress = 0.65
+                wait(20)
+                check(probeVisual.resting === false && Math.abs(probeVisual.visualSandProgress - 0.65) < 0.001,
+                    "Paused mid-run hourglass must preserve current top/bottom sand split")
+                probeVisual.running = false
+                probeVisual.paused = false
+                probeVisual.progress = 1.0
+                wait(20)
+                check(probeVisual.resting === true && probeVisual.visualSandProgress === 0.0,
+                    "Resetting hourglass must return sand to bottom resting bulb")
                 probeVisual.progress = 0.0
                 probeVisual.overtime = true
                 wait(20)

@@ -19,20 +19,37 @@ Item {
 
     property string outputName: ""
     property bool wirelessToolAvailable: false
+    property bool _destroyed: false
     Process {
         id: wirelessToolProbe
         command: ["/bin/sh", "-c", "command -v gnome-network-displays >/dev/null 2>&1"]
-        onExited: exitCode => root.wirelessToolAvailable = exitCode === 0
+        onExited: exitCode => {
+            if (!root._destroyed)
+                root.wirelessToolAvailable = exitCode === 0
+        }
     }
     Component.onCompleted: wirelessToolProbe.running = true
+    Component.onDestruction: {
+        root._destroyed = true
+        if (wirelessToolProbe.running)
+            wirelessToolProbe.running = false
+    }
     property alias currentPage: pages.currentIndex
     readonly property var currentFeature: pages.currentItem?.item ?? null
     readonly property int loadedPageCount: [monitorLoader, displayLoader, audioLoader, nightLoader]
         .filter(loader => loader.active && loader.item !== null).length
     readonly property var pageTitles: [
-        "Monitor arrangement", "Project & Cast", "Sound", "Eye protection"
+        Translation.tr("Monitor arrangement"),
+        Translation.tr("Project & Cast"),
+        Translation.tr("Sound"),
+        Translation.tr("Eye protection")
     ]
-    // Every Utilities page uses the same accent-colored header icon.
+    readonly property var shortTabTitles: [
+        Translation.tr("Displays"),
+        Translation.tr("Cast"),
+        Translation.tr("Sound"),
+        Translation.tr("Eye care")
+    ]
     // Keep these arrays aligned with the SwipeView's fixed page order.
     readonly property var pageIcons: [
         "monitor", "present_to_all", "volume_up", "nightlight"
@@ -40,10 +57,15 @@ Item {
     // Keep a stable compact footprint while each page handles its own overflow.
     readonly property int panelWidth: 560
     readonly property int panelHeight: 360
-    readonly property color utilityInk: Appearance.m3colors.darkmode
-        ? AbyssStyle.textColor : "#000000"
-    readonly property color utilityMutedInk: Appearance.m3colors.darkmode
-        ? AbyssStyle.textColorMuted : "#1a1a1a"
+
+    // Stepped solid tonal surface hierarchy anchored to colLayer0Base (zero harsh outlines)
+    readonly property color colBase: Appearance.colors.colLayer0Base
+    readonly property real tonalDir: colBase.hslLightness > 0.86 ? -1.0 : 1.0
+    readonly property color colTier1: ColorUtils.tonalStep(colBase, tonalDir * 0.022, 1.04)
+    readonly property color colTier2: ColorUtils.tonalStep(colBase, tonalDir * 0.044, 1.07)
+    readonly property color colTier2Hover: ColorUtils.tonalStep(colBase, tonalDir * 0.066, 1.08)
+    readonly property color utilityInk: Appearance.colors.colOnLayer0
+    readonly property color utilityMutedInk: Appearance.colors.colSubtext
 
     implicitWidth: panelWidth
     implicitHeight: panelHeight
@@ -107,28 +129,104 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 10
+        spacing: 8
 
-        RowLayout {
+        // ─── Top Segmented Pill Navigation ───
+        Rectangle {
+            id: utilitiesTabBar
+            objectName: "utilitiesTabBar"
             Layout.fillWidth: true
-            spacing: 4
+            Layout.preferredHeight: 34
+            radius: 17
+            color: root.colTier1
 
-            MaterialSymbol {
-                text: root.pageIcons[pages.currentIndex] ?? "widgets"
-                iconSize: 18
-                color: AbyssStyle.accent
-                Layout.alignment: Qt.AlignVCenter
-            }
-            AbyssLabel {
-                text: root.pageTitles[pages.currentIndex] ?? "Utilities"
-                font.pixelSize: Appearance.font.pixelSize.small
-                font.weight: Font.DemiBold
-                color: root.utilityInk
-                Layout.fillWidth: true
+            readonly property int tabCount: root.shortTabTitles.length
+            readonly property real slotWidth: tabCount > 0 ? Math.max(0, (width - 6) / tabCount) : 0
+
+            // Smooth sliding primary container pill
+            Rectangle {
+                x: 3 + utilitiesTabBar.slotWidth * Math.max(0, Math.min(pages.currentIndex, utilitiesTabBar.tabCount - 1))
+                y: 3
+                width: utilitiesTabBar.slotWidth
+                height: Math.max(1, parent.height - 6)
+                radius: height / 2
+                color: Appearance.colors.colPrimaryContainer
+
+                Behavior on x {
+                    enabled: AbyssStyle.motionEnabled
+                    NumberAnimation {
+                        duration: Math.max(120, AbyssStyle.motionFast)
+                        easing.type: Easing.OutCubic
+                    }
+                }
             }
 
+            Row {
+                anchors.fill: parent
+                anchors.margins: 3
+
+                Repeater {
+                    model: utilitiesTabBar.tabCount
+                    delegate: Item {
+                        id: tabBtn
+                        required property int index
+                        readonly property bool selected: pages.currentIndex === index
+                        width: utilitiesTabBar.slotWidth
+                        height: Math.max(1, utilitiesTabBar.height - 6)
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.Button
+                        Accessible.name: root.pageTitles[index] ?? ""
+                        Accessible.checkable: true
+                        Accessible.checked: selected
+                        Keys.onReturnPressed: pages.currentIndex = index
+                        Keys.onSpacePressed: pages.currentIndex = index
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: height / 2
+                            color: tabHover.hovered && !tabBtn.selected
+                                ? ColorUtils.applyAlpha(Appearance.colors.colOnLayer0, 0.06)
+                                : "transparent"
+                        }
+
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            MaterialSymbol {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: root.pageIcons[tabBtn.index] ?? "widgets"
+                                iconSize: 16
+                                fill: tabBtn.selected ? 1 : 0
+                                color: tabBtn.selected
+                                    ? Appearance.colors.colOnPrimaryContainer
+                                    : (tabHover.hovered ? root.utilityInk : root.utilityMutedInk)
+                            }
+
+                            StyledText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: root.shortTabTitles[tabBtn.index] ?? ""
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                font.weight: tabBtn.selected ? Font.DemiBold : Font.Medium
+                                color: tabBtn.selected
+                                    ? Appearance.colors.colOnPrimaryContainer
+                                    : (tabHover.hovered ? root.utilityInk : root.utilityMutedInk)
+                            }
+                        }
+
+                        HoverHandler {
+                            id: tabHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            onTapped: pages.currentIndex = tabBtn.index
+                        }
+                    }
+                }
+            }
         }
 
+        // ─── Swipeable Tab Viewport ───
         SwipeView {
             id: pages
             Layout.fillWidth: true
@@ -165,51 +263,11 @@ Item {
                 sourceComponent: nightPage
             }
         }
-
-        Row {
-            objectName: "utilitiesPageIndicators"
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 4
-
-            Repeater {
-                model: pages.count
-                delegate: Item {
-                    id: pageIndicator
-                    required property int index
-                    width: 24
-                    height: 24
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: root.pageTitles[index]
-                    Accessible.onPressAction: pages.currentIndex = index
-                    Keys.onReturnPressed: pages.currentIndex = index
-                    Keys.onSpacePressed: pages.currentIndex = index
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: pageIndicator.index === pages.currentIndex ? 9 : 7
-                        height: width
-                        radius: width / 2
-                        color: pageIndicator.index === pages.currentIndex
-                            ? AbyssStyle.accent : Qt.alpha(root.utilityInk, .28)
-                        border.width: pageIndicator.activeFocus ? 1 : 0
-                        border.color: root.utilityInk
-                        Behavior on width {
-                            enabled: AbyssStyle.motionEnabled
-                            NumberAnimation { duration: AbyssStyle.motionFast; easing.type: Easing.OutCubic }
-                        }
-                        Behavior on color {
-                            enabled: AbyssStyle.motionEnabled
-                            ColorAnimation { duration: AbyssStyle.motionFast }
-                        }
-                    }
-                    TapHandler {
-                        onTapped: pages.currentIndex = pageIndicator.index
-                    }
-                }
-            }
-        }
     }
 
+    // ═══════════════════════════════════════════════════
+    // Tab 0 — Monitor Arrangement
+    // ═══════════════════════════════════════════════════
     Component {
         id: monitorPage
 
@@ -227,18 +285,21 @@ Item {
                 }
             }
 
-            AbyssLabel {
+            StyledText {
                 anchors.centerIn: parent
                 width: Math.min(parent.width - 40, 520)
                 visible: !CompositorService.isNiri
                 horizontalAlignment: Text.AlignHCenter
-                text: "Niri only."
+                text: Translation.tr("Niri only.")
                 color: root.utilityMutedInk
                 font.pixelSize: Appearance.font.pixelSize.smaller
             }
         }
     }
 
+    // ═══════════════════════════════════════════════════
+    // Tab 1 — Project & Cast
+    // ═══════════════════════════════════════════════════
     Component {
         id: displayPage
 
@@ -246,6 +307,20 @@ Item {
             id: displayContent
             property bool showDisplayTargets: false
             readonly property bool hasMultipleExternals: DisplayMode.connectedOutputs.length > 2
+            Component.onCompleted: {
+                if ((Config.options?.display?.wireless?.autoScanOnOpen ?? false)
+                        && !NetworkDisplays.scanning && !NetworkDisplays.active)
+                    NetworkDisplays.scan()
+            }
+            readonly property string currentModeLabel: {
+                switch (DisplayMode.currentMode) {
+                case "primary-only": return Translation.tr("PC only")
+                case "mirror": return Translation.tr("Duplicate")
+                case "extend": return Translation.tr("Extend")
+                case "second-only": return Translation.tr("Second screen")
+                default: return Translation.tr("Custom")
+                }
+            }
 
             function activateMode(mode): void {
                 if (mode === "primary-only") {
@@ -263,492 +338,653 @@ Item {
             Flickable {
                 anchors.fill: parent
                 contentWidth: width
-                contentHeight: displayColumn.implicitHeight + 8
+                contentHeight: displayColumn.implicitHeight + 6
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
 
                 ColumnLayout {
                     id: displayColumn
                     width: parent.width
-                    spacing: 12
+                    spacing: 10
 
-                    AbyssLabel {
-                        Layout.fillWidth: true
-                        text: "DISPLAY MODE"
-                        color: root.utilityMutedInk
-                        font.pixelSize: Appearance.font.pixelSize.smaller
-                    }
-
-                    GridLayout {
-                        Layout.fillWidth: true
-                        columns: 2
-                        columnSpacing: 8
-                        rowSpacing: 8
-
-                        Repeater {
-                            model: [
-                                { key: "primary-only", title: "PC screen only", glyph: "monitor" },
-                                { key: "mirror", title: "Duplicate", glyph: "filter_none" },
-                                { key: "extend", title: "Extend", glyph: "view_week" },
-                                { key: "second-only", title: "Second screen only", glyph: "tv" }
-                            ]
-
-                            delegate: Rectangle {
-                                id: modeTile
-                                required property var modelData
-                                readonly property bool selected: DisplayMode.currentMode === modelData.key
-                                readonly property bool canApply: CompositorService.isNiri
-                                    && !DisplayMode.applying
-                                    && (modelData.key === "primary-only"
-                                        || (modelData.key === "extend"
-                                            && DisplayMode.connectedOutputs.length > 1)
-                                        || (modelData.key === "mirror"
-                                            && DisplayMode.connectedOutputs.length > 1
-                                            && DisplayMode.mirrorAvailable
-                                            && DisplayMode.mirrorSource.length > 0
-                                            && DisplayMode.mirrorTarget.length > 0)
-                                        || (modelData.key === "second-only"
-                                            && DisplayMode.selectedSecondary.length > 0))
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 52
-                                radius: 12
-                                opacity: canApply ? 1 : 0.48
-                                color: selected ? Qt.alpha(AbyssStyle.accent, .13)
-                                    : modeMouse.containsMouse && canApply
-                                        ? Qt.alpha(AbyssStyle.accent, .08)
-                                        : Qt.alpha(AbyssStyle.accent, .025)
-                                border.width: 1
-                                border.color: selected ? Qt.alpha(AbyssStyle.accent, .42)
-                                    : Qt.alpha(AbyssStyle.accent, .12)
-
-                                Behavior on color {
-                                    enabled: AbyssStyle.motionEnabled
-                                    ColorAnimation { duration: AbyssStyle.motionFast }
-                                }
-
-                                RowLayout {
-                                    anchors {
-                                        fill: parent
-                                        leftMargin: 13
-                                        rightMargin: 13
-                                    }
-                                    spacing: 9
-
-                                    MaterialSymbol {
-                                        Layout.alignment: Qt.AlignVCenter
-                                        text: modeTile.modelData.glyph
-                                        iconSize: 20
-                                        color: modeTile.selected ? AbyssStyle.accent : root.utilityMutedInk
-                                    }
-                                    AbyssLabel {
-                                        Layout.fillWidth: true
-                                        text: modeTile.modelData.title
-                                        font.pixelSize: Appearance.font.pixelSize.small
-                                        font.weight: modeTile.selected ? Font.DemiBold : Font.Normal
-                                        color: modeTile.selected ? root.utilityInk : root.utilityMutedInk
-                                        elide: Text.ElideRight
-                                        wrapMode: Text.NoWrap
-                                    }
-                                    MaterialSymbol {
-                                        visible: modeTile.selected
-                                        Layout.alignment: Qt.AlignVCenter
-                                        text: "check"
-                                        iconSize: 18
-                                        color: AbyssStyle.accent
-                                    }
-                                }
-
-                                Accessible.role: Accessible.Button
-                                Accessible.name: modeTile.modelData.title
-                                Accessible.description: modeTile.selected ? "Selected display mode" : ""
-                                MouseArea {
-                                    id: modeMouse
-                                    anchors.fill: parent
-                                    enabled: modeTile.canApply
-                                    hoverEnabled: true
-                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                    onClicked: displayContent.activateMode(modeTile.modelData.key)
-                                }
-                            }
-                        }
-                    }
-
-                    AbyssLabel {
-                        Layout.fillWidth: true
-                        visible: !DisplayMode.mirrorAvailable
-                        text: Translation.tr("Duplicate unavailable: install wl-mirror.")
-                        color: root.utilityMutedInk
-                        font.pixelSize: Appearance.font.pixelSize.smallest
-                        wrapMode: Text.WordWrap
-                    }
-
-                    // Two connected outputs need no extra fields: the primary
-                    // panel is the duplicate source and the external is its
-                    // target. Keep manual connector selection for 3+ displays.
-                    RowLayout {
-                        Layout.fillWidth: true
-                        visible: displayContent.hasMultipleExternals
-                        spacing: 6
-
-                        AbyssLabel {
-                            Layout.fillWidth: true
-                            text: "Select source and target displays"
-                            font.pixelSize: Appearance.font.pixelSize.smallest
-                            color: root.utilityMutedInk
-                        }
-                        AbyssButton {
-                            glyph: displayContent.showDisplayTargets ? "expand_less" : "tune"
-                            text: displayContent.showDisplayTargets ? "Hide" : "Choose"
-                            font.pixelSize: Appearance.font.pixelSize.smallest
-                            onClicked: displayContent.showDisplayTargets =
-                                !displayContent.showDisplayTargets
-                        }
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-                        visible: displayContent.hasMultipleExternals
-                            && displayContent.showDisplayTargets
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 8
-                            AbyssLabel {
-                                text: "Second screen"
-                                color: root.utilityMutedInk
-                                font.pixelSize: Appearance.font.pixelSize.smallest
-                            }
-                            StyledComboBox {
-                                Layout.fillWidth: true
-                                enableSettingsSearch: false
-                                readonly property var outputIds: DisplayMode.connectedOutputs.filter(
-                                    output => output !== DisplayMode.primaryOutput)
-                                model: outputIds.map(output => DisplayMode.outputLabel(output))
-                                currentIndex: Math.max(0, outputIds.indexOf(DisplayMode.selectedSecondary))
-                                enabled: outputIds.length > 0 && !DisplayMode.applying
-                                onActivated: {
-                                    const selected = outputIds[currentIndex]
-                                    if (selected) DisplayMode.selectedSecondary = selected
-                                }
-                            }
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 8
-                            AbyssLabel {
-                                text: "Duplicate"
-                                color: root.utilityMutedInk
-                                font.pixelSize: Appearance.font.pixelSize.smallest
-                            }
-                            StyledComboBox {
-                                Layout.fillWidth: true
-                                enableSettingsSearch: false
-                                model: DisplayMode.connectedOutputs.map(output => DisplayMode.outputLabel(output))
-                                currentIndex: Math.max(0, DisplayMode.connectedOutputs.indexOf(DisplayMode.mirrorSource))
-                                enabled: DisplayMode.connectedOutputs.length > 1 && !DisplayMode.applying
-                                onActivated: DisplayMode.setMirrorSource(DisplayMode.connectedOutputs[currentIndex])
-                            }
-                            StyledComboBox {
-                                Layout.fillWidth: true
-                                enableSettingsSearch: false
-                                readonly property var outputIds: DisplayMode.connectedOutputs.filter(
-                                    output => output !== DisplayMode.mirrorSource)
-                                model: outputIds.map(output => DisplayMode.outputLabel(output))
-                                currentIndex: Math.max(0, outputIds.indexOf(DisplayMode.mirrorTarget))
-                                enabled: outputIds.length > 0 && !DisplayMode.applying
-                                onActivated: DisplayMode.setMirrorTarget(outputIds[currentIndex])
-                            }
-                        }
-                    }
-
-                    AbyssLabel {
-                        Layout.fillWidth: true
-                        visible: DisplayMode.lastError.length > 0
-                            || DisplayMode.statusMessage.length > 0
-                        text: DisplayMode.lastError.length > 0
-                            ? DisplayMode.lastError : DisplayMode.statusMessage
-                        font.pixelSize: Appearance.font.pixelSize.smallest
-                        color: DisplayMode.lastError.length > 0
-                            ? Appearance.colors.colError : root.utilityMutedInk
-                        wrapMode: Text.WordWrap
-                    }
-
+                    // ── Card 1: Display Projection Mode ──
                     Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 1
-                        color: Qt.alpha(root.utilityInk, .10)
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        AbyssLabel {
-                            Layout.fillWidth: true
-                            text: "WIRELESS DISPLAY"
-                            font.pixelSize: Appearance.font.pixelSize.smaller
-                            color: root.utilityMutedInk
-                        }
-                        AbyssButton {
-                            glyph: NetworkDisplays.scanning ? "hourglass_top" : "sync"
-                            text: NetworkDisplays.scanning ? "Scanning…" : "Scan"
-                            outlined: false
-                            font.pixelSize: Appearance.font.pixelSize.smallest
-                            enabled: !NetworkDisplays.scanning
-                            onClicked: NetworkDisplays.scan()
-                        }
-                    }
-
-                    Rectangle {
-                        id: receiverList
-                        Layout.fillWidth: true
-                        implicitHeight: receiverColumn.implicitHeight + 2
-                        radius: 13
-                        color: Qt.alpha(AbyssStyle.accent, .025)
-                        border.width: 1
-                        border.color: Qt.alpha(AbyssStyle.accent, .10)
+                        implicitHeight: modeCardCol.implicitHeight + 22
+                        radius: 14
+                        color: root.colTier1
 
                         ColumnLayout {
-                            id: receiverColumn
-                            width: parent.width
-                            spacing: 0
+                            id: modeCardCol
+                            anchors.fill: parent
+                            anchors.margins: 11
+                            spacing: 9
 
-                            Repeater {
-                                model: NetworkDisplays.displays
-                                delegate: Item {
-                                    id: receiverRow
-                                    required property var modelData
-                                    required property int index
-                                    readonly property string receiverId: String(modelData.uuid ?? "")
-                                    readonly property bool currentSession: NetworkDisplays.activeUuid === receiverId
-                                        && NetworkDisplays.phase !== "idle"
-                                    readonly property bool canChoose: currentSession
-                                        || (!NetworkDisplays.active && !NetworkDisplays.busy
-                                            && !NetworkDisplays.scanning && NetworkDisplays.streamReady)
-                                    readonly property string receiverState: currentSession
-                                        ? NetworkDisplays.phase === "service-active"
-                                            ? "Streaming service active"
-                                            : NetworkDisplays.phase === "disconnecting"
-                                                ? "Disconnecting…" : "Connecting…"
-                                        : modelData.state === "error" ? "Error"
-                                            : modelData.state === "streaming" ? "In use"
-                                            : "Available"
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Rectangle {
+                                    Layout.preferredWidth: 24
+                                    Layout.preferredHeight: 24
+                                    radius: 12
+                                    color: Appearance.colors.colPrimaryContainer
+
+                                    MaterialSymbol {
+                                        anchors.centerIn: parent
+                                        text: "desktop_windows"
+                                        iconSize: 14
+                                        color: Appearance.colors.colOnPrimaryContainer
+                                    }
+                                }
+
+                                StyledText {
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: 61
-                                    opacity: canChoose ? 1 : 0.65
+                                    Layout.minimumWidth: 0
+                                    text: Translation.tr("Display mode")
+                                    font.pixelSize: Appearance.font.pixelSize.small
+                                    font.weight: Font.DemiBold
+                                    color: root.utilityInk
+                                    elide: Text.ElideRight
+                                }
 
-                                    Rectangle {
-                                        visible: receiverRow.index > 0
-                                        anchors.top: parent.top
-                                        anchors.left: parent.left
-                                        anchors.right: parent.right
-                                        anchors.leftMargin: 12
-                                        anchors.rightMargin: 12
-                                        height: 1
-                                        color: Qt.alpha(root.utilityInk, .08)
-                                    }
+                                Rectangle {
+                                    implicitWidth: modeStatusLabel.implicitWidth + 14
+                                    implicitHeight: 20
+                                    radius: 10
+                                    color: Appearance.colors.colSecondaryContainer
 
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        color: receiverMouse.containsMouse && receiverRow.canChoose
-                                            ? Qt.alpha(AbyssStyle.accent, .09) : "transparent"
-                                        radius: 10
+                                    StyledText {
+                                        id: modeStatusLabel
+                                        anchors.centerIn: parent
+                                        text: displayContent.currentModeLabel
+                                        font.pixelSize: Appearance.font.pixelSize.smallest
+                                        font.weight: Font.Medium
+                                        color: Appearance.colors.colOnSecondaryContainer
                                     }
+                                }
+                            }
+
+                            GridLayout {
+                                Layout.fillWidth: true
+                                columns: 2
+                                columnSpacing: 8
+                                rowSpacing: 8
+
+                                Repeater {
+                                    model: [
+                                        { key: "primary-only", title: Translation.tr("PC screen only"), glyph: "monitor" },
+                                        { key: "mirror", title: Translation.tr("Duplicate"), glyph: "filter_none" },
+                                        { key: "extend", title: Translation.tr("Extend"), glyph: "view_week" },
+                                        { key: "second-only", title: Translation.tr("Second screen only"), glyph: "tv" }
+                                    ]
+
+                                    delegate: Rectangle {
+                                        id: modeTile
+                                        required property var modelData
+                                        readonly property bool selected: DisplayMode.currentMode === modelData.key
+                                        readonly property bool canApply: CompositorService.isNiri
+                                            && !DisplayMode.applying
+                                            && (modelData.key === "primary-only"
+                                                || (modelData.key === "extend"
+                                                    && DisplayMode.connectedOutputs.length > 1)
+                                                || (modelData.key === "mirror"
+                                                    && DisplayMode.connectedOutputs.length > 1
+                                                    && DisplayMode.mirrorAvailable
+                                                    && DisplayMode.mirrorSource.length > 0
+                                                    && DisplayMode.mirrorTarget.length > 0)
+                                                || (modelData.key === "second-only"
+                                                    && DisplayMode.selectedSecondary.length > 0))
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 46
+                                        radius: 12
+                                        opacity: canApply ? 1 : 0.45
+                                        color: selected
+                                            ? Appearance.colors.colPrimaryContainer
+                                            : (modeMouse.containsMouse && canApply ? root.colTier2Hover : root.colTier2)
+
+                                        Behavior on color {
+                                            enabled: AbyssStyle.motionEnabled
+                                            ColorAnimation { duration: AbyssStyle.motionFast }
+                                        }
+
+                                        RowLayout {
+                                            anchors {
+                                                fill: parent
+                                                leftMargin: 10
+                                                rightMargin: 10
+                                            }
+                                            spacing: 8
+
+                                            Rectangle {
+                                                Layout.preferredWidth: 28
+                                                Layout.preferredHeight: 28
+                                                radius: 14
+                                                color: modeTile.selected
+                                                    ? Appearance.colors.colPrimary
+                                                    : root.colTier1
+
+                                                MaterialSymbol {
+                                                    anchors.centerIn: parent
+                                                    text: modeTile.modelData.glyph
+                                                    iconSize: 16
+                                                    color: modeTile.selected
+                                                        ? Appearance.colors.colOnPrimary
+                                                        : root.utilityMutedInk
+                                                }
+                                            }
+
+                                            StyledText {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                text: modeTile.modelData.title
+                                                font.pixelSize: Appearance.font.pixelSize.small
+                                                font.weight: modeTile.selected ? Font.DemiBold : Font.Medium
+                                                color: modeTile.selected
+                                                    ? Appearance.colors.colOnPrimaryContainer
+                                                    : root.utilityInk
+                                                elide: Text.ElideRight
+                                                maximumLineCount: 1
+                                            }
+
+                                            MaterialSymbol {
+                                                visible: modeTile.selected
+                                                text: "check_circle"
+                                                fill: 1
+                                                iconSize: 16
+                                                color: Appearance.colors.colOnPrimaryContainer
+                                            }
+                                        }
+
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: modeTile.modelData.title
+                                        Accessible.description: modeTile.selected ? "Selected display mode" : ""
+                                        MouseArea {
+                                            id: modeMouse
+                                            anchors.fill: parent
+                                            enabled: modeTile.canApply
+                                            hoverEnabled: true
+                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            onClicked: displayContent.activateMode(modeTile.modelData.key)
+                                        }
+                                    }
+                                }
+                            }
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                visible: !DisplayMode.mirrorAvailable
+                                text: Translation.tr("Duplicate unavailable: install wl-mirror.")
+                                color: root.utilityMutedInk
+                                font.pixelSize: Appearance.font.pixelSize.smallest
+                                wrapMode: Text.WordWrap
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                visible: displayContent.hasMultipleExternals
+                                spacing: 8
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: Translation.tr("Source and target displays")
+                                    font.pixelSize: Appearance.font.pixelSize.smallest
+                                    color: root.utilityMutedInk
+                                    elide: Text.ElideRight
+                                }
+
+                                RippleButton {
+                                    implicitWidth: Math.max(72, targetToggleRow.implicitWidth + 18)
+                                    implicitHeight: 26
+                                    buttonRadius: 13
+                                    colBackground: root.colTier2
+                                    colBackgroundHover: root.colTier2Hover
+                                    colRipple: Appearance.colors.colLayer2Active
+                                    onClicked: displayContent.showDisplayTargets = !displayContent.showDisplayTargets
+
+                                    contentItem: Item {
+                                        Row {
+                                            id: targetToggleRow
+                                            anchors.centerIn: parent
+                                            spacing: 4
+                                            MaterialSymbol {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: displayContent.showDisplayTargets ? "expand_less" : "tune"
+                                                iconSize: 14
+                                                color: Appearance.colors.colOnLayer2
+                                            }
+                                            StyledText {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: displayContent.showDisplayTargets ? Translation.tr("Hide") : Translation.tr("Choose")
+                                                font.pixelSize: Appearance.font.pixelSize.smallest
+                                                font.weight: Font.Medium
+                                                color: Appearance.colors.colOnLayer2
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                visible: displayContent.hasMultipleExternals
+                                    && displayContent.showDisplayTargets
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    StyledText {
+                                        text: Translation.tr("Second screen")
+                                        color: root.utilityMutedInk
+                                        font.pixelSize: Appearance.font.pixelSize.smallest
+                                    }
+                                    StyledComboBox {
+                                        Layout.fillWidth: true
+                                        enableSettingsSearch: false
+                                        readonly property var outputIds: DisplayMode.connectedOutputs.filter(
+                                            output => output !== DisplayMode.primaryOutput)
+                                        model: outputIds.map(output => DisplayMode.outputLabel(output))
+                                        currentIndex: Math.max(0, outputIds.indexOf(DisplayMode.selectedSecondary))
+                                        enabled: outputIds.length > 0 && !DisplayMode.applying
+                                        onActivated: {
+                                            const selected = outputIds[currentIndex]
+                                            if (selected) DisplayMode.selectedSecondary = selected
+                                        }
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    StyledText {
+                                        text: Translation.tr("Duplicate")
+                                        color: root.utilityMutedInk
+                                        font.pixelSize: Appearance.font.pixelSize.smallest
+                                    }
+                                    StyledComboBox {
+                                        Layout.fillWidth: true
+                                        enableSettingsSearch: false
+                                        model: DisplayMode.connectedOutputs.map(output => DisplayMode.outputLabel(output))
+                                        currentIndex: Math.max(0, DisplayMode.connectedOutputs.indexOf(DisplayMode.mirrorSource))
+                                        enabled: DisplayMode.connectedOutputs.length > 1 && !DisplayMode.applying
+                                        onActivated: DisplayMode.setMirrorSource(DisplayMode.connectedOutputs[currentIndex])
+                                    }
+                                    StyledComboBox {
+                                        Layout.fillWidth: true
+                                        enableSettingsSearch: false
+                                        readonly property var outputIds: DisplayMode.connectedOutputs.filter(
+                                            output => output !== DisplayMode.mirrorSource)
+                                        model: outputIds.map(output => DisplayMode.outputLabel(output))
+                                        currentIndex: Math.max(0, outputIds.indexOf(DisplayMode.mirrorTarget))
+                                        enabled: outputIds.length > 0 && !DisplayMode.applying
+                                        onActivated: DisplayMode.setMirrorTarget(outputIds[currentIndex])
+                                    }
+                                }
+                            }
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                visible: DisplayMode.lastError.length > 0
+                                    || DisplayMode.statusMessage.length > 0
+                                text: DisplayMode.lastError.length > 0
+                                    ? DisplayMode.lastError : DisplayMode.statusMessage
+                                font.pixelSize: Appearance.font.pixelSize.smallest
+                                color: DisplayMode.lastError.length > 0
+                                    ? Appearance.colors.colError : root.utilityMutedInk
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                    }
+
+                    // ── Card 2: Wireless Display (Cast / Miracast) ──
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: castCardCol.implicitHeight + 22
+                        radius: 14
+                        color: root.colTier1
+
+                        ColumnLayout {
+                            id: castCardCol
+                            anchors.fill: parent
+                            anchors.margins: 11
+                            spacing: 8
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Rectangle {
+                                    Layout.preferredWidth: 24
+                                    Layout.preferredHeight: 24
+                                    radius: 12
+                                    color: Appearance.colors.colSecondaryContainer
+
+                                    MaterialSymbol {
+                                        anchors.centerIn: parent
+                                        text: "cast"
+                                        iconSize: 14
+                                        color: Appearance.colors.colOnSecondaryContainer
+                                    }
+                                }
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: Translation.tr("Wireless display")
+                                    font.pixelSize: Appearance.font.pixelSize.small
+                                    font.weight: Font.DemiBold
+                                    color: root.utilityInk
+                                    elide: Text.ElideRight
+                                }
+
+                                RippleButton {
+                                    implicitWidth: Math.max(76, scanBtnRow.implicitWidth + 20)
+                                    implicitHeight: 26
+                                    buttonRadius: 13
+                                    colBackground: Appearance.colors.colSecondaryContainer
+                                    colBackgroundHover: Appearance.colors.colSecondaryContainerHover
+                                    colRipple: Appearance.colors.colSecondaryContainerActive
+                                    enabled: !NetworkDisplays.scanning
+                                    onClicked: NetworkDisplays.scan()
+
+                                    contentItem: Item {
+                                        Row {
+                                            id: scanBtnRow
+                                            anchors.centerIn: parent
+                                            spacing: 5
+                                            MaterialSymbol {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: NetworkDisplays.scanning ? "hourglass_top" : "sync"
+                                                iconSize: 14
+                                                color: Appearance.colors.colOnSecondaryContainer
+                                            }
+                                            StyledText {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: NetworkDisplays.scanning
+                                                    ? Translation.tr("Scanning…") : Translation.tr("Scan")
+                                                font.pixelSize: Appearance.font.pixelSize.smallest
+                                                font.weight: Font.DemiBold
+                                                color: Appearance.colors.colOnSecondaryContainer
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            ColumnLayout {
+                                id: receiverColumn
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                Repeater {
+                                    model: NetworkDisplays.displays
+                                    delegate: Rectangle {
+                                        id: receiverRow
+                                        required property var modelData
+                                        readonly property string receiverId: String(modelData.uuid ?? "")
+                                        readonly property bool currentSession: NetworkDisplays.activeUuid === receiverId
+                                            && NetworkDisplays.phase !== "idle"
+                                        readonly property bool canChoose: currentSession
+                                            || (!NetworkDisplays.active && !NetworkDisplays.busy
+                                                && !NetworkDisplays.scanning && NetworkDisplays.streamReady)
+                                        readonly property string receiverState: currentSession
+                                            ? NetworkDisplays.phase === "service-active"
+                                                ? Translation.tr("Streaming active")
+                                                : NetworkDisplays.phase === "disconnecting"
+                                                    ? Translation.tr("Disconnecting…") : Translation.tr("Connecting…")
+                                            : modelData.state === "error" ? Translation.tr("Error")
+                                                : modelData.state === "streaming" ? Translation.tr("In use")
+                                                : Translation.tr("Available")
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 52
+                                        radius: 12
+                                        opacity: canChoose ? 1 : 0.6
+                                        color: currentSession
+                                            ? Appearance.colors.colPrimaryContainer
+                                            : (receiverMouse.containsMouse && canChoose ? root.colTier2Hover : root.colTier2)
+
+                                        Behavior on color {
+                                            enabled: AbyssStyle.motionEnabled
+                                            ColorAnimation { duration: AbyssStyle.motionFast }
+                                        }
+
+                                        RowLayout {
+                                            anchors {
+                                                fill: parent
+                                                leftMargin: 10
+                                                rightMargin: 10
+                                            }
+                                            spacing: 10
+
+                                            Rectangle {
+                                                Layout.preferredWidth: 30
+                                                Layout.preferredHeight: 30
+                                                radius: 15
+                                                color: receiverRow.currentSession
+                                                    ? Appearance.colors.colPrimary
+                                                    : root.colTier1
+
+                                                MaterialSymbol {
+                                                    anchors.centerIn: parent
+                                                    text: receiverRow.modelData.protocolId === 3 ? "cast" : "tv"
+                                                    iconSize: 17
+                                                    color: receiverRow.currentSession
+                                                        ? Appearance.colors.colOnPrimary
+                                                        : root.utilityMutedInk
+                                                }
+                                            }
+
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                spacing: 1
+                                                StyledText {
+                                                    Layout.fillWidth: true
+                                                    text: receiverRow.modelData.name
+                                                    font.pixelSize: Appearance.font.pixelSize.small
+                                                    font.weight: Font.Medium
+                                                    color: receiverRow.currentSession
+                                                        ? Appearance.colors.colOnPrimaryContainer
+                                                        : root.utilityInk
+                                                    elide: Text.ElideRight
+                                                    maximumLineCount: 1
+                                                }
+                                                StyledText {
+                                                    Layout.fillWidth: true
+                                                    text: receiverRow.modelData.protocol + " · " + receiverRow.receiverState
+                                                    font.pixelSize: Appearance.font.pixelSize.smallest
+                                                    color: receiverRow.currentSession
+                                                        ? Appearance.colors.colOnPrimaryContainer
+                                                        : root.utilityMutedInk
+                                                    opacity: receiverRow.currentSession ? 0.85 : 1
+                                                    elide: Text.ElideRight
+                                                    maximumLineCount: 1
+                                                }
+                                            }
+
+                                            // Available only for Miracast P2P peers
+                                            RowLayout {
+                                                readonly property real strength: Number(receiverRow.modelData.signalStrength ?? 0)
+                                                readonly property string quality: String(receiverRow.modelData.signalQuality ?? "")
+                                                visible: (Config.options?.display?.wireless?.showSignalQuality ?? true)
+                                                    && receiverRow.modelData.protocolId === 1
+                                                    && strength >= 1 && strength <= 100
+                                                spacing: 4
+                                                MaterialSymbol {
+                                                    text: "wifi"
+                                                    iconSize: 14
+                                                    color: parent.strength >= 50
+                                                        ? Appearance.colors.colPrimary : root.utilityMutedInk
+                                                }
+                                                StyledText {
+                                                    text: parent.quality.length > 0
+                                                        ? (parent.quality + " · " + Math.round(parent.strength) + "%")
+                                                        : (Math.round(parent.strength) + "%")
+                                                    color: root.utilityMutedInk
+                                                    font.pixelSize: Appearance.font.pixelSize.smallest
+                                                    font.family: Appearance.font.family.numbers
+                                                }
+                                            }
+
+                                            // Chromecast TCP latency badge (or honest unknown label)
+                                            RowLayout {
+                                                id: castQuality
+                                                readonly property real latency: Number(receiverRow.modelData.connectionLatencyMs ?? 0)
+                                                readonly property string quality: String(receiverRow.modelData.connectionQuality ?? "")
+                                                readonly property bool measured: latency >= 1 && latency <= 2000 && quality.length > 0
+                                                visible: (Config.options?.display?.wireless?.showSignalQuality ?? true)
+                                                    && receiverRow.modelData.protocolId === 3
+                                                spacing: 4
+                                                MaterialSymbol {
+                                                    text: castQuality.measured ? "speed" : "help_outline"
+                                                    iconSize: 14
+                                                    color: castQuality.measured && castQuality.latency <= 30
+                                                        ? Appearance.colors.colPrimary : root.utilityMutedInk
+                                                }
+                                                StyledText {
+                                                    text: castQuality.measured
+                                                        ? (castQuality.quality + " · " + Math.round(castQuality.latency) + " ms")
+                                                        : Translation.tr("Quality unavailable")
+                                                    color: root.utilityMutedInk
+                                                    font.pixelSize: Appearance.font.pixelSize.smallest
+                                                    font.family: Appearance.font.family.numbers
+                                                }
+                                            }
+
+                                            MaterialSymbol {
+                                                text: receiverRow.currentSession ? "stop_circle" : "chevron_right"
+                                                iconSize: 18
+                                                color: receiverRow.currentSession
+                                                    ? Appearance.colors.colOnPrimaryContainer
+                                                    : root.utilityMutedInk
+                                            }
+                                        }
+
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: receiverRow.modelData.name
+                                        Accessible.description: receiverRow.modelData.protocol + " " + receiverRow.receiverState
+                                        MouseArea {
+                                            id: receiverMouse
+                                            anchors.fill: parent
+                                            enabled: receiverRow.canChoose
+                                            hoverEnabled: true
+                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            onClicked: {
+                                                if (receiverRow.currentSession) {
+                                                    NetworkDisplays.disconnect()
+                                                } else {
+                                                    NetworkDisplays.select(receiverRow.receiverId)
+                                                    NetworkDisplays.connectToSelected()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 48
+                                    visible: NetworkDisplays.displays.length === 0
+                                    radius: 12
+                                    color: root.colTier2
 
                                     RowLayout {
                                         anchors {
                                             fill: parent
-                                            leftMargin: 13
-                                            rightMargin: 13
+                                            leftMargin: 12
+                                            rightMargin: 12
                                         }
-                                        spacing: 12
+                                        spacing: 10
 
                                         MaterialSymbol {
-                                            Layout.alignment: Qt.AlignVCenter
-                                            text: receiverRow.modelData.protocolId === 3 ? "cast"
-                                                : "tv"
-                                            iconSize: 21
-                                            color: receiverRow.currentSession
-                                                ? AbyssStyle.accent : root.utilityMutedInk
+                                            text: NetworkDisplays.scanning ? "sync" : "cast"
+                                            iconSize: 18
+                                            color: root.utilityMutedInk
                                         }
-                                        ColumnLayout {
+                                        StyledText {
                                             Layout.fillWidth: true
-                                            spacing: 2
-                                            AbyssLabel {
-                                                Layout.fillWidth: true
-                                                text: receiverRow.modelData.name
-                                                font.pixelSize: Appearance.font.pixelSize.small
-                                                color: root.utilityInk
-                                                elide: Text.ElideRight
-                                                wrapMode: Text.NoWrap
-                                            }
-                                            AbyssLabel {
-                                                Layout.fillWidth: true
-                                                text: receiverRow.modelData.protocol
-                                                    + " · " + receiverRow.receiverState
-                                                font.pixelSize: Appearance.font.pixelSize.smallest
-                                                color: root.utilityMutedInk
-                                                elide: Text.ElideRight
-                                                wrapMode: Text.NoWrap
-                                            }
-                                        }
-                                        // Available only for a uniquely identified
-                                        // NetworkManager Miracast P2P peer; never
-                                        // substitute the router RSSI for Chromecast.
-                                        RowLayout {
-                                            readonly property real strength: Number(
-                                                receiverRow.modelData.signalStrength ?? 0)
-                                            visible: receiverRow.modelData.protocolId === 1
-                                                && strength >= 1 && strength <= 100
-                                            Layout.alignment: Qt.AlignVCenter
-                                            spacing: 4
-                                            MaterialSymbol {
-                                                text: "wifi"
-                                                iconSize: 15
-                                                color: parent.strength >= 50
-                                                    ? AbyssStyle.accent : root.utilityMutedInk
-                                            }
-                                            AbyssLabel {
-                                                text: receiverRow.modelData.signalQuality
-                                                    + " · " + Math.round(parent.strength) + "%"
-                                                color: root.utilityMutedInk
-                                                font.pixelSize: Appearance.font.pixelSize.smallest
-                                                wrapMode: Text.NoWrap
-                                            }
-                                        }
-                                        // Chromecast uses a bounded TCP connect
-                                        // measurement to its uniquely matched
-                                        // advertised Cast service, never Wi-Fi
-                                        // router strength or inferred distance.
-                                        RowLayout {
-                                            id: castQuality
-                                            readonly property real latency: Number(
-                                                receiverRow.modelData.connectionLatencyMs ?? 0)
-                                            readonly property bool measured: latency >= 1
-                                                && latency <= 2000
-                                                && !!receiverRow.modelData.connectionQuality
-                                            visible: receiverRow.modelData.protocolId === 3
-                                            Layout.alignment: Qt.AlignVCenter
-                                            spacing: 4
-                                            MaterialSymbol {
-                                                text: castQuality.measured ? "speed" : "help_outline"
-                                                iconSize: 15
-                                                color: castQuality.measured
-                                                    && castQuality.latency <= 30
-                                                    ? AbyssStyle.accent : root.utilityMutedInk
-                                            }
-                                            AbyssLabel {
-                                                text: castQuality.measured
-                                                    ? receiverRow.modelData.connectionQuality
-                                                        + " · " + Math.round(castQuality.latency) + " ms"
-                                                    : "Quality unavailable"
-                                                color: root.utilityMutedInk
-                                                font.pixelSize: Appearance.font.pixelSize.smallest
-                                                wrapMode: Text.NoWrap
-                                            }
-                                        }
-                                        MaterialSymbol {
-                                            Layout.alignment: Qt.AlignVCenter
-                                            text: receiverRow.currentSession ? "stop_circle" : "chevron_right"
-                                            iconSize: 19
-                                            color: receiverRow.currentSession
-                                                ? AbyssStyle.accent : root.utilityMutedInk
-                                        }
-                                    }
-
-                                    Accessible.role: Accessible.Button
-                                    Accessible.name: receiverRow.modelData.name
-                                    Accessible.description: receiverRow.modelData.protocol
-                                        + " " + receiverRow.receiverState
-                                    MouseArea {
-                                        id: receiverMouse
-                                        anchors.fill: parent
-                                        enabled: receiverRow.canChoose
-                                        hoverEnabled: true
-                                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                        onClicked: {
-                                            if (receiverRow.currentSession) {
-                                                NetworkDisplays.disconnect()
-                                            } else {
-                                                NetworkDisplays.select(receiverRow.receiverId)
-                                                NetworkDisplays.connectToSelected()
-                                            }
+                                            Layout.minimumWidth: 0
+                                            text: NetworkDisplays.scanning
+                                                ? Translation.tr("Searching for nearby TVs…")
+                                                : NetworkDisplays.lastError.length > 0
+                                                    ? Translation.tr("Wireless TV discovery is unavailable.")
+                                                    : Translation.tr("No wireless displays found. Select Scan to search.")
+                                            font.pixelSize: Appearance.font.pixelSize.smallest
+                                            color: root.utilityMutedInk
+                                            elide: Text.ElideRight
                                         }
                                     }
                                 }
                             }
 
-                            Item {
+                            StyledText {
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 60
-                                visible: NetworkDisplays.displays.length === 0
-                                RowLayout {
-                                    anchors {
-                                        fill: parent
-                                        leftMargin: 13
-                                        rightMargin: 13
-                                    }
-                                    spacing: 10
-                                    MaterialSymbol {
-                                        text: NetworkDisplays.scanning ? "sync" : "cast"
-                                        iconSize: 21
-                                        color: root.utilityMutedInk
-                                    }
-                                    AbyssLabel {
-                                        Layout.fillWidth: true
-                                        text: NetworkDisplays.scanning
-                                            ? "Searching for nearby TVs…"
-                                            : NetworkDisplays.lastError.length > 0
-                                                ? "Wireless TV discovery is unavailable."
-                                                : "No wireless displays found. Select Scan to search."
-                                        font.pixelSize: Appearance.font.pixelSize.smallest
-                                        color: root.utilityMutedInk
+                                visible: NetworkDisplays.lastError.length > 0
+                                    || NetworkDisplays.statusMessage.length > 0
+                                    || (!NetworkDisplays.streamReady && NetworkDisplays.backendAvailable
+                                        && NetworkDisplays.displays.length > 0)
+                                text: NetworkDisplays.lastError.length > 0
+                                    ? NetworkDisplays.lastError : NetworkDisplays.statusMessage
+                                font.pixelSize: Appearance.font.pixelSize.smallest
+                                color: NetworkDisplays.lastError.length > 0
+                                    ? Appearance.colors.colError : root.utilityMutedInk
+                                wrapMode: Text.WordWrap
+                            }
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                visible: NetworkDisplays.firewallWarning.length > 0
+                                    && NetworkDisplays.lastError.length === 0
+                                    && NetworkDisplays.displays.some(d => d.protocolId === 1 || d.protocolId === 2)
+                                text: NetworkDisplays.firewallWarning
+                                font.pixelSize: Appearance.font.pixelSize.smallest
+                                color: Appearance.colors.colError
+                                wrapMode: Text.WordWrap
+                            }
+
+                            RippleButton {
+                                visible: root.wirelessToolAvailable
+                                    && ((!NetworkDisplays.streamReady && NetworkDisplays.backendAvailable)
+                                        || NetworkDisplays.lastError.length > 0)
+                                implicitWidth: Math.max(120, openNetDisplaysRow.implicitWidth + 20)
+                                implicitHeight: 28
+                                buttonRadius: 14
+                                colBackground: root.colTier2
+                                colBackgroundHover: root.colTier2Hover
+                                colRipple: Appearance.colors.colLayer2Active
+                                onClicked: ShellExec.execDetachedArgs(["gnome-network-displays"], "Launch Network Displays")
+
+                                contentItem: Item {
+                                    Row {
+                                        id: openNetDisplaysRow
+                                        anchors.centerIn: parent
+                                        spacing: 6
+                                        MaterialSymbol {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: "open_in_new"
+                                            iconSize: 14
+                                            color: Appearance.colors.colOnLayer2
+                                        }
+                                        StyledText {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: Translation.tr("Open Network Displays")
+                                            font.pixelSize: Appearance.font.pixelSize.smallest
+                                            color: Appearance.colors.colOnLayer2
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-
-                    AbyssLabel {
-                        Layout.fillWidth: true
-                        visible: NetworkDisplays.lastError.length > 0
-                            || NetworkDisplays.statusMessage.length > 0
-                            || (!NetworkDisplays.streamReady && NetworkDisplays.backendAvailable
-                                && NetworkDisplays.displays.length > 0)
-                        text: NetworkDisplays.lastError.length > 0
-                            ? NetworkDisplays.lastError : NetworkDisplays.statusMessage
-                        font.pixelSize: Appearance.font.pixelSize.smallest
-                        color: NetworkDisplays.lastError.length > 0
-                            ? Appearance.colors.colError : root.utilityMutedInk
-                        wrapMode: Text.WordWrap
-                    }
-
-                    AbyssLabel {
-                        Layout.fillWidth: true
-                        visible: NetworkDisplays.firewallWarning.length > 0
-                            && NetworkDisplays.lastError.length === 0
-                            && NetworkDisplays.displays.some(d => d.protocolId === 1 || d.protocolId === 2)
-                        text: NetworkDisplays.firewallWarning
-                        font.pixelSize: Appearance.font.pixelSize.smallest
-                        color: Appearance.colors.colError
-                        wrapMode: Text.WordWrap
-                    }
-
-                    AbyssButton {
-                        Layout.alignment: Qt.AlignLeft
-                        visible: root.wirelessToolAvailable
-                            && !NetworkDisplays.backendAvailable
-                            && NetworkDisplays.lastError.length > 0
-                        glyph: "open_in_new"
-                        text: "Open Network Displays"
-                        font.pixelSize: Appearance.font.pixelSize.smallest
-                        onClicked: ShellExec.execDetachedArgs(["gnome-network-displays"], "Launch Network Displays")
                     }
                 }
             }
         }
     }
 
+    // ═══════════════════════════════════════════════════
+    // Tab 2 — Sound (Output & Input Cards)
+    // ═══════════════════════════════════════════════════
     Component {
         id: audioPage
 
@@ -758,140 +994,317 @@ Item {
                 objectName: "utilitiesAudioScroll"
                 anchors.fill: parent
                 contentWidth: width
-                contentHeight: audioColumn.implicitHeight
+                contentHeight: audioColumn.implicitHeight + 6
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
+
                 ColumnLayout {
                     id: audioColumn
                     width: audioScroll.width
                     spacing: 10
 
-                    AbyssLabel {
+                    // ── Output Card ──
+                    Rectangle {
                         Layout.fillWidth: true
-                        text: Audio.sink ? "Output · " + Audio.friendlyDeviceName(Audio.sink)
-                            : "No active audio output"
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        font.weight: Font.DemiBold
-                    }
+                        implicitHeight: outputCol.implicitHeight + 22
+                        radius: 14
+                        color: root.colTier1
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
+                        readonly property bool muted: Boolean(Audio.sink?.audio?.muted)
 
-                        AbyssButton {
-                            compact: true
-                            glyph: Audio.sink?.audio?.muted ? "volume_off" : "volume_up"
-                            description: Audio.sink?.audio?.muted ? "Unmute output" : "Mute output"
-                            enabled: !!Audio.sink?.audio
-                            onClicked: Audio.toggleMute()
-                        }
+                        ColumnLayout {
+                            id: outputCol
+                            anchors.fill: parent
+                            anchors.margins: 11
+                            spacing: 8
 
-                        AbyssSlider {
-                            Layout.fillWidth: true
-                            from: 0
-                            to: Math.min(2, Audio.hardMaxValue)
-                            value: Audio.value
-                            unit: "%"
-                            enabled: !!Audio.sink?.audio
-                            onMoved: Audio.setSinkVolume(value)
-                        }
-                    }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
 
-                    StyledComboBox {
-                        Layout.fillWidth: true
-                        enableSettingsSearch: false
-                        model: Audio.outputDevices.map(device => Audio.friendlyDeviceName(device))
-                        currentIndex: Audio.outputDevices.findIndex(device =>
-                            device.id === Audio.sink?.id)
-                        enabled: Audio.outputDevices.length > 0 && !ProjectAudio.busy
-                        onActivated: {
-                            const device = Audio.outputDevices[currentIndex]
-                            if (device) {
-                                ProjectAudio.releaseOwnership()
-                                Audio.setDefaultSink(device)
+                                Rectangle {
+                                    Layout.preferredWidth: 26
+                                    Layout.preferredHeight: 26
+                                    radius: 13
+                                    color: Boolean(Audio.sink?.audio?.muted)
+                                        ? (Appearance.colors.colErrorContainer ?? Appearance.colors.colSecondaryContainer)
+                                        : Appearance.colors.colPrimaryContainer
+
+                                    MaterialSymbol {
+                                        anchors.centerIn: parent
+                                        text: Boolean(Audio.sink?.audio?.muted) ? "volume_off" : "volume_up"
+                                        iconSize: 15
+                                        color: Boolean(Audio.sink?.audio?.muted)
+                                            ? (Appearance.colors.colOnErrorContainer ?? Appearance.colors.colOnSecondaryContainer)
+                                            : Appearance.colors.colOnPrimaryContainer
+                                    }
+                                }
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: Audio.sink
+                                        ? Translation.tr("Output · %1").arg(Audio.friendlyDeviceName(Audio.sink))
+                                        : Translation.tr("No active audio output")
+                                    font.pixelSize: Appearance.font.pixelSize.small
+                                    font.weight: Font.DemiBold
+                                    color: root.utilityInk
+                                    elide: Text.ElideRight
+                                    maximumLineCount: 1
+                                }
+
+                                Rectangle {
+                                    implicitWidth: Math.max(44, outPctText.implicitWidth + 14)
+                                    implicitHeight: 22
+                                    radius: 11
+                                    color: Boolean(Audio.sink?.audio?.muted)
+                                        ? (Appearance.colors.colErrorContainer ?? Appearance.colors.colSecondaryContainer)
+                                        : Appearance.colors.colSecondaryContainer
+
+                                    StyledText {
+                                        id: outPctText
+                                        anchors.centerIn: parent
+                                        text: Boolean(Audio.sink?.audio?.muted)
+                                            ? Translation.tr("Muted")
+                                            : `${Math.round((Audio.value ?? 0) * 100)}%`
+                                        font.pixelSize: Appearance.font.pixelSize.smallest
+                                        font.weight: Font.DemiBold
+                                        font.family: Appearance.font.family.numbers
+                                        font.features: ({ "tnum": 1 })
+                                        color: Boolean(Audio.sink?.audio?.muted)
+                                            ? (Appearance.colors.colOnErrorContainer ?? Appearance.colors.colOnSecondaryContainer)
+                                            : Appearance.colors.colOnSecondaryContainer
+                                    }
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                RippleButton {
+                                    implicitWidth: 32
+                                    implicitHeight: 32
+                                    buttonRadius: 16
+                                    enabled: !!Audio.sink?.audio
+                                    toggled: Boolean(Audio.sink?.audio?.muted)
+                                    colBackground: root.colTier2
+                                    colBackgroundHover: root.colTier2Hover
+                                    colRipple: Appearance.colors.colLayer2Active
+                                    colBackgroundToggled: Appearance.colors.colErrorContainer ?? Appearance.colors.colSecondaryContainer
+                                    colBackgroundToggledHover: Appearance.colors.colErrorContainerHover ?? Appearance.colors.colSecondaryContainerHover
+                                    onClicked: Audio.toggleMute()
+
+                                    contentItem: Item {
+                                        MaterialSymbol {
+                                            anchors.centerIn: parent
+                                            text: Boolean(Audio.sink?.audio?.muted) ? "volume_off" : "volume_up"
+                                            iconSize: 17
+                                            color: Boolean(Audio.sink?.audio?.muted)
+                                                ? (Appearance.colors.colOnErrorContainer ?? Appearance.colors.colOnSecondaryContainer)
+                                                : root.utilityInk
+                                        }
+                                    }
+                                    StyledToolTip {
+                                        text: Audio.sink?.audio?.muted ? Translation.tr("Unmute output") : Translation.tr("Mute output")
+                                    }
+                                }
+
+                                StyledSlider {
+                                    Layout.fillWidth: true
+                                    enableSettingsSearch: false
+                                    configuration: StyledSlider.Configuration.S
+                                    from: 0
+                                    to: Math.min(2, Audio.hardMaxValue)
+                                    value: Audio.value
+                                    enabled: !!Audio.sink?.audio
+                                    tooltipContent: `${Math.round(value * 100)}%`
+                                    onMoved: Audio.setSinkVolume(value)
+                                }
+                            }
+
+                            StyledComboBox {
+                                Layout.fillWidth: true
+                                enableSettingsSearch: false
+                                model: Audio.outputDevices.map(device => Audio.friendlyDeviceName(device))
+                                currentIndex: Audio.outputDevices.findIndex(device =>
+                                    device.id === Audio.sink?.id)
+                                enabled: Audio.outputDevices.length > 0 && !ProjectAudio.busy
+                                onActivated: {
+                                    const device = Audio.outputDevices[currentIndex]
+                                    if (device) {
+                                        ProjectAudio.releaseOwnership()
+                                        Audio.setDefaultSink(device)
+                                    }
+                                }
+                            }
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                visible: ProjectAudio.statusMessage.length > 0 || ProjectAudio.lastError.length > 0
+                                text: ProjectAudio.lastError.length > 0
+                                    ? ProjectAudio.lastError : ProjectAudio.statusMessage
+                                color: ProjectAudio.lastError.length > 0
+                                    ? Appearance.colors.colError : root.utilityMutedInk
+                                font.pixelSize: Appearance.font.pixelSize.smallest
+                                wrapMode: Text.WordWrap
                             }
                         }
                     }
 
-                    AbyssLabel {
-                        Layout.fillWidth: true
-                        visible: ProjectAudio.statusMessage.length > 0 || ProjectAudio.lastError.length > 0
-                        text: ProjectAudio.lastError.length > 0
-                            ? ProjectAudio.lastError : ProjectAudio.statusMessage
-                        color: ProjectAudio.lastError.length > 0
-                            ? Appearance.colors.colError : root.utilityMutedInk
-                        font.pixelSize: Appearance.font.pixelSize.smallest
-                        wrapMode: Text.WordWrap
-                    }
-
+                    // ── Input Card ──
                     Rectangle {
                         Layout.fillWidth: true
-                        implicitHeight: 1
-                        color: Qt.alpha(root.utilityInk, .12)
-                    }
+                        implicitHeight: inputCol.implicitHeight + 22
+                        radius: 14
+                        color: root.colTier1
 
-                    AbyssLabel {
-                        Layout.fillWidth: true
-                        text: Audio.source ? "Input · " + Audio.friendlyDeviceName(Audio.source)
-                            : "No active audio input"
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        font.weight: Font.DemiBold
-                    }
+                        ColumnLayout {
+                            id: inputCol
+                            anchors.fill: parent
+                            anchors.margins: 11
+                            spacing: 8
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
 
-                        AbyssButton {
-                            compact: true
-                            glyph: Audio.micMuted ? "mic_off" : "mic"
-                            description: Audio.micMuted ? "Unmute input" : "Mute input"
-                            enabled: Audio.inputDevices.length > 0 || !!Audio.source?.audio
-                            onClicked: Audio.toggleMicMute()
+                                Rectangle {
+                                    Layout.preferredWidth: 26
+                                    Layout.preferredHeight: 26
+                                    radius: 13
+                                    color: Audio.micMuted
+                                        ? (Appearance.colors.colErrorContainer ?? Appearance.colors.colSecondaryContainer)
+                                        : Appearance.colors.colSecondaryContainer
+
+                                    MaterialSymbol {
+                                        anchors.centerIn: parent
+                                        text: Audio.micMuted ? "mic_off" : "mic"
+                                        iconSize: 15
+                                        color: Audio.micMuted
+                                            ? (Appearance.colors.colOnErrorContainer ?? Appearance.colors.colOnSecondaryContainer)
+                                            : Appearance.colors.colOnSecondaryContainer
+                                    }
+                                }
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: Audio.source
+                                        ? Translation.tr("Input · %1").arg(Audio.friendlyDeviceName(Audio.source))
+                                        : Translation.tr("No active audio input")
+                                    font.pixelSize: Appearance.font.pixelSize.small
+                                    font.weight: Font.DemiBold
+                                    color: root.utilityInk
+                                    elide: Text.ElideRight
+                                    maximumLineCount: 1
+                                }
+
+                                Rectangle {
+                                    implicitWidth: Math.max(44, inPctText.implicitWidth + 14)
+                                    implicitHeight: 22
+                                    radius: 11
+                                    color: Audio.micMuted
+                                        ? (Appearance.colors.colErrorContainer ?? Appearance.colors.colSecondaryContainer)
+                                        : Appearance.colors.colSecondaryContainer
+
+                                    StyledText {
+                                        id: inPctText
+                                        anchors.centerIn: parent
+                                        text: Audio.micMuted
+                                            ? Translation.tr("Muted")
+                                            : `${Math.round((Audio.micVolume ?? 0) * 100)}%`
+                                        font.pixelSize: Appearance.font.pixelSize.smallest
+                                        font.weight: Font.DemiBold
+                                        font.family: Appearance.font.family.numbers
+                                        font.features: ({ "tnum": 1 })
+                                        color: Audio.micMuted
+                                            ? (Appearance.colors.colOnErrorContainer ?? Appearance.colors.colOnSecondaryContainer)
+                                            : Appearance.colors.colOnSecondaryContainer
+                                    }
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                RippleButton {
+                                    implicitWidth: 32
+                                    implicitHeight: 32
+                                    buttonRadius: 16
+                                    enabled: Audio.inputDevices.length > 0 || !!Audio.source?.audio
+                                    toggled: Audio.micMuted
+                                    colBackground: root.colTier2
+                                    colBackgroundHover: root.colTier2Hover
+                                    colRipple: Appearance.colors.colLayer2Active
+                                    colBackgroundToggled: Appearance.colors.colErrorContainer ?? Appearance.colors.colSecondaryContainer
+                                    colBackgroundToggledHover: Appearance.colors.colErrorContainerHover ?? Appearance.colors.colSecondaryContainerHover
+                                    onClicked: Audio.toggleMicMute()
+
+                                    contentItem: Item {
+                                        MaterialSymbol {
+                                            anchors.centerIn: parent
+                                            text: Audio.micMuted ? "mic_off" : "mic"
+                                            iconSize: 17
+                                            color: Audio.micMuted
+                                                ? (Appearance.colors.colOnErrorContainer ?? Appearance.colors.colOnSecondaryContainer)
+                                                : root.utilityInk
+                                        }
+                                    }
+                                    StyledToolTip {
+                                        text: Audio.micMuted ? Translation.tr("Unmute input") : Translation.tr("Mute input")
+                                    }
+                                }
+
+                                StyledSlider {
+                                    Layout.fillWidth: true
+                                    enableSettingsSearch: false
+                                    configuration: StyledSlider.Configuration.S
+                                    from: 0
+                                    to: Math.min(2, Audio.hardMaxValue)
+                                    value: Audio.micVolume
+                                    enabled: Audio.inputDevices.length > 0 || !!Audio.source?.audio
+                                    tooltipContent: `${Math.round(value * 100)}%`
+                                    onMoved: Audio.setSourceVolume(value)
+                                }
+                            }
+
+                            StyledComboBox {
+                                Layout.fillWidth: true
+                                enableSettingsSearch: false
+                                model: Audio.inputDevices.map(device => Audio.friendlyDeviceName(device))
+                                currentIndex: Audio.inputDevices.findIndex(device =>
+                                    device.id === Audio.source?.id)
+                                enabled: Audio.inputDevices.length > 0
+                                onActivated: {
+                                    const device = Audio.inputDevices[currentIndex]
+                                    if (device)
+                                        Audio.setDefaultSource(device)
+                                }
+                            }
                         }
-
-                        AbyssSlider {
-                            Layout.fillWidth: true
-                            from: 0
-                            to: Math.min(2, Audio.hardMaxValue)
-                            value: Audio.micVolume
-                            unit: "%"
-                            enabled: Audio.inputDevices.length > 0 || !!Audio.source?.audio
-                            onMoved: Audio.setSourceVolume(value)
-                        }
                     }
 
-                    StyledComboBox {
-                        Layout.fillWidth: true
-                        enableSettingsSearch: false
-                        model: Audio.inputDevices.map(device => Audio.friendlyDeviceName(device))
-                        currentIndex: Audio.inputDevices.findIndex(device =>
-                            device.id === Audio.source?.id)
-                        enabled: Audio.inputDevices.length > 0
-                        onActivated: {
-                            const device = Audio.inputDevices[currentIndex]
-                            if (device)
-                                Audio.setDefaultSource(device)
-                        }
-                    }
-
-                    AbyssLabel {
+                    StyledText {
                         Layout.fillWidth: true
                         visible: Audio.outputDevices.length === 0 || Audio.inputDevices.length === 0
                         text: Audio.outputDevices.length === 0 && Audio.inputDevices.length === 0
-                            ? "No PipeWire input or output devices are available."
+                            ? Translation.tr("No PipeWire input or output devices are available.")
                             : Audio.outputDevices.length === 0
-                                ? "No PipeWire output devices are available."
-                                : "No PipeWire input devices are available."
+                                ? Translation.tr("No PipeWire output devices are available.")
+                                : Translation.tr("No PipeWire input devices are available.")
                         color: root.utilityMutedInk
                         font.pixelSize: Appearance.font.pixelSize.smallest
                     }
-
                 }
             }
         }
     }
 
+    // ═══════════════════════════════════════════════════
+    // Tab 3 — Eye Protection
+    // ═══════════════════════════════════════════════════
     Component {
         id: nightPage
 

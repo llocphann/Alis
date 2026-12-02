@@ -8,6 +8,28 @@ Singleton {
     id: root
     readonly property var implementation: AlisIntergration.session?.tlpCapabilities ?? (null)
     property string missingOperationError: ""
+    property var _uiDemandKeys: ({})
+    onImplementationChanged: {
+        if (!root.implementation || typeof root.implementation.setUiDemand !== "function")
+            return
+        for (const key of Object.keys(root._uiDemandKeys)) {
+            if (root._uiDemandKeys[key])
+                root.implementation.setUiDemand(key, true)
+        }
+    }
+    function setUiDemand(key: string, active: bool): void {
+        const k = String(key ?? "").trim()
+        if (!k.length)
+            return
+        const next = Object.assign({}, root._uiDemandKeys)
+        if (active)
+            next[k] = true
+        else
+            delete next[k]
+        root._uiDemandKeys = next
+        if (root.implementation && typeof root.implementation.setUiDemand === "function")
+            root.implementation.setUiDemand(k, Boolean(active))
+    }
     readonly property int safetyRefreshIntervalMs: root.implementation?.safetyRefreshIntervalMs ?? (0)
     readonly property var values: root.implementation?.values ?? (({}))
     readonly property var numberRanges: root.implementation?.numberRanges ?? (({}))

@@ -266,7 +266,10 @@ Scope {
         // Main card
         ZzzPlate {
             parent: card.parent
-            anchors.fill: card
+            x: card.x
+            y: card.y
+            width: card.width
+            height: card.height
             visible: !root.embeddedHost && root._zzz
             fillColor: Appearance.colors.colLayer0
             strokeColor: Appearance.zzz.borderColor

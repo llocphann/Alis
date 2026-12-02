@@ -8,10 +8,26 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-for label, command in [
+RUST_BIN = next(
+    (
+        p
+        for p in (
+            ROOT / 'native/bin/alis-theme',
+            ROOT / 'native/target/release/alis-theme',
+            ROOT / 'native/target/debug/alis-theme',
+        )
+        if p.is_file()
+    ),
+    None,
+)
+TARGETS = [
     ('python', [sys.executable, str(ROOT / 'scripts/colors/claude/theme_generator.py')]),
-    ('rust', [str(ROOT / 'native/target/debug/alis-theme'), '--claude-theme']),
-]:
+]
+if RUST_BIN is not None:
+    TARGETS.append(('rust', [str(RUST_BIN), '--claude-theme']))
+else:
+    print('SKIP rust: alis-theme binary not built')
+for label, command in TARGETS:
     with tempfile.TemporaryDirectory() as directory:
         home = Path(directory)
         cli = home / '.claude/settings.json'

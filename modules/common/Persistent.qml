@@ -92,6 +92,7 @@ Singleton {
         path: root.filePath
 
         watchChanges: true
+        printErrors: false
         onFileChanged: {
             if (root.ready && (root._writeInFlight || fileWriteTimer.running || Date.now() < root._suppressSelfReloadUntilMs)) {
                 return;
@@ -159,6 +160,11 @@ Singleton {
 
             property JsonObject cheatsheet: JsonObject {
                 property int tabIndex: 0
+            }
+
+            property JsonObject translator: JsonObject {
+                property list<string> recentLanguages: ["en", "vi", "ja", "zh-CN", "ko", "fr", "de", "es"]
+                property string historyJson: "[]"
             }
 
             property JsonObject sidebar: JsonObject {

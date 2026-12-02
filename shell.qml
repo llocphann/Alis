@@ -306,10 +306,12 @@ ShellRoot {
         const configuredFamily = Config.options?.panelFamily ?? "ii";
         const family = FamilyPolicy.normalize(configuredFamily);
         if (configuredFamily !== family) Config.setNestedValue("panelFamily", family);
-        if ((Config.options?.visitedPanelFamilies ?? []).length === 0)
-            Config.setNestedValue("visitedPanelFamilies", [family]);
         let panels = [...(Config.options?.enabledPanels ?? [])];
         let changed = false;
+        const hasAnyWafflePanel = panels.some(p => typeof p === "string" && p.indexOf("w") === 0);
+        if ((Config.options?.visitedPanelFamilies ?? []).length === 0
+                && !(family === "waffle" && !hasAnyWafflePanel))
+            Config.setNestedValue("visitedPanelFamilies", [family]);
 
         // Only add genuinely NEW panels (from updates), not panels the user deliberately disabled.
         // knownPanels tracks what the user has seen. If a panel is in knownPanels but not in
@@ -372,7 +374,14 @@ ShellRoot {
 
         if (changed)
             Config.setNestedValue("enabledPanels", panels)
-        if (family === "abyss") root._ensureFamilyPanels(family)
+        const waffleCriticalPanels = ["wBar", "wBackground", "wBackdrop"]
+        if (family === "waffle" && (!hasAnyWafflePanel || !waffleCriticalPanels.some(id => panels.includes(id)))) {
+            // Self-heal Waffle cold-boot or previously stranded configs that have no critical Waffle surfaces enabled.
+            const visitedWithoutWaffle = (Config.options?.visitedPanelFamilies ?? []).filter(v => v !== "waffle")
+            if (visitedWithoutWaffle.length !== (Config.options?.visitedPanelFamilies ?? []).length)
+                Config.setNestedValue("visitedPanelFamilies", visitedWithoutWaffle)
+        }
+        if (family === "abyss" || family === "waffle") root._ensureFamilyPanels(family)
     }
 
     // Presentation-independent OSD routes survive family teardown.
@@ -697,8 +706,8 @@ ShellRoot {
 
     LazyLoader {
         id: altSwitcherRouterLoader
-        loading: Config.ready
-        activeAsync: Config.ready
+        loading: Config.ready && GlobalStates.shellEntryReady
+        activeAsync: Config.ready && GlobalStates.shellEntryReady
         source: "modules/altSwitcher/AltSwitcherNoVisual.qml"
     }
 
@@ -721,20 +730,20 @@ ShellRoot {
     // One owner here is valid whichever family is loaded.
     LazyLoader {
         id: regionSelectorRouterLoader
-        loading: Config.ready
-        activeAsync: Config.ready
+        loading: Config.ready && GlobalStates.shellEntryReady
+        activeAsync: Config.ready && GlobalStates.shellEntryReady
         source: "modules/regionSelector/RegionSelectorRouter.qml"
     }
     LazyLoader {
         id: tilingOverlayRouterLoader
-        loading: Config.ready
-        activeAsync: Config.ready
+        loading: Config.ready && GlobalStates.shellEntryReady
+        activeAsync: Config.ready && GlobalStates.shellEntryReady
         source: "modules/tilingOverlay/TilingOverlayRouter.qml"
     }
     LazyLoader {
         id: wallpaperSelectorRouterLoader
-        loading: Config.ready
-        activeAsync: Config.ready
+        loading: Config.ready && GlobalStates.shellEntryReady
+        activeAsync: Config.ready && GlobalStates.shellEntryReady
         source: "modules/wallpaperSelector/WallpaperSelectorRouter.qml"
     }
 
@@ -762,6 +771,19 @@ ShellRoot {
         function toggle(): void { GlobalStates.cheatsheetOpen = !GlobalStates.cheatsheetOpen }
         function close(): void { GlobalStates.cheatsheetOpen = false }
         function open(): void { GlobalStates.cheatsheetOpen = true }
+        function openKeybinds(action: string, label: string): void {
+            if (Persistent.states?.cheatsheet)
+                Persistent.states.cheatsheet.tabIndex = 0
+            if (GlobalStates.settingsOverlayOpen)
+                GlobalStates.settingsOverlayOpen = false
+            const act = String(action ?? "").trim()
+            if (act.length > 0) {
+                AppLauncher.pendingShortcutAction = act
+                AppLauncher.pendingShortcutLabel = String(label ?? "").trim()
+                AppLauncher._shortcutRequestNonce++
+            }
+            GlobalStates.cheatsheetOpen = true
+        }
     }
 
     IpcHandler {
@@ -924,8 +946,8 @@ ShellRoot {
     // Close confirmation dialog (always loaded, handles IPC)
     LazyLoader {
         id: closeConfirmLoader
-        loading: Config.ready
-        activeAsync: Config.ready
+        loading: Config.ready && GlobalStates.shellEntryReady
+        activeAsync: Config.ready && GlobalStates.shellEntryReady
         source: "modules/closeConfirm/CloseConfirm.qml"
     }
 
@@ -1022,9 +1044,14 @@ ShellRoot {
     property bool _transitionInProgress: false
 
     function _ensureFamilyPanels(family: string): void {
+        const currentEnabled = [...(Config.options?.enabledPanels ?? [])]
+        let currentVisited = [...(Config.options?.visitedPanelFamilies ?? [])]
+        const waffleCriticalPanels = ["wBar", "wBackground", "wBackdrop"]
+        if (family === "waffle" && !waffleCriticalPanels.some(id => currentEnabled.includes(id)))
+            currentVisited = currentVisited.filter(v => v !== "waffle")
         const result = FamilyPolicy.ensure(family, root.panelFamilies[family] ?? [],
-            [...(Config.options?.enabledPanels ?? [])], [...(Config.options?.knownPanels ?? [])],
-            [...(Config.options?.visitedPanelFamilies ?? [])])
+            currentEnabled, [...(Config.options?.knownPanels ?? [])],
+            currentVisited)
         const updates = {}
         if (JSON.stringify(result.enabled) !== JSON.stringify(Config.options?.enabledPanels ?? []))
             updates.enabledPanels = result.enabled
@@ -1040,10 +1067,7 @@ ShellRoot {
         const currentIndex = families.indexOf(currentFamily)
         const nextIndex = (currentIndex + 1) % families.length
         const nextFamily = families[nextIndex]
-
-        // Preserve directional transitions between the two supported families.
-        const direction = nextIndex > currentIndex ? "left" : "right"
-        root.startFamilyTransition(nextFamily, direction)
+        root.startFamilyTransition(nextFamily, "")
     }
 
     function setPanelFamily(family: string) {
@@ -1051,36 +1075,23 @@ ShellRoot {
         family = FamilyPolicy.normalize(family)
         const currentFamily = Config.options?.panelFamily ?? "ii"
         if (families.includes(family) && family !== currentFamily) {
-            const currentIndex = families.indexOf(currentFamily)
-            const nextIndex = families.indexOf(family)
-            const direction = nextIndex > currentIndex ? "left" : "right"
-            root.startFamilyTransition(family, direction)
+            root.startFamilyTransition(family, "")
         }
     }
 
     function startFamilyTransition(targetFamily: string, direction: string) {
-        // A transition that never finished used to wedge every later switch:
-        // the guard stayed true, so this returned silently, and because the
-        // overlay was never armed its own watchdog could not run either. If the
-        // overlay is not actually up, the flag is stale — clear it and proceed.
         if (_transitionInProgress && !GlobalStates.familyTransitionActive) {
             console.warn("[FamilyTransition] stale in-progress flag cleared")
             _transitionInProgress = false
         }
-        if (_transitionInProgress) return
-
-        // If animation is disabled, switch instantly
-        if (!(Config.options?.familyTransitionAnimation ?? true)) {
-            Config.setNestedValue("panelFamily", targetFamily)
-            root._ensureFamilyPanels(targetFamily)
-            return
-        }
-
-        _transitionInProgress = true
-        _pendingFamily = targetFamily
-        GlobalStates.familyTransitionTarget = targetFamily
-        GlobalStates.familyTransitionDirection = direction
-        GlobalStates.familyTransitionActive = true
+        // Panel style switches apply immediately without a fullscreen transition overlay.
+        _pendingFamily = ""
+        _transitionInProgress = false
+        GlobalStates.familyTransitionTarget = ""
+        GlobalStates.familyTransitionDirection = direction ?? ""
+        GlobalStates.familyTransitionActive = false
+        Config.setNestedValue("panelFamily", targetFamily)
+        root._ensureFamilyPanels(targetFamily)
     }
 
     function applyPendingFamily() {
@@ -1094,20 +1105,6 @@ ShellRoot {
     function finishFamilyTransition() {
         _transitionInProgress = false
         GlobalStates.familyTransitionActive = false
-    }
-
-    // Family transition overlay stays absent outside a real family switch, so
-    // the inactive family's visual tree and font/token imports are not retained.
-    Loader {
-        id: familyTransitionLoader
-        active: Config.ready
-            && (GlobalStates.familyTransitionActive || root._transitionInProgress)
-        source: GlobalStates.familyTransitionTarget === "abyss"
-            ? "modules/abyss/AbyssFamilyTransition.qml" : "FamilyTransitionOverlay.qml"
-        onLoaded: {
-            item.exitComplete.connect(root.applyPendingFamily)
-            item.enterComplete.connect(root.finishFamilyTransition)
-        }
     }
 
     IpcHandler {

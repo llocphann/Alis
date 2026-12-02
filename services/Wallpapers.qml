@@ -350,7 +350,7 @@ Singleton {
                     // Wallpaper loops usually fade in from black, so frame 0 gives
                     // this file a nearly black palette — and this frame is what the
                     // theming pipeline quantizes. Pick a representative frame.
-                    'mkdir -p "$1" && ffmpeg -y -i "$2" -vf "thumbnail=n=100" -frames:v 1 -update 1 -q:v 2 "$3" || ffmpeg -y -i "$2" -vframes 1 -update 1 -q:v 2 "$3"',
+                    'mkdir -p "$1" && nice -n 19 ffmpeg -y -threads 1 -i "$2" -threads 1 -vf "thumbnail=n=100" -frames:v 1 -update 1 -q:v 2 "$3" || nice -n 19 ffmpeg -y -threads 1 -i "$2" -threads 1 -vframes 1 -update 1 -q:v 2 "$3"',
                     "_",
                     root._videoThumbDir,
                     _ffCheckProc._videoPath,
@@ -1353,8 +1353,8 @@ Singleton {
             + "tmp=$(mktemp " + quote(item.outputPath + ".XXXXXX") + ") || exit 2; "
             + "trap 'rm -f -- \"$tmp\"' EXIT; "
             + (root.isVideoFile(item.filePath)
-                ? "nice -n 19 ffmpeg -y -i " + quote(item.filePath)
-                    + " -vf " + quote(`thumbnail=n=100,scale='min(${maxSize},iw)':'min(${maxSize},ih)':force_original_aspect_ratio=decrease`)
+                ? "nice -n 19 ffmpeg -y -threads 1 -i " + quote(item.filePath)
+                    + " -threads 1 -vf " + quote(`thumbnail=n=100,scale='min(${maxSize},iw)':'min(${maxSize},ih)':force_original_aspect_ratio=decrease`)
                     + " -frames:v 1 -f image2 -vcodec png \"$tmp\""
                 : "nice -n 19 " + nativeDispatch + " image resize " + quote(item.filePath)
                     + " " + `${maxSize}x${maxSize}` + " \"$tmp\"")

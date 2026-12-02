@@ -141,7 +141,11 @@ ShellRoot {
             print('PHYSICAL_CONTACT_NATIVE_EXIT',result.returncode)
             print(result.stdout)
             raise SystemExit(1)
-        from PIL import Image
+        try:
+            from PIL import Image
+        except ImportError:
+            print("SKIP: Pillow (PIL) unavailable")
+            raise SystemExit(0)
         def pixels(box, capture):
             # grabToImage uses the output's device pixel ratio. Fixture geometry
             # is always 850x480 logical pixels, including fractional scaling.

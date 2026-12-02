@@ -306,16 +306,14 @@ impl VirtualKeyboard {
         let mgr_g = globals
             .iter()
             .find(|g| g.interface == "zwp_virtual_keyboard_manager_v1")
-            .ok_or_else(|| anyhow!("compositor does not advertise zwp_virtual_keyboard_manager_v1"))?
+            .ok_or_else(|| {
+                anyhow!("compositor does not advertise zwp_virtual_keyboard_manager_v1")
+            })?
             .clone();
 
         let seat_id = conn.bind_global(registry, seat_g.name, "wl_seat", seat_g.version.min(5))?;
-        let mgr_id = conn.bind_global(
-            registry,
-            mgr_g.name,
-            "zwp_virtual_keyboard_manager_v1",
-            1,
-        )?;
+        let mgr_id =
+            conn.bind_global(registry, mgr_g.name, "zwp_virtual_keyboard_manager_v1", 1)?;
         let vk_id = conn.next_id();
         // create_virtual_keyboard(seat: object, id: new_id)
         let mut w = WlWriter::new();
@@ -345,9 +343,7 @@ impl VirtualKeyboard {
     fn send_key(&self, evdev_code: u32, pressed: bool) -> Result<()> {
         let ts = self.started.elapsed().as_millis() as u32;
         let mut w = WlWriter::new();
-        w.u32(ts)
-            .u32(evdev_code)
-            .u32(if pressed { 1 } else { 0 });
+        w.u32(ts).u32(evdev_code).u32(if pressed { 1 } else { 0 });
         self.conn.send(self.vk_id, ZWP_VK_KEY, w)
     }
 
@@ -405,7 +401,9 @@ pub fn send_key_sequence(tokens: &[String], delay_ms: u64) -> Result<()> {
         let tok = tokens[i].as_str();
         if tok == "-M" || tok == "--mod" {
             i += 1;
-            let m = tokens.get(i).ok_or_else(|| anyhow!("missing modifier after -M"))?;
+            let m = tokens
+                .get(i)
+                .ok_or_else(|| anyhow!("missing modifier after -M"))?;
             let code = match m.to_ascii_lowercase().as_str() {
                 "shift" => 42,
                 "ctrl" | "control" => 29,
@@ -416,7 +414,9 @@ pub fn send_key_sequence(tokens: &[String], delay_ms: u64) -> Result<()> {
             mods_to_hold.push(code);
         } else if tok == "-k" || tok == "--named" {
             i += 1;
-            let k = tokens.get(i).ok_or_else(|| anyhow!("missing key after -k"))?;
+            let k = tokens
+                .get(i)
+                .ok_or_else(|| anyhow!("missing key after -k"))?;
             let code = named_key_to_evdev(k).ok_or_else(|| anyhow!("unknown key name: {k}"))?;
             for &mc in &mods_to_hold {
                 events.push((mc, true));

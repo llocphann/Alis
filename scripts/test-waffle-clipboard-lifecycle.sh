@@ -37,7 +37,11 @@ QtObject {
 ''')
     (root / 'GlobalStates.qml').write_text('''pragma Singleton
 import QtQuick
-QtObject { property bool shellEntryReady: true; property bool deferredPanelsReady: true }
+QtObject {
+    property bool shellEntryReady: true
+    property bool deferredPanelsReady: true
+    property bool waffleClipboardOpen: true
+}
 ''')
     for dirname, typename, name in [('waffle','WaffleClipboard','waffle'),('material','ClipboardPanel','material')]:
         folder = root / dirname
@@ -52,6 +56,8 @@ import "waffle" as WaffleClipboardModule
 import "material" as ClipboardModule
 ShellRoot {
     id: root
+    property bool keepPanelsWarm: false
+    Timer { id: waffleClipboardCloseTimer; interval: 1000; onTriggered: waffleClipboardLoader.clipboardMounted = false }
 ''' + deferred + '\n'.join(loaders) + '''
     IpcHandler {
         target: "clipboardLifecycle"

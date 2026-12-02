@@ -147,9 +147,8 @@ Item { // Player instance - Old style design
             visible: Appearance.auroraEverywhere && !Appearance.alisEverywhere
             source: visible ? Wallpapers.effectiveWallpaperUrl : ""
             fillMode: Image.PreserveAspectCrop
-            cache: true
-            sourceSize.width: background.width
-            sourceSize.height: background.height
+            cache: false
+            sourceSize: (background.width > 0 && background.height > 0) ? Qt.size(Math.ceil(background.width), Math.ceil(background.height)) : Qt.size(360, 160)
             asynchronous: true
 
             layer.enabled: Appearance.effectsEnabled && Appearance.auroraEverywhere && !Appearance.alisEverywhere
@@ -178,8 +177,7 @@ Item { // Player instance - Old style design
             id: blurredArt
             anchors.fill: parent
             source: root.displayedArtFilePath
-            sourceSize.width: background.width
-            sourceSize.height: background.height
+            sourceSize: (background.width > 0 && background.height > 0) ? Qt.size(Math.ceil(background.width), Math.ceil(background.height)) : Qt.size(360, 160)
             fillMode: Image.PreserveAspectCrop
             cache: false
             antialiasing: true

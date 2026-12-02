@@ -502,6 +502,7 @@ Item {
         id: favouritesFileView
         path: Qt.resolvedUrl("file://" + root._favouritesCachePath)
         watchChanges: false
+        printErrors: false
         onLoaded: {
             try {
                 const text = favouritesFileView.text()
@@ -536,6 +537,7 @@ Item {
         id: colorsFileView
         path: Qt.resolvedUrl("file://" + root._colorsCachePath)
         watchChanges: false
+        printErrors: false
         onLoaded: {
             try {
                 const text = colorsFileView.text()
@@ -621,7 +623,7 @@ Item {
             '  printf "%s\\t" "$name"; ' +
             '  if [ -x "$nd" ] && out="$("$nd" image hsl "$path" 2>/dev/null)" && [ -n "$out" ]; then ' +
             '    printf "%s\\n" "$out"; ' +
-            '  elif command -v convert >/dev/null 2>&1 && out="$(convert "$path" -resize 1x1! -colorspace HSL -format \'%[fx:hue*360] %[fx:saturation] %[fx:lightness]\' info: 2>/dev/null)" && [ -n "$out" ]; then ' +
+            '  elif command -v convert >/dev/null 2>&1 && out="$(MAGICK_THREAD_LIMIT=1 nice -n 19 convert -limit thread 1 "$path" -resize 1x1! -colorspace HSL -format \'%[fx:hue*360] %[fx:saturation] %[fx:lightness]\' info: 2>/dev/null)" && [ -n "$out" ]; then ' +
             '    printf "%s\\n" "$out"; ' +
             '  else ' +
             '    printf "ERR\\n"; ' +

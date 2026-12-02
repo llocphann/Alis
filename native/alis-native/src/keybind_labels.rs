@@ -128,7 +128,16 @@ const KB_TERMINALS: &[&str] = &[
     "gnome-terminal",
 ];
 
-const KB_FILE_MANAGERS: &[&str] = &["alis-files", "dolphin", "nautilus", "thunar", "nemo", "pcmanfm", "ranger", "yazi"];
+const KB_FILE_MANAGERS: &[&str] = &[
+    "alis-files",
+    "dolphin",
+    "nautilus",
+    "thunar",
+    "nemo",
+    "pcmanfm",
+    "ranger",
+    "yazi",
+];
 
 const KB_BROWSERS: &[&str] = &["firefox", "zen-browser", "chromium", "brave", "vivaldi"];
 
@@ -387,13 +396,25 @@ pub(super) fn action_category(description: &str, action: &str) -> &'static str {
     }
     if contains_any(
         &desc,
-        &["screenshot", "ocr", "image search", "snip menu", "record region"],
+        &[
+            "screenshot",
+            "ocr",
+            "image search",
+            "snip menu",
+            "record region",
+        ],
     ) {
         return "Screenshots";
     }
     if contains_any(
         &desc,
-        &["terminal", "file manager", "browser", "text editor", "nexus"],
+        &[
+            "terminal",
+            "file manager",
+            "browser",
+            "text editor",
+            "nexus",
+        ],
     ) {
         return "Applications";
     }

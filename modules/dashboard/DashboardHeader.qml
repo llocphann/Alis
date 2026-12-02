@@ -229,21 +229,6 @@ Item {
             onClicked: root.editModeRequested()
         }
         HeaderButton {
-            iconName: "notifications_paused"
-            tooltip: Translation.tr("Do Not Disturb")
-            toggled: Notifications.silent
-            onClicked: Notifications.toggleSilent()
-        }
-        HeaderButton {
-            iconName: "wallpaper"
-            tooltip: Translation.tr("Wallpapers")
-            onClicked: {
-                GlobalStates.dashboardOpen = false;
-                GlobalStates.overviewOpen = false;
-                GlobalStates.wallpaperSelectorOpen = true;
-            }
-        }
-        HeaderButton {
             iconName: "settings"
             tooltip: Translation.tr("Settings")
             onClicked: {
@@ -257,16 +242,6 @@ Item {
                 } else {
                     Quickshell.execDetached([Quickshell.shellPath("scripts/alis"), "settings-window"]);
                 }
-            }
-        }
-        HeaderButton {
-            visible: root.showPowerButtons
-            iconName: "lock"
-            tooltip: Translation.tr("Lock")
-            onClicked: {
-                GlobalStates.dashboardOpen = false;
-                GlobalStates.overviewOpen = false;
-                GlobalStates.screenLocked = true;
             }
         }
         HeaderButton {

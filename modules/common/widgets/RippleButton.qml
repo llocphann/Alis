@@ -43,10 +43,10 @@ Button {
 
     property color colBackground: abyssStyle ? Qt.alpha(Appearance.colors.colPrimary,.14) : "transparent"
     property color colBackgroundHover: abyssStyle ? Qt.alpha(Appearance.colors.colPrimary,.24) : Appearance.colLayer1Hover
-    property color colBackgroundToggled: Appearance.colors.colPrimary
-    property color colBackgroundToggledHover: Appearance.colors.colPrimaryHover
+    property color colBackgroundToggled: Appearance.colors.colPrimaryContainer
+    property color colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
     property color colRipple: Appearance.colLayer1Active
-    property color colRippleToggled: Appearance.colors.colPrimaryActive
+    property color colRippleToggled: Appearance.colors.colPrimaryContainerActive
 
     opacity: root.enabled ? 1 : 0.4
     property color buttonColor: {
@@ -264,10 +264,22 @@ Button {
         }
     }
 
+    readonly property color _defaultContentColor: {
+        const bg = root.buttonColor
+        const backdrop = Appearance.colors.colLayer1Base
+        if (root.toggled) {
+            const refBg = ColorUtils.compositeOver(bg, backdrop)
+            return ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, refBg, 5.0)
+        }
+        return bg.a > 0.01
+            ? ColorUtils.ensureReadable(Appearance.colors.colOnLayer1, ColorUtils.compositeOver(bg, backdrop), 5.0)
+            : Appearance.colors.colOnLayer0
+    }
+
     contentItem: StyledText {
         text: root.buttonText
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
-        color: Appearance.colors.colOnLayer0
+        color: root._defaultContentColor
     }
 }

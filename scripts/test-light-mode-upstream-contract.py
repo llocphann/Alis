@@ -154,10 +154,8 @@ def main() -> int:
     )
     require(
         "modules/abyss/content/AbyssUtilitiesPopup.qml",
-        'readonly property color utilityInk: Appearance.m3colors.darkmode',
-        '? AbyssStyle.textColor : "#000000"',
-        'readonly property color utilityMutedInk: Appearance.m3colors.darkmode',
-        '? AbyssStyle.textColorMuted : "#1a1a1a"',
+        "readonly property color utilityInk: Appearance.colors.colOnLayer0",
+        "readonly property color utilityMutedInk: Appearance.colors.colSubtext",
     )
     require(
         "modules/bar/weather/OrbitalWeather.qml",

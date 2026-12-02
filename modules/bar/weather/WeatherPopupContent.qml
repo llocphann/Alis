@@ -24,6 +24,10 @@ Item {
         : Appearance.colors.colOnSurfaceVariant
     readonly property color accent: abyss ? AbyssStyle.accent : Appearance.colors.colPrimary
     readonly property color outline: abyss ? Qt.alpha(ink, .2) : Appearance.colors.colOutlineVariant
+    readonly property color softAccentBg: ColorUtils.applyAlpha(root.accent, Appearance.m3colors.darkmode ? 0.16 : 0.14)
+    readonly property color softTrackBg: ColorUtils.applyAlpha(root.ink, Appearance.m3colors.darkmode ? 0.12 : 0.10)
+    readonly property color subtleDivider: ColorUtils.applyAlpha(root.ink, 0.12)
+    readonly property color uvBadgeColor: ColorUtils.ensureReadable(root.accent, root.cardColor, 4.5)
 
     property bool compact: false
     property bool verticalLayout: false
@@ -67,6 +71,51 @@ Item {
         if (isNaN(hour) || isNaN(minute))
             return -1
         return hour * 60 + minute
+    }
+
+    function parsePercentRatio(value): real {
+        const match = String(value ?? "").match(/(-?\d+(?:\.\d+)?)/)
+        if (!match)
+            return -1
+        const num = parseFloat(match[1])
+        return isNaN(num) ? -1 : Math.max(0, Math.min(1, num / 100.0))
+    }
+
+    function parseUvRatio(value): real {
+        const match = String(value ?? "").match(/(-?\d+(?:\.\d+)?)/)
+        if (!match)
+            return -1
+        const num = parseFloat(match[1])
+        return isNaN(num) ? -1 : Math.max(0, Math.min(1, num / 11.0))
+    }
+
+    function uvLevelLabel(value): string {
+        const match = String(value ?? "").match(/(-?\d+(?:\.\d+)?)/)
+        if (!match)
+            return ""
+        const num = parseFloat(match[1])
+        if (isNaN(num))
+            return ""
+        if (num < 3)
+            return Translation.tr("Low")
+        if (num < 6)
+            return Translation.tr("Moderate")
+        if (num < 8)
+            return Translation.tr("High")
+        if (num < 11)
+            return Translation.tr("Very high")
+        return Translation.tr("Extreme")
+    }
+
+    readonly property string daylightDurationText: {
+        const sunrise = root.timeToMinutes(Weather.data?.sunrise)
+        const sunset = root.timeToMinutes(Weather.data?.sunset)
+        if (sunrise < 0 || sunset <= sunrise)
+            return Translation.tr("Daylight")
+        const totalMins = sunset - sunrise
+        const hrs = Math.floor(totalMins / 60)
+        const mins = totalMins % 60
+        return hrs + "h " + mins + "m"
     }
 
     Timer {
@@ -126,7 +175,7 @@ Item {
             ? 1
             : Math.max(120, Math.min(weatherViewport.viewportH - 40, weatherViewport.viewportH - 56))
         color: Appearance.colors.colPrimary
-        opacity: 0.24
+        opacity: 0.16
     }
 
     Rectangle {
@@ -142,7 +191,6 @@ Item {
         radius: Appearance.rounding.small
         color: "transparent"
 
-
         ColumnLayout {
             id: detailColumn
             anchors {
@@ -154,36 +202,52 @@ Item {
             }
             spacing: root.compact ? 6 : 7
 
+            // Modern Hero Summary
             RowLayout {
                 id: detailSummary
                 Layout.fillWidth: true
-                Layout.preferredHeight: root.compact ? 44 : 46
+                Layout.preferredHeight: root.compact ? 42 : 46
                 spacing: root.compact ? 8 : 10
 
-                MaterialSymbol {
-                    text: Icons.getWeatherIcon(
-                        Weather.data?.wCode,
-                        Weather.isNightNow()) ?? "cloud"
-                    iconSize: 30
-                    color: root.accent
+                Rectangle {
+                    Layout.preferredWidth: root.compact ? 38 : 42
+                    Layout.preferredHeight: root.compact ? 38 : 42
                     Layout.alignment: Qt.AlignVCenter
+                    radius: 12
+                    color: root.softAccentBg
+
+                    MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: Icons.getWeatherIcon(
+                            Weather.data?.wCode,
+                            Weather.isNightNow()) ?? "cloud"
+                        iconSize: root.compact ? 22 : 24
+                        color: root.accent
+                    }
                 }
 
                 ColumnLayout {
+                    Layout.alignment: Qt.AlignVCenter
                     spacing: -1
 
                     StyledText {
                         text: Weather.data?.temp ?? "--°"
                         color: root.ink
                         font {
-                            pixelSize: 25
-                            weight: Font.Medium
+                            pixelSize: root.compact ? 24 : 26
+                            weight: Font.DemiBold
+                            family: Appearance.font.family.numbers
+                            features: ({ "tnum": 1 })
                         }
                     }
 
                     StyledText {
+                        readonly property string hiLoSuffix:
+                            (Weather.data?.tempMax && Weather.data?.tempMin)
+                                ? (" · " + Weather.data.tempMax + "/" + Weather.data.tempMin)
+                                : ""
                         text: Translation.tr("Feels like %1")
-                            .arg(Weather.data?.tempFeelsLike ?? "--°")
+                            .arg(Weather.data?.tempFeelsLike ?? "--°") + hiLoSuffix
                         color: root.mutedInk
                         font.pixelSize: Appearance.font.pixelSize.smaller
                     }
@@ -193,7 +257,7 @@ Item {
 
                 ColumnLayout {
                     Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                    spacing: 1
+                    spacing: 2
 
                     StyledText {
                         Layout.alignment: Qt.AlignRight
@@ -204,32 +268,56 @@ Item {
                             weight: Font.DemiBold
                         }
                         elide: Text.ElideRight
-                        Layout.maximumWidth: root.compact ? 118 : 130
+                        Layout.maximumWidth: root.compact ? 126 : 140
                     }
 
-                    StyledText {
+                    RowLayout {
                         Layout.alignment: Qt.AlignRight
-                        text: Weather.showVisibleCity
-                            ? Weather.visibleCity
-                            : Translation.tr("Last refresh: %1")
-                                .arg(Weather.data?.lastRefresh ?? "--:--")
-                        color: root.mutedInk
-                        font.pixelSize: Appearance.font.pixelSize.smallest
-                        elide: Text.ElideRight
-                        Layout.maximumWidth: root.compact ? 118 : 130
-                    }
+                        spacing: 6
 
-                    StyledText {
-                        Layout.alignment: Qt.AlignRight
-                        visible: Weather.showVisibleCity
-                        text: Translation.tr("Last refresh: %1")
-                            .arg(Weather.data?.lastRefresh ?? "--:--")
-                        color: root.mutedInk
-                        font.pixelSize: Appearance.font.pixelSize.smallest
+                        RowLayout {
+                            visible: Weather.showVisibleCity
+                            spacing: 2
+                            MaterialSymbol {
+                                text: "location_on"
+                                iconSize: 11
+                                color: root.mutedInk
+                            }
+                            StyledText {
+                                text: Weather.visibleCity
+                                color: root.mutedInk
+                                font.pixelSize: Appearance.font.pixelSize.smallest
+                                elide: Text.ElideRight
+                                Layout.maximumWidth: root.compact ? 72 : 84
+                            }
+                        }
+
+                        RowLayout {
+                            spacing: 3
+                            MaterialSymbol {
+                                text: "schedule"
+                                iconSize: 11
+                                color: root.mutedInk
+                            }
+                            StyledText {
+                                text: Weather.data?.lastRefresh ?? "--:--"
+                                color: root.mutedInk
+                                font {
+                                    pixelSize: Appearance.font.pixelSize.smallest
+                                    family: Appearance.font.family.numbers
+                                    features: ({ "tnum": 1 })
+                                }
+                            }
+                            StyledToolTip {
+                                text: Translation.tr("Last refresh: %1")
+                                    .arg(Weather.data?.lastRefresh ?? "--:--")
+                            }
+                        }
                     }
                 }
             }
 
+            // 2x2 Metric Tiles
             GridLayout {
                 id: primaryMetrics
                 Layout.fillWidth: true
@@ -242,6 +330,7 @@ Item {
                     title: Translation.tr("Humidity")
                     symbol: "humidity_low"
                     value: Weather.data?.humidity ?? "--"
+                    progressRatio: root.parsePercentRatio(Weather.data?.humidity)
                 }
                 PrimaryMetric {
                     title: Translation.tr("Wind")
@@ -258,15 +347,18 @@ Item {
                     title: Translation.tr("UV Index")
                     symbol: "wb_sunny"
                     value: Weather.data?.uv ?? "--"
+                    badgeText: root.uvLevelLabel(Weather.data?.uv)
+                    progressRatio: root.parseUvRatio(Weather.data?.uv)
                 }
             }
 
+            // Sleek Atmospheric Strip
             Rectangle {
                 id: secondaryStrip
                 objectName: "weatherSecondaryMetrics"
                 Layout.fillWidth: true
                 implicitHeight: root.compact ? 32 : 34
-                radius: Appearance.rounding.small
+                radius: 12
                 color: root.cardColor
 
                 RowLayout {
@@ -284,8 +376,8 @@ Item {
 
                     Rectangle {
                         Layout.preferredWidth: 1
-                        Layout.preferredHeight: 18
-                        color: root.outline
+                        Layout.preferredHeight: 16
+                        color: root.subtleDivider
                     }
 
                     SecondaryMetric {
@@ -297,90 +389,182 @@ Item {
                 }
             }
 
+            // Curved Daylight Arc Timeline
             Rectangle {
                 id: sunTimeline
                 objectName: "weatherSunTimeline"
                 Layout.fillWidth: true
-                implicitHeight: root.compact ? 52 : 56
-                radius: Appearance.rounding.small
+                implicitHeight: root.compact ? 54 : 58
+                radius: 12
                 color: root.cardColor
 
-                MaterialSymbol {
-                    id: sunriseIcon
-                    anchors.left: parent.left
-                    anchors.leftMargin: 10
-                    anchors.top: parent.top
-                    anchors.topMargin: root.compact ? 7 : 8
-                    text: "wb_twilight"
-                    iconSize: 16
-                    color: root.accent
-                }
+                onColorChanged: sunArcCanvas.repaint()
 
-                MaterialSymbol {
-                    id: sunsetIcon
-                    anchors.right: parent.right
-                    anchors.rightMargin: 10
-                    anchors.top: parent.top
-                    anchors.topMargin: root.compact ? 7 : 8
-                    text: "bedtime"
-                    iconSize: 16
-                    color: root.accent
-                }
+                Canvas {
+                    id: sunArcCanvas
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        top: parent.top
+                        leftMargin: 12
+                        rightMargin: 12
+                        topMargin: 6
+                    }
+                    height: root.compact ? 24 : 26
+                    antialiasing: true
 
-                Rectangle {
-                    id: sunTrack
-                    anchors.left: sunriseIcon.right
-                    anchors.right: sunsetIcon.left
-                    anchors.leftMargin: 8
-                    anchors.rightMargin: 8
-                    anchors.verticalCenter: sunriseIcon.verticalCenter
-                    height: 2
-                    radius: 1
-                    color: root.outline
+                    function repaint(): void {
+                        if (visible && available && width > 0 && height > 0)
+                            requestPaint()
+                    }
 
-                    Rectangle {
-                        width: 8
-                        height: 8
-                        radius: 4
-                        x: Math.max(0, Math.min(parent.width - width,
-                            root.sunProgress * parent.width - width / 2))
-                        anchors.verticalCenter: parent.verticalCenter
-                        color: root.accent
-                        border.width: 1
-                        border.color: root.abyss ? root.cardColor : Appearance.colors.colLayer2
+                    onVisibleChanged: repaint()
+                    onAvailableChanged: repaint()
+                    onWidthChanged: repaint()
+                    onHeightChanged: repaint()
+
+                    Connections {
+                        target: root
+                        function onSunProgressChanged(): void { sunArcCanvas.repaint() }
+                        function onAccentChanged(): void { sunArcCanvas.repaint() }
+                        function onInkChanged(): void { sunArcCanvas.repaint() }
+                        function onCardColorChanged(): void { sunArcCanvas.repaint() }
+                    }
+
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        if (!ctx || width <= 8 || height <= 8)
+                            return
+                        ctx.clearRect(0, 0, width, height)
+
+                        const padX = 5
+                        const x0 = padX
+                        const x1 = width - padX
+                        const cx = width * 0.5
+                        const baseY = height - 4
+                        // Quadratic Bezier control Y so apex sits near y=3
+                        const ctrlY = 6 - baseY
+
+                        // Subtle horizon baseline
+                        ctx.strokeStyle = root.subtleDivider.toString()
+                        ctx.lineWidth = 1
+                        ctx.beginPath()
+                        ctx.moveTo(x0, baseY + 0.5)
+                        ctx.lineTo(x1, baseY + 0.5)
+                        ctx.stroke()
+
+                        // Background full daylight arc
+                        ctx.strokeStyle = root.softTrackBg.toString()
+                        ctx.lineWidth = 2
+                        ctx.lineCap = "round"
+                        ctx.beginPath()
+                        ctx.moveTo(x0, baseY)
+                        ctx.quadraticCurveTo(cx, ctrlY, x1, baseY)
+                        ctx.stroke()
+
+                        const t = Math.max(0, Math.min(1, root.sunProgress))
+                        function evalX(u) {
+                            return (1 - u) * (1 - u) * x0 + 2 * (1 - u) * u * cx + u * u * x1
+                        }
+                        function evalY(u) {
+                            return (1 - u) * (1 - u) * baseY + 2 * (1 - u) * u * ctrlY + u * u * baseY
+                        }
+
+                        // Elapsed daylight arc segment
+                        if (t > 0.01) {
+                            ctx.strokeStyle = root.accent.toString()
+                            ctx.lineWidth = 2.4
+                            ctx.lineCap = "round"
+                            ctx.beginPath()
+                            ctx.moveTo(x0, baseY)
+                            const steps = 24
+                            for (let s = 1; s <= steps; ++s) {
+                                const u = (t * s) / steps
+                                ctx.lineTo(evalX(u), evalY(u))
+                            }
+                            ctx.stroke()
+                        }
+
+                        // Solar orb on curve with soft halo
+                        const px = evalX(t)
+                        const py = evalY(t)
+                        ctx.fillStyle = ColorUtils.applyAlpha(root.accent, 0.25).toString()
+                        ctx.beginPath()
+                        ctx.arc(px, py, 5.5, 0, Math.PI * 2)
+                        ctx.fill()
+
+                        ctx.fillStyle = root.accent.toString()
+                        ctx.beginPath()
+                        ctx.arc(px, py, 3.2, 0, Math.PI * 2)
+                        ctx.fill()
+
+                        ctx.strokeStyle = root.cardColor.toString()
+                        ctx.lineWidth = 1
+                        ctx.stroke()
                     }
                 }
 
-                StyledText {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 10
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: root.compact ? 6 : 7
-                    text: Weather.data?.sunrise ?? "--:--"
-                    color: root.ink
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                }
-
-                StyledText {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: root.compact ? 6 : 7
-                    text: Translation.tr("Sun")
-                    color: root.mutedInk
-                    font {
-                        pixelSize: Appearance.font.pixelSize.smallest
-                        weight: Font.DemiBold
+                RowLayout {
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        bottom: parent.bottom
+                        leftMargin: 10
+                        rightMargin: 10
+                        bottomMargin: root.compact ? 5 : 6
                     }
-                }
+                    spacing: 6
 
-                StyledText {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 10
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: root.compact ? 6 : 7
-                    text: Weather.data?.sunset ?? "--:--"
-                    color: root.ink
-                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    RowLayout {
+                        spacing: 4
+                        MaterialSymbol {
+                            text: "wb_twilight"
+                            iconSize: 14
+                            color: root.accent
+                        }
+                        StyledText {
+                            text: Weather.data?.sunrise ?? "--:--"
+                            color: root.ink
+                            font {
+                                pixelSize: Appearance.font.pixelSize.smaller
+                                weight: Font.Medium
+                                family: Appearance.font.family.numbers
+                                features: ({ "tnum": 1 })
+                            }
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    StyledText {
+                        text: root.daylightDurationText
+                        color: root.mutedInk
+                        font {
+                            pixelSize: Appearance.font.pixelSize.smallest
+                            weight: Font.Medium
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    RowLayout {
+                        spacing: 4
+                        StyledText {
+                            text: Weather.data?.sunset ?? "--:--"
+                            color: root.ink
+                            font {
+                                pixelSize: Appearance.font.pixelSize.smaller
+                                weight: Font.Medium
+                                family: Appearance.font.family.numbers
+                                features: ({ "tnum": 1 })
+                            }
+                        }
+                        MaterialSymbol {
+                            text: "bedtime"
+                            iconSize: 14
+                            color: root.accent
+                        }
+                    }
                 }
             }
         }
@@ -393,42 +577,69 @@ Item {
         required property string title
         required property string symbol
         required property string value
+        property string badgeText: ""
+        property real progressRatio: -1
 
         Layout.fillWidth: true
         implicitHeight: root.compact ? 36 : 42
-        radius: Appearance.rounding.small
+        radius: 12
         color: root.cardColor
+        clip: true
 
         RowLayout {
             anchors {
                 fill: parent
-                leftMargin: 9
+                leftMargin: 8
                 rightMargin: 9
             }
-            spacing: 7
+            spacing: 8
 
-            MaterialSymbol {
-                text: primaryMetric.symbol
-                iconSize: 15
-                color: root.mutedInk
+            Rectangle {
+                Layout.preferredWidth: root.compact ? 24 : 26
+                Layout.preferredHeight: root.compact ? 24 : 26
                 Layout.alignment: Qt.AlignVCenter
+                radius: 8
+                color: root.softAccentBg
+
+                MaterialSymbol {
+                    anchors.centerIn: parent
+                    text: primaryMetric.symbol
+                    iconSize: root.compact ? 14 : 15
+                    color: root.accent
+                }
             }
 
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.alignment: Qt.AlignVCenter
-                spacing: -1
+                spacing: 0
 
-                StyledText {
+                RowLayout {
                     Layout.fillWidth: true
-                    text: primaryMetric.title.toUpperCase()
-                    color: root.mutedInk
-                    font {
-                        pixelSize: Appearance.font.pixelSize.smallest
-                        weight: Font.DemiBold
-                        letterSpacing: 0.4
+                    spacing: 4
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: primaryMetric.title
+                        color: root.mutedInk
+                        font {
+                            pixelSize: Appearance.font.pixelSize.smallest
+                            weight: Font.Medium
+                        }
+                        elide: Text.ElideRight
                     }
-                    elide: Text.ElideRight
+
+                    StyledText {
+                        visible: primaryMetric.badgeText.length > 0
+                        text: primaryMetric.badgeText
+                        color: root.uvBadgeColor
+                        font {
+                            pixelSize: Appearance.font.pixelSize.smallest
+                            weight: Font.DemiBold
+                        }
+                    }
                 }
 
                 StyledText {
@@ -438,9 +649,34 @@ Item {
                     font {
                         pixelSize: Appearance.font.pixelSize.small
                         weight: Font.DemiBold
+                        family: Appearance.font.family.numbers
+                        features: ({ "tnum": 1 })
                     }
                     elide: Text.ElideRight
                 }
+            }
+        }
+
+        // Subtle 2px bottom inset metric indicator bar (Humidity & UV Index)
+        Rectangle {
+            visible: primaryMetric.progressRatio >= 0
+            anchors {
+                left: parent.left
+                right: parent.right
+                bottom: parent.bottom
+                leftMargin: 10
+                rightMargin: 10
+                bottomMargin: 2
+            }
+            height: 2
+            radius: 1
+            color: root.softTrackBg
+
+            Rectangle {
+                width: Math.max(0, Math.min(parent.width, parent.width * Math.max(0, primaryMetric.progressRatio)))
+                height: parent.height
+                radius: 1
+                color: root.accent
             }
         }
     }
@@ -454,14 +690,15 @@ Item {
 
         MaterialSymbol {
             text: secondaryMetric.symbol
-            iconSize: 15
-            color: root.mutedInk
+            iconSize: 14
+            color: root.accent
         }
 
         StyledText {
             text: secondaryMetric.title
             color: root.mutedInk
             font.pixelSize: Appearance.font.pixelSize.smallest
+            elide: Text.ElideRight
         }
 
         Item { Layout.fillWidth: true }
@@ -472,6 +709,8 @@ Item {
             font {
                 pixelSize: Appearance.font.pixelSize.smaller
                 weight: Font.DemiBold
+                family: Appearance.font.family.numbers
+                features: ({ "tnum": 1 })
             }
         }
     }

@@ -45,7 +45,7 @@ Button {
         let visibleIndex = 0
         for (let i = 0; i < parentGroup.children.length; ++i) {
             const child = parentGroup.children[i]
-            if (!child.visible) continue
+            if (!child.visible || typeof child.itemAt === "function") continue
             if (child === root) return visibleIndex
             visibleIndex += 1
         }
@@ -55,7 +55,8 @@ Button {
         if (!parentGroup?.children) return 0
         let count = 0
         for (let i = 0; i < parentGroup.children.length; ++i) {
-            if (parentGroup.children[i].visible) count += 1
+            const child = parentGroup.children[i]
+            if (child.visible && typeof child.itemAt !== "function") count += 1
         }
         return count
     }
@@ -70,9 +71,9 @@ Button {
     property color colBackground: ColorUtils.transparentize(colBackgroundHover, 1) || "transparent"
     property color colBackgroundHover: Appearance.colors.colLayer1Hover
     property color colBackgroundActive: Appearance.colors.colLayer1Active
-    property color colBackgroundToggled: Appearance.colors.colPrimary
-    property color colBackgroundToggledHover: Appearance.colors.colPrimaryHover
-    property color colBackgroundToggledActive: Appearance.colors.colPrimaryActive
+    property color colBackgroundToggled: Appearance.colors.colPrimaryContainer
+    property color colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
+    property color colBackgroundToggledActive: Appearance.colors.colPrimaryContainerActive
 
     property real radius: root.down ? root.buttonRadiusPressed : root.buttonRadius
     property real leftRadius: root.down ? root.buttonRadiusPressed : root.buttonRadius
@@ -87,7 +88,7 @@ Button {
 
     onDownChanged: {
         if (root.down && root.waveFaceItem) root.waveFaceItem.swell(buttonMouseArea.mouseX/Math.max(1,width))
-        if (root.parent.clickIndex === undefined)
+        if (!root.parent || root.parent.clickIndex === undefined)
             return
         if (root.down)
             root.parent.clickIndex = root.indexInParent
@@ -130,34 +131,43 @@ Button {
         }
     }
 
-    // TapHandler for long-press (also triggers altAction)
-    TapHandler {
-        acceptedButtons: Qt.LeftButton
-        longPressThreshold: 0.5
-        onLongPressed: {
-            if (root.altActionEnabled && root.altAction) root.altAction();
-        }
-    }
-
-    // MouseArea only for cursor shape and left-click handling
+    // MouseArea for cursor shape, left-click, and long-press altAction handling.
+    // Long-press lives directly on buttonMouseArea (instead of a separate LeftButton
+    // TapHandler, which buttonMouseArea previously shadowed) so holding a toggle
+    // triggers altAction cleanly without also emitting clicked() on release.
     property alias mouseArea: buttonMouseArea
     MouseArea {
         id: buttonMouseArea
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
         acceptedButtons: Qt.LeftButton
-        onPressed: (event) => { 
+        pressAndHoldInterval: 500
+        property bool _longPressHandled: false
+        onPressed: (event) => {
+            _longPressHandled = false
             root.down = true
             if (root.downAction) root.downAction();
         }
+        onPressAndHold: (event) => {
+            if (root.altActionEnabled && root.altAction) {
+                _longPressHandled = true
+                root.down = false
+                root.altAction()
+            }
+        }
         onReleased: (event) => {
             root.down = false
-            if (root.releaseAction) root.releaseAction();
+            if (!_longPressHandled && root.releaseAction) root.releaseAction();
         }
         onClicked: (event) => {
+            if (_longPressHandled) {
+                _longPressHandled = false
+                return
+            }
             root.clicked()
         }
         onCanceled: (event) => {
+            _longPressHandled = false
             root.down = false
         }
     }
@@ -189,7 +199,19 @@ Button {
         text: root.buttonText
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
-        color: Appearance.colors.colOnLayer0
+        color: root.toggled
+            ? ColorUtils.ensureReadable(
+                Appearance.colors.colOnPrimaryContainer,
+                ColorUtils.compositeOver(root.color, Appearance.colors.colLayer1Base),
+                5.0
+            )
+            : (root.color.a > 0.01
+                ? ColorUtils.ensureReadable(
+                    Appearance.colors.colOnLayer1,
+                    ColorUtils.compositeOver(root.color, Appearance.colors.colLayer1Base),
+                    5.0
+                )
+                : Appearance.colors.colOnLayer0)
         Behavior on color {
             enabled: Appearance.animationsEnabled
             ColorAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }

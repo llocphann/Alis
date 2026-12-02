@@ -22,8 +22,10 @@ Singleton {
     }
 
     function _fullThresholdPercent(value, fallback: real): real {
+        if (value === null || value === undefined || value === "")
+            return fallback
         const parsed = Number(value)
-        return Number.isFinite(parsed) ? Math.max(0, Math.min(101, parsed)) : fallback
+        return Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : fallback
     }
 
     property bool available: UPower.displayDevice.isLaptopBattery || root._sysfsPresent
@@ -63,7 +65,7 @@ Singleton {
         root._thresholdPercent(Config.options?.battery?.critical, 5))
     readonly property real suspendThreshold: Math.min(root.criticalThreshold,
         root._thresholdPercent(Config.options?.battery?.suspend, 3))
-    readonly property real fullThreshold: root._fullThresholdPercent(Config.options?.battery?.full, 101)
+    readonly property real fullThreshold: root._fullThresholdPercent(Config.options?.battery?.full, 100)
 
     property bool isLow: available && (percentage <= (root.lowThreshold / 100))
     property bool isCritical: available && (percentage <= (root.criticalThreshold / 100))

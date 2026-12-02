@@ -582,8 +582,7 @@ Singleton {
         } else {
             query = encodeURIComponent(root.location.name.split(',')[0].trim());
         }
-        const cmd = `curl -s --max-time 15 'https://wttr.in/${query}?format=j1'`;
-        fetcher.command = ["/usr/bin/bash", "-c", cmd];
+        fetcher.command = ["/usr/bin/curl", "-s", "--max-time", "15", `https://wttr.in/${query}?format=j1`];
         root._startRequest(fetcher);
     }
 
@@ -1029,7 +1028,7 @@ Singleton {
         property int generation: 0
         // Guard: prevent double fallback invocation from both onStreamFinished and onExited
         property bool _fallbackTriggered: false
-        command: ["/usr/bin/bash", "-c", ""]
+        command: ["/usr/bin/curl", "-s", "--max-time", "15", ""]
         onRunningChanged: if (running) _fallbackTriggered = false
         stdout: StdioCollector {
             onStreamFinished: {

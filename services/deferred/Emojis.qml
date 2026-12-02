@@ -123,6 +123,7 @@ Singleton {
     FileView { 
         id: emojiFileView
         path: Qt.resolvedUrl(root.emojiScriptPath)
+        printErrors: false
         onLoadedChanged: {
             const fileContent = emojiFileView.text()
             root.updateEmojis(fileContent)

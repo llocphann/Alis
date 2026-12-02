@@ -765,6 +765,9 @@ Rectangle {
                                         colBackgroundToggled: root.abyssMode
                                             ? Qt.alpha(AbyssStyle.accent, 0.26)
                                             : Appearance.colors.colPrimaryContainer
+                                        colBackgroundToggledHover: root.abyssMode
+                                            ? Qt.alpha(AbyssStyle.accent, 0.34)
+                                            : Appearance.colors.colPrimaryContainerHover
                                         onClicked: root.selectGridStyle(modelData.key)
 
                                         contentItem: Item {
@@ -1310,7 +1313,7 @@ Rectangle {
         scale: pillMouse.pressed && pillRoot.enabled ? 0.96 : 1.0
 
         color: pillRoot.active
-            ? ColorUtils.mix(Appearance.colors.colPrimaryContainer, Appearance.colors.colPrimary, 0.68)
+            ? Appearance.colors.colPrimaryContainer
             : (pillRoot.accentIdle
                 ? Qt.alpha(Appearance.colors.colPrimary, pillMouse.containsMouse && pillRoot.enabled ? 0.26 : 0.16)
                 : (pillMouse.containsMouse && pillRoot.enabled
@@ -1369,7 +1372,7 @@ Rectangle {
                 iconSize: 14 * Appearance.fontSizeScale
                 fill: pillRoot.active ? 1 : 0
                 color: pillRoot.active
-                    ? Appearance.colors.colOnPrimaryContainer
+                    ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
                     : (pillRoot.accentIdle
                         ? Appearance.colors.colPrimary
                         : (pillRoot.destructive && pillMouse.containsMouse && pillRoot.enabled
@@ -1388,7 +1391,7 @@ Rectangle {
                 font.pixelSize: Appearance.font.pixelSize.smallest
                 font.weight: (pillRoot.active || pillRoot.accentIdle) ? Font.DemiBold : Font.Medium
                 color: pillRoot.active
-                    ? Appearance.colors.colOnPrimaryContainer
+                    ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
                     : (pillRoot.destructive && pillMouse.containsMouse && pillRoot.enabled
                         ? Appearance.colors.colError
                         : Appearance.colors.colOnLayer1)
@@ -1909,7 +1912,7 @@ Rectangle {
                                     radius: 10
                                     activeFocusOnTab: true
                                     color: current
-                                        ? ColorUtils.mix(Appearance.colors.colPrimaryContainer, Appearance.colors.colPrimary, 0.68)
+                                        ? Appearance.colors.colPrimaryContainer
                                         : (pagePillMouse.containsMouse
                                             ? root.colHoverTonal
                                             : Qt.alpha(Appearance.colors.colLayer3, 0.46))
@@ -1969,7 +1972,7 @@ Rectangle {
                                                     color: (tabIconController.open
                                                         && tabIconController.effectiveTabId === pagePill.pageKey)
                                                         || pagePill.current
-                                                        ? Appearance.colors.colOnPrimaryContainer
+                                                        ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
                                                         : Appearance.colors.colOnLayer1
                                                 }
                                             }
@@ -1986,7 +1989,7 @@ Rectangle {
                                             font.pixelSize: Appearance.font.pixelSize.smaller
                                             font.weight: pagePill.current ? Font.DemiBold : Font.Medium
                                             color: pagePill.current
-                                                ? Appearance.colors.colOnPrimaryContainer
+                                                ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
                                                 : Appearance.colors.colOnLayer1
                                             elide: Text.ElideRight
                                         }
@@ -2150,7 +2153,7 @@ Rectangle {
                                             Layout.fillHeight: true
                                             radius: 12
                                             color: selectedStyle
-                                                ? ColorUtils.mix(Appearance.colors.colPrimaryContainer, Appearance.colors.colPrimary, 0.70)
+                                                ? Appearance.colors.colPrimaryContainer
                                                 : (styleMouse.containsMouse
                                                     ? root.colHoverTonal
                                                     : "transparent")
@@ -2164,7 +2167,7 @@ Rectangle {
                                                     text: stylePill.modelData.icon
                                                     iconSize: 13 * Appearance.fontSizeScale
                                                     color: stylePill.selectedStyle
-                                                        ? Appearance.colors.colOnPrimaryContainer
+                                                        ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
                                                         : Appearance.colors.colSubtext
                                                 }
 
@@ -2174,7 +2177,7 @@ Rectangle {
                                                     font.pixelSize: Appearance.font.pixelSize.smallest
                                                     font.weight: stylePill.selectedStyle ? Font.DemiBold : Font.Medium
                                                     color: stylePill.selectedStyle
-                                                        ? Appearance.colors.colOnPrimaryContainer
+                                                        ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
                                                         : Appearance.colors.colSubtext
                                                 }
                                             }

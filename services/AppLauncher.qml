@@ -913,7 +913,7 @@ Singleton {
             fpArgs.push(matched.appId)
             for (let i = 0; i < argsList.length; ++i)
                 fpArgs.push(String(argsList[i]))
-            Quickshell.execDetached(fpArgs)
+            ShellExec.execDetachedArgs(fpArgs, String(matched.name || matched.appId || targetSlot))
             return
         }
 
@@ -930,11 +930,12 @@ Singleton {
         }
 
         if (argsList.length > 0) {
-            Quickshell.execDetached(["/usr/bin/python3", "-c",
+            ShellExec.execDetachedArgs(["/usr/bin/python3", "-c",
                 "import runpy, subprocess, sys; helper = runpy.run_path(sys.argv[1]); " +
                 "argv = helper['resolve_launch_argv'](sys.argv[2], sys.argv[3], sys.argv[4:]); " +
                 "subprocess.Popen(argv) if argv else sys.exit(1)",
-                root._helperScript, targetSlot, Config.filePath].concat(argsList.map(a => String(a))))
+                root._helperScript, targetSlot, Config.filePath].concat(argsList.map(a => String(a))),
+                `Launch ${targetSlot}`)
             return
         }
 

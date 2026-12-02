@@ -21,6 +21,6 @@ Item {
         icon: (root.icon.length > 0 && root.icon !== "settings") ? root.icon : "tune"
         accentColor: SettingsMaterialPreset.accentColor
         fillSurface: true
-        backdropOpacity: 0.86
+        backdropOpacity: 1.0
     }
 }

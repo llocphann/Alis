@@ -102,9 +102,11 @@ Item {
         property string glyph: "widgets"
         property string edge: "top"
         property string corner: ""
+        property string cavaStyle: "bars"
         property bool inDraft: false
         property bool active: false
         property bool locked: false
+        property bool autoHide: false
 
         // Top-left Screen Edge tag pill
         Rectangle {
@@ -144,6 +146,14 @@ Item {
                 }
 
                 MaterialSymbol {
+                    visible: artRoot.autoHide
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "shelf_auto_hide"
+                    iconSize: 9 * Appearance.fontSizeScale
+                    color: Appearance.colors.colPrimary
+                }
+
+                MaterialSymbol {
                     visible: artRoot.locked
                     anchors.verticalCenter: parent.verticalCenter
                     text: "lock"
@@ -164,9 +174,35 @@ Item {
             border.width: 1
             border.color: Qt.alpha(Appearance.colors.colOutlineVariant, 0.20)
 
-            // Clock mini readout
+            Loader {
+                id: tileArtLoader
+                anchors.fill: parent
+                asynchronous: false
+                sourceComponent: {
+                    if (artRoot.kind === "clock")
+                        return clockArtComp
+                    if (artRoot.kind === "workspaces")
+                        return workspacesArtComp
+                    if (artRoot.kind === "media" || (artRoot.kind === "cava" && artRoot.cavaStyle === "bars"))
+                        return barsArtComp
+                    if (artRoot.kind === "cava" && (artRoot.cavaStyle === "line" || artRoot.cavaStyle === "wave"))
+                        return cavaLineWaveArtComp
+                    if (artRoot.kind === "cava" && artRoot.cavaStyle === "ribbon")
+                        return cavaRibbonArtComp
+                    if (artRoot.kind === "cava" && artRoot.cavaStyle === "dots")
+                        return cavaDotsArtComp
+                    if (artRoot.kind === "resources")
+                        return resourcesArtComp
+                    if (artRoot.kind === "battery")
+                        return batteryArtComp
+                    return defaultArtComp
+                }
+            }
+        }
+
+        Component {
+            id: clockArtComp
             Row {
-                visible: artRoot.kind === "clock"
                 anchors.centerIn: parent
                 spacing: 4
                 StyledText {
@@ -184,10 +220,11 @@ Item {
                     color: Appearance.colors.colPrimary
                 }
             }
+        }
 
-            // Workspaces mini pills
+        Component {
+            id: workspacesArtComp
             Row {
-                visible: artRoot.kind === "workspaces"
                 anchors.centerIn: parent
                 spacing: 4
                 Rectangle {
@@ -215,15 +252,16 @@ Item {
                     color: Qt.alpha(Appearance.colors.colOnLayer1, 0.20)
                 }
             }
+        }
 
-            // Media / Cava equalizer bars
+        Component {
+            id: barsArtComp
             Row {
-                visible: artRoot.kind === "media" || artRoot.kind === "cava"
                 anchors.centerIn: parent
                 height: 16
                 spacing: 3
                 Repeater {
-                    model: (artRoot.kind === "media" || artRoot.kind === "cava") ? [8, 14, 11, 16, 9] : []
+                    model: [8, 14, 11, 16, 9]
                     delegate: Rectangle {
                         required property int modelData
                         y: (16 - modelData) / 2
@@ -234,16 +272,100 @@ Item {
                     }
                 }
             }
+        }
 
-            // System resources telemetry bars
+        Component {
+            id: cavaLineWaveArtComp
+            Shape {
+                anchors.centerIn: parent
+                width: 34
+                height: 16
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeWidth: 0
+                    strokeColor: "transparent"
+                    fillColor: artRoot.cavaStyle === "wave"
+                        ? Qt.alpha(Appearance.colors.colPrimary, 0.34)
+                        : "transparent"
+                    PathMove { x: 1; y: 13 }
+                    PathQuad { x: 10; y: 5; controlX: 5; controlY: 4 }
+                    PathQuad { x: 19; y: 10; controlX: 14; controlY: 11 }
+                    PathQuad { x: 27; y: 3; controlX: 23; controlY: 2 }
+                    PathQuad { x: 33; y: 13; controlX: 30; controlY: 10 }
+                    PathLine { x: 33; y: 15 }
+                    PathLine { x: 1; y: 15 }
+                    PathLine { x: 1; y: 13 }
+                }
+                ShapePath {
+                    strokeWidth: 2
+                    strokeColor: Appearance.colors.colPrimary
+                    fillColor: "transparent"
+                    capStyle: ShapePath.RoundCap
+                    joinStyle: ShapePath.RoundJoin
+                    PathMove { x: 1; y: 13 }
+                    PathQuad { x: 10; y: 5; controlX: 5; controlY: 4 }
+                    PathQuad { x: 19; y: 10; controlX: 14; controlY: 11 }
+                    PathQuad { x: 27; y: 3; controlX: 23; controlY: 2 }
+                    PathQuad { x: 33; y: 13; controlX: 30; controlY: 10 }
+                }
+            }
+        }
+
+        Component {
+            id: cavaRibbonArtComp
+            Shape {
+                anchors.centerIn: parent
+                width: 34
+                height: 16
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeWidth: 1.6
+                    strokeColor: Appearance.colors.colPrimary
+                    fillColor: Qt.alpha(Appearance.colors.colPrimary, 0.34)
+                    capStyle: ShapePath.RoundCap
+                    joinStyle: ShapePath.RoundJoin
+                    PathMove { x: 1; y: 8 }
+                    PathQuad { x: 10; y: 3; controlX: 5; controlY: 2 }
+                    PathQuad { x: 19; y: 6; controlX: 14; controlY: 7 }
+                    PathQuad { x: 27; y: 2; controlX: 23; controlY: 1 }
+                    PathQuad { x: 33; y: 8; controlX: 30; controlY: 6 }
+                    PathQuad { x: 27; y: 14; controlX: 30; controlY: 10 }
+                    PathQuad { x: 19; y: 10; controlX: 23; controlY: 15 }
+                    PathQuad { x: 10; y: 13; controlX: 14; controlY: 9 }
+                    PathQuad { x: 1; y: 8; controlX: 5; controlY: 14 }
+                }
+            }
+        }
+
+        Component {
+            id: cavaDotsArtComp
+            Row {
+                anchors.centerIn: parent
+                height: 16
+                spacing: 3.5
+                Repeater {
+                    model: [9, 3, 6, 2, 8]
+                    delegate: Rectangle {
+                        required property int modelData
+                        y: modelData
+                        width: 4
+                        height: 4
+                        radius: 2
+                        color: Appearance.colors.colPrimary
+                    }
+                }
+            }
+        }
+
+        Component {
+            id: resourcesArtComp
             Column {
                 id: resourceBarCol
-                visible: artRoot.kind === "resources"
                 anchors.centerIn: parent
                 spacing: 3
                 width: Math.max(28, parent.width - 20)
                 Repeater {
-                    model: artRoot.kind === "resources" ? [0.72, 0.48, 0.86] : []
+                    model: [0.72, 0.48, 0.86]
                     delegate: Rectangle {
                         required property real modelData
                         width: resourceBarCol.width
@@ -259,10 +381,11 @@ Item {
                     }
                 }
             }
+        }
 
-            // Battery mini gauge
+        Component {
+            id: batteryArtComp
             Row {
-                visible: artRoot.kind === "battery"
                 anchors.centerIn: parent
                 spacing: 2
                 Rectangle {
@@ -291,15 +414,11 @@ Item {
                     color: Qt.alpha(Appearance.colors.colOnLayer1, 0.55)
                 }
             }
+        }
 
-            // Default module emblem + indicator bars
+        Component {
+            id: defaultArtComp
             Row {
-                visible: artRoot.kind !== "clock"
-                    && artRoot.kind !== "workspaces"
-                    && artRoot.kind !== "media"
-                    && artRoot.kind !== "cava"
-                    && artRoot.kind !== "resources"
-                    && artRoot.kind !== "battery"
                 anchors.centerIn: parent
                 spacing: 6
 
@@ -374,8 +493,39 @@ Item {
     readonly property bool canDetachSelection: targets.length>0
         && targets.every(p=>Placement.canDetachModule(p.kind))
     readonly property bool allTargetsDetached: targets.length>0 && targets.every(p=>p.detached===true)
+    readonly property bool legacyBarAutoHide: Boolean(Config.options?.bar?.autoHide?.enable ?? false)
+    readonly property bool legacyBarAutoHidePushWindows: Boolean(Config.options?.bar?.autoHide?.pushWindows ?? false)
+    readonly property bool allTargetsAutoHide: targets.length>0
+        && targets.every(p=>Placement.effectiveModuleAutoHide(p, root.legacyBarAutoHide))
+    readonly property bool anyTargetAutoHide: targets.length>0
+        && targets.some(p=>Placement.effectiveModuleAutoHide(p, root.legacyBarAutoHide))
+    readonly property bool allTargetsAutoHidePushWindows: targets.length>0
+        && targets.every(p=>Placement.effectiveModuleAutoHidePushWindows(p, root.legacyBarAutoHidePushWindows))
     readonly property bool allTargetsCornerWrapCava: targets.length>0
         && targets.every(p=>p.cornerWrap===true && Placement.canRotateCornerWrap(p.kind))
+    readonly property bool allTargetsCava: targets.length>0
+        && targets.every(p=>p.kind==="cava")
+    readonly property string selectedCavaStyle: allTargetsCava
+        ? Placement.normalizeCavaStyle(selected?.cavaStyle)
+        : "bars"
+    readonly property bool mixedSelectionCavaStyle: multiSelect && allTargetsCava
+        && targets.some(p => Placement.normalizeCavaStyle(p.cavaStyle) !== selectedCavaStyle)
+    readonly property var cavaStyleOptions: [
+        { label: Translation.tr("Bars"), value: "bars" },
+        { label: Translation.tr("Line"), value: "line" },
+        { label: Translation.tr("Wave"), value: "wave" },
+        { label: Translation.tr("Ribbon"), value: "ribbon" },
+        { label: Translation.tr("Dots"), value: "dots" }
+    ]
+    function cavaStyleDisplayLabel(style): string {
+        switch (Placement.normalizeCavaStyle(style)) {
+        case "line": return Translation.tr("Line")
+        case "wave": return Translation.tr("Wave")
+        case "ribbon": return Translation.tr("Ribbon")
+        case "dots": return Translation.tr("Dots")
+        default: return Translation.tr("Bars")
+        }
+    }
     readonly property bool canRotateSelection: targets.length>0
         && targets.every(p=>Placement.canRotateModule(p.kind) && (p.cornerWrap!==true || Placement.canRotateCornerWrap(p.kind)))
     readonly property int selectedRotation: selected
@@ -514,6 +664,8 @@ Item {
             edge: p.edge,
             cornerWrap: p.cornerWrap === true,
             corner: p.cornerWrap === true ? Placement.cornerWrapCorner(p) : "",
+            cavaStyle: p.kind === "cava" ? Placement.normalizeCavaStyle(p.cavaStyle) : "",
+            autoHide: Placement.effectiveModuleAutoHide(p, root.legacyBarAutoHide),
             enabled: p.enabled !== false,
             locked: p.locked === true
         }))
@@ -528,6 +680,8 @@ Item {
                     edge: root.editingEdge,
                     cornerWrap: false,
                     corner: "",
+                    cavaStyle: kind === "cava" ? "bars" : "",
+                    autoHide: false,
                     enabled: false,
                     locked: false
                 })
@@ -542,6 +696,8 @@ Item {
             entry.title.toLowerCase().includes(q)
             || entry.kind.toLowerCase().includes(q)
             || entry.edge.toLowerCase().includes(q)
+            || (entry.autoHide && ("auto-hide".includes(q) || "autohide".includes(q)))
+            || (entry.cavaStyle && (entry.cavaStyle.includes(q) || cavaStyleDisplayLabel(entry.cavaStyle).toLowerCase().includes(q)))
             || (entry.corner && cornerDisplayLabel(entry.corner).toLowerCase().includes(q)))
     }
     property string companionDraftEdge: "bottom"
@@ -841,7 +997,10 @@ Item {
         refreshHandles()
         undoStack=[];_lastSnapshot=snapshot();_lastSelection=selectionState();_historyReady=true
         _sourceSignature=sourceSignature()
-        Qt.callLater(() => root.relocateToolbar())
+        Qt.callLater(() => {
+            if (typeof root !== "undefined" && root)
+                root.relocateToolbar()
+        })
         forceActiveFocus()
     }
     function finish(save): void {
@@ -849,7 +1008,30 @@ Item {
             if(_dragging){feedback="Finish moving the module group before saving";return}
             if(layoutConflicts.length){feedback=layoutConflicts[0];return}
             if(_sourceSignature!==sourceSignature()){feedback="This layout changed outside the editor. Cancel and reopen before saving.";return}
-            const writes=Placement.saveProfile(Config.options?.abyss?.modules,outputName,draft,gap,outputOnly,edgeSizes,singleModuleExpansion,moduleScale,edgeThicknesses,edgeWidthAffectsModules,edgeJoinModules,edgeModuleRadii,edgeRoundZeroCorners)
+            const legacyAutoHide = Boolean(Config.options?.bar?.autoHide?.enable ?? false)
+            const legacyPush = Boolean(Config.options?.bar?.autoHide?.pushWindows ?? false)
+            const hydrateLegacyAutoHide = list => Array.from(list || []).map(p => {
+                if (!p || typeof p !== "object") return p
+                const next = Object.assign({}, p)
+                if (typeof next.autoHide !== "boolean")
+                    next.autoHide = Placement.effectiveModuleAutoHide(next, legacyAutoHide)
+                if (next.autoHide && typeof next.autoHidePushWindows !== "boolean")
+                    next.autoHidePushWindows = Placement.effectiveModuleAutoHidePushWindows(next, legacyPush)
+                return next
+            })
+            const draftToSave = legacyAutoHide ? hydrateLegacyAutoHide(draft) : draft
+            const writes=Placement.saveProfile(Config.options?.abyss?.modules,outputName,draftToSave,gap,outputOnly,edgeSizes,singleModuleExpansion,moduleScale,edgeThicknesses,edgeWidthAffectsModules,edgeJoinModules,edgeModuleRadii,edgeRoundZeroCorners)
+            if (legacyAutoHide && !outputOnly) {
+                if (Array.isArray(writes["abyss.modules.outputLayouts"])) {
+                    writes["abyss.modules.outputLayouts"] = writes["abyss.modules.outputLayouts"].map(profile => {
+                        if (!profile || typeof profile !== "object") return profile
+                        return Object.assign({}, profile, {
+                            placements: Placement.normalize(hydrateLegacyAutoHide(profile.placements), "top")
+                        })
+                    })
+                }
+                writes["bar.autoHide.enable"] = false
+            }
             const existingPositions=_clonePlacementItems(Config.options?.abyss?.positions)
             let positions=_positionsReplaced
                 ? (outputOnly
@@ -984,7 +1166,7 @@ Item {
             activePresetId = ""
     }
     function change(key,value): void {
-        if(multiSelect || key==="rotation" || key==="cornerWrap" || key==="detached" || key==="corner" || (key==="edge" && selected?.cornerWrap===true)){batch(key,value);return}
+        if(multiSelect || key==="rotation" || key==="cornerWrap" || key==="detached" || key==="corner" || key==="cavaStyle" || key==="autoHide" || key==="autoHidePushWindows" || (key==="edge" && selected?.cornerWrap===true)){batch(key,value);return}
         if(selected?.locked && ["edge","position","alignment","size","customSize","depth"].includes(key)) {
             feedback="Unlock this module before changing its placement or size";return
         }
@@ -1140,7 +1322,10 @@ Item {
         if (selected) {
             editingEdge = selected.edge
             root.syncPaletteToSelection()
-            Qt.callLater(() => root.scrollGalleryToSelection())
+            Qt.callLater(() => {
+                if (typeof root !== "undefined" && root)
+                    root.scrollGalleryToSelection()
+            })
         }
         root.scheduleToolbarRelocation()
     }
@@ -1292,85 +1477,91 @@ Item {
             }
             // Seamless L-shaped selection outline for corner-wrapped modules
             // (rounded outer corner + concave inner fillet matching wrapCorner/wrapArcRadius, zero overlap seam)
-            Shape {
-                id: cornerWrapOutline
-                objectName: "abyssCornerWrapOutline"
-                visible: handle.isCornerWrap && handle.width > 0 && handle.height > 0
-                    && !!handle.record?.wrapHorizontalRect && !!handle.record?.wrapVerticalRect
+            Loader {
+                id: cornerWrapOutlineLoader
                 x: -3
                 y: -3
                 width: handle.width + 6
                 height: handle.height + 6
-                antialiasing: true
-                preferredRendererType: Shape.CurveRenderer
-                readonly property string corner: String(handle.record?.wrapCorner ?? "topLeft")
-                readonly property real safeW: Math.max(8, width)
-                readonly property real safeH: Math.max(8, height)
-                readonly property real armT: Math.max(4, Math.min(Math.min(safeW, safeH) - 2, (handle.record?.wrapThickness ?? 32) + 6))
-                readonly property real outerR: Math.max(0, Math.min(14, armT * 0.45))
-                readonly property real tipR: Math.max(0, Math.min(10, armT * 0.45, Math.max(0, safeW - armT) * 0.45, Math.max(0, safeH - armT) * 0.45))
-                readonly property real innerR: Math.max(0, Math.min(Number(handle.record?.wrapArcRadius ?? 18), Math.max(0, safeW - armT - tipR), Math.max(0, safeH - armT - tipR)))
-                transform: Scale {
-                    origin.x: cornerWrapOutline.width * 0.5
-                    origin.y: cornerWrapOutline.height * 0.5
-                    xScale: (cornerWrapOutline.corner === "topRight" || cornerWrapOutline.corner === "bottomRight") ? -1 : 1
-                    yScale: (cornerWrapOutline.corner === "bottomLeft" || cornerWrapOutline.corner === "bottomRight") ? -1 : 1
-                }
-                ShapePath {
-                    fillColor: Qt.alpha(AbyssStyle.accent, drag.pressed ? .22 : root.targetIds.includes(handle.modelData) ? .18 : .08)
-                    strokeWidth: root.targetIds.includes(handle.modelData) ? 2 : 1
-                    strokeColor: Qt.alpha(AbyssStyle.accent, .65)
-                    joinStyle: ShapePath.RoundJoin
-                    capStyle: ShapePath.RoundCap
-                    startX: cornerWrapOutline.outerR
-                    startY: 0
-                    PathLine { x: cornerWrapOutline.safeW - cornerWrapOutline.tipR; y: 0 }
-                    PathArc {
-                        x: cornerWrapOutline.safeW
-                        y: cornerWrapOutline.tipR
-                        radiusX: cornerWrapOutline.tipR
-                        radiusY: cornerWrapOutline.tipR
-                        direction: PathArc.Clockwise
+                asynchronous: false
+                active: handle.isCornerWrap || root.draft.some(p => p && p.id === handle.modelData && p.cornerWrap === true)
+                sourceComponent: Shape {
+                    id: cornerWrapOutline
+                    objectName: "abyssCornerWrapOutline"
+                    visible: handle.isCornerWrap && handle.width > 0 && handle.height > 0
+                        && !!handle.record?.wrapHorizontalRect && !!handle.record?.wrapVerticalRect
+                    anchors.fill: parent
+                    antialiasing: true
+                    preferredRendererType: Shape.CurveRenderer
+                    readonly property string corner: String(handle.record?.wrapCorner ?? "topLeft")
+                    readonly property real safeW: Math.max(8, width)
+                    readonly property real safeH: Math.max(8, height)
+                    readonly property real armT: Math.max(4, Math.min(Math.min(safeW, safeH) - 2, (handle.record?.wrapThickness ?? 32) + 6))
+                    readonly property real outerR: Math.max(0, Math.min(14, armT * 0.45))
+                    readonly property real tipR: Math.max(0, Math.min(10, armT * 0.45, Math.max(0, safeW - armT) * 0.45, Math.max(0, safeH - armT) * 0.45))
+                    readonly property real innerR: Math.max(0, Math.min(Number(handle.record?.wrapArcRadius ?? 18), Math.max(0, safeW - armT - tipR), Math.max(0, safeH - armT - tipR)))
+                    transform: Scale {
+                        origin.x: cornerWrapOutline.width * 0.5
+                        origin.y: cornerWrapOutline.height * 0.5
+                        xScale: (cornerWrapOutline.corner === "topRight" || cornerWrapOutline.corner === "bottomRight") ? -1 : 1
+                        yScale: (cornerWrapOutline.corner === "bottomLeft" || cornerWrapOutline.corner === "bottomRight") ? -1 : 1
                     }
-                    PathLine { x: cornerWrapOutline.safeW; y: cornerWrapOutline.armT - cornerWrapOutline.tipR }
-                    PathArc {
-                        x: cornerWrapOutline.safeW - cornerWrapOutline.tipR
-                        y: cornerWrapOutline.armT
-                        radiusX: cornerWrapOutline.tipR
-                        radiusY: cornerWrapOutline.tipR
-                        direction: PathArc.Clockwise
-                    }
-                    PathLine { x: cornerWrapOutline.armT + cornerWrapOutline.innerR; y: cornerWrapOutline.armT }
-                    PathArc {
-                        x: cornerWrapOutline.armT
-                        y: cornerWrapOutline.armT + cornerWrapOutline.innerR
-                        radiusX: cornerWrapOutline.innerR
-                        radiusY: cornerWrapOutline.innerR
-                        direction: PathArc.Counterclockwise
-                    }
-                    PathLine { x: cornerWrapOutline.armT; y: cornerWrapOutline.safeH - cornerWrapOutline.tipR }
-                    PathArc {
-                        x: cornerWrapOutline.armT - cornerWrapOutline.tipR
-                        y: cornerWrapOutline.safeH
-                        radiusX: cornerWrapOutline.tipR
-                        radiusY: cornerWrapOutline.tipR
-                        direction: PathArc.Clockwise
-                    }
-                    PathLine { x: cornerWrapOutline.tipR; y: cornerWrapOutline.safeH }
-                    PathArc {
-                        x: 0
-                        y: cornerWrapOutline.safeH - cornerWrapOutline.tipR
-                        radiusX: cornerWrapOutline.tipR
-                        radiusY: cornerWrapOutline.tipR
-                        direction: PathArc.Clockwise
-                    }
-                    PathLine { x: 0; y: cornerWrapOutline.outerR }
-                    PathArc {
-                        x: cornerWrapOutline.outerR
-                        y: 0
-                        radiusX: cornerWrapOutline.outerR
-                        radiusY: cornerWrapOutline.outerR
-                        direction: PathArc.Clockwise
+                    ShapePath {
+                        fillColor: Qt.alpha(AbyssStyle.accent, drag.pressed ? .22 : root.targetIds.includes(handle.modelData) ? .18 : .08)
+                        strokeWidth: root.targetIds.includes(handle.modelData) ? 2 : 1
+                        strokeColor: Qt.alpha(AbyssStyle.accent, .65)
+                        joinStyle: ShapePath.RoundJoin
+                        capStyle: ShapePath.RoundCap
+                        startX: cornerWrapOutline.outerR
+                        startY: 0
+                        PathLine { x: cornerWrapOutline.safeW - cornerWrapOutline.tipR; y: 0 }
+                        PathArc {
+                            x: cornerWrapOutline.safeW
+                            y: cornerWrapOutline.tipR
+                            radiusX: cornerWrapOutline.tipR
+                            radiusY: cornerWrapOutline.tipR
+                            direction: PathArc.Clockwise
+                        }
+                        PathLine { x: cornerWrapOutline.safeW; y: cornerWrapOutline.armT - cornerWrapOutline.tipR }
+                        PathArc {
+                            x: cornerWrapOutline.safeW - cornerWrapOutline.tipR
+                            y: cornerWrapOutline.armT
+                            radiusX: cornerWrapOutline.tipR
+                            radiusY: cornerWrapOutline.tipR
+                            direction: PathArc.Clockwise
+                        }
+                        PathLine { x: cornerWrapOutline.armT + cornerWrapOutline.innerR; y: cornerWrapOutline.armT }
+                        PathArc {
+                            x: cornerWrapOutline.armT
+                            y: cornerWrapOutline.armT + cornerWrapOutline.innerR
+                            radiusX: cornerWrapOutline.innerR
+                            radiusY: cornerWrapOutline.innerR
+                            direction: PathArc.Counterclockwise
+                        }
+                        PathLine { x: cornerWrapOutline.armT; y: cornerWrapOutline.safeH - cornerWrapOutline.tipR }
+                        PathArc {
+                            x: cornerWrapOutline.armT - cornerWrapOutline.tipR
+                            y: cornerWrapOutline.safeH
+                            radiusX: cornerWrapOutline.tipR
+                            radiusY: cornerWrapOutline.tipR
+                            direction: PathArc.Clockwise
+                        }
+                        PathLine { x: cornerWrapOutline.tipR; y: cornerWrapOutline.safeH }
+                        PathArc {
+                            x: 0
+                            y: cornerWrapOutline.safeH - cornerWrapOutline.tipR
+                            radiusX: cornerWrapOutline.tipR
+                            radiusY: cornerWrapOutline.tipR
+                            direction: PathArc.Clockwise
+                        }
+                        PathLine { x: 0; y: cornerWrapOutline.outerR }
+                        PathArc {
+                            x: cornerWrapOutline.outerR
+                            y: 0
+                            radiusX: cornerWrapOutline.outerR
+                            radiusY: cornerWrapOutline.outerR
+                            direction: PathArc.Clockwise
+                        }
                     }
                 }
             }
@@ -1706,9 +1897,11 @@ Item {
     readonly property Region alignmentRegion: Region { item: alignmentChoice.popup.contentItem; width: alignmentChoice.popup.visible ? alignmentChoice.popup.contentItem.width : 0 }
     readonly property Region dockPaletteRegion: Region { item: dockPalette.popup.contentItem; width: dockPalette.popup.visible ? dockPalette.popup.contentItem.width : 0 }
     readonly property Region dockAlignmentRegion: Region { item: dockAlignmentChoice.popup.contentItem; width: dockAlignmentChoice.popup.visible ? dockAlignmentChoice.popup.contentItem.width : 0 }
+    readonly property Region dockCavaStyleRegion: Region { item: dockCavaStyleChoice.popup.contentItem; width: dockCavaStyleChoice.popup.visible ? dockCavaStyleChoice.popup.contentItem.width : 0 }
+    readonly property Region fallbackCavaStyleRegion: Region { item: fallbackCavaStyleChoice.popup.contentItem; width: fallbackCavaStyleChoice.popup.visible ? fallbackCavaStyleChoice.popup.contentItem.width : 0 }
     readonly property Region dockIpcOutputRegion: Region { item: dockIpcOutputChoice.popup.contentItem; width: dockIpcOutputChoice.popup.visible ? dockIpcOutputChoice.popup.contentItem.width : 0 }
     readonly property Region fallbackPresetRegion: Region { item: fallbackPresetChoice.popup.contentItem; width: fallbackPresetChoice.popup.visible ? fallbackPresetChoice.popup.contentItem.width : 0 }
-    readonly property var externalPopupRegions: [paletteRegion, ipcKindRegion, ipcOutputRegion, edgeRegion, alignmentRegion, dockPaletteRegion, dockAlignmentRegion, dockIpcOutputRegion, fallbackPresetRegion]
+    readonly property var externalPopupRegions: [paletteRegion, ipcKindRegion, ipcOutputRegion, edgeRegion, alignmentRegion, dockPaletteRegion, dockAlignmentRegion, dockCavaStyleRegion, fallbackCavaStyleRegion, dockIpcOutputRegion, fallbackPresetRegion]
     readonly property var regions: inputRegions.concat(root.externallyDocked ? [] : [toolbarRegion], externalPopupRegions, [previewRegion, companionMannequinRegion], (root.editingPopups || root.splitSideDocks) ? previewPositions.inputRegions : [])
 
     Item {
@@ -1881,7 +2074,7 @@ Item {
                         : Math.max(
                             Math.ceil(moduleGalleryRow.implicitWidth + 16),
                             dockModuleInspector.visible
-                                ? Math.ceil(dockModuleInspectorLayout.implicitWidth + 24)
+                                ? Math.ceil(dockInspectorPrimaryRow.implicitWidth + dockInspectorSecondaryRow.implicitWidth + 28)
                                 : 0)))
                 autoSwitchTab: false
                 activeTab: root.activeDockTab
@@ -2086,6 +2279,9 @@ Item {
                                                     ? root.cornerDisplayLabel(modelData.corner)
                                                     : (String(modelData.edge).charAt(0).toUpperCase()
                                                         + String(modelData.edge).slice(1)))
+                                                    + (modelData.kind === "cava" && modelData.cavaStyle && modelData.cavaStyle !== "bars"
+                                                        ? (" · " + root.cavaStyleDisplayLabel(modelData.cavaStyle)) : "")
+                                                    + (modelData.autoHide ? (" · " + Translation.tr("Auto-hide")) : "")
                                                     + (modelData.locked ? " · Locked" : ""))
                                                 : Translation.tr("Available")
                                             icon: root.moduleGlyph(modelData.kind)
@@ -2123,9 +2319,11 @@ Item {
                                                 glyph: root.moduleGlyph(modelData.kind)
                                                 edge: String(modelData.edge)
                                                 corner: String(modelData.corner ?? "")
+                                                cavaStyle: String(modelData.cavaStyle || "bars")
                                                 inDraft: Boolean(modelData.inDraft)
                                                 active: Boolean(modelData.enabled)
                                                 locked: Boolean(modelData.locked)
+                                                autoHide: Boolean(modelData.autoHide)
                                             }
                                         }
                                     }
@@ -2145,8 +2343,15 @@ Item {
                         Rectangle {
                             id: dockModuleInspector
                             objectName: root.useHorizontalDock ? "abyssDockModuleInspector" : ""
+                            readonly property real _inspectorAvailableWidth: root.externallyDocked
+                                ? Math.max(0, Math.round(root.width * 0.54) - 24)
+                                : Math.max(0, Math.min(root.width - 48, root.dockToolbarSpan) - 16 * Appearance.fontSizeScale - 24)
+                            readonly property bool twoRowLayout: _inspectorAvailableWidth < (
+                                dockInspectorPrimaryRow.implicitWidth
+                                + dockInspectorSecondaryRow.implicitWidth
+                                + 10 * Appearance.fontSizeScale)
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 36 * Appearance.fontSizeScale
+                            Layout.preferredHeight: (twoRowLayout ? 68 : 36) * Appearance.fontSizeScale
                             radius: 11
                             color: Qt.alpha(Appearance.colors.colLayer2, 0.46)
                             border.width: 1
@@ -2177,13 +2382,21 @@ Item {
                                     }
                                 }
 
-                            RowLayout {
+                            GridLayout {
                                 id: dockModuleInspectorLayout
                                 x: 0
-                                y: 0
+                                y: Math.max(0, (dockModuleInspectorScroll.height - implicitHeight) / 2)
                                 width: Math.max(dockModuleInspectorScroll.width, implicitWidth)
-                                height: dockModuleInspectorScroll.height
-                                spacing: 4 * Appearance.fontSizeScale
+                                height: implicitHeight
+                                columns: dockModuleInspector.twoRowLayout ? 1 : 2
+                                columnSpacing: 4 * Appearance.fontSizeScale
+                                rowSpacing: 4 * Appearance.fontSizeScale
+
+                                RowLayout {
+                                    id: dockInspectorPrimaryRow
+                                    Layout.fillWidth: dockModuleInspector.twoRowLayout
+                                    Layout.alignment: Qt.AlignVCenter
+                                    spacing: 4 * Appearance.fontSizeScale
 
                                 StyledComboBox {
                                     id: dockPalette
@@ -2272,7 +2485,7 @@ Item {
                                                 height: 24 * Appearance.fontSizeScale
                                                 radius: 7
                                                 color: isSelectedEdge
-                                                    ? ColorUtils.mix(Appearance.colors.colPrimaryContainer, Appearance.colors.colPrimary, 0.68)
+                                                    ? Appearance.colors.colPrimaryContainer
                                                     : (moveEdgeMouse.containsMouse && moveEdgeMouse.enabled
                                                         ? Qt.alpha(Appearance.colors.colOnLayer1, 0.10)
                                                         : "transparent")
@@ -2283,7 +2496,7 @@ Item {
                                                     font.pixelSize: 10 * Appearance.fontSizeScale
                                                     font.weight: isSelectedEdge ? Font.DemiBold : Font.Medium
                                                     color: isSelectedEdge
-                                                        ? Appearance.colors.colOnPrimaryContainer
+                                                        ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
                                                         : Appearance.colors.colSubtext
                                                 }
 
@@ -2414,6 +2627,19 @@ Item {
                                     onClicked: root.autoAlign("packEnd")
                                 }
 
+                                Item {
+                                    visible: dockModuleInspector.twoRowLayout
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                }
+                                }
+
+                                RowLayout {
+                                    id: dockInspectorSecondaryRow
+                                    Layout.fillWidth: true
+                                    Layout.alignment: Qt.AlignVCenter
+                                    spacing: 4 * Appearance.fontSizeScale
+
                                 AbyssButton {
                                     objectName: root.useHorizontalDock ? "abyssModuleRotate" : ""
                                     text: root.rotateActionText
@@ -2532,6 +2758,72 @@ Item {
                                 }
 
                                 AbyssButton {
+                                    objectName: root.useHorizontalDock ? "abyssModuleAutoHide" : ""
+                                    text: root.allTargetsAutoHide
+                                        ? Translation.tr("Always show module")
+                                        : Translation.tr("Auto-hide module")
+                                    glyph: "auto_awesome_motion"
+                                    compact: true
+                                    editorSquare: true
+                                    checkable: true
+                                    description: root.allTargetsAutoHide
+                                        ? (root.allTargetsCava
+                                            ? Translation.tr("Auto-hide is on: Cava stays hidden when silent and slides in automatically when audio plays. Click to keep it always visible.")
+                                            : Translation.tr("Auto-hide is on: this module slides out when idle and glides back on edge hover. Click to keep it always visible."))
+                                        : (root.allTargetsCava
+                                            ? Translation.tr("Auto-hide · reveals automatically when audio plays")
+                                            : Translation.tr("Slide this module out when idle and glide it back on edge hover."))
+                                    Layout.preferredWidth: 28 * Appearance.fontSizeScale
+                                    Layout.preferredHeight: 28 * Appearance.fontSizeScale
+                                    Layout.maximumWidth: root.editorActionSize
+                                    Layout.maximumHeight: root.editorActionSize
+                                    checked: root.allTargetsAutoHide
+                                    enabled: root.targets.length > 0
+                                    onToggled: root.change("autoHide", checked)
+                                }
+
+                                AbyssButton {
+                                    objectName: root.useHorizontalDock ? "abyssModuleAutoHidePushWindows" : ""
+                                    visible: root.anyTargetAutoHide
+                                    text: root.allTargetsAutoHidePushWindows
+                                        ? Translation.tr("Resize windows on reveal")
+                                        : Translation.tr("Float over windows")
+                                    glyph: "vertical_align_center"
+                                    compact: true
+                                    editorSquare: true
+                                    checkable: true
+                                    description: root.allTargetsAutoHidePushWindows
+                                        ? Translation.tr("On: revealing this auto-hidden module resizes tiled windows to make room. Click to float over windows instead.")
+                                        : Translation.tr("Off: revealing this auto-hidden module floats over windows without resizing them. Click to push and resize windows on reveal.")
+                                    Layout.preferredWidth: 28 * Appearance.fontSizeScale
+                                    Layout.preferredHeight: 28 * Appearance.fontSizeScale
+                                    Layout.maximumWidth: root.editorActionSize
+                                    Layout.maximumHeight: root.editorActionSize
+                                    checked: root.allTargetsAutoHidePushWindows
+                                    enabled: root.anyTargetAutoHide
+                                    onToggled: root.change("autoHidePushWindows", checked)
+                                }
+
+                                StyledComboBox {
+                                    id: dockCavaStyleChoice
+                                    objectName: root.useHorizontalDock ? "abyssModuleCavaStyle" : ""
+                                    visible: root.allTargetsCava
+                                    baseHeight: 28 * Appearance.fontSizeScale
+                                    Layout.preferredWidth: 88 * Appearance.fontSizeScale
+                                    Layout.maximumWidth: 108 * Appearance.fontSizeScale
+                                    Layout.minimumWidth: 0
+                                    popupMinimumWidth: 120 * Appearance.fontSizeScale
+                                    model: root.cavaStyleOptions
+                                    textRole: "label"
+                                    valueRole: "value"
+                                    currentIndex: Math.max(0, model.findIndex(opt => opt.value === root.selectedCavaStyle))
+                                    displayText: root.mixedSelectionCavaStyle ? Translation.tr("Mixed style") : currentText
+                                    enabled: root.allTargetsCava
+                                    onActivated: root.change("cavaStyle", currentValue)
+                                    StyledToolTip { text: Translation.tr("Cava visualization style for this module") }
+                                }
+
+                                AbyssButton {
                                     objectName: root.useHorizontalDock ? "abyssSelectionRemove" : ""
                                     text: "Remove"
                                     glyph: "delete"
@@ -2626,6 +2918,7 @@ Item {
                                     enabled: root.targetIds.length > 0
                                     onClicked: root.clearSelection()
                                 }
+                                }
                             }
                             }
                         }
@@ -2704,7 +2997,7 @@ Item {
                                                     Layout.fillHeight: true
                                                     radius: 11
                                                     color: isCurrentEdge
-                                                        ? ColorUtils.mix(Appearance.colors.colPrimaryContainer, Appearance.colors.colPrimary, 0.70)
+                                                        ? Appearance.colors.colPrimaryContainer
                                                         : (edgePillMouse.containsMouse
                                                             ? Qt.alpha(Appearance.colors.colOnLayer1, 0.08)
                                                             : "transparent")
@@ -2715,7 +3008,7 @@ Item {
                                                         font.pixelSize: Appearance.font.pixelSize.smallest
                                                         font.weight: isCurrentEdge ? Font.DemiBold : Font.Medium
                                                         color: isCurrentEdge
-                                                            ? Appearance.colors.colOnPrimaryContainer
+                                                            ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.0)
                                                             : Appearance.colors.colSubtext
                                                     }
 
@@ -3379,7 +3672,7 @@ Item {
                                 spacing: 8 * Appearance.fontSizeScale
 
                                 Repeater {
-                                    model: root.availablePresets
+                                    model: root.activeDockTab === "presets" ? root.availablePresets : []
                                     delegate: Rectangle {
                                         id: presetCard
                                         required property var modelData
@@ -3734,10 +4027,10 @@ Item {
                 AbyssPositionSettings {
                     id:previewPositions
                     parent:root.useHorizontalDock ? dockPopupsHost : toolbarColumn
-                    x:0
-                    y:0
                     width:root.useHorizontalDock ? dockPopupsHost.width : toolbarScroll.width
                     height:root.useHorizontalDock ? implicitHeight : undefined
+                    Binding { target: previewPositions; property: "x"; value: 0; when: root.useHorizontalDock }
+                    Binding { target: previewPositions; property: "y"; value: 0; when: root.useHorizontalDock }
                     Layout.fillWidth:true
                     Layout.minimumWidth:0
                     Layout.maximumWidth:root.useHorizontalDock ? dockPopupsHost.width : toolbarScroll.width
@@ -4044,6 +4337,63 @@ Item {
                             checked:root.allTargetsDetached
                             enabled:root.canDetachSelection && !root.anyTargetLocked
                             onToggled:root.change("detached",checked)
+                            }
+                            AbyssButton {
+                            objectName:!root.useHorizontalDock ? "abyssModuleAutoHide" : ""
+                            text:root.allTargetsAutoHide
+                                ? Translation.tr("Always show module")
+                                : Translation.tr("Auto-hide module")
+                            glyph:"auto_awesome_motion"
+                            compact:true;editorSquare:true;checkable:true
+                            description:root.allTargetsAutoHide
+                                ? (root.allTargetsCava
+                                    ? Translation.tr("Auto-hide is on: Cava stays hidden when silent and slides in automatically when audio plays. Click to keep it always visible.")
+                                    : Translation.tr("Auto-hide is on: this module slides out when idle and glides back on edge hover. Click to keep it always visible."))
+                                : (root.allTargetsCava
+                                    ? Translation.tr("Auto-hide · reveals automatically when audio plays")
+                                    : Translation.tr("Slide this module out when idle and glide it back on edge hover."))
+                            Layout.preferredWidth:root.moduleFeatureActionSize
+                            Layout.preferredHeight:root.moduleFeatureActionSize
+                            Layout.maximumWidth:root.moduleFeatureActionSize
+                            Layout.maximumHeight:root.moduleFeatureActionSize
+                            checked:root.allTargetsAutoHide
+                            enabled:root.targets.length>0
+                            onToggled:root.change("autoHide",checked)
+                            }
+                            AbyssButton {
+                            objectName:!root.useHorizontalDock ? "abyssModuleAutoHidePushWindows" : ""
+                            visible:root.anyTargetAutoHide
+                            text:root.allTargetsAutoHidePushWindows
+                                ? Translation.tr("Resize windows on reveal")
+                                : Translation.tr("Float over windows")
+                            glyph:"vertical_align_center"
+                            compact:true;editorSquare:true;checkable:true
+                            description:root.allTargetsAutoHidePushWindows
+                                ? Translation.tr("On: revealing this auto-hidden module resizes tiled windows to make room. Click to float over windows instead.")
+                                : Translation.tr("Off: revealing this auto-hidden module floats over windows without resizing them. Click to push and resize windows on reveal.")
+                            Layout.preferredWidth:root.moduleFeatureActionSize
+                            Layout.preferredHeight:root.moduleFeatureActionSize
+                            Layout.maximumWidth:root.moduleFeatureActionSize
+                            Layout.maximumHeight:root.moduleFeatureActionSize
+                            checked:root.allTargetsAutoHidePushWindows
+                            enabled:root.anyTargetAutoHide
+                            onToggled:root.change("autoHidePushWindows",checked)
+                            }
+                            StyledComboBox {
+                            id:fallbackCavaStyleChoice
+                            objectName:!root.useHorizontalDock ? "abyssModuleCavaStyle" : ""
+                            visible:root.allTargetsCava
+                            baseHeight:28*Appearance.fontSizeScale
+                            Layout.fillWidth:true;Layout.minimumWidth:0
+                            Layout.preferredWidth:88*Appearance.fontSizeScale
+                            popupMinimumWidth:120*Appearance.fontSizeScale
+                            model:root.cavaStyleOptions
+                            textRole:"label";valueRole:"value"
+                            currentIndex:Math.max(0,model.findIndex(opt=>opt.value===root.selectedCavaStyle))
+                            displayText:root.mixedSelectionCavaStyle ? Translation.tr("Mixed style") : currentText
+                            enabled:root.allTargetsCava
+                            onActivated:root.change("cavaStyle",currentValue)
+                            StyledToolTip { text:Translation.tr("Cava visualization style for this module") }
                             }
                             }
                             GridLayout {

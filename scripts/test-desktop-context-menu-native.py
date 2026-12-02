@@ -112,7 +112,7 @@ def run(scale):
                      "scripts", "defaults", "translations"):
             (folder/name).symlink_to(ROOT/name)
         (folder/"shell.qml").write_text(QML)
-        with private_wayland(folder) as env:
+        with private_wayland(folder, need_niri=True) as env:
             if not env:
                 print("SKIP: context regression requires private Niri")
                 return False

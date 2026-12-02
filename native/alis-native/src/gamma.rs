@@ -157,8 +157,14 @@ fn apply_all_ramps(
 pub fn run(args: GammaArgs) -> Result<i32> {
     STOP_REQUESTED.store(false, Ordering::SeqCst);
     unsafe {
-        libc::signal(libc::SIGTERM, handle_signal as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGINT, handle_signal as *const () as libc::sighandler_t);
+        libc::signal(
+            libc::SIGTERM,
+            handle_signal as *const () as libc::sighandler_t,
+        );
+        libc::signal(
+            libc::SIGINT,
+            handle_signal as *const () as libc::sighandler_t,
+        );
     }
 
     let mut conn = WlConnection::connect()?;
@@ -168,7 +174,12 @@ pub fn run(args: GammaArgs) -> Result<i32> {
         .find(|g| g.interface == "zwlr_gamma_control_manager_v1")
         .ok_or_else(|| anyhow!("compositor does not advertise zwlr_gamma_control_manager_v1"))?
         .clone();
-    let gamma_mgr = conn.bind_global(registry, gamma_mgr_g.name, "zwlr_gamma_control_manager_v1", 1)?;
+    let gamma_mgr = conn.bind_global(
+        registry,
+        gamma_mgr_g.name,
+        "zwlr_gamma_control_manager_v1",
+        1,
+    )?;
 
     let mut controls: HashMap<u32, usize> = HashMap::new();
     for g in globals.iter().filter(|g| g.interface == "wl_output") {
@@ -231,7 +242,8 @@ pub fn run(args: GammaArgs) -> Result<i32> {
                     let mut r = WlReader::new(&ev.payload);
                     if let (Ok(name), Ok(iface), Ok(ver)) = (r.u32(), r.string(), r.u32())
                         && iface == "wl_output"
-                        && let Ok(out_id) = conn.bind_global(registry, name, "wl_output", ver.min(4))
+                        && let Ok(out_id) =
+                            conn.bind_global(registry, name, "wl_output", ver.min(4))
                     {
                         let ctrl_id = conn.next_id();
                         let mut w = WlWriter::new();

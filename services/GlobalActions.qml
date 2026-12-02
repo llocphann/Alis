@@ -291,13 +291,13 @@ Singleton {
         },
         {
             id: "random-wallpaper",
-            name: Translation.tr("Random Wallpaper (Konachan)"),
-            description: Translation.tr("Set a random wallpaper from Konachan"),
+            name: Translation.tr("Random Wallpaper"),
+            description: Translation.tr("Apply a random wallpaper from the current wallpaper folder"),
             icon: "casino",
             category: "appearance",
-            keywords: ["wallpaper", "random", "konachan"],
+            keywords: ["wallpaper", "random", "shuffle"],
             execute: () => {
-                Quickshell.execDetached([Quickshell.shellPath("scripts/colors/random/random_konachan_wall.sh")])
+                Wallpapers.randomFromCurrentFolder()
             }
         },
     ]
@@ -541,6 +541,10 @@ Singleton {
             category: "settings",
             keywords: ["bar", "autohide", "hide", "panel"],
             execute: () => {
+                if ((Config.options?.panelFamily ?? "ii") === "abyss") {
+                    GlobalStates.startAbyssEditing("")
+                    return
+                }
                 const current = Config.options?.bar?.autoHide?.enable ?? false
                 Config.setNestedValue("bar.autoHide.enable", !current)
             }

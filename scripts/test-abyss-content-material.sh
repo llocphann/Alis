@@ -7,6 +7,7 @@ if [[ "${ALIS_SILENT_WL_WRAPPED:-0}" != "1" ]]; then
     exec bash "$repo_root/scripts/lib/silent-wayland-run.sh" -- "$0" "$@"
 fi
 if ! command -v qs >/dev/null || [[ -z "${WAYLAND_DISPLAY:-}" ]];then printf 'SKIP: content material (Quickshell/Wayland unavailable)\n';exit 0;fi
+if ! python3 -c 'import PIL' 2>/dev/null;then printf 'SKIP: content material (Pillow unavailable)\n';exit 0;fi
 material_test_root="$(mktemp -d)"
 trap 'rm -rf -- "$material_test_root"' EXIT
 for entry in modules services GlobalStates.qml qmldir assets scripts defaults translations;do ln -s "$repo_root/$entry" "$material_test_root/$entry";done

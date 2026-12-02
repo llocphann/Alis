@@ -105,3 +105,11 @@ window-rule {
     geometry-corner-radius 16
     clip-to-geometry true
 }
+
+// Keep wl-mirror sharp, opaque, unfocused, and square when duplicating onto HDMI/DP.
+window-rule {
+    match app-id=r#"^at\.yrlf\.wl_mirror$"#
+    opacity 1.0
+    geometry-corner-radius 0
+    open-focused false
+}

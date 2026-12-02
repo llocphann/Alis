@@ -289,7 +289,7 @@ impl ImageColorFeatures {
             "tw": round4(self.total_weight),
             "bw": self.bucket_weights.iter().map(|&v| round4(v)).collect::<Vec<f64>>(),
             "hw": self.hue_weights.iter().map(|&v| round4(v)).collect::<Vec<f64>>(),
-            "hp": self.hue_pixels.iter().copied().collect::<Vec<u16>>(),
+            "hp": self.hue_pixels.to_vec(),
         })
     }
 
@@ -487,12 +487,7 @@ fn classify_from_features(
 }
 
 #[cfg(test)]
-fn analyze_image(
-    path: &str,
-    thumbs: &Path,
-    scheme_opt: &str,
-    invert_hue_opt: bool,
-) -> Vec<String> {
+fn analyze_image(path: &str, thumbs: &Path, scheme_opt: &str, invert_hue_opt: bool) -> Vec<String> {
     match extract_image_features(path, thumbs) {
         Some(features) => classify_from_features(&features, scheme_opt, invert_hue_opt),
         None => classify_filename_fallback(path),
@@ -556,7 +551,10 @@ fn collect_from_roots(roots: &[String]) -> Vec<String> {
             trimmed
         };
         let root_path = expand_tilde(normalized);
-        if fs::metadata(&root_path).map(|m| m.is_dir()).unwrap_or(false) {
+        if fs::metadata(&root_path)
+            .map(|m| m.is_dir())
+            .unwrap_or(false)
+        {
             walk_dir_images(&root_path, &mut visited_dirs, &mut seen, &mut found);
         }
     }
@@ -654,7 +652,8 @@ fn compute_color_tags_with_paths(
             .unwrap_or(2);
         let workers = to_compute.len().clamp(1, max_workers);
         let chunk_size = to_compute.len().div_ceil(workers);
-        let computed: Mutex<Vec<(String, i64, Option<ImageColorFeatures>, Vec<String>)>> =
+        type ComputedColorRow = (String, i64, Option<ImageColorFeatures>, Vec<String>);
+        let computed: Mutex<Vec<ComputedColorRow>> =
             Mutex::new(Vec::with_capacity(to_compute.len()));
 
         std::thread::scope(|scope| {
@@ -850,15 +849,23 @@ mod tests {
             };
         }
         mixed_img.save(&mixed).unwrap();
-        let mixed_tags =
-            analyze_image(&mixed.to_string_lossy(), &thumbs, "scheme-tonal-spot", false);
+        let mixed_tags = analyze_image(
+            &mixed.to_string_lossy(),
+            &thumbs,
+            "scheme-tonal-spot",
+            false,
+        );
         assert_eq!(mixed_tags, vec!["orange".to_owned()]);
 
         // Inverted hue on solid red yields cyan theme; since cyan is absent from
         // the solid red image, neither red nor cyan passes BOTH criteria.
         let red_path = dir.join("red.png");
-        let inverted_tags =
-            analyze_image(&red_path.to_string_lossy(), &thumbs, "scheme-tonal-spot", true);
+        let inverted_tags = analyze_image(
+            &red_path.to_string_lossy(),
+            &thumbs,
+            "scheme-tonal-spot",
+            true,
+        );
         assert!(
             inverted_tags.is_empty(),
             "absent rotated theme hue must not tag image: {inverted_tags:?}"
@@ -947,11 +954,17 @@ mod tests {
             "scheme-tonal-spot",
             false,
         );
-        assert_eq!(out.get(&*img_path.to_string_lossy()), Some(&json!(["blue"])));
+        assert_eq!(
+            out.get(&*img_path.to_string_lossy()),
+            Some(&json!(["blue"]))
+        );
 
         let saved = load_cache(&cache_file);
         assert_eq!(
-            saved.get(&*img_path.to_string_lossy()).and_then(|v| v.get("v")).and_then(Value::as_i64),
+            saved
+                .get(&*img_path.to_string_lossy())
+                .and_then(|v| v.get("v"))
+                .and_then(Value::as_i64),
             Some(2)
         );
         let _ = fs::remove_dir_all(&dir);
@@ -972,7 +985,10 @@ mod tests {
             "scheme-tonal-spot",
             false,
         );
-        assert_eq!(first.get(&*img_path.to_string_lossy()), Some(&json!(["green"])));
+        assert_eq!(
+            first.get(&*img_path.to_string_lossy()),
+            Some(&json!(["green"]))
+        );
 
         // Corrupt image bytes on disk while preserving mtime: v3 scheme switch
         // must succeed from cached visual features without decoding the file.

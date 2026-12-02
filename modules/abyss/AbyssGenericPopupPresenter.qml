@@ -35,6 +35,7 @@ Item {
     property string sourceJoinedEdge: ""
     property bool sourceModuleHovered: false
     property bool companionVisitActive: false
+    property bool peerHovered: false
 
     property string activeKind: ""
     property var activePosition: ({})
@@ -55,6 +56,9 @@ Item {
     readonly property real progress: body.progress
     readonly property var record: body.record
     readonly property string contentKind: activeKind
+    readonly property bool bodyHovered: Boolean(body.contentItem?.item?.bodyHovered)
+    readonly property bool triggerHovered: Boolean(body.triggerHovered)
+    readonly property bool contentFocused: Boolean(body.contentFocused)
 
     signal closeRequested(string kind)
 
@@ -83,8 +87,10 @@ Item {
         root._evictedClosePending = false
         body.resetPresentationOwner()
         root.activeKind = String(kind)
-        root.activePosition = Object.assign({},
-            Presentation.resolve(root.positions,root.activeKind,root.outputName))
+        root.activePosition = root.activeKind === "dockAppMenu"
+            ? ({})
+            : Object.assign({},
+                Presentation.resolve(root.positions,root.activeKind,root.outputName))
         root.activeFallbackEdge = root.requestedFallbackEdge
         root.activeAlongCenter = Number(root.requestedAlongCenter ?? 0)
         root.offsetScale = 1
@@ -136,6 +142,8 @@ Item {
         }
 
         if (desired === root.activeKind) {
+            if (desired === "dockAppMenu" && root.activeFallbackEdge === root.requestedFallbackEdge)
+                root.activeAlongCenter = Number(root.requestedAlongCenter ?? 0)
             root.beginReveal()
             return
         }
@@ -148,8 +156,11 @@ Item {
     onDesiredKindChanged: syncRequest()
     onRequestedFallbackEdgeChanged:
         if (!resident) activeFallbackEdge=requestedFallbackEdge
-    onRequestedAlongCenterChanged:
-        if (!resident) activeAlongCenter=requestedAlongCenter
+    onRequestedAlongCenterChanged: {
+        if (!resident || (activeKind === "dockAppMenu" && desiredKind === "dockAppMenu"
+                && activeFallbackEdge === requestedFallbackEdge))
+            activeAlongCenter = requestedAlongCenter
+    }
 
     Component.onCompleted: syncRequest()
 
@@ -224,6 +235,7 @@ Item {
             : (body.explicitOrFocused ? 1 : 0)
         obstacles: root.obstacles
         contentKind: root.activeKind
+        property bool peerHovered: root.peerHovered
         property bool triggerHovered:
             (root.companionVisitActive && root.activeKind === "utilities") || (root.activeKind === "dockAppMenu"
                 ? GlobalStates.abyssDockMenuTriggerHovered
