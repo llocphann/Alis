@@ -306,7 +306,7 @@ MouseArea { // Notification group area
         implicitHeight: root.detailsShown ?
             row.implicitHeight + padding * 2 :
             Math.min(root.modernLayout
-                ? (root.compactLayout ? (root.multipleNotifications ? 102 : 76) : 112)
+                ? (root.compactLayout ? 68 : 78)
                 : 80,
                 row.implicitHeight + padding * 2)
 
@@ -589,7 +589,7 @@ MouseArea { // Notification group area
                         objectProp: "notificationId"
                         values: root.expanded ? root.notifications.slice().reverse() :
                             (root.detailsShown ? root.notifications.slice().reverse()
-                                : root.notifications.slice().reverse().slice(0, 2))
+                                : root.notifications.slice().reverse().slice(0, root.modernLayout ? 1 : 2))
                     }
                     delegate: NotificationItem {
                         required property int index
@@ -600,10 +600,11 @@ MouseArea { // Notification group area
                         animateHeight: root.animateHeight
                         modernLayout: root.modernLayout
                         compactActions: root.compactActions
+                        compactUnexpanded: root.modernLayout && !root.detailsShown
                         inlineHeaderControls: root.modernLayout
                         onlyNotification: (root.notificationCount === 1)
-                        opacity: (!root.detailsShown && index == 1 && root.notificationCount > 2) ? 0.55 : 1
-                        visible: root.detailsShown || (index < 2)
+                        opacity: (!root.detailsShown && !root.modernLayout && index == 1 && root.notificationCount > 2) ? 0.55 : 1
+                        visible: root.detailsShown || (root.modernLayout ? (index === 0) : (index < 2))
                         anchors.left: parent?.left
                         anchors.right: parent?.right
                         onExternalLinkOpened: root.externalLinkOpened()

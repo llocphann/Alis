@@ -375,7 +375,20 @@ Rectangle {
                 }
 
                 EditToolButton {
-                    visible: root.width >= 760 && root.hiddenIds.length > 0
+                    objectName: root.splitSideDocks ? "" : "dashboardToolbarSmartFitButton"
+                    visible: root.width >= 760
+                    iconName: "auto_awesome"
+                    tooltipText: root.visibleIds.length > 0
+                        ? Translation.tr("Smart-arrange visible modules")
+                        : Translation.tr("Add default modules and fit them")
+                    onClicked: {
+                        if (root.canvasController)
+                            root.canvasController.smartFitWidgets()
+                    }
+                }
+
+                EditToolButton {
+                    visible: root.width >= 820 && root.hiddenIds.length > 0
                     iconName: "auto_awesome_motion"
                     tooltipText: Translation.tr("Add all modules and fit them automatically")
                     onClicked: {
@@ -836,13 +849,30 @@ Rectangle {
                     }
 
                     DockControlCard {
+                        objectName: root.splitSideDocks ? "" : "dashboardLayoutSmartFitCard"
+                        cardHeight: root.compactHeight ? 72 : 90
+                        iconName: "auto_awesome"
+                        titleText: Translation.tr("Smart Fit")
+                        subtitleText: root.visibleIds.length > 0
+                            ? Translation.tr("Arrange %1 visible").arg(root.visibleIds.length)
+                            : Translation.tr("Add default set")
+                        enabled: root.canvasController !== null
+                        tooltipText: root.visibleIds.length > 0
+                            ? Translation.tr("Smart-arrange visible modules cleanly")
+                            : Translation.tr("Add default modules and fit them")
+                        onClicked: {
+                            if (root.canvasController)
+                                root.canvasController.smartFitWidgets()
+                        }
+                    }
+
+                    DockControlCard {
                         objectName: root.splitSideDocks ? "" : "dashboardLayoutFitAllCard"
+                        visible: root.hiddenIds.length > 0
                         cardHeight: root.compactHeight ? 72 : 90
                         iconName: "auto_awesome_motion"
-                        titleText: Translation.tr("Smart Fit All")
-                        subtitleText: root.hiddenIds.length > 0
-                            ? Translation.tr("Pack %1 hidden").arg(root.hiddenIds.length)
-                            : Translation.tr("All visible")
+                        titleText: Translation.tr("Show & Fit All")
+                        subtitleText: Translation.tr("Pack %1 hidden").arg(root.hiddenIds.length)
                         enabled: root.hiddenIds.length > 0
                         tooltipText: Translation.tr("Add all modules and fit them automatically")
                         onClicked: {
@@ -2346,14 +2376,16 @@ Rectangle {
                                 spacing: 5
 
                                 AbyssSidePillButton {
-                                    objectName: root.splitSideDocks ? "dashboardLayoutFitAllCard" : ""
+                                    objectName: root.splitSideDocks ? "dashboardLayoutSmartFitCard" : ""
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0
-                                    iconName: "auto_awesome_motion"
+                                    iconName: "auto_awesome"
                                     labelText: Translation.tr("Smart Fit")
-                                    enabled: root.hiddenIds.length > 0
-                                    tooltipText: Translation.tr("Add all modules and fit them automatically")
-                                    onClicked: root.canvasController?.fitAllWidgets()
+                                    enabled: root.canvasController !== null
+                                    tooltipText: root.visibleIds.length > 0
+                                        ? Translation.tr("Smart-arrange visible modules cleanly")
+                                        : Translation.tr("Add default modules and fit them")
+                                    onClicked: root.canvasController?.smartFitWidgets()
                                 }
 
                                 AbyssSidePillButton {
@@ -2366,6 +2398,18 @@ Rectangle {
                                     tooltipText: Translation.tr("Reset dashboard layout")
                                     onClicked: root.canvasController?.resetLayout()
                                 }
+                            }
+
+                            AbyssSidePillButton {
+                                objectName: root.splitSideDocks ? "dashboardLayoutFitAllCard" : ""
+                                visible: root.hiddenIds.length > 0
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                iconName: "auto_awesome_motion"
+                                labelText: Translation.tr("Show & Fit All")
+                                enabled: root.hiddenIds.length > 0
+                                tooltipText: Translation.tr("Add all modules and fit them automatically")
+                                onClicked: root.canvasController?.fitAllWidgets()
                             }
                         }
                     }

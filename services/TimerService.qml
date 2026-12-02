@@ -666,6 +666,8 @@ Singleton {
                 Persistent.states.timer.countdown.paused = true
             }
         } else {
+            if (countdownSecondsLeft <= 0)
+                return;
             Persistent.states.timer.countdown.start = getCurrentTimeInSeconds()
                 - (countdownDuration - countdownSecondsLeft)
             Persistent.states.timer.countdown.paused = false;

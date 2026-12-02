@@ -3465,7 +3465,7 @@ Scope {
                     position.endsWith("Left") ? 40
                         : (Geometry.horizontal(edge) ? window.width : window.height)-span-40)
                 depth: Geometry.horizontal(edge) ? contentHeight : contentWidth
-                obstacles: window.sideObstacles.concat(popup.open ? [popup.record] : [])
+                obstacles: window.sideObstacles.concat(popup.progress > 0.001 ? [popup.record] : [])
                 contentKind: "popup"
                 source: "content/AbyssNotificationsContent.qml"
                 onCloseRequested: GlobalStates.closeNotificationCenter()

@@ -295,11 +295,25 @@ Item {
         return root._wrapTrack(home + root._chaseDir * lap * root._trackSpan)
     }
 
+    function isCounterChaseGhost(slotIdx: int): bool {
+        if (root.effectMode !== "chase" || root.effectGhostSlot < 0 || slotIdx === root.clampedActiveSlot)
+            return false
+        return (slotIdx - root.clampedActiveSlot) * root._chaseDir < 0
+    }
+
+    function _counterGhostLap(): real {
+        return root._seg(root._chaseProgress, 0.00, 0.78)
+    }
+
     function computeGhostCenterAlong(slotIdx: int, rank: int, minBound: real, maxBound: real): real {
         const home = root.slotCenterAxis(slotIdx)
         if (!root.effectLungeActive || root.effectMode === "idle"
                 || root.effectGhostSlot < 0 || root.effectGhostSlot === root.clampedActiveSlot)
             return Math.max(minBound, Math.min(maxBound, home))
+        if (root.isCounterChaseGhost(slotIdx)) {
+            const oppLap = root._counterGhostLap()
+            return root._wrapTrack(home - root._chaseDir * oppLap * root._trackSpan)
+        }
         const lap = root._ghostChaseLap(slotIdx)
         return root._wrapTrack(home + root._chaseDir * lap * root._trackSpan)
     }
@@ -320,17 +334,47 @@ Item {
         return bestSlot
     }
 
+    function pickEffectGhostSlot(preferredDir: int): int {
+        const occ = root.workspaceOccupied || []
+        let leftSlot = -1
+        let leftDist = 999999
+        let rightSlot = -1
+        let rightDist = 999999
+        for (let i = 0; i < root.workspaceCount; ++i) {
+            if (i === root.clampedActiveSlot || !Boolean(occ[i]))
+                continue
+            const d = Math.abs(i - root.clampedActiveSlot)
+            if (i < root.clampedActiveSlot && d < leftDist) {
+                leftDist = d
+                leftSlot = i
+            } else if (i > root.clampedActiveSlot && d < rightDist) {
+                rightDist = d
+                rightSlot = i
+            }
+        }
+        if (leftSlot >= 0 && rightSlot >= 0) {
+            if (preferredDir < 0) return leftSlot
+            if (preferredDir > 0) return rightSlot
+            return Math.random() < 0.5 ? leftSlot : rightSlot
+        }
+        return leftSlot >= 0 ? leftSlot : rightSlot
+    }
+
     function markInitialized(): void {
         if (!_readyForMotion)
             initMotionTimer.restart()
     }
 
     function triggerMicroEffect(kind: string): bool {
+        return root.triggerMicroEffectInDir(kind, 0)
+    }
+
+    function triggerMicroEffectInDir(kind: string, preferredDir: int): bool {
         if (!root.animationActive || root.showNumbers || !root.hasOccupiedSubWorkspaces)
             return false
         if (kind !== "chase" && kind !== "flee")
             return false
-        const target = root.nearestOccupiedSlot()
+        const target = root.pickEffectGhostSlot(preferredDir)
         if (target < 0)
             return false
         chaseProgressAnim.stop()
@@ -367,6 +411,7 @@ Item {
         root.effectMode = "idle"
         root.effectGhostSlot = -1
         root._chaseAnimRunning = false
+        root._resetEatSeq += 1
         root._noteUserActivity()
     }
 
@@ -602,6 +647,7 @@ Item {
             root.effectMode = "idle"
             root.effectGhostSlot = -1
             root._chaseAnimRunning = false
+            root._resetEatSeq += 1
         }
     }
 
@@ -676,10 +722,29 @@ Item {
 
             property int _eatenTransitId: -1
             property bool _eatenDestination: false
+            property bool idleChaseEaten: false
+            property real _eatCenterAlong: -1
             property bool ghostEatenActive: false
             property bool ghostBodyEaten: false
             property real eatBurstProgress: 0
             property real eatenEyesProgress: 0
+            readonly property bool _isCounterChase: slotDelegate.isGhost
+                && root.effectLungeActive && root.isCounterChaseGhost(slotDelegate.index)
+            readonly property real _counterOppLap: _isCounterChase ? root._counterGhostLap() : 0
+            readonly property bool _counterPacCollision: {
+                if (!slotDelegate._isCounterChase)
+                    return false
+                if (root._chaseProgress <= 0.02 || root._chaseProgress >= 0.76)
+                    return false
+                const pacPos = pacmanBody.centerAlong
+                const gPos = ghostActor.clampedAlongCenter
+                if (pacPos < -root.pacHalf * 0.35 || pacPos > root.axisSpan + root.pacHalf * 0.35)
+                    return false
+                const span = Math.max(1, root._trackSpan)
+                const rawDiff = Math.abs(pacPos - gPos)
+                const cycDist = Math.min(rawDiff, span - rawDiff)
+                return cycDist <= root.pacHalf + Math.max(root.ghostWidth, root.ghostHeight) * 0.55
+            }
             readonly property bool wasEatenThisTransit: _eatenTransitId === root._transitId && root._transitId > 0
             readonly property bool isTransitThreatened: slotDelegate.isTransitGhostTarget
                 && !slotDelegate.wasEatenThisTransit
@@ -719,6 +784,9 @@ Item {
 
             function resetGhostEat(): void {
                 ghostEatAnim.stop()
+                idleChaseEatAnim.stop()
+                slotDelegate.idleChaseEaten = false
+                slotDelegate._eatCenterAlong = -1
                 slotDelegate.ghostEatenActive = false
                 slotDelegate.ghostBodyEaten = false
                 slotDelegate.eatBurstProgress = 0
@@ -731,6 +799,7 @@ Item {
                     return
                 slotDelegate._eatenTransitId = root._transitId
                 slotDelegate._eatenDestination = (slotDelegate.index === root._transitToSlot)
+                slotDelegate._eatCenterAlong = slotDelegate.baseCenterAlong
                 slotDelegate.ghostEatenActive = true
                 slotDelegate.ghostBodyEaten = true
                 slotDelegate.eatBurstProgress = 0
@@ -738,6 +807,37 @@ Item {
                 root._eatenGhostCount += 1
                 root._triggerPacGulp()
                 ghostEatAnim.restart()
+            }
+
+            function triggerIdleChaseEaten(posAlong: real): void {
+                if (!root.animationActive || root.showNumbers || slotDelegate.idleChaseEaten)
+                    return
+                slotDelegate.idleChaseEaten = true
+                slotDelegate._eatenDestination = false
+                slotDelegate._eatCenterAlong = Math.max(
+                    root.slotSize * 0.35,
+                    Math.min(root.axisSpan - root.slotSize * 0.35, posAlong)
+                )
+                slotDelegate.ghostEatenActive = true
+                slotDelegate.ghostBodyEaten = true
+                slotDelegate.eatBurstProgress = 0
+                slotDelegate.eatenEyesProgress = 0
+                root._eatenGhostCount += 1
+                root._triggerPacGulp()
+                idleChaseEatAnim.restart()
+            }
+
+            on_CounterPacCollisionChanged: {
+                if (slotDelegate._counterPacCollision && !slotDelegate.idleChaseEaten)
+                    slotDelegate.triggerIdleChaseEaten((pacmanBody.centerAlong + ghostActor.clampedAlongCenter) * 0.5)
+            }
+
+            readonly property bool _counterRespawnReady: slotDelegate.idleChaseEaten
+                && slotDelegate._counterOppLap >= 0.985
+                && root._chaseProgress >= 0.93
+            on_CounterRespawnReadyChanged: {
+                if (slotDelegate._counterRespawnReady && slotDelegate.ghostBodyEaten)
+                    slotDelegate.ghostBodyEaten = false
             }
 
             on_PacReachedSlotChanged: {
@@ -802,6 +902,33 @@ Item {
                     slotDelegate.eatBurstProgress = 0
                     slotDelegate.eatenEyesProgress = 0
                     slotDelegate._eatenDestination = false
+                }
+            }
+
+            SequentialAnimation {
+                id: idleChaseEatAnim
+                ParallelAnimation {
+                    NumberAnimation {
+                        target: slotDelegate
+                        property: "eatBurstProgress"
+                        from: 0
+                        to: 1
+                        duration: 240
+                        easing.type: Easing.OutCubic
+                    }
+                    NumberAnimation {
+                        target: slotDelegate
+                        property: "eatenEyesProgress"
+                        from: 0
+                        to: 1
+                        duration: 480
+                        easing.type: Easing.InOutSine
+                    }
+                }
+                onFinished: {
+                    slotDelegate.ghostEatenActive = false
+                    slotDelegate.eatBurstProgress = 0
+                    slotDelegate.eatenEyesProgress = 0
                 }
             }
 
@@ -930,14 +1057,17 @@ Item {
                 readonly property real _axisRelDir: {
                     if (root.effectMode === "flee")
                         return root._chaseDir
-                    if (root.effectMode === "chase")
+                    if (root.effectMode === "chase") {
+                        if (root.isCounterChaseGhost(slotDelegate.index))
+                            return slotDelegate.ghostBodyEaten ? -root._chaseDir : root._chaseDir
                         return -root._chaseDir
+                    }
                     return root.clampedActiveSlot > slotDelegate.index ? 1 : (root.clampedActiveSlot < slotDelegate.index ? -1 : 0)
                 }
                 readonly property real _dirLocalX: root.vertical ? 0 : _axisRelDir
                 readonly property real _dirLocalY: root.vertical ? _axisRelDir : 0
                 readonly property real _rotRad: root.contentRotation * Math.PI / 180.0
-                readonly property real _lookSign: isFrightened ? -1 : 1
+                readonly property real _lookSign: (isFrightened && !slotDelegate.ghostBodyEaten) ? -1 : 1
                 readonly property real _eyeW: Math.max(3.5, root.ghostWidth * 0.27)
                 readonly property real _pupilSize: Math.max(1.8, _eyeW * 0.46)
                 readonly property real _maxPupilShift: Math.max(0.3, Math.min(1.2, (_eyeW - _pupilSize) * 0.48))
@@ -1358,11 +1488,13 @@ Item {
             readonly property int _slotCount: slotRepeater.count
             readonly property var slotItem: (index >= 0 && index < _slotCount) ? slotRepeater.itemAt(index) : null
             readonly property real baseCenterAlong: root.slotCenterAxis(index)
+            readonly property real fxCenterAlong: (slotItem && slotItem._eatCenterAlong >= 0)
+                ? slotItem._eatCenterAlong : baseCenterAlong
             readonly property real centerCross: (root.vertical ? root.width : root.height) * 0.5
             readonly property real burstProgress: Number(slotItem?.eatBurstProgress ?? 0)
             readonly property real eyesProgress: Number(slotItem?.eatenEyesProgress ?? 0)
-            x: root.vertical ? (centerCross - width * 0.5) : (baseCenterAlong - width * 0.5)
-            y: root.vertical ? (baseCenterAlong - height * 0.5) : (centerCross - height * 0.5)
+            x: root.vertical ? (centerCross - width * 0.5) : (fxCenterAlong - width * 0.5)
+            y: root.vertical ? (fxCenterAlong - height * 0.5) : (centerCross - height * 0.5)
             width: root.slotSize
             height: root.slotSize
             visible: Boolean(slotItem?.ghostEatenActive)

@@ -67,6 +67,7 @@ Item {
                 || root.desiredKind !== root.activeKind)
             return
         retractTimer.stop()
+        retractTimer._retries = 0
         // A reopened request cancels retraction immediately, but content may
         // still be waiting for the shared deferred-loader readiness gate.
         if (!body.ready)
@@ -118,9 +119,12 @@ Item {
             return
         if (root._evictedClosePending || !body.placementVisible) {
             retractTimer.stop()
+        retractTimer._retries = 0
             root.finishRetract()
             return
         }
+        retractTimer._retries = 0
+        retractTimer.interval = Math.max(1, AbyssStyle.motionNormal + 20)
         root.offsetScale = 1
         if (AbyssStyle.motionEnabled)
             retractTimer.restart()
@@ -172,13 +176,33 @@ Item {
         }
     }
 
+    onOffsetScaleChanged: {
+        if (root.resident && root.desiredKind !== root.activeKind
+                && retractTimer.running && root.offsetScale >= .999) {
+            retractTimer.stop()
+            retractTimer._retries = 0
+            root.finishRetract()
+        }
+    }
+
     Timer {
         id: retractTimer
+        property int _retries: 0
         interval: Math.max(1,AbyssStyle.motionNormal+20)
         repeat: false
         onTriggered: {
-            if (root.offsetScale >= .999)
+            if (!root.resident || root.desiredKind === root.activeKind) {
+                _retries = 0
+                return
+            }
+            if (root.offsetScale >= .999 || _retries >= 6) {
+                _retries = 0
                 root.finishRetract()
+                return
+            }
+            _retries += 1
+            interval = 32
+            restart()
         }
     }
 

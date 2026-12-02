@@ -1111,12 +1111,53 @@ Item {
                 }
                 return best
             }
+            function _pickEffectGhostIndex(preferredDir: int): int {
+                const list = wsWrap.workspaceList
+                let leftIdx = -1
+                let leftDist = 999999
+                let rightIdx = -1
+                let rightDist = 999999
+                for (let i = 0; i < list.length; ++i) {
+                    if (i === wsWrap.activeIndex)
+                        continue
+                    const item = list[i]
+                    if (item?._emptyColumn || !Boolean(wsWrap.occupiedIds[String(item?.id)]))
+                        continue
+                    const d = Math.abs(i - wsWrap.activeIndex)
+                    if (i < wsWrap.activeIndex && d < leftDist) {
+                        leftDist = d
+                        leftIdx = i
+                    } else if (i > wsWrap.activeIndex && d < rightDist) {
+                        rightDist = d
+                        rightIdx = i
+                    }
+                }
+                if (leftIdx >= 0 && rightIdx >= 0) {
+                    if (preferredDir < 0) return leftIdx
+                    if (preferredDir > 0) return rightIdx
+                    return Math.random() < 0.5 ? leftIdx : rightIdx
+                }
+                return leftIdx >= 0 ? leftIdx : rightIdx
+            }
+            function isCounterChaseGhost(slotIdx: int): bool {
+                if (!wsWrap.pacmanMode || wsWrap.effectMode !== "chase" || wsWrap.effectGhostSlot < 0)
+                    return false
+                if (slotIdx === wsWrap.activeIndex)
+                    return false
+                return (slotIdx - wsWrap.activeIndex) * wsWrap._chaseDir < 0
+            }
+            function _counterGhostLap(): real {
+                return wsWrap._seg(wsWrap._chaseProgress, 0.00, 0.78)
+            }
             function triggerMicroEffect(kind: string): bool {
+                return wsWrap.triggerMicroEffectInDir(kind, 0)
+            }
+            function triggerMicroEffectInDir(kind: string, preferredDir: int): bool {
                 if (!wsWrap.pacmanMode || !wsWrap.animationActive || !wsWrap.hasOccupiedSubSlots)
                     return false
                 if (kind !== "chase" && kind !== "flee")
                     return false
-                const target = wsWrap._nearestGhostIndex()
+                const target = wsWrap._pickEffectGhostIndex(preferredDir)
                 if (target < 0)
                     return false
                 cwChaseAnim.stop()
@@ -1142,6 +1183,7 @@ Item {
                 wsWrap._pacGulpScale = 1.0
                 wsWrap.effectMode = "idle"
                 wsWrap.effectGhostSlot = -1
+                wsWrap._resetEatSeq += 1
                 wsWrap._noteActivity()
             }
             readonly property int powerPelletIndex: {
@@ -1256,6 +1298,8 @@ Item {
                 }
                 if (isGhost) {
                     const homeT = (slotIdx + 0.5) / count
+                    if (wsWrap.isCounterChaseGhost(slotIdx))
+                        return wsWrap._wrapTrackT(homeT - wsWrap._chaseDir * wsWrap._counterGhostLap() * wsWrap._trackSpanT)
                     return wsWrap._wrapTrackT(homeT + wsWrap._chaseDir * wsWrap._ghostChaseLap(slotIdx) * wsWrap._trackSpanT)
                 }
                 return baseT
@@ -1449,6 +1493,7 @@ Item {
                     wsWrap._chaseProgress = 0
                     wsWrap.effectMode = "idle"
                     wsWrap.effectGhostSlot = -1
+                    wsWrap._resetEatSeq += 1
                 }
             }
 
@@ -1560,11 +1605,28 @@ Item {
                     readonly property var pt: root.pointAtExtended(t)
                     readonly property int tangentSign: (root.mirrorX !== root.mirrorY) ? 1 : -1
                     property int _cwEatenTransitId: -1
+                    property bool cwIdleChaseEaten: false
+                    property real cwEatAtT: -1
                     property bool cwEatActive: false
                     property bool cwBodyEaten: false
                     property bool cwEatenDest: false
                     property real cwEatBurst: 0
                     property real cwEatEyes: 0
+                    readonly property bool _cwIsCounterChase: wsNode.isGhost && wsWrap.isCounterChaseGhost(wsNode.index)
+                    readonly property real _cwCounterOppLap: _cwIsCounterChase ? wsWrap._counterGhostLap() : 0
+                    readonly property bool _cwCounterPacCollision: {
+                        if (!wsNode._cwIsCounterChase)
+                            return false
+                        if (wsWrap._chaseProgress <= 0.02 || wsWrap._chaseProgress >= 0.76)
+                            return false
+                        const pacT = wsWrap.activeEffectiveT
+                        if (pacT < -0.02 || pacT > 1.02)
+                            return false
+                        const span = Math.max(1.0, wsWrap._trackSpanT)
+                        const rawDiff = Math.abs(pacT - wsNode.t)
+                        const cycDist = Math.min(rawDiff, span - rawDiff)
+                        return cycDist <= 0.48 / Math.max(2, wsNode.count)
+                    }
                     readonly property bool cwInTransitPath: {
                         if (!wsWrap._pacTransitActive || wsWrap._transitFromIdx < 0 || wsWrap._transitToIdx < 0)
                             return false
@@ -1606,6 +1668,7 @@ Item {
                             return
                         wsNode._cwEatenTransitId = wsWrap._transitId
                         wsNode.cwEatenDest = (wsNode.index === wsWrap._transitToIdx)
+                        wsNode.cwEatAtT = wsNode.baseT
                         wsNode.cwEatActive = true
                         wsNode.cwBodyEaten = true
                         wsNode.cwEatBurst = 0
@@ -1614,13 +1677,41 @@ Item {
                         cwPacGulpAnim.restart()
                         cwEatAnim.restart()
                     }
+                    function _triggerCwIdleChaseEat(eatT: real): void {
+                        if (!wsWrap.pacmanMode || !wsWrap.animationActive || wsNode.cwIdleChaseEaten)
+                            return
+                        wsNode.cwIdleChaseEaten = true
+                        wsNode.cwEatenDest = false
+                        wsNode.cwEatAtT = Math.max(0.04, Math.min(0.96, eatT))
+                        wsNode.cwEatActive = true
+                        wsNode.cwBodyEaten = true
+                        wsNode.cwEatBurst = 0
+                        wsNode.cwEatEyes = 0
+                        wsWrap._eatenGhostCount += 1
+                        cwPacGulpAnim.restart()
+                        cwIdleChaseEatAnim.restart()
+                    }
                     function _resetCwEat(): void {
                         cwEatAnim.stop()
+                        cwIdleChaseEatAnim.stop()
+                        wsNode.cwIdleChaseEaten = false
+                        wsNode.cwEatAtT = -1
                         wsNode.cwEatActive = false
                         wsNode.cwBodyEaten = false
                         wsNode.cwEatenDest = false
                         wsNode.cwEatBurst = 0
                         wsNode.cwEatEyes = 0
+                    }
+                    on_CwCounterPacCollisionChanged: {
+                        if (wsNode._cwCounterPacCollision && !wsNode.cwIdleChaseEaten)
+                            wsNode._triggerCwIdleChaseEat((wsWrap.activeEffectiveT + wsNode.t) * 0.5)
+                    }
+                    readonly property bool _cwCounterRespawnReady: wsNode.cwIdleChaseEaten
+                        && wsNode._cwCounterOppLap >= 0.985
+                        && wsWrap._chaseProgress >= 0.93
+                    on_CwCounterRespawnReadyChanged: {
+                        if (wsNode._cwCounterRespawnReady && wsNode.cwBodyEaten)
+                            wsNode.cwBodyEaten = false
                     }
                     on_CwPacReachedChanged: {
                         if (wsNode._cwPacReached)
@@ -1641,6 +1732,32 @@ Item {
                         function onPacmanModeChanged(): void {
                             if (!wsWrap.pacmanMode)
                                 wsNode._resetCwEat()
+                        }
+                    }
+                    SequentialAnimation {
+                        id: cwIdleChaseEatAnim
+                        ParallelAnimation {
+                            NumberAnimation {
+                                target: wsNode
+                                property: "cwEatBurst"
+                                from: 0
+                                to: 1
+                                duration: 240
+                                easing.type: Easing.OutCubic
+                            }
+                            NumberAnimation {
+                                target: wsNode
+                                property: "cwEatEyes"
+                                from: 0
+                                to: 1
+                                duration: 480
+                                easing.type: Easing.InOutSine
+                            }
+                        }
+                        onFinished: {
+                            wsNode.cwEatActive = false
+                            wsNode.cwEatBurst = 0
+                            wsNode.cwEatEyes = 0
                         }
                     }
                     SequentialAnimation {
@@ -2049,7 +2166,8 @@ Item {
                     readonly property var nodeItem: (index >= 0 && index < _nodeCount) ? cwWsRepeater.itemAt(index) : null
                     readonly property int count: Math.max(1, wsWrap.workspaceList.length)
                     readonly property real baseT: count > 1 ? (index + 0.5) / count : 0.5
-                    readonly property var basePt: root.pointAt(baseT)
+                    readonly property real fxT: (nodeItem && nodeItem.cwEatAtT >= 0) ? nodeItem.cwEatAtT : baseT
+                    readonly property var basePt: root.pointAt(fxT)
                     readonly property real burstVal: Number(nodeItem?.cwEatBurst ?? 0)
                     readonly property real eyesVal: Number(nodeItem?.cwEatEyes ?? 0)
                     readonly property bool destWaiting: Boolean(nodeItem?.cwIsTransitThreatened) && (index === wsWrap._transitToIdx)

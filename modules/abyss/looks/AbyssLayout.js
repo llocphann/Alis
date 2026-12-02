@@ -1248,7 +1248,11 @@ function localSurfaces(records, width, height, options, fontScale, minimum) {
         var bandDepth = cornerWrapBandDepth(p, options, fontScale, minimum, p.cornerWrapSize);
         var armH = (p.wrapArmH || 96) + pad * 2;
         var armV = (p.wrapArmV || 96) + pad * 2;
-        var hideShift = rev < 0.999 ? (1 - rev) * (bandDepth + 8) : 0;
+        // Shift far enough past the screen edge at rev -> 0 so AbyssField's
+        // smooth-min connectionDepth + perimeterRadius support produces 0px
+        // pop-in/pop-out and slides smoothly from/to completely off-screen.
+        var cornerHidePad = Math.max(48, Math.round(bounded(options?.cornerRadius, 28, 12, 64) + 28));
+        var hideShift = rev < 0.999 ? (1 - rev) * (bandDepth + cornerHidePad) : 0;
         var shiftX = ce.vertical === "left" ? -hideShift : hideShift;
         var shiftY = ce.horizontal === "top" ? -hideShift : hideShift;
         var hSurface = ce.horizontal === "top"
@@ -1299,10 +1303,14 @@ function localSurfaces(records, width, height, options, fontScale, minimum) {
             : (isCava ? Math.max(edgeThickness(options, p.edge), 12) : minimum);
         var fullDepth = Math.max(edgeFloor, cross + pad * 2) + protrude;
         var depth = isAutoHidden ? (fullDepth * rev) : fullDepth;
-        var surface = p.edge==="top" ? {x:p.along-pad,y:-50,width:p.span+pad*2,height:depth+50}
-            : p.edge==="bottom" ? {x:p.along-pad,y:height-depth,width:p.span+pad*2,height:depth+50}
-            : p.edge==="left" ? {x:-50,y:p.along-pad,width:depth+50,height:p.span+pad*2}
-            : {x:width-depth,y:p.along-pad,width:depth+50,height:p.span+pad*2};
+        // Slide auto-hidden linear surfaces smoothly past AbyssField's fillet
+        // support so they never pop into/out of existence at rev ~ 0.001.
+        var linearHideShift = (isAutoHidden && rev < 0.999) ? (1 - rev) * (fullDepth + 48) : 0;
+        var effDepth = isAutoHidden ? fullDepth : depth;
+        var surface = p.edge==="top" ? {x:p.along-pad,y:-50-linearHideShift,width:p.span+pad*2,height:effDepth+50}
+            : p.edge==="bottom" ? {x:p.along-pad,y:height-effDepth+linearHideShift,width:p.span+pad*2,height:effDepth+50}
+            : p.edge==="left" ? {x:-50-linearHideShift,y:p.along-pad,width:effDepth+50,height:p.span+pad*2}
+            : {x:width-effDepth+linearHideShift,y:p.along-pad,width:effDepth+50,height:p.span+pad*2};
         var along=p.along,span=p.span;
         var corner=p.joinCorner ? cornerForModule(linearRecords,p.id,width,height) : "";
         if(corner) {

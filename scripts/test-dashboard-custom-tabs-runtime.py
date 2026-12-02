@@ -67,6 +67,10 @@ Window {
     const kept=Array.from(Config.options.dashboard.customTabs).find(
      tab=>tab.name==="Keep tab without pending edit")
     check(!!kept,"saved tab definition missing after restart")
+    // First open after Alis restart always opens on the configured Default Tab ("dashboard"),
+    // never on stale lastPageId from the previous session.
+    tryCompare(dashboard,"currentPageId","dashboard",3000)
+    dashboard.selectPage(kept.id)
     tryCompare(dashboard,"currentPageId",kept.id,3000)
     tryVerify(()=>dashboard.canvasController!==null,3000)
     check(dashboard.customTabs.length===2

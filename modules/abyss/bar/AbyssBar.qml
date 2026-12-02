@@ -663,8 +663,8 @@ Item {
                 enabled: AbyssStyle.motionEnabled && Appearance.animationsEnabled && module.autoHideActive
                 NumberAnimation {
                     id: autoHideSlideAnim
-                    duration: AbyssStyle.motionNormal
-                    easing.type: Easing.OutCubic
+                    duration: module.kind === "cava" ? Math.max(260, AbyssStyle.motionNormal) : AbyssStyle.motionNormal
+                    easing.type: Easing.InOutCubic
                 }
             }
             readonly property bool autoHideAnimating: autoHideSlideAnim.running
@@ -672,30 +672,31 @@ Item {
             onAutoHideProgressChanged: if (root) root._setAutoHideProgress(modelData, module.autoHideProgress, module.autoHideActive)
             autoHideRevealProgress: module.autoHideActive ? module.autoHideProgress : 1
             readonly property real _autoHideFrac: module.autoHideActive ? Math.max(0, Math.min(1, 1 - module.autoHideProgress)) : 0
+            readonly property real _cornerHidePad: Math.max(48, Math.round(AbyssStyle.perimeterRadius + 28))
             autoHideSlideX: {
                 if (module._autoHideFrac <= 0.0001) return 0
                 if (module.cornerWrap) {
                     const ce = Layout.cornerEdges(module.wrapCorner)
-                    const dist = module.wrapThickness + 20
+                    const dist = module.wrapThickness + module._cornerHidePad
                     return (ce.vertical === "left" ? -1 : 1) * module._autoHideFrac * dist
                 }
                 if (module.attachedEdge === "left")
-                    return -module._autoHideFrac * (module.x + module.width + 10)
+                    return -module._autoHideFrac * (module.x + module.width + 48)
                 if (module.attachedEdge === "right")
-                    return module._autoHideFrac * (root.width - module.x + 10)
+                    return module._autoHideFrac * (root.width - module.x + 48)
                 return 0
             }
             autoHideSlideY: {
                 if (module._autoHideFrac <= 0.0001) return 0
                 if (module.cornerWrap) {
                     const ce = Layout.cornerEdges(module.wrapCorner)
-                    const dist = module.wrapThickness + 20
+                    const dist = module.wrapThickness + module._cornerHidePad
                     return (ce.horizontal === "top" ? -1 : 1) * module._autoHideFrac * dist
                 }
                 if (module.attachedEdge === "top")
-                    return -module._autoHideFrac * (module.y + module.height + 10)
+                    return -module._autoHideFrac * (module.y + module.height + 48)
                 if (module.attachedEdge === "bottom")
-                    return module._autoHideFrac * (root.height - module.y + 10)
+                    return module._autoHideFrac * (root.height - module.y + 48)
                 return 0
             }
             readonly property bool inputRegionActive: geometry !== undefined

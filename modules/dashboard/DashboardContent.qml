@@ -386,15 +386,29 @@ Item {
             })
         }
     }
+    function _resolvedDefaultPageId(): string {
+        const configured = String(Config.options?.dashboard?.defaultTabId ?? "").trim()
+        if (configured.length > 0 && root.pageIds.includes(configured))
+            return configured
+        return root.pageIds.includes("dashboard") ? "dashboard" : (root.pageIds[0] ?? "dashboard")
+    }
     function restoreLastPage(): void {
         if (!Config.ready || GlobalStates.dashboardSelectionRestored) return
-        const saved = String(Config.options?.dashboard?.lastPageId ?? "dashboard")
-        const isPluginPage = saved === "music" || saved === "spacedRepetition" || saved === "exercisesTracker"
-        if (isPluginPage && !AlisIntergration.initialProbeDone && !root.pageIds.includes(saved))
+        const configured = String(Config.options?.dashboard?.defaultTabId ?? "").trim()
+        const preferred = configured.length > 0 ? configured : "dashboard"
+        const isPluginPage = preferred === "music" || preferred === "spacedRepetition" || preferred === "exercisesTracker"
+        if (isPluginPage && !AlisIntergration.initialProbeDone && !root.pageIds.includes(preferred))
             return
         GlobalStates.dashboardSelectionRestored = true
-        if (root.pageIds.includes(saved))
-            GlobalStates.dashboardPageId = saved
+        const target = root._resolvedDefaultPageId()
+        root._skipSyncOnLegacyPageChange = true
+        GlobalStates.dashboardPageId = target
+        const legacy = PagePolicy.defaultOrder.indexOf(target)
+        if (legacy >= 0 && GlobalStates.dashboardPage !== legacy)
+            GlobalStates.dashboardPage = legacy
+        root._skipSyncOnLegacyPageChange = false
+        if (configured.length > 0 && !root.pageIds.includes(configured))
+            Config.setNestedValue("dashboard.defaultTabId", target)
     }
     Connections {
         target: AlisIntergration
@@ -411,6 +425,7 @@ Item {
     }
     function sessionShown(): void {
         if (!Config.ready || root._sessionWasVisible) return
+        const wasFirstOpenAfterBoot = !GlobalStates.dashboardSelectionRestored
         root.restoreLastPage()
         root._sessionWasVisible = true
         const configured = String(Config.options?.dashboard?.defaultTabId ?? "")
@@ -418,9 +433,11 @@ Item {
         if (configured.length && !root.pageIds.includes(configured)
                 && !(configuredIsPlugin && !AlisIntergration.initialProbeDone))
             Config.setNestedValue("dashboard.defaultTabId", "dashboard")
+        if (wasFirstOpenAfterBoot)
+            return
         const target = TabPolicy.selectAfterInactivity(Date.now(),
             Config.options?.dashboard?.lastHiddenAtMs ?? 0,
-            Config.options?.dashboard?.inactiveMinutes ?? 0,
+            Config.options?.dashboard?.inactiveMinutes ?? 15,
             configured, root.pageIds, root.currentPageId)
         if (target !== root.currentPageId) root.selectPageAsync(target)
     }

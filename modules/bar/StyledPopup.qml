@@ -558,6 +558,8 @@ LazyLoader {
         root._sharedHoldEligible = false
         if (!root._lingerVisible)
             return
+        retractTimer._retries = 0
+        retractTimer.interval = Math.max(1, SurfaceMotion.duration + 16)
         root.offsetScale = 1
         if (Appearance.animationsEnabled)
             retractTimer.restart()
@@ -573,6 +575,7 @@ LazyLoader {
             root._liquidSemanticHold = false
             hoverTransferTimer.stop()
             retractTimer.stop()
+            retractTimer._retries = 0
             if (root._liquidController && root._liquidController.cancelHoverSurfaceClose) {
                 const fid = root._liquidFifoId()
                 if (fid.length > 0) root._liquidController.cancelHoverSurfaceClose(fid)
@@ -679,15 +682,35 @@ LazyLoader {
         }
     }
 
+    onOffsetScaleChanged: {
+        if (!root.requestedVisible && root._lingerVisible && !hoverTransferTimer.running
+                && retractTimer.running && root.offsetScale >= 0.999) {
+            retractTimer.stop()
+            retractTimer._retries = 0
+            root._lingerVisible = false
+            root._finishGracefulDismissal()
+        }
+    }
+
     property QtObject _retractTimerObject: Timer {
         id: retractTimer
+        property int _retries: 0
         interval: Math.max(1, SurfaceMotion.duration + 16)
         repeat: false
         onTriggered: {
-            if (!root.requestedVisible && root.offsetScale >= 0.999) {
+            if (root.requestedVisible || !root._lingerVisible) {
+                _retries = 0
+                return
+            }
+            if (root.offsetScale >= 0.999 || _retries >= 6) {
+                _retries = 0
                 root._lingerVisible = false
                 root._finishGracefulDismissal()
+                return
             }
+            _retries += 1
+            interval = 32
+            restart()
         }
     }
 

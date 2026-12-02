@@ -118,19 +118,57 @@ Item {
     signal actionExecuted()
     signal returnToSearch()
 
+    property int _prevCategoryIndex: 0
+    property real _listSlideX: 0
+    property real _listFadeOpacity: 1
+
+    ParallelAnimation {
+        id: tabSwitchAnim
+        NumberAnimation {
+            target: root
+            property: "_listSlideX"
+            to: 0
+            duration: 165
+            easing.type: Easing.OutCubic
+        }
+        NumberAnimation {
+            target: root
+            property: "_listFadeOpacity"
+            to: 1
+            duration: 165
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    onSelectedCategoryIndexChanged: {
+        const count = Math.max(1, root.categoryList.length)
+        const fwd = (selectedCategoryIndex - _prevCategoryIndex + count) % count
+        const dir = fwd <= count / 2 ? 1 : -1
+        _prevCategoryIndex = selectedCategoryIndex
+        if (categoryTabBar.currentIndex !== selectedCategoryIndex)
+            categoryTabBar.currentIndex = selectedCategoryIndex
+        actionList.contentY = 0
+        if (actionList.count > 0)
+            actionList.currentIndex = 0
+        if (Appearance.animationsEnabled && root.visible) {
+            tabSwitchAnim.stop()
+            root._listSlideX = dir * 18
+            root._listFadeOpacity = 0.38
+            tabSwitchAnim.start()
+        } else {
+            root._listSlideX = 0
+            root._listFadeOpacity = 1
+        }
+    }
+
     implicitWidth: mainColumn.implicitWidth
-    readonly property real reservedHeight: categoryTabBar.implicitHeight
-        + (packageHints.visible ? packageHints.implicitHeight : 0)
-        + categoryTabBar.Layout.topMargin
-        + categoryTabBar.Layout.bottomMargin
-        + packageHints.Layout.topMargin
-        + packageHints.Layout.bottomMargin
-        + actionList.topMargin
-        + actionList.bottomMargin
-        + mainColumn.spacing * 3
-        + 12
-    readonly property real maxListHeight: Math.max(160, availableHeight - reservedHeight)
-    implicitHeight: Math.min(mainColumn.implicitHeight, availableHeight)
+    // Keep a rock-solid expanded height across all category tabs so the
+    // Headings & Category Tabs stay pinned in place and never hide, jump,
+    // or get clipped above the top edge when switching between tabs.
+    readonly property real stableExpandedHeight: Number.isFinite(availableHeight)
+        ? Math.max(260, availableHeight)
+        : Math.max(380, mainColumn.implicitHeight)
+    implicitHeight: stableExpandedHeight
 
     function focusFirstItem(): void {
         if (actionList.count > 0) {
@@ -194,25 +232,23 @@ Item {
 
     ColumnLayout {
         id: mainColumn
-        anchors {
-            top: parent.top
-            left: parent.left
-            right: parent.right
-        }
+        anchors.fill: parent
         spacing: Appearance.sizes.spacingSmall
 
-        // ── Category Tab Bar (uses existing SecondaryTabBar widget) ──
+        // ── Persistent Category Tab Bar (never hides or jumps across tab switches) ──
         SecondaryTabBar {
             id: categoryTabBar
+            objectName: "actionModeCategoryTabs"
             Layout.alignment: Qt.AlignHCenter
+            Layout.fillWidth: false
+            Layout.preferredWidth: Math.min(implicitWidth, Math.max(0, root.width - 24))
             Layout.topMargin: 8
-            Layout.bottomMargin: 4
-            width: Math.min(implicitWidth, Math.max(0, root.width - 24))
+            Layout.bottomMargin: 2
             indicatorPadding: 12
             bottomBorderVisible: false
             wheelNavigationEnabled: false
             currentIndex: root.selectedCategoryIndex
-            onCurrentIndexChanged: root.selectedCategoryIndex = currentIndex
+            onCurrentIndexChanged: if (root.selectedCategoryIndex !== currentIndex) root.selectedCategoryIndex = currentIndex
 
             Repeater {
                 model: root.categoryList
@@ -225,80 +261,131 @@ Item {
             }
         }
 
-        // ── Package command hints ──
+        // ── Persistent Section Heading + Live Count + Package Command Hints ──
         RowLayout {
-            id: packageHints
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: 8
-            Layout.bottomMargin: 4
-            width: Math.min(implicitWidth, Math.max(0, root.width - 40))
-            spacing: 16
-            visible: root.query === "" || root.query.length <= 3
+            id: categoryHeadingRow
+            objectName: "actionModeCategoryHeading"
+            Layout.fillWidth: true
+            Layout.leftMargin: 20
+            Layout.rightMargin: 20
+            Layout.topMargin: 2
+            Layout.bottomMargin: 2
+            spacing: 8
 
-            Repeater {
-                model: [
-                    { cmd: "install <pkg>", desc: Translation.tr("Install package") },
-                    { cmd: "remove <pkg>", desc: Translation.tr("Remove package") },
-                    { cmd: "search <pkg>", desc: Translation.tr("Search packages") },
-                ]
-                delegate: RowLayout {
-                    spacing: 4
-                    StyledText {
-                        text: modelData.cmd
-                        font.pixelSize: Appearance.font.pixelSize.smallest
-                        font.family: Appearance.font.family.monospace
-                        color: Appearance.colors.colPrimary
-                        Behavior on color { enabled: Appearance.animationsEnabled; ColorAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve } }
-                        opacity: 0.7
-                    }
-                    StyledText {
-                        text: modelData.desc
-                        font.pixelSize: Appearance.font.pixelSize.smallest
-                        color: Appearance.colors.colSubtext
-                        Behavior on color { enabled: Appearance.animationsEnabled; ColorAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve } }
-                        opacity: 0.5
+            MaterialSymbol {
+                Layout.alignment: Qt.AlignVCenter
+                text: root.categoryList[root.selectedCategoryIndex]?.icon ?? "apps"
+                iconSize: 15
+                color: Appearance.colors.colPrimary
+            }
+
+            StyledText {
+                Layout.alignment: Qt.AlignVCenter
+                text: (root.categoryList[root.selectedCategoryIndex]?.label ?? Translation.tr("All"))
+                    + (root.selectedCategory === "all" ? (" " + Translation.tr("Commands")) : "")
+                font.pixelSize: Appearance.font.pixelSize.small
+                font.weight: Font.DemiBold
+                color: Appearance.colors.colOnLayer1
+            }
+
+            Rectangle {
+                Layout.alignment: Qt.AlignVCenter
+                implicitWidth: countBadgeText.implicitWidth + 12
+                implicitHeight: 18
+                radius: 9
+                color: Appearance.colors.colSecondaryContainer
+                StyledText {
+                    id: countBadgeText
+                    anchors.centerIn: parent
+                    text: String(root.displayItems.length)
+                    font.pixelSize: Appearance.font.pixelSize.smallest
+                    font.weight: Font.DemiBold
+                    color: Appearance.colors.colOnSecondaryContainer
+                }
+            }
+
+            Item { Layout.fillWidth: true; Layout.minimumWidth: 0 }
+
+            RowLayout {
+                id: packageHints
+                objectName: "actionModePackageHints"
+                Layout.alignment: Qt.AlignVCenter
+                spacing: 12
+                visible: root.width >= 560 && (root.query === "" || root.query.length <= 3)
+
+                Repeater {
+                    model: [
+                        { cmd: "install <pkg>", desc: Translation.tr("Install") },
+                        { cmd: "remove <pkg>", desc: Translation.tr("Remove") },
+                        { cmd: "search <pkg>", desc: Translation.tr("Search") },
+                    ]
+                    delegate: RowLayout {
+                        spacing: 4
+                        StyledText {
+                            text: modelData.cmd
+                            font.pixelSize: Appearance.font.pixelSize.smallest
+                            font.family: Appearance.font.family.monospace
+                            color: Appearance.colors.colPrimary
+                            opacity: 0.78
+                        }
+                        StyledText {
+                            text: modelData.desc
+                            font.pixelSize: Appearance.font.pixelSize.smallest
+                            color: Appearance.colors.colSubtext
+                            opacity: 0.62
+                        }
                     }
                 }
             }
         }
 
-        // ── Action/Package List ──
-        ListView {
-            id: actionList
+        // ── Smooth-Transitioning Viewport for Action/Package List + States ──
+        Item {
+            id: actionListViewport
+            objectName: "actionModeListViewport"
             Layout.fillWidth: true
-            implicitHeight: Math.min(root.maxListHeight, contentHeight + topMargin + bottomMargin)
+            Layout.fillHeight: true
+            Layout.minimumHeight: 120
             clip: true
-            topMargin: 10
-            bottomMargin: 8
-            spacing: 2
-            highlightMoveDuration: Appearance.animation.elementMoveFast.duration / 2
-            focus: true
 
-            model: root.displayItems
+            Item {
+                id: actionListContent
+                anchors.fill: parent
+                opacity: root._listFadeOpacity
+                transform: Translate { x: root._listSlideX }
 
-            function stepCurrentSelection(step) {
-                return root.stepSelection(step)
-            }
+                // ── Action/Package List ──
+                ListView {
+                    id: actionList
+                    anchors.fill: parent
+                    clip: true
+                    topMargin: 6
+                    bottomMargin: 8
+                    spacing: 2
+                    highlightMoveDuration: Appearance.animation.elementMoveFast.duration / 2
+                    focus: true
 
-            function focusCurrentOrFirst() {
-                root.syncCurrentActionItem(true)
-            }
+                    model: root.displayItems
 
-            function activateCurrentOrFirst() {
-                root.executeCurrentOrFirst()
-            }
+                    function stepCurrentSelection(step) {
+                        return root.stepSelection(step)
+                    }
 
-            Connections {
-                target: root
-                function onQueryChanged() {
-                    if (actionList.count > 0)
-                        actionList.currentIndex = 0
-                }
-                function onSelectedCategoryIndexChanged() {
-                    if (actionList.count > 0)
-                        actionList.currentIndex = 0
-                }
-            }
+                    function focusCurrentOrFirst() {
+                        root.syncCurrentActionItem(true)
+                    }
+
+                    function activateCurrentOrFirst() {
+                        root.executeCurrentOrFirst()
+                    }
+
+                    Connections {
+                        target: root
+                        function onQueryChanged() {
+                            if (actionList.count > 0)
+                                actionList.currentIndex = 0
+                        }
+                    }
 
             onActiveFocusChanged: {
                 if (activeFocus && count > 0 && currentIndex < 0)
@@ -577,41 +664,37 @@ Item {
             }
         }
 
-        // ── Loading indicator ──
-        LoadingText {
-            visible: root.showLoading
-            Layout.fillWidth: true
-            Layout.topMargin: 12
-            Layout.bottomMargin: 12
-            Layout.alignment: Qt.AlignHCenter
-        }
+                // ── Loading indicator ──
+                LoadingText {
+                    visible: root.showLoading
+                    anchors.centerIn: parent
+                }
 
-        // ── Empty state ──
-        ColumnLayout {
-            opacity: root.showEmpty ? 1 : 0
-            visible: opacity > 0
-            Behavior on opacity {
-                enabled: Appearance.animationsEnabled
-                NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Easing.OutCubic }
-            }
-            Layout.fillWidth: true
-            Layout.topMargin: 20
-            Layout.bottomMargin: 20
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 4
+                // ── Empty state ──
+                ColumnLayout {
+                    anchors.centerIn: parent
+                    opacity: root.showEmpty ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on opacity {
+                        enabled: Appearance.animationsEnabled
+                        NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Easing.OutCubic }
+                    }
+                    spacing: 4
 
-            MaterialSymbol {
-                Layout.alignment: Qt.AlignHCenter
-                text: "search_off"
-                iconSize: 28
-                color: Appearance.colors.colSubtext
-                Behavior on color { enabled: Appearance.animationsEnabled; ColorAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve } }
-            }
-            StyledText {
-                Layout.alignment: Qt.AlignHCenter
-                text: Translation.tr("No results for \"%1\"").arg(root.query)
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colSubtext
+                    MaterialSymbol {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: "search_off"
+                        iconSize: 28
+                        color: Appearance.colors.colSubtext
+                        Behavior on color { enabled: Appearance.animationsEnabled; ColorAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve } }
+                    }
+                    StyledText {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: Translation.tr("No results for \"%1\"").arg(root.query)
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        color: Appearance.colors.colSubtext
+                    }
+                }
             }
         }
 

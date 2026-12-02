@@ -349,9 +349,7 @@ Item {
     // Pyramid motion only snapshots/interpolates this already-resolved record.
     readonly property var pyramidRestingRecord: Geometry.placedPanel(
         width,height,_stableEdgeInsets,edge,requestedAlong,span,depth,1,padding,
-        visualPlacement ? null
-            : (!controller || root.visualResident || root.semanticOpen
-                ? obstacles : null),
+        visualPlacement ? null : (!controller ? obstacles : null),
         largeSurface,visualPlacement)
     readonly property bool pyramidPresentationActive:
         root.pyramidMotionEnabled
@@ -411,8 +409,7 @@ Item {
                 root.pyramidFullRecord,root.progress)
             : Geometry.placedPanel(width,height,_stableEdgeInsets,edge,requestedAlong,span,
                 depth,progress,padding,
-                visualPlacement ? null
-                    : (!controller || root.visualResident ? obstacles : null),
+                visualPlacement ? null : (!controller ? obstacles : null),
                 largeSurface,visualPlacement)
     readonly property var effectiveJoinedEdges: {
         if (joinedEdge.length > 0)
@@ -455,9 +452,7 @@ Item {
     // Input follows only the weld actually present in the painted record.
     readonly property string appliedJoinedEdge: record.joinedEdge ?? ""
     readonly property var targetRecord: Geometry.placedPanel(width,height,_stableEdgeInsets,edge,requestedAlong,span,depth,1,padding,
-        layoutPlacement ? null
-            : (!controller || root.visualResident || root.semanticOpen
-                ? obstacles : null),
+        layoutPlacement ? null : (!controller ? obstacles : null),
         largeSurface,layoutPlacement)
     readonly property Item contentItem: content
     readonly property bool _rawContentReady: embeddedItem !== null
@@ -587,8 +582,9 @@ Item {
         id: participant
         identity: root.identity
         controller: root.controller
-        geometry: root.visualResident || root.semanticOpen
-            || root.pyramidClosing || root.pyramidReopening
+        geometry: root.progress > 0.001
+            && (root.visualResident || root.semanticOpen
+                || root.pyramidClosing || root.pyramidReopening)
             ? root.record : null
         restingRecord: (root.visualResident || root.semanticOpen
             || root.pyramidClosing || root.pyramidReopening

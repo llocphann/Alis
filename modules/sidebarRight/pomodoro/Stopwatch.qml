@@ -1,5 +1,6 @@
 import qs.services
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import QtQuick
 import QtQuick.Controls
@@ -222,13 +223,14 @@ Item {
             id: controlButtons
             objectName: "stopwatchControlsRow"
             readonly property int _btnFontSize: stopwatchTab._tightWidth
-                ? Math.min(Appearance.font.pixelSize.normal, 15)
+                ? Math.min(Appearance.font.pixelSize.normal, 14)
                 : Appearance.font.pixelSize.normal
-            readonly property real _baseBtnWidth: stopwatchTab._tightWidth ? 78 : (stopwatchTab._wideLayout ? 102 : 90)
+            readonly property real _baseBtnWidth: stopwatchTab._tightWidth ? 88 : (stopwatchTab._wideLayout ? 114 : 100)
             readonly property real _maxBtnWidth: Math.max(64, Math.floor((stopwatchTab._contentWidth - spacing) / 2))
             readonly property real _btnWidth: Math.min(_maxBtnWidth, Math.max(
                 _baseBtnWidth,
-                Math.ceil(Math.max(stopwatchStartLabel.implicitWidth, stopwatchResetLabel.implicitWidth)) + (stopwatchTab._tightWidth ? 20 : 24)))
+                Math.ceil(Math.max(stopwatchStartRow.implicitWidth, stopwatchResetRow.implicitWidth)) + (stopwatchTab._tightWidth ? 18 : 26)))
+            readonly property color _primaryInk: ColorUtils.ensureReadable(Appearance.colors.colOnPrimary, Appearance.colors.colPrimary, 5.0)
             anchors {
                 horizontalCenter: parent.horizontalCenter
                 bottom: parent.bottom
@@ -246,36 +248,55 @@ Item {
                 buttonRadius: Appearance.rounding.full
                 font.pixelSize: Appearance.font.pixelSize.larger
 
+                readonly property bool _isRunningActive: TimerService.stopwatchRunning && !TimerService.stopwatchPaused
+                readonly property color _fgColor: _isRunningActive
+                    ? Appearance.colors.colOnSecondaryContainer
+                    : controlButtons._primaryInk
+
                 onClicked: {
                     TimerService.toggleStopwatch()
                 }
 
-                colBackground: (TimerService.stopwatchRunning && !TimerService.stopwatchPaused)
+                colBackground: _isRunningActive
                     ? Appearance.colors.colSecondaryContainer
                     : Appearance.colors.colPrimary
-                colBackgroundHover: (TimerService.stopwatchRunning && !TimerService.stopwatchPaused)
+                colBackgroundHover: _isRunningActive
                     ? Appearance.colors.colSecondaryContainerHover
                     : Appearance.colors.colPrimaryHover
-                colRipple: (TimerService.stopwatchRunning && !TimerService.stopwatchPaused)
+                colRipple: _isRunningActive
                     ? Appearance.colors.colSecondaryContainerActive
                     : Appearance.colors.colPrimaryActive
 
-                contentItem: StyledText {
-                    id: stopwatchStartLabel
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    elide: Text.ElideRight
-                    maximumLineCount: 1
-                    font.pixelSize: controlButtons._btnFontSize
-                    font.weight: Font.Medium
-                    color: (TimerService.stopwatchRunning && !TimerService.stopwatchPaused)
-                        ? Appearance.colors.colOnSecondaryContainer
-                        : Appearance.colors.colOnPrimary
-                    text: (TimerService.stopwatchRunning && !TimerService.stopwatchPaused) ? Translation.tr("Pause")
-                        : TimerService.stopwatchTime === 0 ? Translation.tr("Start") : Translation.tr("Resume")
-                    Behavior on color {
-                        enabled: Appearance.animationsEnabled
-                        ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
+                contentItem: Item {
+                    implicitWidth: stopwatchStartRow.implicitWidth
+                    implicitHeight: stopwatchStartRow.implicitHeight
+                    Row {
+                        id: stopwatchStartRow
+                        anchors.centerIn: parent
+                        spacing: stopwatchTab._tightWidth ? 3 : 5
+                        MaterialSymbol {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: stopwatchStartButton._isRunningActive ? "pause" : "play_arrow"
+                            iconSize: stopwatchTab._tightWidth ? 15 : 17
+                            color: stopwatchStartButton._fgColor
+                        }
+                        StyledText {
+                            id: stopwatchStartLabel
+                            anchors.verticalCenter: parent.verticalCenter
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
+                            maximumLineCount: 1
+                            font.pixelSize: controlButtons._btnFontSize
+                            font.weight: Font.DemiBold
+                            color: stopwatchStartButton._fgColor
+                            text: stopwatchStartButton._isRunningActive ? Translation.tr("Pause")
+                                : TimerService.stopwatchTime === 0 ? Translation.tr("Start") : Translation.tr("Resume")
+                            Behavior on color {
+                                enabled: Appearance.animationsEnabled
+                                ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
+                            }
+                        }
                     }
                 }
             }
@@ -290,8 +311,10 @@ Item {
                 buttonRadius: Appearance.rounding.full
                 font.pixelSize: Appearance.font.pixelSize.larger
 
+                readonly property bool _isLapMode: TimerService.stopwatchRunning && !TimerService.stopwatchPaused
+
                 onClicked: {
-                    if (TimerService.stopwatchRunning && !TimerService.stopwatchPaused)
+                    if (_isLapMode)
                         TimerService.stopwatchRecordLap()
                     else
                         TimerService.stopwatchReset()
@@ -308,20 +331,31 @@ Item {
                         radius: stopwatchResetButton.buttonRadius
                         visible: !stopwatchResetButton.enabled
                         color: Appearance.colors.colLayer2
+                        opacity: 0.72
                     }
-                    StyledText {
-                        id: stopwatchResetLabel
-                        anchors.fill: parent
-                        anchors.leftMargin: 6
-                        anchors.rightMargin: 6
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        elide: Text.ElideRight
-                        maximumLineCount: 1
-                        font.pixelSize: controlButtons._btnFontSize
-                        font.weight: Font.Medium
-                        text: (TimerService.stopwatchRunning && !TimerService.stopwatchPaused) ? Translation.tr("Lap") : Translation.tr("Reset")
-                        color: Appearance.colors.colOnLayer2
+                    Row {
+                        id: stopwatchResetRow
+                        anchors.centerIn: parent
+                        spacing: stopwatchTab._tightWidth ? 3 : 5
+                        opacity: stopwatchResetButton.enabled ? 1.0 : 0.48
+                        MaterialSymbol {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: stopwatchResetButton._isLapMode ? "flag" : "restart_alt"
+                            iconSize: stopwatchTab._tightWidth ? 15 : 17
+                            color: stopwatchResetButton.enabled ? Appearance.colors.colOnLayer2 : Appearance.colors.colSubtext
+                        }
+                        StyledText {
+                            id: stopwatchResetLabel
+                            anchors.verticalCenter: parent.verticalCenter
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
+                            maximumLineCount: 1
+                            font.pixelSize: controlButtons._btnFontSize
+                            font.weight: Font.Medium
+                            text: stopwatchResetButton._isLapMode ? Translation.tr("Lap") : Translation.tr("Reset")
+                            color: stopwatchResetButton.enabled ? Appearance.colors.colOnLayer2 : Appearance.colors.colSubtext
+                        }
                     }
                 }
             }

@@ -355,23 +355,6 @@ Singleton {
             }
         },
         {
-            id: "open-notepad",
-            name: Translation.tr("Open Notepad"),
-            description: Translation.tr("Open the quick notepad in the sidebar"),
-            icon: "sticky_note_2",
-            category: "tools",
-            keywords: ["notepad", "notes", "write", "text", "memo"],
-            execute: () => {
-                const enabledWidgets = Config.options?.sidebar?.right?.enabledWidgets ?? ["calendar", "todo", "notepad", "calculator", "sysmon", "timer"]
-                const notepadIndex = Math.max(0, enabledWidgets.indexOf("notepad"))
-                GlobalStates.openSidebarRight("")
-                if (Persistent?.states?.sidebar?.bottomGroup) {
-                    Persistent.states.sidebar.bottomGroup.collapsed = false
-                    Persistent.states.sidebar.bottomGroup.tab = notepadIndex
-                }
-            }
-        },
-        {
             id: "wipe-clipboard",
             name: Translation.tr("Wipe Clipboard"),
             description: Translation.tr("Clear all clipboard history"),
@@ -534,19 +517,19 @@ Singleton {
     // SETTINGS: Quick config toggles
     readonly property var _settingsActions: [
         {
-            id: "toggle-bar-autohide",
-            name: Translation.tr("Toggle Bar Auto-hide"),
-            description: Translation.tr("Toggle the top bar auto-hide behavior"),
-            icon: "vertical_align_top",
+            id: "edit-abyss-layout",
+            name: Translation.tr("Edit Screen Edge Layout"),
+            description: Translation.tr("Arrange screen edge modules and auto-hide rules"),
+            icon: "tune",
             category: "settings",
-            keywords: ["bar", "autohide", "hide", "panel"],
+            keywords: ["edge", "layout", "edit", "bar", "autohide", "abyss", "modules"],
             execute: () => {
-                if ((Config.options?.panelFamily ?? "ii") === "abyss") {
-                    GlobalStates.startAbyssEditing("")
+                if ((Config.options?.panelFamily ?? "abyss") === "waffle") {
+                    const current = Config.options?.bar?.autoHide?.enable ?? false
+                    Config.setNestedValue("bar.autoHide.enable", !current)
                     return
                 }
-                const current = Config.options?.bar?.autoHide?.enable ?? false
-                Config.setNestedValue("bar.autoHide.enable", !current)
+                GlobalStates.startAbyssEditing("")
             }
         },
         {
@@ -630,44 +613,6 @@ Singleton {
             }
         },
         {
-            id: "zoom-in",
-            name: Translation.tr("Zoom In"),
-            description: Translation.tr("Increase screen zoom level"),
-            icon: "zoom_in",
-            category: "settings",
-            keywords: ["zoom", "in", "magnify", "increase", "accessibility"],
-            execute: () => { GlobalStates.screenZoom = Math.min(GlobalStates.screenZoom + 0.4, 3.0) }
-        },
-        {
-            id: "zoom-out",
-            name: Translation.tr("Zoom Out"),
-            description: Translation.tr("Decrease screen zoom level"),
-            icon: "zoom_out",
-            category: "settings",
-            keywords: ["zoom", "out", "reduce", "decrease", "accessibility"],
-            execute: () => { GlobalStates.screenZoom = Math.max(GlobalStates.screenZoom - 0.4, 1.0) }
-        },
-        {
-            id: "zoom-reset",
-            name: Translation.tr("Reset Zoom"),
-            description: Translation.tr("Reset screen zoom to 100%"),
-            icon: "fit_screen",
-            category: "settings",
-            keywords: ["zoom", "reset", "100", "normal"],
-            execute: () => { GlobalStates.screenZoom = 1.0 }
-        },
-        {
-            id: "switch-family-ii",
-            name: Translation.tr("Switch to ii Panel Family"),
-            description: Translation.tr("Use the Material ii panel layout"),
-            icon: "dashboard",
-            category: "settings",
-            keywords: ["family", "panel", "ii", "material", "layout"],
-            execute: () => {
-                root.runLauncher(["panelFamily", "set", "ii"])
-            }
-        },
-        {
             id: "switch-family-waffle",
             name: Translation.tr("Switch to Waffle Panel Family"),
             description: Translation.tr("Use the Windows 11 / Waffle panel layout"),
@@ -680,12 +625,12 @@ Singleton {
         },
         {
             id: "switch-family-abyss",
-            name: "Switch to Abyss Panel Family",
-            description: "Use the perimeter liquid shell",
+            name: Translation.tr("Switch to Abyss Panel Family"),
+            description: Translation.tr("Use the perimeter liquid shell"),
             icon: "water",
             category: "settings",
-            keywords: ["family","panel","abyss","liquid","perimeter","layout"],
-            execute: () => root.runLauncher(["panelFamily","set","abyss"])
+            keywords: ["family", "panel", "abyss", "liquid", "perimeter", "layout"],
+            execute: () => root.runLauncher(["panelFamily", "set", "abyss"])
         },
         {
             id: "toggle-control-panel",
@@ -696,17 +641,6 @@ Singleton {
             keywords: ["control", "panel", "quick", "settings", "toggles", "wifi", "bluetooth"],
             execute: () => {
                 root.runLauncher(["controlPanel", "toggle"])
-            }
-        },
-        {
-            id: "toggle-media-controls",
-            name: Translation.tr("Toggle Media Controls"),
-            description: Translation.tr("Open or close fullscreen media controls"),
-            icon: "featured_play_list",
-            category: "media",
-            keywords: ["media", "controls", "fullscreen", "player", "music", "album"],
-            execute: () => {
-                root.runLauncher(["mediaControls", "toggle"])
             }
         },
         {

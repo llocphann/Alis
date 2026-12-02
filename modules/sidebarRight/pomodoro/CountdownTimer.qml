@@ -14,7 +14,40 @@ Item {
     implicitWidth: contentColumn.implicitWidth
 
     property bool editMode: !TimerService.countdownRunning && TimerService.countdownSecondsLeft === TimerService.countdownDuration
+    readonly property bool countdownActive: TimerService.countdownRunning && !TimerService.countdownPaused
+    readonly property bool countdownFinished: !TimerService.countdownRunning && TimerService.countdownSecondsLeft <= 0 && TimerService.countdownDuration > 0
     property bool settingsOpen: false
+
+    function _syncDurationInputs(force: bool): void {
+        const dur = Math.max(0, Number(TimerService.countdownDuration) || 0)
+        const mm = Math.floor(dur / 60).toString().padStart(2, '0')
+        const ss = Math.floor(dur % 60).toString().padStart(2, '0')
+        if (force || !minutesInput.activeFocus)
+            minutesInput.text = mm
+        if (force || !secondsInput.activeFocus)
+            secondsInput.text = ss
+    }
+
+    function _commitEditedDuration(startImmediately: bool): void {
+        const mins = Math.max(0, Math.min(99, parseInt(minutesInput.text) || 0))
+        const secs = Math.max(0, Math.min(59, parseInt(secondsInput.text) || 0))
+        const total = mins * 60 + secs
+        if (total > 0) {
+            TimerService.setCountdownDuration(total)
+            root._syncDurationInputs(true)
+            if (startImmediately)
+                TimerService.startCountdown(total)
+        } else {
+            root._syncDurationInputs(true)
+        }
+    }
+
+    function _adjustDurationBy(deltaSeconds: int): void {
+        const base = TimerService.countdownDuration
+        const next = Math.max(1, Math.min(5999, base + deltaSeconds))
+        TimerService.setCountdownDuration(next)
+        root._syncDurationInputs(true)
+    }
 
     Connections {
         target: TimerService
@@ -22,7 +55,12 @@ Item {
             if (TimerService.countdownRunning)
                 root.settingsOpen = false
         }
+        function onCountdownDurationChanged(): void {
+            root._syncDurationInputs(false)
+        }
     }
+
+    Component.onCompleted: root._syncDurationInputs(true)
 
     readonly property color _colLayer: Appearance.angelEverywhere ? Appearance.angel.colGlassCard
         : Appearance.alisEverywhere ? Appearance.alis.colLayer2
@@ -180,11 +218,12 @@ Item {
                                 Math.max(editTimeRow.implicitWidth, runningTimeText.implicitWidth))
                             implicitHeight: Math.max(root._timeBoxHeight, runningTimeText.implicitHeight)
 
-                            // Editable time display with separate minutes and seconds.
+                            // Editable time display with clear framed MM : SS numeric boxes (click to type, scroll, Enter to start).
                             RowLayout {
                                 id: editTimeRow
+                                objectName: "countdownEditTimeRow"
                                 anchors.centerIn: parent
-                                spacing: 2
+                                spacing: 4
                                 opacity: root.editMode ? 1 : 0
                                 visible: opacity > 0
 
@@ -196,37 +235,48 @@ Item {
                                 }
 
                                 Rectangle {
+                                    id: minutesBox
+                                    objectName: "countdownMinutesBox"
                                     implicitWidth: root._timeBoxWidth
                                     implicitHeight: root._timeBoxHeight
                                     width: root._timeBoxWidth
                                     height: root._timeBoxHeight
                                     color: minutesInput.activeFocus
-                                        ? ColorUtils.transparentize(root._colAccent, 0.82)
-                                        : "transparent"
+                                        ? ColorUtils.transparentize(root._colAccent, 0.84)
+                                        : (minutesHover.hovered ? root._colLayerHover : root._colLayer)
                                     radius: Appearance.rounding.small
-                                    border.width: minutesInput.activeFocus ? 1 : 0
-                                    border.color: root._colAccent
+                                    border.width: 1
+                                    border.color: minutesInput.activeFocus
+                                        ? root._colAccent
+                                        : (minutesHover.hovered
+                                            ? ColorUtils.transparentize(root._colAccent, 0.55)
+                                            : ColorUtils.transparentize(root._colSubtext, 0.72))
+
+                                    HoverHandler { id: minutesHover }
 
                                     TextInput {
                                         id: minutesInput
-                                        anchors.centerIn: parent
-                                        width: parent.width - 6
+                                        objectName: "countdownMinutesInput"
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 3
+                                        anchors.rightMargin: 3
                                         text: Math.floor(
                                             TimerService.countdownDuration / 60)
                                             .toString().padStart(2, '0')
                                         font.pixelSize: root._editFontSize
                                         font.family: Appearance.font.family.numbers
+                                        font.weight: Font.Medium
                                         color: root._colText
                                         horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: TextInput.AlignVCenter
                                         validator: IntValidator { bottom: 0; top: 99 }
                                         selectByMouse: true
-                                        onEditingFinished: {
-                                            const mins = parseInt(text) || 0
-                                            const secs = parseInt(secondsInput.text) || 0
-                                            TimerService.setCountdownDuration(
-                                                mins * 60 + secs)
-                                        }
+                                        KeyNavigation.tab: secondsInput
+                                        Keys.onReturnPressed: root._commitEditedDuration(true)
+                                        Keys.onEnterPressed: root._commitEditedDuration(true)
+                                        Keys.onUpPressed: root._adjustDurationBy(60)
+                                        Keys.onDownPressed: root._adjustDurationBy(-60)
+                                        onEditingFinished: root._commitEditedDuration(false)
                                         onActiveFocusChanged: {
                                             if (activeFocus)
                                                 selectAll()
@@ -236,64 +286,75 @@ Item {
                                     MouseArea {
                                         anchors.fill: parent
                                         acceptedButtons: Qt.NoButton
+                                        cursorShape: Qt.IBeamCursor
                                         onWheel: wheel => {
                                             const delta = wheel.angleDelta.y > 0 ? 1 : -1
-                                            const currentMins =
-                                                parseInt(minutesInput.text) || 0
-                                            const newMins = Math.max(
-                                                0, Math.min(99, currentMins + delta))
-                                            const secs =
-                                                parseInt(secondsInput.text) || 0
-                                            TimerService.setCountdownDuration(
-                                                newMins * 60 + secs)
+                                            const currentMins = Math.floor(TimerService.countdownDuration / 60)
+                                            const newMins = Math.max(0, Math.min(99, currentMins + delta))
+                                            const secs = Math.floor(TimerService.countdownDuration % 60)
+                                            const total = newMins * 60 + secs
+                                            if (total > 0) {
+                                                TimerService.setCountdownDuration(total)
+                                                root._syncDurationInputs(true)
+                                            }
                                         }
                                     }
                                 }
 
                                 StyledText {
                                     Layout.alignment: Qt.AlignVCenter
-                                    Layout.bottomMargin: 3
+                                    Layout.bottomMargin: 2
                                     text: ":"
                                     font.pixelSize: Math.max(20, root._editFontSize - 2)
                                     font.family: Appearance.font.family.numbers
+                                    font.weight: Font.DemiBold
                                     verticalAlignment: Text.AlignVCenter
                                     color: root._colSubtext
                                 }
 
                                 Rectangle {
+                                    id: secondsBox
+                                    objectName: "countdownSecondsBox"
                                     implicitWidth: root._timeBoxWidth
                                     implicitHeight: root._timeBoxHeight
                                     width: root._timeBoxWidth
                                     height: root._timeBoxHeight
                                     color: secondsInput.activeFocus
-                                        ? ColorUtils.transparentize(root._colAccent, 0.82)
-                                        : "transparent"
+                                        ? ColorUtils.transparentize(root._colAccent, 0.84)
+                                        : (secondsHover.hovered ? root._colLayerHover : root._colLayer)
                                     radius: Appearance.rounding.small
-                                    border.width: secondsInput.activeFocus ? 1 : 0
-                                    border.color: root._colAccent
+                                    border.width: 1
+                                    border.color: secondsInput.activeFocus
+                                        ? root._colAccent
+                                        : (secondsHover.hovered
+                                            ? ColorUtils.transparentize(root._colAccent, 0.55)
+                                            : ColorUtils.transparentize(root._colSubtext, 0.72))
+
+                                    HoverHandler { id: secondsHover }
 
                                     TextInput {
                                         id: secondsInput
-                                        anchors.centerIn: parent
-                                        width: parent.width - 6
+                                        objectName: "countdownSecondsInput"
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 3
+                                        anchors.rightMargin: 3
                                         text: Math.floor(
                                             TimerService.countdownDuration % 60)
                                             .toString().padStart(2, '0')
                                         font.pixelSize: root._editFontSize
                                         font.family: Appearance.font.family.numbers
+                                        font.weight: Font.Medium
                                         color: root._colText
                                         horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: TextInput.AlignVCenter
                                         validator: IntValidator { bottom: 0; top: 59 }
                                         selectByMouse: true
-                                        onEditingFinished: {
-                                            const mins =
-                                                parseInt(minutesInput.text) || 0
-                                            const secs = Math.min(
-                                                59, parseInt(text) || 0)
-                                            TimerService.setCountdownDuration(
-                                                mins * 60 + secs)
-                                        }
+                                        KeyNavigation.backtab: minutesInput
+                                        Keys.onReturnPressed: root._commitEditedDuration(true)
+                                        Keys.onEnterPressed: root._commitEditedDuration(true)
+                                        Keys.onUpPressed: root._adjustDurationBy(1)
+                                        Keys.onDownPressed: root._adjustDurationBy(-1)
+                                        onEditingFinished: root._commitEditedDuration(false)
                                         onActiveFocusChanged: {
                                             if (activeFocus)
                                                 selectAll()
@@ -303,16 +364,12 @@ Item {
                                     MouseArea {
                                         anchors.fill: parent
                                         acceptedButtons: Qt.NoButton
+                                        cursorShape: Qt.IBeamCursor
                                         onWheel: wheel => {
                                             const delta = wheel.angleDelta.y > 0 ? 1 : -1
-                                            const mins =
-                                                parseInt(minutesInput.text) || 0
-                                            const currentSecs =
-                                                parseInt(secondsInput.text) || 0
-                                            const newSecs = Math.max(
-                                                0, Math.min(59, currentSecs + delta))
-                                            TimerService.setCountdownDuration(
-                                                mins * 60 + newSecs)
+                                            const total = Math.max(1, Math.min(5999, TimerService.countdownDuration + delta))
+                                            TimerService.setCountdownDuration(total)
+                                            root._syncDurationInputs(true)
                                         }
                                     }
                                 }
@@ -350,6 +407,54 @@ Item {
                         }
 
                         Row {
+                            id: countdownQuickAddRow
+                            objectName: "countdownQuickAddRow"
+                            Layout.alignment: Qt.AlignHCenter
+                            visible: root.editMode && !root.settingsOpen
+                            spacing: 6
+
+                            RippleButton {
+                                id: add1mBtn
+                                objectName: "countdownAdd1mButton"
+                                implicitHeight: 22
+                                implicitWidth: Math.max(42, add1mLbl.implicitWidth + 14)
+                                buttonRadius: Appearance.rounding.full
+                                colBackground: root._colLayer
+                                colBackgroundHover: root._colLayerHover
+                                onClicked: root._adjustDurationBy(60)
+                                contentItem: StyledText {
+                                    id: add1mLbl
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: "+1m"
+                                    font.pixelSize: Appearance.font.pixelSize.smallest
+                                    font.weight: Font.DemiBold
+                                    color: root._colText
+                                }
+                            }
+
+                            RippleButton {
+                                id: add5mBtn
+                                objectName: "countdownAdd5mButton"
+                                implicitHeight: 22
+                                implicitWidth: Math.max(42, add5mLbl.implicitWidth + 14)
+                                buttonRadius: Appearance.rounding.full
+                                colBackground: root._colLayer
+                                colBackgroundHover: root._colLayerHover
+                                onClicked: root._adjustDurationBy(300)
+                                contentItem: StyledText {
+                                    id: add5mLbl
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: "+5m"
+                                    font.pixelSize: Appearance.font.pixelSize.smallest
+                                    font.weight: Font.DemiBold
+                                    color: root._colText
+                                }
+                            }
+                        }
+
+                        Row {
                             id: countdownStatusRow
                             objectName: "countdownStatusRow"
                             Layout.alignment: Qt.AlignHCenter
@@ -366,22 +471,24 @@ Item {
                                 elide: Text.ElideRight
                                 text: root.editMode
                                     ? Translation.tr("Set duration")
-                                    : TimerService.countdownRunning
-                                        ? Translation.tr("Running")
-                                        : Translation.tr("Paused")
+                                    : root.countdownFinished
+                                        ? Translation.tr("Time's up")
+                                        : root.countdownActive
+                                            ? Translation.tr("Running")
+                                            : Translation.tr("Paused")
                                 font.pixelSize: root._tallLayout
                                     ? Appearance.font.pixelSize.small
                                     : (root.compactMode
                                         ? Appearance.font.pixelSize.smaller
                                         : Appearance.font.pixelSize.small)
-                                font.weight: Font.Medium
-                                color: root._colSubtext
+                                font.weight: root.countdownFinished ? Font.DemiBold : Font.Medium
+                                color: root.countdownFinished ? root._colAccent : root._colSubtext
                             }
 
                             StyledText {
                                 id: countdownPercentText
                                 anchors.verticalCenter: parent.verticalCenter
-                                visible: !root.editMode
+                                visible: !root.editMode && !root.countdownFinished
                                 text: Math.round(timerDeck.progress * 100) + "%"
                                 font.pixelSize: Appearance.font.pixelSize.smallest
                                 font.family: Appearance.font.family.numbers
@@ -567,25 +674,28 @@ Item {
                 objectName: "countdownControlsRow"
                 readonly property bool tightControls: root._tightWidth
                 readonly property int _btnFontSize: tightControls
-                    ? Math.min(Appearance.font.pixelSize.normal, 15)
+                    ? Math.min(Appearance.font.pixelSize.normal, 14)
                     : Appearance.font.pixelSize.normal
                 readonly property real _iconBtnSize: tightControls ? 32 : root._controlHeight
-                readonly property real _desiredStartW: Math.max(
-                    tightControls ? 76 : (root._wideLayout ? 102 : 90),
-                    Math.ceil(countdownStartLabel.implicitWidth) + (tightControls ? 18 : 24))
+                readonly property real _desiredStartW: root.countdownFinished ? 0 : Math.max(
+                    tightControls ? 78 : (root._wideLayout ? 112 : 98),
+                    Math.ceil(countdownStartRow.implicitWidth) + (tightControls ? 14 : 26))
                 readonly property real _desiredResetW: Math.max(
-                    tightControls ? 72 : (root._wideLayout ? 96 : 86),
-                    Math.ceil(countdownResetLabel.implicitWidth) + (tightControls ? 16 : 22))
+                    root.countdownFinished
+                        ? (tightControls ? 104 : 124)
+                        : (tightControls ? 70 : (root._wideLayout ? 102 : 90)),
+                    Math.ceil(countdownResetRow.implicitWidth) + (tightControls ? 14 : 24))
                 readonly property real _availTextBtnsW: Math.max(
-                    80, root._contentWidth - _iconBtnSize - spacing * 2)
+                    80, root._contentWidth - _iconBtnSize - spacing * (root.countdownFinished ? 3 : 4))
                 readonly property real _textScale: (_desiredStartW + _desiredResetW) > _availTextBtnsW
                     ? (_availTextBtnsW / (_desiredStartW + _desiredResetW))
                     : 1.0
-                readonly property real _startW: Math.floor(_desiredStartW * _textScale)
+                readonly property real _startW: root.countdownFinished ? 0 : Math.floor(_desiredStartW * _textScale)
                 readonly property real _resetW: Math.floor(_desiredResetW * _textScale)
                 readonly property real _buttonsTotalWidth: _startW + _resetW + _iconBtnSize
                 readonly property bool _canMirrorCustomize:
                     (root._contentWidth - _buttonsTotalWidth - spacing * 5) >= _iconBtnSize
+                readonly property color _primaryInk: ColorUtils.ensureReadable(Appearance.colors.colOnPrimary, root._colAccent, 5.0)
                 Layout.alignment: Qt.AlignHCenter
                 Layout.preferredWidth: root._contentWidth
                 Layout.maximumWidth: root._contentWidth
@@ -606,51 +716,79 @@ Item {
                 RippleButton {
                     id: countdownStartButton
                     objectName: "countdownStartButton"
+                    visible: !root.countdownFinished
                     Layout.alignment: Qt.AlignVCenter
                     leftPadding: 6
                     rightPadding: 6
                     implicitHeight: root._controlHeight
                     implicitWidth: countdownControlsRow._startW
                     buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.full
-                    onClicked: TimerService.toggleCountdown()
-                    enabled: TimerService.countdownDuration > 0
-                    colBackground: TimerService.countdownRunning
+                    onClicked: {
+                        if (minutesInput.activeFocus || secondsInput.activeFocus)
+                            root._commitEditedDuration(false)
+                        TimerService.toggleCountdown()
+                    }
+                    enabled: TimerService.countdownDuration > 0 && !root.countdownFinished
+                    colBackground: root.countdownActive
                         ? (Appearance.zzzEverywhere ? Appearance.zzz.sticker
                             : Appearance.angelEverywhere ? Appearance.angel.colGlassCard
                             : Appearance.alisEverywhere ? Appearance.alis.colLayer2
                             : Appearance.auroraEverywhere ? Appearance.aurora.colElevatedSurface : Appearance.colors.colSecondaryContainer)
-                        : Appearance.colors.colPrimary
-                    colBackgroundHover: TimerService.countdownRunning
+                        : root._colAccent
+                    colBackgroundHover: root.countdownActive
                         ? (Appearance.zzzEverywhere ? Appearance.colors.colPrimaryHover
                             : Appearance.angelEverywhere ? Appearance.angel.colGlassCardHover
                             : Appearance.alisEverywhere ? Appearance.alis.colLayer2Hover
                             : Appearance.auroraEverywhere ? Appearance.aurora.colElevatedSurfaceHover : Appearance.colors.colSecondaryContainerHover)
                         : Appearance.colors.colPrimaryHover
-                    colRipple: TimerService.countdownRunning
+                    colRipple: root.countdownActive
                         ? (Appearance.zzzEverywhere ? Appearance.colors.colPrimaryActive
                             : Appearance.angelEverywhere ? Appearance.angel.colGlassCardActive
                             : Appearance.alisEverywhere ? Appearance.alis.colLayer2Active
                             : Appearance.auroraEverywhere ? Appearance.aurora.colSubSurfaceActive : Appearance.colors.colSecondaryContainerActive)
                         : Appearance.colors.colPrimaryActive
 
-                    contentItem: StyledText {
-                        id: countdownStartLabel
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        elide: Text.ElideRight
-                        maximumLineCount: 1
-                        font.pixelSize: countdownControlsRow._btnFontSize
-                        font.weight: Font.Medium
-                        color: TimerService.countdownRunning
-                            ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker
-                                : Appearance.angelEverywhere ? Appearance.angel.colText
-                                : Appearance.alisEverywhere ? Appearance.alis.colText
-                                : Appearance.auroraEverywhere ? Appearance.colors.colOnLayer2 : Appearance.colors.colOnSecondaryContainer)
-                            : Appearance.colors.colOnPrimary
-                        text: TimerService.countdownRunning ? Translation.tr("Pause") : TimerService.countdownSecondsLeft === TimerService.countdownDuration ? Translation.tr("Start") : Translation.tr("Resume")
-                        Behavior on color {
-                            enabled: Appearance.animationsEnabled
-                            ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
+                    readonly property color _fgColor: root.countdownActive
+                        ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker
+                            : Appearance.angelEverywhere ? Appearance.angel.colText
+                            : Appearance.alisEverywhere ? Appearance.alis.colText
+                            : Appearance.auroraEverywhere ? Appearance.colors.colOnLayer2 : Appearance.colors.colOnSecondaryContainer)
+                        : countdownControlsRow._primaryInk
+
+                    contentItem: Item {
+                        implicitWidth: countdownStartRow.implicitWidth
+                        implicitHeight: countdownStartRow.implicitHeight
+                        Row {
+                            id: countdownStartRow
+                            anchors.centerIn: parent
+                            spacing: countdownControlsRow.tightControls ? 3 : 5
+                            MaterialSymbol {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: root.countdownActive ? "pause" : "play_arrow"
+                                iconSize: countdownControlsRow.tightControls ? 15 : 17
+                                color: countdownStartButton._fgColor
+                            }
+                            StyledText {
+                                id: countdownStartLabel
+                                objectName: "countdownStartLabel"
+                                anchors.verticalCenter: parent.verticalCenter
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                                font.pixelSize: countdownControlsRow._btnFontSize
+                                font.weight: Font.DemiBold
+                                color: countdownStartButton._fgColor
+                                text: root.countdownActive
+                                    ? Translation.tr("Pause")
+                                    : (!TimerService.countdownRunning && TimerService.countdownSecondsLeft === TimerService.countdownDuration)
+                                        ? Translation.tr("Start")
+                                        : Translation.tr("Resume")
+                                Behavior on color {
+                                    enabled: Appearance.animationsEnabled
+                                    ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
+                                }
+                            }
                         }
                     }
                 }
@@ -666,47 +804,51 @@ Item {
                         TimerService.resetCountdown()
                     }
                     enabled: TimerService.countdownSecondsLeft < TimerService.countdownDuration || TimerService.countdownRunning
-                    colBackground: Appearance.angelEverywhere ? Appearance.angel.colGlassCard
-                        : Appearance.alisEverywhere ? Appearance.alis.colLayer2
-                        : Appearance.auroraEverywhere ? Appearance.aurora.colElevatedSurface
-                        : Appearance.colors.colErrorContainer
-                    colBackgroundHover: Appearance.angelEverywhere ? Appearance.angel.colGlassCardHover
-                        : Appearance.alisEverywhere ? Appearance.alis.colLayer2Hover
-                        : Appearance.auroraEverywhere ? Appearance.aurora.colElevatedSurfaceHover
-                        : Appearance.colors.colErrorContainerHover
-                    colRipple: Appearance.angelEverywhere ? Appearance.angel.colGlassCardActive
-                        : Appearance.alisEverywhere ? Appearance.alis.colLayer2Active
-                        : Appearance.auroraEverywhere ? Appearance.aurora.colSubSurfaceActive
-                        : Appearance.colors.colErrorContainerActive
+                    colBackground: root.countdownFinished
+                        ? root._colAccent
+                        : root._colLayer
+                    colBackgroundHover: root.countdownFinished
+                        ? Appearance.colors.colPrimaryHover
+                        : root._colLayerHover
+                    colRipple: root.countdownFinished
+                        ? Appearance.colors.colPrimaryActive
+                        : Appearance.colors.colLayer2Active
+
+                    readonly property color _fgColor: root.countdownFinished
+                        ? countdownControlsRow._primaryInk
+                        : (enabled ? root._colText : root._colSubtext)
 
                     contentItem: Item {
                         Rectangle {
                             anchors.fill: parent
                             radius: countdownResetButton.buttonRadius
                             visible: !countdownResetButton.enabled
-                            color: Appearance.angelEverywhere ? Appearance.angel.colGlassCard
-                                : Appearance.alisEverywhere ? Appearance.alis.colLayer2
-                                : Appearance.auroraEverywhere ? Appearance.aurora.colElevatedSurface
-                                : Appearance.colors.colLayer2
+                            color: root._colLayer
+                            opacity: 0.72
                         }
-                        StyledText {
-                            id: countdownResetLabel
-                            anchors.fill: parent
-                            anchors.leftMargin: 6
-                            anchors.rightMargin: 6
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            elide: Text.ElideRight
-                            maximumLineCount: 1
-                            font.pixelSize: countdownControlsRow._btnFontSize
-                            font.weight: Font.Medium
-                            text: Translation.tr("Reset")
-                            color: !countdownResetButton.enabled
-                                ? root._colText
-                                : Appearance.angelEverywhere ? Appearance.angel.colText
-                                    : Appearance.alisEverywhere ? Appearance.alis.colText
-                                    : Appearance.auroraEverywhere ? Appearance.colors.colOnLayer2
-                                    : Appearance.colors.colOnErrorContainer
+                        Row {
+                            id: countdownResetRow
+                            anchors.centerIn: parent
+                            spacing: countdownControlsRow.tightControls ? 3 : 5
+                            opacity: countdownResetButton.enabled ? 1.0 : 0.48
+                            MaterialSymbol {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "restart_alt"
+                                iconSize: countdownControlsRow.tightControls ? 15 : 17
+                                color: countdownResetButton._fgColor
+                            }
+                            StyledText {
+                                id: countdownResetLabel
+                                anchors.verticalCenter: parent.verticalCenter
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                                font.pixelSize: countdownControlsRow._btnFontSize
+                                font.weight: root.countdownFinished ? Font.DemiBold : Font.Medium
+                                text: Translation.tr("Reset")
+                                color: countdownResetButton._fgColor
+                            }
                         }
                     }
                 }
@@ -727,18 +869,18 @@ Item {
                     enabled: !TimerService.countdownRunning
                     toggled: root.settingsOpen
                     colBackground: root._colLayer
-                    colBackgroundHover: Appearance.colors.colPrimaryContainerHover
-                    colBackgroundToggled: Appearance.colors.colPrimaryContainer
-                    colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
+                    colBackgroundHover: root._colLayerHover
+                    colBackgroundToggled: root._colAccent
+                    colBackgroundToggledHover: Appearance.colors.colPrimaryHover
                     onClicked: root.settingsOpen = !root.settingsOpen
 
                     contentItem: Item {
                         MaterialSymbol {
                             anchors.centerIn: parent
                             text: root.settingsOpen ? "close" : "tune"
-                            iconSize: 20
+                            iconSize: 19
                             color: root.settingsOpen
-                                ? Appearance.colors.colOnPrimaryContainer
+                                ? countdownControlsRow._primaryInk
                                 : root._colText
                         }
                     }

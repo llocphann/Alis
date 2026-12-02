@@ -108,4 +108,40 @@ Singleton {
         
         return processedBody
     }
+
+    function compactNotificationPreview(body, summary = "", appName = "") {
+        let raw = String(processNotificationBody(String(body ?? ""), String(appName ?? "")) ?? "")
+        if (!raw)
+            return ""
+        raw = raw
+            .replace(/<br\s*\/?>/gi, " ")
+            .replace(/<[^>]*>/g, " ")
+            .replace(/&nbsp;/gi, " ")
+            .replace(/&amp;/gi, "&")
+            .replace(/&lt;/gi, "<")
+            .replace(/&gt;/gi, ">")
+            .replace(/&quot;/gi, "\"")
+            .replace(/&#39;|&#x27;|&apos;/gi, "'")
+            .replace(/\s+/g, " ")
+            .trim()
+        if (!raw)
+            return ""
+        // Condense long URLs into their host
+        raw = raw.replace(/https?:\/\/([^\/\s]+)(?:\/[^\s]{10,})/gi, "$1")
+        // Condense raw filesystem paths (/home/user/.../file.png -> file.png)
+        raw = raw.replace(/(^|[\s(\["'])(?:file:\/\/)?(?:~\/(?:[^\s<>'"\/]+\/)*|\/(?:[^\s<>'"\/]+\/)+)([^\s<>'"\/]+)\/?/g, "$1$2")
+        const cleanSummary = String(summary ?? "").trim()
+        if (cleanSummary.length > 0) {
+            const lowerRaw = raw.toLowerCase()
+            const lowerSum = cleanSummary.toLowerCase()
+            if (lowerRaw === lowerSum)
+                return ""
+            if (lowerRaw.startsWith(lowerSum)) {
+                const rest = raw.slice(cleanSummary.length).replace(/^[\s:–—\-·•|]+/, "").trim()
+                if (rest.length > 0)
+                    raw = rest
+            }
+        }
+        return raw.trim()
+    }
 }

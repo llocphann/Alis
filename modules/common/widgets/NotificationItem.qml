@@ -17,13 +17,14 @@ Item { // Notification item area
     property bool animateHeight: !popup
     property bool modernLayout: false
     property bool compactActions: false
+    property bool compactUnexpanded: false
     property bool inlineHeaderControls: false
     signal externalLinkOpened()
     signal notificationActionInvoked()
     property bool onlyNotification: false
     property real fontSize: Appearance.font.pixelSize.small
     property real padding: modernLayout
-        ? (onlyNotification ? 0 : (compactActions ? 7 : 9))
+        ? ((onlyNotification || compactUnexpanded) ? 0 : (compactActions ? 7 : 9))
         : (onlyNotification ? 0 : 8)
     property real summaryElideRatio: 0.85
 
@@ -60,6 +61,14 @@ Item { // Notification item area
             ?? root.notificationObject.summary ?? "")
         return String(NotificationUtils.processNotificationBody(body, source) ?? "")
             .replace(/\n/g, "<br/>")
+    }
+    readonly property string compactPreviewText: {
+        if (!root.notificationObject) return ""
+        return NotificationUtils.compactNotificationPreview(
+            root.notificationObject.body ?? "",
+            root.notificationSummaryText,
+            root.notificationObject.appName ?? ""
+        )
     }
 
     implicitHeight: background.implicitHeight
@@ -173,7 +182,7 @@ Item { // Notification item area
         }
 
         color: root.modernLayout
-            ? (root.onlyNotification
+            ? ((root.onlyNotification || root.compactUnexpanded)
                 ? "transparent"
                 : (root.notificationCritical
                     ? ColorUtils.mix(
@@ -234,17 +243,26 @@ Item { // Notification item area
             RowLayout { // Summary row
                 id: summaryRow
                 visible: (!root.onlyNotification || !root.expanded)
-                    && !(root.onlyNotification && root.modernLayout && !root.expanded && root.processedNotificationBodyText.trim().length === 0)
+                    && !(root.onlyNotification && root.modernLayout && !root.expanded
+                        && (root.compactUnexpanded
+                            ? root.compactPreviewText.length === 0
+                            : root.processedNotificationBodyText.trim().length === 0))
                 Layout.fillWidth: true
-                spacing: 6
+                spacing: root.compactUnexpanded ? 5 : 6
                 implicitHeight: Math.max(summaryText.implicitHeight, bodyPreviewText.implicitHeight, itemInlineControls.visible ? itemInlineControls.implicitHeight : 0)
                 StyledText {
                     id: summaryText
-                    Layout.fillWidth: root.expanded || summaryTextMetrics.width >= contentColumn.width * root.summaryElideRatio
+                    objectName: "notificationItemSummaryText"
+                    Layout.fillWidth: root.expanded
+                        || (root.compactUnexpanded && root.compactPreviewText.length === 0)
+                        || (!root.compactUnexpanded && summaryTextMetrics.width >= contentColumn.width * root.summaryElideRatio)
+                    Layout.maximumWidth: (root.compactUnexpanded && !root.onlyNotification && root.compactPreviewText.length > 0)
+                        ? Math.max(96, Math.round(contentColumn.width * 0.48))
+                        : Number.POSITIVE_INFINITY
                     Layout.minimumWidth: 0
                     visible: !root.onlyNotification
-                    font.pixelSize: root.fontSize
-                    font.weight: root.modernLayout && root.expanded ? Font.DemiBold : Font.Normal
+                    font.pixelSize: root.compactUnexpanded ? Appearance.font.pixelSize.smaller : root.fontSize
+                    font.weight: root.modernLayout && (root.expanded || root.compactUnexpanded) ? Font.DemiBold : Font.Normal
                     color: Appearance.colors.colOnLayer3
                     Behavior on color {
                         enabled: Appearance.animationsEnabled
@@ -254,16 +272,29 @@ Item { // Notification item area
                     text: root.notificationSummaryText
                 }
                 StyledText {
+                    id: compactPreviewSep
+                    visible: root.compactUnexpanded && !root.onlyNotification
+                        && root.notificationSummaryText.length > 0
+                        && root.compactPreviewText.length > 0
+                    text: "·"
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    color: Appearance.colors.colSubtext
+                    opacity: 0.72
+                }
+                StyledText {
                     id: bodyPreviewText
+                    objectName: "notificationItemBodyPreview"
                     opacity: !root.expanded ? (root.modernLayout ? 0.78 : 1) : 0
-                    visible: opacity > 0 && root.processedNotificationBodyText.trim().length > 0
+                    visible: opacity > 0 && (root.compactUnexpanded
+                        ? root.compactPreviewText.length > 0
+                        : root.processedNotificationBodyText.trim().length > 0)
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     Behavior on opacity {
                         enabled: Appearance.animationsEnabled
                         animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
                     }
-                    font.pixelSize: root.modernLayout && root.onlyNotification
+                    font.pixelSize: (root.modernLayout && (root.onlyNotification || root.compactUnexpanded))
                         ? Appearance.font.pixelSize.smaller : root.fontSize
                     color: root.modernLayout
                         ? Appearance.colors.colOnLayer3
@@ -275,8 +306,8 @@ Item { // Notification item area
                     elide: Text.ElideRight
                     wrapMode: Text.Wrap // Needed for proper eliding????
                     maximumLineCount: 1
-                    textFormat: Text.StyledText
-                    text: root.processedNotificationBodyText
+                    textFormat: root.compactUnexpanded ? Text.PlainText : Text.StyledText
+                    text: root.compactUnexpanded ? root.compactPreviewText : root.processedNotificationBodyText
                 }
 
                 // Inline per-item Copy + Dismiss buttons for multi-notification groups

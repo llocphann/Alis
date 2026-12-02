@@ -1247,7 +1247,7 @@
         "customTabs": [],
         "customTabLayouts": [],
         "defaultTabId": "",
-        "inactiveMinutes": 0,
+        "inactiveMinutes": 15,
         "lastHiddenAtMs": 0,
         "lastPageId": "dashboard"
     },

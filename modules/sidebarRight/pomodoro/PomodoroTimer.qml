@@ -1142,17 +1142,17 @@ Item {
                 objectName: "pomodoroControlsRow"
                 readonly property bool tightControls: root._tightWidth
                 readonly property int _btnFontSize: tightControls
-                    ? Math.min(Appearance.font.pixelSize.normal, 15)
+                    ? Math.min(Appearance.font.pixelSize.normal, 14)
                     : Appearance.font.pixelSize.normal
                 readonly property real _iconBtnSize: tightControls ? 32 : root._controlHeight
                 readonly property real _desiredStartW: Math.max(
-                    tightControls ? 74 : (root._wideLayout ? 102 : 88),
-                    Math.ceil(startButtonLabel.implicitWidth) + (tightControls ? 18 : 24))
+                    tightControls ? 76 : (root._wideLayout ? 112 : 98),
+                    Math.ceil(startButtonRow.implicitWidth) + (tightControls ? 14 : 24))
                 readonly property real _desiredResetW: Math.max(
-                    tightControls ? 64 : (root._wideLayout ? 86 : 78),
-                    Math.ceil(resetButtonLabel.implicitWidth) + (tightControls ? 16 : 22))
+                    tightControls ? 66 : (root._wideLayout ? 96 : 86),
+                    Math.ceil(resetButtonRow.implicitWidth) + (tightControls ? 14 : 22))
                 readonly property real _availTextBtnsW: Math.max(
-                    80, root._contentWidth - _iconBtnSize * 2 - spacing * 3)
+                    80, root._contentWidth - _iconBtnSize * 2 - spacing * 5)
                 readonly property real _textScale: (_desiredStartW + _desiredResetW) > _availTextBtnsW
                     ? (_availTextBtnsW / (_desiredStartW + _desiredResetW))
                     : 1.0
@@ -1161,6 +1161,7 @@ Item {
                 readonly property real _buttonsTotalWidth: _startW + _resetW + _iconBtnSize * 2
                 readonly property bool _canMirrorCustomize:
                     (root._contentWidth - _buttonsTotalWidth - spacing * 6) >= _iconBtnSize
+                readonly property color _primaryInk: ColorUtils.ensureReadable(Appearance.colors.colOnPrimary, root._colAccent, 5.0)
                 visible: !root.tagMenuOpen
                 Layout.alignment: Qt.AlignHCenter
                 Layout.preferredWidth: root._contentWidth
@@ -1186,23 +1187,41 @@ Item {
                     Layout.alignment: Qt.AlignVCenter
                     leftPadding: 6
                     rightPadding: 6
-                    contentItem: StyledText {
-                        id: startButtonLabel
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        elide: Text.ElideRight
-                        maximumLineCount: 1
-                        font.pixelSize: controlsRow._btnFontSize
-                        font.weight: Font.Medium
-                        text: TimerService.pomodoroRunning ? (TimerService.pomodoroPaused ? Translation.tr("Resume") : Translation.tr("Pause")) : (TimerService.pomodoroSecondsLeft === TimerService.focusTime) ? Translation.tr("Start") : Translation.tr("Resume")
-                        color: TimerService.pomodoroRunning && !TimerService.pomodoroPaused
-                            ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker
-                                : Appearance.alisEverywhere ? Appearance.alis.colText
-                                : Appearance.auroraEverywhere ? Appearance.colors.colOnLayer2 : Appearance.colors.colOnSecondaryContainer)
-                            : Appearance.colors.colOnPrimary
-                        Behavior on color {
-                            enabled: Appearance.animationsEnabled
-                            ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
+                    readonly property bool _isRunningActive: TimerService.pomodoroRunning && !TimerService.pomodoroPaused
+                    readonly property color _fgColor: _isRunningActive
+                        ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker
+                            : Appearance.alisEverywhere ? Appearance.alis.colText
+                            : Appearance.auroraEverywhere ? Appearance.colors.colOnLayer2 : Appearance.colors.colOnSecondaryContainer)
+                        : controlsRow._primaryInk
+                    contentItem: Item {
+                        implicitWidth: startButtonRow.implicitWidth
+                        implicitHeight: startButtonRow.implicitHeight
+                        Row {
+                            id: startButtonRow
+                            anchors.centerIn: parent
+                            spacing: controlsRow.tightControls ? 3 : 5
+                            MaterialSymbol {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: startButton._isRunningActive ? "pause" : "play_arrow"
+                                iconSize: controlsRow.tightControls ? 14 : 17
+                                color: startButton._fgColor
+                            }
+                            StyledText {
+                                id: startButtonLabel
+                                anchors.verticalCenter: parent.verticalCenter
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                                font.pixelSize: controlsRow._btnFontSize
+                                font.weight: Font.DemiBold
+                                text: TimerService.pomodoroRunning ? (TimerService.pomodoroPaused ? Translation.tr("Resume") : Translation.tr("Pause")) : (TimerService.pomodoroSecondsLeft === TimerService.focusTime) ? Translation.tr("Start") : Translation.tr("Resume")
+                                color: startButton._fgColor
+                                Behavior on color {
+                                    enabled: Appearance.animationsEnabled
+                                    ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
+                                }
+                            }
                         }
                     }
                     implicitHeight: root._controlHeight
@@ -1210,17 +1229,17 @@ Item {
                     buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.full
                     font.pixelSize: Appearance.font.pixelSize.larger
                     onClicked: TimerService.togglePomodoro()
-                    colBackground: TimerService.pomodoroRunning && !TimerService.pomodoroPaused
+                    colBackground: _isRunningActive
                         ? (Appearance.zzzEverywhere ? Appearance.zzz.sticker
                             : Appearance.alisEverywhere ? Appearance.alis.colLayer2
                             : Appearance.auroraEverywhere ? Appearance.aurora.colElevatedSurface : Appearance.colors.colSecondaryContainer)
-                        : Appearance.colors.colPrimary
-                    colBackgroundHover: TimerService.pomodoroRunning && !TimerService.pomodoroPaused
+                        : root._colAccent
+                    colBackgroundHover: _isRunningActive
                         ? (Appearance.zzzEverywhere ? Appearance.colors.colPrimaryHover
                             : Appearance.alisEverywhere ? Appearance.alis.colLayer2Hover
                             : Appearance.auroraEverywhere ? Appearance.aurora.colElevatedSurfaceHover : Appearance.colors.colSecondaryContainerHover)
                         : Appearance.colors.colPrimaryHover
-                    colRipple: TimerService.pomodoroRunning && !TimerService.pomodoroPaused
+                    colRipple: _isRunningActive
                         ? (Appearance.zzzEverywhere ? Appearance.colors.colPrimaryActive
                             : Appearance.alisEverywhere ? Appearance.alis.colLayer2Active
                             : Appearance.auroraEverywhere ? Appearance.aurora.colSubSurfaceActive : Appearance.colors.colSecondaryContainerActive)
@@ -1241,15 +1260,9 @@ Item {
                     enabled: (TimerService.pomodoroSecondsLeft < TimerService.pomodoroLapDuration) || TimerService.pomodoroCycle > 0 || TimerService.pomodoroBreak
 
                     font.pixelSize: Appearance.font.pixelSize.larger
-                    colBackground: Appearance.alisEverywhere ? Appearance.alis.colLayer2
-                        : Appearance.auroraEverywhere ? Appearance.aurora.colElevatedSurface
-                        : Appearance.colors.colErrorContainer
-                    colBackgroundHover: Appearance.alisEverywhere ? Appearance.alis.colLayer2Hover
-                        : Appearance.auroraEverywhere ? Appearance.aurora.colElevatedSurfaceHover
-                        : Appearance.colors.colErrorContainerHover
-                    colRipple: Appearance.alisEverywhere ? Appearance.alis.colLayer2Active
-                        : Appearance.auroraEverywhere ? Appearance.aurora.colSubSurfaceActive
-                        : Appearance.colors.colErrorContainerActive
+                    colBackground: root._colLayer
+                    colBackgroundHover: root._colLayerHover
+                    colRipple: root._colLayerActive
 
                     contentItem: Item {
                         Rectangle {
@@ -1257,24 +1270,31 @@ Item {
                             radius: resetButton.buttonRadius
                             visible: !resetButton.enabled
                             color: root._colLayer
+                            opacity: 0.72
                         }
-                        StyledText {
-                            id: resetButtonLabel
-                            anchors.fill: parent
-                            anchors.leftMargin: 6
-                            anchors.rightMargin: 6
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            elide: Text.ElideRight
-                            maximumLineCount: 1
-                            font.pixelSize: controlsRow._btnFontSize
-                            font.weight: Font.Medium
-                            text: Translation.tr("Reset")
-                            color: !resetButton.enabled
-                                ? root._colText
-                                : Appearance.alisEverywhere ? Appearance.alis.colText
-                                    : Appearance.auroraEverywhere ? Appearance.colors.colOnLayer2
-                                    : Appearance.colors.colOnErrorContainer
+                        Row {
+                            id: resetButtonRow
+                            anchors.centerIn: parent
+                            spacing: controlsRow.tightControls ? 3 : 5
+                            opacity: resetButton.enabled ? 1.0 : 0.48
+                            MaterialSymbol {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "restart_alt"
+                                iconSize: controlsRow.tightControls ? 14 : 17
+                                color: resetButton.enabled ? root._colText : root._colTextSecondary
+                            }
+                            StyledText {
+                                id: resetButtonLabel
+                                anchors.verticalCenter: parent.verticalCenter
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                                font.pixelSize: controlsRow._btnFontSize
+                                font.weight: Font.Medium
+                                text: Translation.tr("Reset")
+                                color: resetButton.enabled ? root._colText : root._colTextSecondary
+                            }
                         }
                     }
                 }
@@ -1324,9 +1344,9 @@ Item {
                     enabled: !TimerService.pomodoroRunning
                     toggled: root.settingsOpen
                     colBackground: root._colLayer
-                    colBackgroundHover: Appearance.colors.colPrimaryContainerHover
-                    colBackgroundToggled: Appearance.colors.colPrimaryContainer
-                    colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
+                    colBackgroundHover: root._colLayerHover
+                    colBackgroundToggled: root._colAccent
+                    colBackgroundToggledHover: Appearance.colors.colPrimaryHover
                     onClicked: {
                         root.settingsOpen = !root.settingsOpen
                         if (root.settingsOpen) root.tagMenuOpen = false
@@ -1336,9 +1356,9 @@ Item {
                         MaterialSymbol {
                             anchors.centerIn: parent
                             text: root.settingsOpen ? "close" : "tune"
-                            iconSize: 20
+                            iconSize: 19
                             color: root.settingsOpen
-                                ? Appearance.colors.colOnPrimaryContainer
+                                ? controlsRow._primaryInk
                                 : root._colText
                         }
                     }

@@ -310,7 +310,7 @@ Item {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 12
             width: Math.max(0, dashContainer.width - 24)
-            height: implicitHeight
+            height: Math.min(implicitHeight, Math.max(collapsedHeight, dashContainer.height - 24))
             visible: root.showSearchBar
             enabled: root.showSearchBar
             embeddedSurface: true
@@ -318,7 +318,7 @@ Item {
             directBottomAttachment: false
             searchingText: root.searchingText
             resultsOpacity: root.searchResultsOpacity
-            availableHeight: Math.max(220, root.configuredHeight - 24)
+            availableHeight: Math.max(220, (root.embeddedSurface && dashContainer.height > 0 ? dashContainer.height : root.configuredHeight) - 24)
             onSearchingTextChanged: if (searchingText !== root.searchingText) root.searchingText = searchingText
         }
     }

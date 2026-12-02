@@ -2406,7 +2406,7 @@ Singleton {
                 property list<var> customTabLayouts: []
                 property list<var> tabIcons: []
                 property string defaultTabId: ""
-                property int inactiveMinutes: 0
+                property int inactiveMinutes: 15
                 property real lastHiddenAtMs: 0
                 property string lastPageId: "dashboard"
                 property JsonObject music: JsonObject {

@@ -257,7 +257,7 @@ ContentPage {
                     ConfigSpinBox {
                         Layout.fillWidth: true
                         text: Translation.tr("Return after (min)")
-                        value: Config.options?.dashboard?.inactiveMinutes ?? 0
+                        value: Config.options?.dashboard?.inactiveMinutes ?? 15
                         from: 0
                         to: 240
                         stepSize: 1

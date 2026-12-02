@@ -548,7 +548,8 @@ Singleton {
 		for (let i = 0; i < players.length; i++) {
 			if (players[i]?.isPlaying) return players[i];
 		}
-		for (const rawPlayer of Mpris.players.values) {
+		const rawPlayers = Mpris.players?.values ?? [];
+		for (const rawPlayer of rawPlayers) {
 			if (rawPlayer?.isPlaying && root.isRealPlayer(rawPlayer))
 				return rawPlayer;
 		}
@@ -1442,7 +1443,8 @@ Singleton {
 
 		Connections {
 			required property MprisPlayer modelData;
-			target: modelData;
+			target: modelData ?? null;
+			ignoreUnknownSignals: true;
 
 			Component.onCompleted: {
 				root._ensureBrowserCapabilities(modelData)

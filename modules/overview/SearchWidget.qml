@@ -71,8 +71,8 @@ Item { // Wrapper
         availableHeight
             - searchBar.implicitHeight
             - searchBar.verticalPadding * 2
-            - Appearance.sizes.elevationMargin * 2
-            - 24
+            - (root.embeddedSurface ? 0 : Appearance.sizes.elevationMargin * 2)
+            - (root.embeddedSurface ? 0 : 24)
     )
 
     // All actions are now centralized in GlobalActions service.
@@ -770,6 +770,7 @@ Item { // Wrapper
         clip: true
         implicitWidth: root.embeddedSurface ? root.width : columnLayout.implicitWidth
         implicitHeight: columnLayout.implicitHeight
+        height: root.embeddedSurface && root.height > 0 ? Math.min(implicitHeight, root.height) : implicitHeight
         radius: root.embeddedSurface ? 0
             : root.islandStyle
                 ? (root.showResults ? (Config.options?.appearance?.island?.radius ?? 18)
@@ -814,6 +815,7 @@ Item { // Wrapper
             }
             spacing: 0
             width: root.embeddedSurface ? searchWidgetContent.width : implicitWidth
+            height: searchWidgetContent.height
 
             // clip: true
             layer.enabled: !root.embeddedSurface && root.visible && root.panelVisible && (root.QsWindow?.window?.visible ?? true)
@@ -833,7 +835,9 @@ Item { // Wrapper
             ActionModeView {
                 id: actionModeView
                 Layout.fillWidth: true
-                visible: root.actionMode && root.showResults
+                Layout.fillHeight: visible
+                Layout.preferredHeight: stableExpandedHeight
+                visible: root.actionMode && (root.showResults || (root.embeddedSurface && root.resultsOpacity > 0.001))
                 opacity: root.resultsOpacity
                 query: root.actionQuery
                 availableHeight: root.resultsAvailableHeight
@@ -847,6 +851,8 @@ Item { // Wrapper
                     && !root.actionMode
                 opacity: root.resultsOpacity
                 Layout.fillWidth: true
+                Layout.fillHeight: visible
+                Layout.preferredHeight: Math.min(root.resultsAvailableHeight, appResults.contentHeight + topMargin + bottomMargin)
                 implicitHeight: Math.min(root.resultsAvailableHeight, appResults.contentHeight + topMargin + bottomMargin)
                 clip: true
                 topMargin: 10
