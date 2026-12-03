@@ -131,6 +131,16 @@ Bar.StyledPopup {
     closeOnOutsideClick: root.explicitForThisOutput || root.keyboardInteraction
     popupBackgroundMargin: 0
     property bool _destroyed: false
+    property bool _switchingTabByKeyboard: false
+
+    function selectTabByKeyboard(index: int): void {
+        const clamped = Math.max(0, Math.min(1, Number(index) || 0))
+        if (root.selectedTab === clamped)
+            return
+        root._switchingTabByKeyboard = true
+        root.selectedTab = clamped
+        root._switchingTabByKeyboard = false
+    }
 
     function enterKeyboardMode(): void {
         if (!root.presentationActive || !root.keyboardAllowed)
@@ -147,7 +157,7 @@ Bar.StyledPopup {
     }
 
     onSelectedTabChanged: {
-        if (root.selectedTab === 1 && root.keyboardInteraction)
+        if (root.selectedTab === 1 && root.keyboardInteraction && !root._switchingTabByKeyboard)
             root.keyboardInteraction = false
     }
     onKeyboardAllowedChanged: {
@@ -313,6 +323,30 @@ Bar.StyledPopup {
             enabled: root.presentationActive
                 && (root.explicitForThisOutput || root.keyboardInteraction)
             onActivated: root.dismissAndDisarm()
+        }
+
+        Shortcut {
+            sequence: "Ctrl+1"
+            context: Qt.WindowShortcut
+            enabled: root.presentationActive
+                && (root.explicitForThisOutput || root.keyboardInteraction)
+            onActivated: root.selectTabByKeyboard(0)
+        }
+
+        Shortcut {
+            sequence: "Ctrl+2"
+            context: Qt.WindowShortcut
+            enabled: root.presentationActive
+                && (root.explicitForThisOutput || root.keyboardInteraction)
+            onActivated: root.selectTabByKeyboard(1)
+        }
+
+        Shortcut {
+            sequence: "Alt+D"
+            context: Qt.WindowShortcut
+            enabled: root.presentationActive
+                && (root.explicitForThisOutput || root.keyboardInteraction)
+            onActivated: Notifications.toggleSilent()
         }
 
         implicitWidth: Math.max(1,

@@ -243,11 +243,6 @@ Button {
             property real rippleWidth: 0
             property real rippleHeight: 0
 
-            Behavior on opacity {
-                enabled: Appearance.animationsEnabled
-                animation: ColorAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
-            }
-
             RadialGradient {
                 anchors.fill: parent
                 gradient: Gradient {

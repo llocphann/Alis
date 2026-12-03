@@ -15,6 +15,7 @@ Item {
     property bool animateChange: false  // Compatibility with StyledText
     property bool forceNerd: false  // Force Nerd Font rendering (text is already a glyph)
     property bool animateFill: false
+    property bool animateColor: true
     // Material Symbols use GPU vector curves (zero bitmap glyph atlas, immune to
     // long-run QImageTextureGlyphCache UV corruption); Nerd/JP keep SDF QtRendering.
     property int textRenderType: Text.CurveRendering
@@ -115,7 +116,7 @@ Item {
     }
 
     Behavior on color {
-        enabled: Appearance.animationsEnabled
+        enabled: root.animateColor && Appearance.animationsEnabled
         ColorAnimation {
             duration: Appearance?.animation.elementMoveFast.duration ?? 200
             easing.type: Appearance?.animation.elementMoveFast.type ?? Easing.BezierSpline

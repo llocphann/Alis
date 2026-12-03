@@ -220,6 +220,123 @@ Scope {
         }
     }
 
+    function handlePanelKey(event, fromSearchField): bool {
+        if (!GlobalStates.clipboardOpen)
+            return false
+
+        function currentRow() {
+            const idx = listView.currentIndex
+            if (idx < 0 || idx >= filteredClipboardModel.count)
+                return null
+            return filteredClipboardModel.get(idx)
+        }
+
+        if (event.key === Qt.Key_Escape) {
+            if (root.showClearConfirmation) {
+                root.cancelClear()
+            } else if (root.searchText.length > 0 || searchField.text.length > 0) {
+                searchField.text = ""
+                root.searchText = ""
+                keyHandler.forceActiveFocus()
+            } else {
+                GlobalStates.clipboardOpen = false
+            }
+            event.accepted = true
+            return true
+        }
+        if ((event.modifiers & Qt.AltModifier) && !(event.modifiers & Qt.ControlModifier)
+                && event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
+            listView.activateIndex(event.key - Qt.Key_1)
+            event.accepted = true
+            return true
+        }
+        if (event.key === Qt.Key_F && (event.modifiers & Qt.ControlModifier)) {
+            searchField.forceActiveFocus()
+            searchField.selectAll()
+            event.accepted = true
+            return true
+        }
+        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            listView.activateCurrent()
+            event.accepted = true
+            return true
+        }
+        if (event.key === Qt.Key_Down) {
+            listView.moveNext()
+            event.accepted = true
+            return true
+        }
+        if (event.key === Qt.Key_Up) {
+            listView.movePrevious()
+            event.accepted = true
+            return true
+        }
+        if (!fromSearchField && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
+            if (event.key === Qt.Key_Right || event.key === Qt.Key_J || event.key === Qt.Key_L) {
+                listView.moveNext()
+                event.accepted = true
+                return true
+            }
+            if (event.key === Qt.Key_Left || event.key === Qt.Key_K || event.key === Qt.Key_H) {
+                listView.movePrevious()
+                event.accepted = true
+                return true
+            }
+        }
+        if (event.key === Qt.Key_Delete && (event.modifiers & Qt.ShiftModifier)) {
+            root.clearAll()
+            event.accepted = true
+            return true
+        }
+        if (!fromSearchField && event.key === Qt.Key_Delete && event.modifiers === Qt.NoModifier) {
+            const row = currentRow()
+            if (row !== null) {
+                if (row.isPin) Cliphist.unpin(row.pinText)
+                else root.deleteEntry(row.rawEntry)
+                event.accepted = true
+                return true
+            }
+        }
+        if (event.key === Qt.Key_C && (event.modifiers & Qt.ControlModifier)) {
+            if (fromSearchField && String(searchField.selectedText ?? "").length > 0)
+                return false
+            const row = currentRow()
+            if (row !== null) {
+                if (row.isPin) root.copyPinnedText(row.pinText)
+                else root.copyEntry(row.rawEntry)
+                event.accepted = true
+                return true
+            }
+        }
+        if (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)) {
+            const row = currentRow()
+            if (row !== null) {
+                const pinnedAs = row.isPin ? row.pinText : Cliphist.pinnedTextFor(row.rawEntry)
+                if (pinnedAs.length > 0) Cliphist.unpin(pinnedAs)
+                else if (Cliphist.isPinnable(row.rawEntry)) Cliphist.pinEntry(row.rawEntry)
+                event.accepted = true
+                return true
+            }
+        }
+        if ((event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier)))
+                && root.navigateMode && root.searchText.length > 0) {
+            root.jumpToPrevMatch()
+            event.accepted = true
+            return true
+        }
+        if (event.key === Qt.Key_Tab && root.navigateMode && root.searchText.length > 0) {
+            root.jumpToNextMatch()
+            event.accepted = true
+            return true
+        }
+        if (event.key === Qt.Key_F10) {
+            root.showKeyboardHints = !root.showKeyboardHints
+            event.accepted = true
+            return true
+        }
+        return false
+    }
+
     function open() {
         GlobalStates.clipboardOpen = true
     }
@@ -399,89 +516,7 @@ Scope {
             focus: GlobalStates.clipboardOpen
 
             Keys.onPressed: function (event) {
-                if (!GlobalStates.clipboardOpen)
-                    return
-
-                // Helper to get current row from filtered model
-                function currentRow() {
-                    const idx = listView.currentIndex
-                    if (idx < 0 || idx >= filteredClipboardModel.count)
-                        return null
-                    return filteredClipboardModel.get(idx)
-                }
-
-                function currentEntry() {
-                    const row = currentRow()
-                    return (row === null || row.isPin) ? null : row.rawEntry
-                }
-
-                if (event.key === Qt.Key_Escape) {
-                    if (root.showClearConfirmation) {
-                        root.cancelClear()
-                    } else if (searchField.activeFocus || root.searchText.length > 0) {
-                        searchField.text = ""
-                        root.searchText = ""
-                        keyHandler.forceActiveFocus()
-                    } else {
-                        GlobalStates.clipboardOpen = false
-                    }
-                    event.accepted = true
-                } else if (event.key === Qt.Key_F && (event.modifiers & Qt.ControlModifier)) {
-                    searchField.forceActiveFocus()
-                    searchField.selectAll()
-                    event.accepted = true
-                } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                    // Paste current entry and close
-                    listView.activateCurrent()
-                    event.accepted = true
-                } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Right || event.key === Qt.Key_J || event.key === Qt.Key_L) {
-                    listView.moveNext()
-                    event.accepted = true
-                } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Left || event.key === Qt.Key_K || event.key === Qt.Key_H) {
-                    listView.movePrevious()
-                    event.accepted = true
-                } else if (event.key === Qt.Key_Delete && (event.modifiers & Qt.ShiftModifier)) {
-                    // Clear all history (Shift+Del)
-                    root.clearAll()
-                    event.accepted = true
-                } else if (event.key === Qt.Key_Delete && event.modifiers === Qt.NoModifier) {
-                    // Delete current entry, or unpin a pinned one
-                    const row = currentRow()
-                    if (row !== null) {
-                        if (row.isPin) Cliphist.unpin(row.pinText)
-                        else root.deleteEntry(row.rawEntry)
-                        event.accepted = true
-                    }
-                } else if (event.key === Qt.Key_C && (event.modifiers & Qt.ControlModifier)) {
-                    // Copy current entry to clipboard
-                    const row = currentRow()
-                    if (row !== null) {
-                        if (row.isPin) root.copyPinnedText(row.pinText)
-                        else root.copyEntry(row.rawEntry)
-                        event.accepted = true
-                    }
-                } else if (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)) {
-                    // Toggle pin on the current entry
-                    const row = currentRow()
-                    if (row !== null) {
-                        const pinnedAs = row.isPin ? row.pinText : Cliphist.pinnedTextFor(row.rawEntry)
-                        // Ctrl+P is a toggle: on an entry that is already pinned it
-                        // used to pin it again instead of unpinning.
-                        if (pinnedAs.length > 0) Cliphist.unpin(pinnedAs)
-                        else if (Cliphist.isPinnable(row.rawEntry)) Cliphist.pinEntry(row.rawEntry)
-                        event.accepted = true
-                    }
-                } else if (event.key === Qt.Key_Tab && root.navigateMode && root.searchText.length > 0) {
-                    root.jumpToNextMatch()
-                    event.accepted = true
-                } else if (event.key === Qt.Key_Backtab && root.navigateMode && root.searchText.length > 0) {
-                    root.jumpToPrevMatch()
-                    event.accepted = true
-                } else if (event.key === Qt.Key_F10) {
-                    // Toggle keyboard hints
-                    root.showKeyboardHints = !root.showKeyboardHints
-                    event.accepted = true
-                }
+                root.handlePanelKey(event, false)
             }
         }
 
@@ -621,25 +656,8 @@ Scope {
                                     searchDebounce.restart()
                                 }
                             }
-                            Keys.onEscapePressed: function(event) {
-                                GlobalStates.clipboardOpen = false
-                                event.accepted = true
-                            }
-                            Keys.onUpPressed: function(event) {
-                                listView.movePrevious()
-                                event.accepted = true
-                            }
-                            Keys.onDownPressed: function(event) {
-                                listView.moveNext()
-                                event.accepted = true
-                            }
-                            Keys.onReturnPressed: function(event) {
-                                listView.activateCurrent()
-                                event.accepted = true
-                            }
-                            Keys.onEnterPressed: function(event) {
-                                listView.activateCurrent()
-                                event.accepted = true
+                            Keys.onPressed: function(event) {
+                                root.handlePanelKey(event, true)
                             }
                         }
 
@@ -875,11 +893,17 @@ Scope {
                                 positionViewAtIndex(currentIndex, ListView.Contain)
                             }
 
-                            function activateCurrent() {
-                                if (currentIndex < 0 || currentIndex >= count) return
-                                const row = filteredClipboardModel.get(currentIndex)
+                            function activateIndex(idx) {
+                                if (idx < 0 || idx >= filteredClipboardModel.count) return false
+                                const row = filteredClipboardModel.get(idx)
+                                if (!row) return false
                                 if (row.isPin) root.copyPinnedText(row.pinText)
                                 else root.copyEntry(row.rawEntry)
+                                return true
+                            }
+
+                            function activateCurrent() {
+                                activateIndex(currentIndex)
                             }
 
                             ColumnLayout {
@@ -944,7 +968,7 @@ Scope {
 
                                 StyledText {
                                     Layout.fillWidth: true
-                                    text: Translation.tr("↑/↓, J/K: Navigate • Enter: Paste")
+                                    text: Translation.tr("↑/↓, J/K: Navigate • Enter: Paste • Alt+1–9: Quick paste")
                                     font.pixelSize: Appearance.font.pixelSize.smaller
                                     color: Appearance.angelEverywhere ? Appearance.angel.colText
                                         : Appearance.alisEverywhere ? Appearance.alis.colText

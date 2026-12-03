@@ -2139,6 +2139,8 @@
             "voiceTtsEnabled": false,
             "ambientMascotEnabled": true,
             "ambientVisualPeek": false,
+            "ambientBubbleClickThrough": false,
+            "ambientBubblePlacement": "smart",
             "a2uiEnabled": true,
             "a2uiGenerativeEnabled": false,
             "liveGuiControlEnabled": false,
