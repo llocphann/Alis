@@ -787,6 +787,7 @@ Singleton {
                     property bool voiceTtsEnabled: false
                     property bool ambientMascotEnabled: true
                     property bool ambientVisualPeek: false
+                    property bool ambientOcclusionFade: true
                     property bool ambientBubbleClickThrough: false
                     property string ambientBubblePlacement: "smart"
                     property bool a2uiEnabled: true

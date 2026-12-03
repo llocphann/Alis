@@ -2139,6 +2139,7 @@
             "voiceTtsEnabled": false,
             "ambientMascotEnabled": true,
             "ambientVisualPeek": false,
+            "ambientOcclusionFade": true,
             "ambientBubbleClickThrough": false,
             "ambientBubblePlacement": "smart",
             "a2uiEnabled": true,
