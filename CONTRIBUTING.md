@@ -19,9 +19,12 @@ Because multiple changes may land on `dev` concurrently, refresh the branch befo
 git clone https://github.com/llocphann/Alis.git
 cd Alis
 git switch dev
+git config core.hooksPath .githooks
 ./setup install
 alis run
 ```
+
+Repository hooks under `.githooks/` (enforced by `scripts/verify-commit-attribution.py`) require human-only author and committer attribution without bot/AI trailers.
 
 The runtime still uses the `alis` launcher/configuration identity in many places. Do not rename runtime paths, IPC targets, package names, or service identifiers as part of unrelated changes.
 
@@ -48,7 +51,7 @@ python3 scripts/lib/generate-ipc-registry.py --check
 
 For runtime-facing changes, also exercise the affected flow on a real session and inspect `alis logs`. For packaging/install changes, use dry-run or staged install paths rather than writing into the host filesystem just to test a package layout.
 
-Keep each commit focused on one logical change. Prefer imperative, specific commit messages and avoid unrelated reformatting.
+Keep each commit focused on one logical change, squash local error/fixup commit pairs into clean commits before pushing, and accumulate substantial verified batches (`>= 5–10` clean commits or one complete verified wave) instead of spamming small remote pushes. Prefer imperative, specific commit messages and avoid unrelated reformatting.
 
 ## Project structure
 

@@ -2,43 +2,32 @@
 
 # Alis
 
-**A personal fork of [iNiR](https://github.com/snowarch/iNiR) built on Quickshell, Niri, and Rust — centered on the Abyss Overlay perimeter and tailored strictly for one workflow and hardware setup.**
+**A Wayland desktop shell built on Quickshell, Niri, and Rust — centered on the single-SDF Abyss Overlay perimeter.**
 
-[![Based on iNiR](https://img.shields.io/badge/fork%20of-snowarch%2FiNiR-89b4fa?style=flat-square)](https://github.com/snowarch/iNiR)
-[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-a6e3a1?style=flat-square)](LICENSE)
-[![LLM-Assisted](https://img.shields.io/badge/developed%20with-100%25%20LLM%20assistance-cba6f7?style=flat-square)](#important-notes)
+*Developed on a ThinkPad T14 Gen 4 (Arch Linux / Niri).*
 
-[Important Notes](#important-notes) · [How Alis Differs from Upstream iNiR](#how-alis-differs-from-upstream-inir) · [Visual Showcase](#visual-showcase) · [Ecosystem](#ecosystem-repositories) · [Quick Start](#quick-start)
+[![Last Commit](https://img.shields.io/github/last-commit/llocphann/Alis?style=for-the-badge&label=LAST%20COMMIT&labelColor=1e202b&color=8ad7eb&logo=git&logoColor=cad3f5)](https://github.com/llocphann/Alis/commits)
+[![Stars](https://img.shields.io/github/stars/llocphann/Alis?style=for-the-badge&label=STARS&labelColor=1e202b&color=86dbd7&logo=starship&logoColor=cad3f5)](https://github.com/llocphann/Alis/stargazers)
+[![Repo Size](https://img.shields.io/github/repo-size/llocphann/Alis?style=for-the-badge&label=SIZE&labelColor=1e202b&color=86dbce&logo=files&logoColor=cad3f5)](https://github.com/llocphann/Alis)
+[![License](https://img.shields.io/github/license/llocphann/Alis?style=for-the-badge&label=LICENSE&labelColor=1e202b&color=86dbc0&logo=gnu&logoColor=cad3f5)](LICENSE)
+
+[Highlights](#highlights) · [Visual Showcase](#visual-showcase) · [Ecosystem](#ecosystem-repositories) · [Quick Start](#quick-start) · [Inspirations & Documentation](#inspirations--documentation) · [Star History](#star-history)
 
 </div>
 
 ---
 
-## Important Notes
+## Highlights
 
-> **Please read before installing or opening issues:**
-> - **Personal Fork Only — Not an Upstream Replacement:** Alis is a personal fork of **[snowarch/iNiR](https://github.com/snowarch/iNiR)** (which itself builds on [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) / *illogical-impulse*), maintained strictly for the author's own daily use. It is **not** intended to replace, compete with, or supersede upstream iNiR. If you want a community-maintained shell with general support, please use **[snowarch/iNiR](https://github.com/snowarch/iNiR)** directly.
-> - **Single-Device Hardware Target:** Alis is developed and tuned specifically on a **ThinkPad T14 Gen 4 (AMD Ryzen 5 Pro, 32 GB RAM)** running Niri on Wayland. **Other devices or hardware configurations have not been tested.**
-> - **Personal Workflow Scope Only:** Development focuses exclusively on features that serve the author's own workflow. **External feature requests outside what the author personally uses will not be implemented.**
-> - **Developed Entirely with LLMs:** This repository — alongside [Alis-Companion](https://github.com/llocphann/Alis-Companion) and [Alis-Intergration](https://github.com/llocphann/Alis-Intergration) — was **built with 100% assistance from Large Language Models (LLMs)** across QML, GLSL shaders, Rust services, scripts, and validation checks.
-
----
-
-## How Alis Differs from Upstream iNiR
-
-While preserving upstream credits, GPL-3.0 licensing, core runtime structure, and legacy configuration compatibility from **[snowarch/iNiR](https://github.com/snowarch/iNiR)**, Alis diverges across architecture, presentation, and resource behavior:
-
-| Area | Difference in Alis vs. Upstream iNiR |
+| Area | Capabilities |
 | :--- | :--- |
-| **Target Hardware & Scope** | Tuned solely for a **ThinkPad T14 Gen 4 (AMD Ryzen 5 Pro, 32 GB RAM)** on Niri (`Wayland`), focusing only on features the author uses daily. |
-| **Abyss Overlay Perimeter (`modules/abyss/`)** | Introduces the custom **Abyss** (`abyss`) family alongside `ii` and `waffle`: a single-SDF inverted Screen Edge frame where Top Bar groups, per-module **Auto-Hide** (with optional window push), 5-style **Cava** visualizers (`Bars`, `Line`, `Wave`, `Ribbon`, `Dots`), animated **Pac-Man** workspaces, corner-snapped Edgebars (`notesTimers`, `notificationActivity`), popouts, sidebars, Dashboard, Settings, and the 3-Edge **Desktop Edit Stage** weld directly into one continuous surface. |
-| **Overlay vs. Window Presentation** | Supports both Screen-Edge-welded **Overlay Mode** (highlighted with Abyss) and standalone **Window Mode** across Dashboard and Settings. |
-| **Material-Only Surface System** | Clamps global styling to `material` (`Appearance.globalStyle`), prunes legacy non-Material style branching, and layers nested surfaces cleanly using stepped HSL tonal shifts (`ColorUtils.tonalStep`). |
-| **Rust Native Services (`native/`)** | Ships custom Rust binaries (`alis-native`, `alis-inputd`, `alis-theme`) for fast wallpaper color extraction, GTK/Qt/terminal/editor/browser theme syncing, Wayland capture/clipboard, and telemetry. |
-| **Pinned Runtime & Local Patches** | Targets pinned Quickshell **`v0.3.2`** (`alis-deps`) with local stability patches under [patches/](patches) (including safe hot-reload teardown). |
-| **Media, Planners & Capture** | Adds **Weekly & Yearly Planners**, custom Dashboard tabs, **iRiS**-guided compact Settings, an inline **Take Screenshot** annotation toolbar, and seamless hosting for the optional Sonora-inspired **Local Music** (`local_music`) plugin. |
-| **Power & Resource Discipline** | Adapts idle animations to `power-saver` vs. balanced/performance profiles, evicts heavy idle overlay trees after 4 minutes (with an opt-in `Keep panels warm in RAM` toggle), uses VAAPI / bounded threads during recording compression, and cleans child cgroups cleanly via [scripts/alis](scripts/alis). |
-| **Modular Optional Add-ons** | Moves AI companions and personal productivity workflows into optional, default-off sibling repositories ([Alis-Companion](https://github.com/llocphann/Alis-Companion) and [Alis-Intergration](https://github.com/llocphann/Alis-Intergration)). |
+| **Abyss Overlay Perimeter (`modules/abyss/`)** | Single-SDF inverted Screen Edge frame where Top Bar groups, per-module **Auto-Hide** (with optional window push), 5-style **Cava** visualizers (`Bars`, `Line`, `Wave`, `Ribbon`, `Dots` with smooth sliding reveal), directional animated **Pac-Man** workspaces, **Hourglass Timers** (`Turned`, `Matrix`, `Square`) with quick presets/input, corner-snapped Edgebars (`notesTimers`, `notificationActivity`), zero-flash popouts, sidebars, and the 3-Edge **Desktop Edit Stage** weld into one continuous surface. |
+| **Overlay, Window & Waffle Modes** | Switch seamlessly between Screen-Edge-welded **Overlay Mode** and standalone floating **Window Mode** across Dashboard and Settings, or use the alternative **Waffle** (Windows 11-inspired) and **ii** panel families. |
+| **Material Tonal Surface System** | Uses unified Material palette tokens (`Appearance.globalStyle` set to `material`) and stepped HSL tonal elevation (`ColorUtils.tonalStep`) across cards, docks, menus, and popups. |
+| **Dashboard, Planners & Launcher** | Features a content-aware 2D **Smart Fit** Dashboard layout engine, **Weekly & Yearly Planners**, custom tabs, compact expandable notifications, an inline **Take Screenshot** annotation toolbar, a `/` **Command Palette** launcher with persistent category tabs, **iRiS**-guided compact Settings, and an interactive Niri Keybinds & Periodic Table cheatsheet (`Super + /`). |
+| **Rust Native Services (`native/`)** | Custom Rust daemons and tools (`alis-native`, `alis-inputd`, `alis-theme`) handle wallpaper palette extraction, GTK/Qt/terminal/editor/browser theme syncing, Wayland capture/clipboard, and telemetry. |
+| **Runtime & Power Discipline** | Targets pinned Quickshell **`v0.3.2`** (`alis-deps`) with local stability patches (`patches/`), adapts idle animations to `power-saver` vs. balanced/performance profiles, evicts heavy idle overlay trees (with an opt-in `Keep panels warm in RAM` toggle), uses VAAPI / bounded threads for recording compression, and supervises runtime logs via [scripts/alis](scripts/alis). |
+| **Modular Optional Ecosystem** | Keeps AI companions and workspace/hardware plugins optional and disabled by default in sibling repositories ([Alis-Companion](https://github.com/llocphann/Alis-Companion) and [Alis-Intergration](https://github.com/llocphann/Alis-Intergration)). |
 
 ---
 
@@ -84,15 +73,15 @@ Alis pairs **Overlay Mode** (surface welded directly into the Abyss Screen Edge 
 
 | Repository | Branch | Scope (Optional / Default-Off) |
 | :--- | :--- | :--- |
-| **[Alis](https://github.com/llocphann/Alis)** | `stable` / `dev` | Core desktop shell (`Abyss` & `Waffle` / `ii`), Dashboard, Planners, Capture & Rust daemons |
-| **[Alis-Companion](https://github.com/llocphann/Alis-Companion)** | `main` | 6-cast 3D liquid companions (Aqua, Octo, Finn, Moby, Raya, Chomp), Wardrobe & Gamification, local-first AI agent, Voice, Nexus RAG & standalone `/swarm` |
-| **[Alis-Intergration](https://github.com/llocphann/Alis-Intergration)** | `main` | Local Music (`local_music` + `alis-mpdd`), Alis Files, Obsidian Nexus Vault workspace, CEFR Spaced Repetition, Exercises Tracker, ThinkPad TLP & ThinkFan |
+| **[Alis](https://github.com/llocphann/Alis)** | `stable` / `dev` | Core desktop shell (`Abyss`, `Waffle`, `ii`), Dashboard, Planners, Capture & Rust daemons |
+| **[Alis-Companion](https://github.com/llocphann/Alis-Companion)** | `main` | 6-cast 3D liquid companions (Aqua, Octo, Finn, Moby, Raya, Chomp), 6-tier Wardrobe perks, local-first AI agent, Voice, Nexus RAG & standalone `/swarm` |
+| **[Alis-Intergration](https://github.com/llocphann/Alis-Intergration)** | `main` | Local Music (`local_music` + `alis-mpdd`), Alis Files, Obsidian Nexus Vault workspace, CEFR Spaced Repetition, Exercises Tracker, TLP & ThinkFan |
 
 ---
 
 ## Quick Start
 
-> Tested **only** on Arch Linux / CachyOS on a **ThinkPad T14 Gen 4 (AMD Ryzen 5 Pro, 32 GB RAM)** running Niri (`Wayland`). Running on other devices is untested and unsupported.
+> Developed on a **ThinkPad T14 Gen 4 (Arch Linux / Niri)**.
 
 ### Prerequisites
 
@@ -108,11 +97,12 @@ cd Alis
 ./setup install
 ```
 
-Manage the supervised user service:
+Manage the supervised user service and live logs:
 
 ```bash
 systemctl --user status alis.service
 alis restart
+alis logs --since-restart --diagnose
 ```
 
 ### Default Keybindings
@@ -129,21 +119,32 @@ alis restart
 
 ---
 
-## Inspirations, Documentation & Credits
+## Inspirations & Documentation
 
-Alis stands on upstream work and design ideas from several open projects and concepts:
+Alis draws design and architecture inspiration from several open desktop projects and concepts:
 
-- **Upstream Foundation:** Forked from **[snowarch/iNiR](https://github.com/snowarch/iNiR)**, building on **[end-4/dots-hyprland](https://github.com/end-4/dots-hyprland)** (*illogical-impulse*).
-- **Design & UX Inspirations:** Takes inspiration from **Caelestia** (single-SDF inverted Screen Edge frame and connected edge popouts), **Dux** (spatial panel hierarchy and clean card rhythm), **Serpantinum** (tonal layered surfaces and compact visual restraint), **Sonora** (Local Music library and queue/lyrics composition), and **iRiS** (guided Settings home and single-column plates).
+- **Design & UX Inspirations:** **Caelestia** (single-SDF inverted Screen Edge frame and connected edge popouts), **Dux** (spatial panel hierarchy and clean card rhythm), **Serpantinum** (tonal layered surfaces and compact visual restraint), **Sonora** (Local Music library and queue/lyrics composition), and **iRiS** (guided Settings home and single-column plates).
 
 Repository guides:
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Panel families, singletons, theming pipeline, IPC targets, and surface contracts
 - [STRUCTURE.md](STRUCTURE.md) — Codebase directory guide and conventions
-- [CONTRIBUTING.md](CONTRIBUTING.md) — Branch model (`dev` / `stable`), development workflow, and checks
+- [CONTRIBUTING.md](CONTRIBUTING.md) — Branch model (`dev` / `stable`), Git hooks, development workflow, and checks
 - [CHANGELOG.md](CHANGELOG.md) — Change history
+
+---
+
+## Star History
+
+<a href="https://www.star-history.com/#llocphann/Alis&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=llocphann/Alis&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=llocphann/Alis&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=llocphann/Alis&type=Date" />
+  </picture>
+</a>
 
 ---
 
 ## License
 
-Licensed under **GPL-3.0** in compliance with upstream iNiR and *illogical-impulse*. See [LICENSE](LICENSE).
+Licensed under **GPL-3.0**. See [LICENSE](LICENSE).

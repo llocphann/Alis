@@ -100,6 +100,7 @@
     "scripts/release.sh",
     "scripts/wiki-sync.sh",
     "scripts/verify-docs.sh",
+    "scripts/verify-commit-attribution.py",
     "scripts/qml-check.fish",
     "scripts/validate-maintainer-local.sh",
     "scripts/write-version-json.py",
