@@ -28,7 +28,7 @@ DashCard {
     // The dashboard card can be resized independently from the Sidebar. Keep
     // chrome proportional so the task viewport, not fixed controls, absorbs
     // most of the size change.
-    readonly property bool narrowLayout: root.width > 0 && root.width < 285
+    readonly property bool narrowLayout: root.width > 0 && root.width < Math.round(285 * Appearance.fontSizeScale)
     readonly property bool shallowLayout: root.height > 0 && root.height < 300
     readonly property bool veryShallowLayout:
         root.height > 0 && root.height < 210

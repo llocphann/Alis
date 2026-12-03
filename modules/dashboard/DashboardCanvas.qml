@@ -11,6 +11,7 @@ import qs.modules.common.widgets
 import qs.modules.common.functions
 import "DashboardLayout.js" as WorkingLayout
 import "DashboardPagePolicy.js" as PagePolicy
+import "DashboardSmartFit.js" as SmartFit
 
 Item {
     id: root
@@ -371,10 +372,25 @@ Item {
         return result
     }
 
+    function _entriesEqual(a, b): bool {
+        if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length)
+            return false
+        for (let i = 0; i < a.length; ++i) {
+            const ea = a[i], eb = b[i]
+            if (String(ea?.id ?? "") !== String(eb?.id ?? "")) return false
+            if ((ea?.visible !== false) !== (eb?.visible !== false)) return false
+            if (Math.abs(Number(ea?.x ?? 0) - Number(eb?.x ?? 0)) > 1e-6) return false
+            if (Math.abs(Number(ea?.y ?? 0) - Number(eb?.y ?? 0)) > 1e-6) return false
+            if (Math.abs(Number(ea?.w ?? 0) - Number(eb?.w ?? 0)) > 1e-6) return false
+            if (Math.abs(Number(ea?.h ?? 0) - Number(eb?.h ?? 0)) > 1e-6) return false
+        }
+        return true
+    }
+
     function _writeEntries(entries) {
         if (root.editMode) {
             const previous=root._cloneEntries(root._draftEntries ?? root._storedEntries())
-            if (JSON.stringify(previous)!==JSON.stringify(entries))
+            if (!root._entriesEqual(previous, entries))
                 root._rememberDraft()
             root._draftEntries = root._cloneEntries(entries)
             if (root.responsiveWorkspace) {
@@ -484,414 +500,64 @@ Item {
         }
     }
 
-    function _smartAllLayoutEntries(): var {
-        const cw = Math.max(1, canvas.width)
-        const ch = Math.max(1, canvas.height)
-        const gap = root.collisionGap
-
-        // Content-aware targets: compact status cards should stay compact,
-        // planning widgets need reading room, and rich visual surfaces benefit
-        // from substantially more area. Do not inflate every card merely to
-        // consume the canvas.
-        const lanes = [
-            {
-                ids:["welcome","clock","system","github","notes"],
-                preferredWidth:360, maxWidth:420,
-                preferredHeights:{
-                    welcome:90,clock:100,system:185,github:150,notes:280
-                },
-                maxHeights:{
-                    welcome:110,clock:120,system:220,github:185,notes:350
-                },
-                growPriority:["notes","github","system","welcome","clock"]
-            },
-            {
-                ids:["notifications","agenda","todo","calendar"],
-                preferredWidth:430, maxWidth:500,
-                preferredHeights:{
-                    notifications:200,agenda:150,todo:220,calendar:220
-                },
-                maxHeights:{
-                    notifications:270,agenda:205,todo:295,calendar:270
-                },
-                growPriority:["notifications","todo","agenda","calendar"]
-            },
-            {
-                ids:["media","weather"],
-                preferredWidth:400, maxWidth:460,
-                preferredHeights:{media:330,weather:250},
-                maxHeights:{media:390,weather:300},
-                growPriority:["media","weather"]
-            }
-        ]
-
-        const minLaneWidths = lanes.map(lane => {
-            let width = 0
-            for (const id of lane.ids)
-                width = Math.max(width,root._minimumSize(id).width)
-            return width
-        })
-        const availableWidth = cw-gap*(lanes.length-1)
-        const minTotalWidth = minLaneWidths.reduce((sum,value)=>sum+value,0)
-        if (availableWidth < minTotalWidth)
-            return null
-
-        const widths = lanes.map((lane,index) =>
-            Math.max(minLaneWidths[index],lane.preferredWidth))
-        let usedWidth = widths.reduce((sum,value)=>sum+value,0)
-
-        if (usedWidth > availableWidth) {
-            let deficit = usedWidth-availableWidth
-            for (let pass=0; pass<2 && deficit>0.5; ++pass) {
-                for (let index=0; index<widths.length && deficit>0.5; ++index) {
-                    const room = Math.max(0,widths[index]-minLaneWidths[index])
-                    if (room<=0) continue
-                    const take = Math.min(room,deficit/(widths.length-index))
-                    widths[index]-=take
-                    deficit-=take
-                }
-            }
-            usedWidth = widths.reduce((sum,value)=>sum+value,0)
-        } else {
-            let extra = availableWidth-usedWidth
-            // Planning/notes benefit most from extra reading room. Media and
-            // Orbital Weather deliberately stay moderate instead of becoming
-            // the dominant lane merely because the canvas is wide.
-            const growOrder=[1,0,2]
-            for (const index of growOrder) {
-                const room=Math.max(0,lanes[index].maxWidth-widths[index])
-                const add=Math.min(room,extra)
-                widths[index]+=add
-                extra-=add
-                if (extra<=0) break
-            }
-            usedWidth = widths.reduce((sum,value)=>sum+value,0)
+    function _smartFitOptions(): var {
+        const comfortSizes = ({})
+        for (let i = 0; i < root._allIds.length; ++i) {
+            const id = String(root._allIds[i])
+            comfortSizes[id] = root._contentComfortSize(id)
         }
-
-        function laneEntries(lane,x,width): var {
-            const heights = ({})
-            let minimumTotal = gap*Math.max(0,lane.ids.length-1)
-            let preferredTotal = minimumTotal
-            for (const id of lane.ids) {
-                const minH=root._minimumSize(id).height
-                heights[id]=Math.max(minH,lane.preferredHeights[id] ?? minH)
-                minimumTotal+=minH
-                preferredTotal+=heights[id]
+        let mediaEqExtraHeight = 0
+        for (let i = 0; i < moduleRepeater.count; ++i) {
+            const w = moduleRepeater.itemAt(i)
+            if (w && String(w.modelData) === "media" && w.moduleItem) {
+                const rawImpl = Number(w.moduleItem.implicitHeight) || 0
+                const rawPlayer = Number(w.moduleItem._playerHeight) || 0
+                if (rawImpl > 0 && rawPlayer > 0)
+                    mediaEqExtraHeight = Math.max(0, Math.ceil((rawImpl - rawPlayer) - 214))
+                break
             }
-            if (minimumTotal>ch)
-                return null
-
-            if (preferredTotal>ch) {
-                let deficit=preferredTotal-ch
-                for (let pass=0; pass<2 && deficit>0.5; ++pass) {
-                    for (const id of lane.growPriority.slice().reverse()) {
-                        const minH=root._minimumSize(id).height
-                        const room=Math.max(0,heights[id]-minH)
-                        const take=Math.min(room,deficit)
-                        heights[id]-=take
-                        deficit-=take
-                        if(deficit<=0) break
-                    }
-                }
-            } else {
-                let extra=ch-preferredTotal
-                for (const id of lane.growPriority) {
-                    const cap=Math.max(heights[id],
-                        lane.maxHeights[id] ?? heights[id])
-                    const add=Math.min(Math.max(0,cap-heights[id]),extra)
-                    heights[id]+=add
-                    extra-=add
-                    if(extra<=0) break
-                }
-            }
-
-            const used = lane.ids.reduce((sum,id)=>sum+heights[id],0)
-                + gap*Math.max(0,lane.ids.length-1)
-            // Preserve breathing room on tall dashboards instead of enlarging
-            // compact cards beyond what their content can use.
-            let y=Math.max(0,Math.min(24,(ch-used)/2))
-            const result=[]
-            for (const id of lane.ids) {
-                result.push({
-                    id:id,
-                    x:x/cw,y:y/ch,w:width/cw,h:heights[id]/ch,
-                    visible:true
-                })
-                y+=heights[id]+gap
-            }
-            return result
         }
-
-        const occupiedWidth=usedWidth+gap*(lanes.length-1)
-        let x=Math.max(0,(cw-occupiedWidth)/2)
-        const result=[]
-        for (let index=0; index<lanes.length; ++index) {
-            const entries=laneEntries(lanes[index],x,widths[index])
-            if(!entries) return null
-            for(const entry of entries) result.push(entry)
-            x+=widths[index]+gap
+        const subtitleText = String(Config.options?.dashboard?.subtitle ?? "").trim()
+        const clockDigitSize = Appearance.font.pixelSize.title * (Appearance.zzzEverywhere ? 2.3 : 2)
+        const clockChars = String(DateTime.time ?? "").split("")
+        let clockDigitCount = 0
+        for (let ci = 0; ci < clockChars.length; ++ci) {
+            if (/[0-9]/.test(clockChars[ci]))
+                clockDigitCount++
         }
-        return result
+        const clockTimeWidth = Math.ceil(
+            clockDigitCount * Math.round(clockDigitSize * 0.62)
+            + Number(clockNonDigitMetrics.advanceWidth || 0)
+        )
+        const floor = root._minimumSize("clock")
+        return {
+            fontSizeScale: Number(Appearance.fontSizeScale) || 1.0,
+            mediaControlsHeight: Number(Appearance.sizes?.mediaControlsHeight) || 150,
+            mediaEqExtraHeight: mediaEqExtraHeight,
+            hasWelcomeSubtitle: subtitleText.length > 0,
+            welcomeGreetingWidth: Math.ceil(welcomeGreetingMetrics.advanceWidth),
+            welcomeSubtitleWidth: subtitleText.length > 0 ? Math.ceil(welcomeSubtitleMetrics.advanceWidth) : 0,
+            githubSubtitleWidth: githubSubtitleMetrics.text.length > 0 ? Math.ceil(githubSubtitleMetrics.advanceWidth) : 0,
+            clockTimeWidth: clockTimeWidth,
+            clockDateWidth: Math.ceil(clockDateMetrics.advanceWidth),
+            comfortSizes: comfortSizes,
+            floorWidth: floor.width,
+            floorHeight: floor.height
+        }
     }
+
+    function _smartAllLayoutEntries(): var {
+        return root._smartLayoutEntriesForIds(root._allIds)
+    }
+
     function _smartLayoutEntriesForIds(targetIds): var {
-        const ids = Array.from(targetIds ?? []).map(id => String(id)).filter(id => id.length > 0)
-        if (ids.length === 0)
-            return []
-        const cw = Math.max(1, canvas.width)
-        const ch = Math.max(1, canvas.height)
-        const gap = root.collisionGap
-
-        // Full 11-module editorial preset stays crisp and predictable when all modules are fitted.
-        if (ids.length === root._allIds.length && root._allIds.every(id => ids.indexOf(id) !== -1)) {
-            const full = root._smartAllLayoutEntries()
-            if (full)
-                return full
-        }
-
-        const profiles = ({
-            welcome:       { w: 330, maxW: 440, h: 96,  maxH: 126, rank: 1, laneHint: 0, grow: 1 },
-            clock:         { w: 330, maxW: 440, h: 108, maxH: 142, rank: 2, laneHint: 0, grow: 1 },
-            system:        { w: 350, maxW: 450, h: 190, maxH: 260, rank: 3, laneHint: 0, grow: 3 },
-            github:        { w: 350, maxW: 450, h: 165, maxH: 230, rank: 4, laneHint: 0, grow: 3 },
-            notes:         { w: 380, maxW: 500, h: 275, maxH: 400, rank: 5, laneHint: 0, grow: 5 },
-            notifications: { w: 410, maxW: 530, h: 215, maxH: 320, rank: 1, laneHint: 1, grow: 5 },
-            agenda:        { w: 400, maxW: 510, h: 165, maxH: 240, rank: 2, laneHint: 1, grow: 3 },
-            todo:          { w: 410, maxW: 530, h: 235, maxH: 345, rank: 3, laneHint: 1, grow: 5 },
-            calendar:      { w: 410, maxW: 530, h: 230, maxH: 320, rank: 4, laneHint: 1, grow: 4 },
-            media:         { w: 390, maxW: 500, h: 325, maxH: 440, rank: 1, laneHint: 2, grow: 5 },
-            weather:       { w: 380, maxW: 490, h: 245, maxH: 340, rank: 2, laneHint: 2, grow: 3 }
-        })
-        function profileFor(id): var {
-            const p = profiles[id]
-            if (p) return p
-            const d = root._defaultEntry(id)
-            return {
-                w: Math.max(240, Math.round(d.w * cw)),
-                maxW: Math.max(360, Math.round(d.w * cw * 1.4)),
-                h: Math.max(140, Math.round(d.h * ch)),
-                maxH: Math.max(220, Math.round(d.h * ch * 1.4)),
-                rank: 3,
-                laneHint: 1,
-                grow: 3
-            }
-        }
-
-        const n = ids.length
-        let candidateKs = [1]
-        if (n === 2)
-            candidateKs = cw >= 560 ? [2, 1] : [1]
-        else if (n === 3)
-            candidateKs = cw >= 960 ? [3, 2, 1] : (cw >= 560 ? [2, 1] : [1])
-        else if (n === 4)
-            candidateKs = cw >= 980 ? [2, 3, 1] : (cw >= 560 ? [2, 1] : [1])
-        else if (n >= 5)
-            candidateKs = cw >= 900 ? [3, 2, 1] : (cw >= 560 ? [2, 1] : [1])
-
-        function evaluateColumns(k): var {
-            const availW = cw - gap * Math.max(0, k - 1)
-            if (availW <= 0)
-                return null
-
-            // Balanced semantic LPT packing: assign tallest modules first into shortest column,
-            // breaking near-ties with semantic lane affinity so related widgets pair naturally.
-            const lanes = []
-            for (let c = 0; c < k; ++c)
-                lanes.push({ ids: [], estH: 0 })
-
-            const sortedByHeight = ids.slice().sort((a, b) => {
-                const pa = profileFor(a)
-                const pb = profileFor(b)
-                if (pb.h !== pa.h) return pb.h - pa.h
-                if (pa.laneHint !== pb.laneHint) return pa.laneHint - pb.laneHint
-                return pa.rank - pb.rank
-            })
-
-            for (let i = 0; i < sortedByHeight.length; ++i) {
-                const id = sortedByHeight[i]
-                const p = profileFor(id)
-                const preferredLane = Math.min(k - 1, Math.floor(p.laneHint * k / 3))
-                let bestIdx = 0
-                let bestScore = Infinity
-                for (let c = 0; c < k; ++c) {
-                    const baseH = lanes[c].estH + (lanes[c].ids.length > 0 ? gap : 0)
-                    // Gentle semantic affinity bonus (32px) without creating lopsided heights.
-                    const affinityPenalty = (c === preferredLane) ? 0 : 32
-                    const score = baseH + affinityPenalty
-                    if (score < bestScore) {
-                        bestScore = score
-                        bestIdx = c
-                    }
-                }
-                lanes[bestIdx].estH += (lanes[bestIdx].ids.length > 0 ? gap : 0) + p.h
-                lanes[bestIdx].ids.push(id)
-            }
-
-            // Drop any empty lane if k > used lanes
-            const activeLanes = lanes.filter(l => l.ids.length > 0)
-            if (activeLanes.length === 0)
-                return null
-
-            // Sort widgets inside each lane cleanly (compact glance cards on top, taller below)
-            for (let c = 0; c < activeLanes.length; ++c) {
-                activeLanes[c].ids.sort((a, b) => {
-                    const pa = profileFor(a)
-                    const pb = profileFor(b)
-                    if (pa.rank !== pb.rank) return pa.rank - pb.rank
-                    return pa.h - pb.h
-                })
-            }
-
-            const laneCount = activeLanes.length
-            const usableW = cw - gap * Math.max(0, laneCount - 1)
-            const minWidths = activeLanes.map(l => {
-                let mw = 0
-                for (const id of l.ids) mw = Math.max(mw, root._minimumSize(id).width)
-                return mw
-            })
-            if (minWidths.reduce((s, v) => s + v, 0) > usableW)
-                return null
-
-            const prefWidths = activeLanes.map(l => {
-                let pw = 0
-                for (const id of l.ids) pw = Math.max(pw, profileFor(id).w)
-                return pw
-            })
-            const maxWidths = activeLanes.map(l => {
-                let xw = 0
-                for (const id of l.ids) xw = Math.max(xw, profileFor(id).maxW)
-                return laneCount === 1 ? Math.min(usableW, Math.max(xw, Math.round(usableW * 0.62))) : usableW
-            })
-
-            const widths = prefWidths.map((pw, idx) => Math.max(minWidths[idx], pw))
-            let usedW = widths.reduce((s, v) => s + v, 0)
-            if (usedW > usableW) {
-                let deficit = usedW - usableW
-                for (let pass = 0; pass < 3 && deficit > 0.5; ++pass) {
-                    for (let idx = 0; idx < widths.length && deficit > 0.5; ++idx) {
-                        const room = Math.max(0, widths[idx] - minWidths[idx])
-                        if (room <= 0) continue
-                        const take = Math.min(room, deficit / (widths.length - idx))
-                        widths[idx] -= take
-                        deficit -= take
-                    }
-                }
-                usedW = widths.reduce((s, v) => s + v, 0)
-            } else if (usedW < usableW) {
-                let extra = usableW - usedW
-                // Distribute spare width evenly across multi-column lanes so canvas fills harmoniously.
-                if (laneCount === 1) {
-                    const cap = Math.min(usableW, maxWidths[0])
-                    const add = Math.min(Math.max(0, cap - widths[0]), extra)
-                    widths[0] += add
-                    usedW += add
-                } else {
-                    const weightSum = prefWidths.reduce((s, v) => s + v, 0) || laneCount
-                    for (let idx = 0; idx < widths.length; ++idx) {
-                        const share = extra * (prefWidths[idx] / weightSum)
-                        widths[idx] += share
-                    }
-                    usedW = widths.reduce((s, v) => s + v, 0)
-                }
-            }
-
-            const entries = []
-            let totalCompression = 0
-            const lanePlans = []
-            const finalLaneHeights = []
-            const occupiedW = usedW + gap * (laneCount - 1)
-            let x = Math.max(0, (cw - occupiedW) / 2)
-
-            for (let c = 0; c < laneCount; ++c) {
-                const lane = activeLanes[c]
-                const laneW = widths[c]
-                const heights = ({})
-                let minTotal = gap * Math.max(0, lane.ids.length - 1)
-                let prefTotal = minTotal
-                for (const id of lane.ids) {
-                    const minH = root._minimumSize(id).height
-                    const ph = Math.max(minH, profileFor(id).h)
-                    heights[id] = ph
-                    minTotal += minH
-                    prefTotal += ph
-                }
-                if (minTotal > ch)
-                    return null
-
-                if (prefTotal > ch) {
-                    let deficit = prefTotal - ch
-                    const shrinkOrder = lane.ids.slice().sort((a, b) => profileFor(a).grow - profileFor(b).grow)
-                    for (let pass = 0; pass < 3 && deficit > 0.5; ++pass) {
-                        for (const id of shrinkOrder) {
-                            const minH = root._minimumSize(id).height
-                            const room = Math.max(0, heights[id] - minH)
-                            if (room <= 0) continue
-                            const take = Math.min(room, deficit)
-                            heights[id] -= take
-                            deficit -= take
-                            totalCompression += take
-                            if (deficit <= 0.5) break
-                        }
-                    }
-                } else {
-                    // Expand comfortably toward maxH (or fill up to full canvas height when multi-column)
-                    let extra = ch - prefTotal
-                    const growOrder = lane.ids.slice().sort((a, b) => profileFor(b).grow - profileFor(a).grow)
-                    for (const id of growOrder) {
-                        const cap = Math.max(heights[id], profileFor(id).maxH)
-                        const add = Math.min(Math.max(0, cap - heights[id]), extra)
-                        heights[id] += add
-                        extra -= add
-                        if (extra <= 0.5) break
-                    }
-                    // If modest spare height remains in a multi-card column, share proportionally so columns align cleanly.
-                    if (extra > 0.5 && laneCount > 1 && lane.ids.length > 0) {
-                        const growWeightSum = lane.ids.reduce((s, id) => s + profileFor(id).grow, 0) || lane.ids.length
-                        const cappedExtra = Math.min(extra, ch * 0.28)
-                        for (const id of lane.ids) {
-                            heights[id] += cappedExtra * (profileFor(id).grow / growWeightSum)
-                        }
-                    }
-                }
-
-                const usedH = lane.ids.reduce((s, id) => s + heights[id], 0) + gap * Math.max(0, lane.ids.length - 1)
-                finalLaneHeights.push(usedH)
-                lanePlans.push({ ids: lane.ids, x: x, w: laneW, heights: heights })
-                x += laneW + gap
-            }
-
-            const maxLH = Math.max.apply(null, finalLaneHeights)
-            const sharedTopY = Math.max(0, Math.min(28, (ch - maxLH) / 2))
-            for (let c = 0; c < lanePlans.length; ++c) {
-                const plan = lanePlans[c]
-                let y = sharedTopY
-                for (const id of plan.ids) {
-                    entries.push({
-                        id: id,
-                        x: plan.x / cw,
-                        y: y / ch,
-                        w: plan.w / cw,
-                        h: plan.heights[id] / ch,
-                        visible: true
-                    })
-                    y += plan.heights[id] + gap
-                }
-            }
-
-            const minLH = Math.min.apply(null, finalLaneHeights)
-            const imbalance = maxLH - minLH
-            const avgFill = (finalLaneHeights.reduce((s, v) => s + v, 0) / laneCount) / ch
-            const narrowPenalty = widths.reduce((s, w) => s + Math.max(0, 260 - w) * 3, 0)
-            const score = totalCompression * 4.0 + imbalance * 1.4 + narrowPenalty + Math.abs(0.88 - avgFill) * 140
-            return { entries: entries, score: score }
-        }
-
-        let best = null
-        for (let i = 0; i < candidateKs.length; ++i) {
-            const cand = evaluateColumns(candidateKs[i])
-            if (cand && (!best || cand.score < best.score))
-                best = cand
-        }
-        return best ? best.entries : null
+        return SmartFit.computeLayout(
+            targetIds,
+            Math.max(1, canvas.width),
+            Math.max(1, canvas.height),
+            root.collisionGap,
+            root._smartFitOptions()
+        )
     }
 
     function _applySmartFit(targetIds, showAllMode: bool): void {
@@ -933,8 +599,8 @@ Item {
         let projection = WorkingLayout.project(
             ordered(canonical), canvas.width, canvas.height,
             minimums, root.collisionGap,
-            { width: root._workspaceReferenceWidth,
-              height: root._workspaceReferenceHeight })
+            { width: canvas.width,
+              height: canvas.height })
 
         if (projection.overflow.length > 0) {
             const compact = canonical.map(entry => {
@@ -997,7 +663,7 @@ Item {
     }
 
     function smartFitWidgets() {
-        const activeVisible = Array.from(root.visibleIds ?? []).map(id => String(id)).filter(id => root._allIds.indexOf(id) !== -1)
+        const activeVisible = root._allIds.filter(id => root._entryFor(id).visible !== false)
         if (activeVisible.length > 0) {
             root._applySmartFit(activeVisible, false)
             return
@@ -2581,6 +2247,62 @@ Item {
 
     }
 
+    }
+
+    TextMetrics {
+        id: welcomeGreetingMetrics
+        font {
+            family: Appearance.font.family.title
+            pixelSize: Appearance.font.pixelSize.huge
+            weight: Font.DemiBold
+            variableAxes: Appearance.font.variableAxes.main
+        }
+        text: Translation.tr("Good morning, %1!").arg(SystemInfo.displayName || SystemInfo.username || "user")
+    }
+
+    TextMetrics {
+        id: welcomeSubtitleMetrics
+        font {
+            family: Appearance.font.family.main
+            pixelSize: Appearance.font.pixelSize.small
+            variableAxes: Appearance.font.variableAxes.main
+        }
+        text: String(Config.options?.dashboard?.subtitle ?? "").trim()
+    }
+
+    TextMetrics {
+        id: githubSubtitleMetrics
+        font {
+            family: Appearance.font.family.main
+            pixelSize: Appearance.font.pixelSize.smaller
+            weight: Font.Medium
+            variableAxes: Appearance.font.variableAxes.main
+        }
+        readonly property string _ghUser: String(Config.options?.dashboard?.github?.username ?? "").trim()
+        text: _ghUser.length > 0 ? (Translation.tr("contributions · last 6 months") + "  ·  @" + _ghUser) : ""
+    }
+
+    TextMetrics {
+        id: clockNonDigitMetrics
+        font {
+            family: Appearance.font.family.numbers
+            pixelSize: Appearance.font.pixelSize.title * (Appearance.zzzEverywhere ? 2.3 : 2)
+            weight: Appearance.zzzEverywhere ? Font.Black : Font.DemiBold
+            italic: Appearance.zzzEverywhere
+            variableAxes: Appearance.font.variableAxes.main
+        }
+        text: String(DateTime.time ?? "").replace(/[0-9]/g, "")
+    }
+
+    TextMetrics {
+        id: clockDateMetrics
+        font {
+            family: Appearance.font.family.main
+            pixelSize: Appearance.font.pixelSize.normal
+            weight: Appearance.zzzEverywhere ? Font.Bold : Font.Normal
+            variableAxes: Appearance.font.variableAxes.main
+        }
+        text: Appearance.zzzEverywhere ? String(DateTime.date ?? "").toUpperCase() : String(DateTime.date ?? "")
     }
 
     component ResizeHandle: Rectangle {

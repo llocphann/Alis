@@ -399,6 +399,7 @@ Item {
 
                 // Title
                 StyledText {
+                    objectName: "mediaPlayerTrackTitle"
                     Layout.fillWidth: true
                     text: StringUtils.cleanMusicTitle(root.effectiveTitle) || "—"
                     font.pixelSize: root.compactLayout
@@ -419,6 +420,7 @@ Item {
 
                 // Artist
                 StyledText {
+                    objectName: "mediaPlayerTrackArtist"
                     Layout.fillWidth: true
                     text: root.effectiveArtist
                     font.pixelSize: Appearance.font.pixelSize.small

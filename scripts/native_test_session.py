@@ -127,6 +127,15 @@ def private_wayland(
             'elif [ "${1:-}" = "g" ]; then echo "100"; elif [ "${1:-}" = "m" ]; then echo "200"; fi',
         ),
         ("playerctl", 'if [ "${1:-}" = "status" ]; then echo "Stopped"; fi'),
+        ("pw-dump", 'echo "[]"'),
+        (
+            "pgrep",
+            'last_arg=""\n'
+            'for arg in "$@"; do last_arg="$arg"; done\n'
+            'if [ "$last_arg" = "mpd" ]; then exit 1; fi\n'
+            'if [ -x /usr/bin/pgrep ]; then exec /usr/bin/pgrep "$@"; fi\n'
+            'exit 1',
+        ),
     ):
         mock_path = test_bin / mock_cmd
         mock_path.write_text(f"#!/bin/sh\n{mock_out}\nexit 0\n", encoding="utf-8")
@@ -183,17 +192,24 @@ def private_wayland(
 
     kwin = shutil.which("kwin_wayland")
     if not kwin:
-        # Never fall back to a visible window on the user's live compositor.
+        # Never fall back to a visible window on the user's live compositor, and
+        # isolate XDG_RUNTIME_DIR so offscreen tests never touch live host sockets/logs.
         if need_niri:
             yield None
             return
+        offscreen_runtime = folder / ".offscreen-runtime"
+        offscreen_runtime.mkdir(mode=0o700, exist_ok=True)
+        env["XDG_RUNTIME_DIR"] = str(offscreen_runtime)
         env["QT_QPA_PLATFORM"] = "offscreen"
         if capture_focus:
             (folder / "native-test-capture-focus.json").write_text(
                 json.dumps({"private_pid": 0, "previous": None, "owned": None, "silent_mode": True}, indent=2) + "\n",
                 encoding="utf-8",
             )
-        yield env
+        try:
+            yield env
+        finally:
+            shutil.rmtree(offscreen_runtime, ignore_errors=True)
         return
 
     kwin_runtime = folder / ".kwin-runtime"
