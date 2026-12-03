@@ -25,12 +25,22 @@ Item {
         colPrimary: root.warning ? Appearance.colors.colError : Appearance.colors.colOnLayer0
         accountForLightBleeding: !root.warning
 
-        MaterialSymbol {
-            font.weight: Font.Medium
-            fill: 1
-            text: root.iconName
-            iconSize: Math.round(13 * Appearance.fontSizeScale * Appearance.sizes.barModuleScale)
-            color: Appearance.colors.colOnLayer0
+        Item {
+            anchors.centerIn: parent
+            width: resourceProgress.implicitSize
+            height: resourceProgress.implicitSize
+
+            MaterialSymbol {
+                objectName: "verticalResourceRingIcon"
+                anchors.centerIn: parent
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                font.weight: Font.DemiBold
+                fill: 1
+                text: root.iconName
+                iconSize: Math.max(9, Math.round(resourceProgress.implicitSize * 0.58))
+                color: Appearance.colors.colOnLayer0
+            }
         }
     }
 

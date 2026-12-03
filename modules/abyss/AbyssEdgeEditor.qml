@@ -1497,8 +1497,12 @@ Item {
                     readonly property real safeW: Math.max(8, width)
                     readonly property real safeH: Math.max(8, height)
                     readonly property real armT: Math.max(4, Math.min(Math.min(safeW, safeH) - 2, (handle.record?.wrapThickness ?? 32) + 6))
-                    readonly property real outerR: Math.max(0, Math.min(14, armT * 0.45))
-                    readonly property real tipR: Math.max(0, Math.min(10, armT * 0.45, Math.max(0, safeW - armT) * 0.45, Math.max(0, safeH - armT) * 0.45))
+                    readonly property real outerR: handle.isDetached
+                        ? Math.max(6, Math.min(armT * 0.49, Math.max(14, AbyssStyle.perimeterRadius * 0.65) + 3))
+                        : Math.max(0, Math.min(14, armT * 0.45))
+                    readonly property real tipR: handle.isDetached
+                        ? Math.max(4, Math.min(armT * 0.49, Math.max(0, safeW - armT) * 0.48, Math.max(0, safeH - armT) * 0.48))
+                        : Math.max(0, Math.min(10, armT * 0.45, Math.max(0, safeW - armT) * 0.45, Math.max(0, safeH - armT) * 0.45))
                     readonly property real innerR: Math.max(0, Math.min(Number(handle.record?.wrapArcRadius ?? 18), Math.max(0, safeW - armT - tipR), Math.max(0, safeH - armT - tipR)))
                     transform: Scale {
                         origin.x: cornerWrapOutline.width * 0.5
@@ -2742,12 +2746,14 @@ Item {
                                     objectName: root.useHorizontalDock ? "abyssModuleDetached" : ""
                                     text: root.allTargetsDetached
                                         ? Translation.tr("Attach to Screen Edge")
-                                        : Translation.tr("Detach as floating pill")
+                                        : (root.allTargetsCornerWrap
+                                            ? Translation.tr("Detach bent island")
+                                            : Translation.tr("Detach as floating island"))
                                     glyph: "buttons_alt"
                                     compact: true
                                     editorSquare: true
                                     checkable: true
-                                    description: Translation.tr("Detach this module from the Screen Edge as an independent floating circle icon or rounded pill.")
+                                    description: Translation.tr("Detach this module from the Screen Edge as a floating circle, rounded pill, or bent corner island.")
                                     Layout.preferredWidth: 28 * Appearance.fontSizeScale
                                     Layout.preferredHeight: 28 * Appearance.fontSizeScale
                                     Layout.maximumWidth: root.editorActionSize
@@ -4326,10 +4332,12 @@ Item {
                             objectName:!root.useHorizontalDock ? "abyssModuleDetached" : ""
                             text:root.allTargetsDetached
                                 ? Translation.tr("Attach to Screen Edge")
-                                : Translation.tr("Detach as floating pill")
+                                : (root.allTargetsCornerWrap
+                                    ? Translation.tr("Detach bent island")
+                                    : Translation.tr("Detach as floating island"))
                             glyph:"buttons_alt"
                             compact:true;editorSquare:true;checkable:true
-                            description:Translation.tr("Detach this module from the Screen Edge as an independent floating circle icon or rounded pill.")
+                            description:Translation.tr("Detach this module from the Screen Edge as a floating circle, rounded pill, or bent corner island.")
                             Layout.preferredWidth:root.moduleFeatureActionSize
                             Layout.preferredHeight:root.moduleFeatureActionSize
                             Layout.maximumWidth:root.moduleFeatureActionSize

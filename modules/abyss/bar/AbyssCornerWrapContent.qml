@@ -28,6 +28,7 @@ Item {
     required property string outputName
     property bool editing: GlobalStates.abyssEditing
         && (GlobalStates.abyssEditorTargetOutput === "" || GlobalStates.abyssEditorTargetOutput === root.outputName)
+    property bool detached: false
     property string wrapCorner: "topLeft"
     property real wrapThickness: 32 * Appearance.fontSizeScale
     property real wrapArcRadius: 22
@@ -47,7 +48,7 @@ Item {
 
     readonly property bool mirrorX: wrapCorner === "topRight" || wrapCorner === "bottomRight"
     readonly property bool mirrorY: wrapCorner === "bottomLeft" || wrapCorner === "bottomRight"
-    readonly property real halfT: root.kind === "cava"
+    readonly property real halfT: (root.kind === "cava" && !root.detached)
         ? Math.max(4, Math.max(10, Math.min(30, Number(Config.options?.bar?.cava?.height ?? 22))) * root.contentScale * 0.5 + 1.5)
         : Math.max(4, wrapThickness * 0.5)
     readonly property real safeRadius: Math.max(6, Math.min(wrapArcRadius, Math.min(width, height) - halfT - 6))
@@ -2329,10 +2330,10 @@ Item {
                 return list
             }
             function entryIcon(kind: string): string {
-                if (kind === "memory") return "memory"
+                if (kind === "memory") return "storage"
                 if (kind === "temp") return "thermostat"
-                if (kind === "cpu") return "planner_review"
-                return "memory_alt"
+                if (kind === "cpu") return "memory"
+                return "developer_board"
             }
             function entryPct(kind: string): int {
                 const clampPct = v => Math.max(0, Math.min(100, Math.round((Number(v) || 0) * 100)))
@@ -2552,15 +2553,22 @@ Item {
             containmentMask: armContainmentMask
             readonly property int pct: Math.round((Battery.percentage ?? 0) * 100)
             readonly property bool low: (Battery.percentage ?? 1) <= (Config.options?.battery?.low ?? 20) / 100
+            readonly property bool acHeld: !Battery.isCharging
+                && (Battery.isChargeLimited || Battery.isNotCharging || Battery.isFullyCharged || Battery.isPluggedIn)
 
-            MaterialSymbol {
+            Shared.BatteryGlyph {
+                objectName: "cornerWrapBatteryGlyph"
                 x: root.cornerPoint.x - width * 0.5
                 y: root.cornerPoint.y - height * 0.5
-                horizontalAlignment: Text.AlignHCenter
-                text: Battery.isCharging ? "battery_charging_full" : "battery_full"
-                fill: 1
-                iconSize: 17 * Appearance.fontSizeScale * root.contentScale
-                color: (batWrap.low && !Battery.isCharging) ? Appearance.colors.colError : Appearance.colors.colPrimary
+                percentage: Battery.percentage
+                isCharging: Battery.isCharging
+                isPluggedIn: Battery.isPluggedIn
+                isNotCharging: Battery.isNotCharging
+                isChargeLimited: Battery.isChargeLimited
+                isFullyCharged: Battery.isFullyCharged
+                isLow: batWrap.low
+                showStatusBadge: false
+                scaleFactor: 0.9 * Appearance.fontSizeScale * root.contentScale
             }
 
             StyledText {
@@ -2575,12 +2583,29 @@ Item {
             }
 
             MaterialSymbol {
+                objectName: "cornerWrapBatteryStateIcon"
                 x: root.vArmCenter.x - width * 0.5
                 y: root.vArmCenter.y - height * 0.5
                 horizontalAlignment: Text.AlignHCenter
-                text: Battery.isCharging ? "bolt" : "eco"
+                text: Battery.isCharging
+                    ? "bolt"
+                    : batWrap.acHeld
+                        ? "power"
+                        : PowerProfiles.profile === PowerProfile.PowerSaver
+                            ? "energy_savings_leaf"
+                            : PowerProfiles.profile === PowerProfile.Performance
+                                ? "local_fire_department"
+                                : "battery_std"
                 iconSize: 14 * Appearance.fontSizeScale * root.contentScale
-                color: Appearance.colors.colSubtext
+                color: Battery.isCharging
+                    ? Appearance.colors.colPrimary
+                    : batWrap.acHeld
+                        ? Appearance.colors.colSecondary
+                        : PowerProfiles.profile === PowerProfile.Performance
+                            ? Appearance.colors.colTertiary
+                            : PowerProfiles.profile === PowerProfile.PowerSaver
+                                ? Appearance.colors.colPrimary
+                                : Appearance.colors.colSubtext
             }
 
             Shared.BatteryPopup {
@@ -2638,6 +2663,7 @@ Item {
     Component {
         id: activeWindowComp
         Item {
+            id: activeWinWrap
             anchors.fill: parent
             readonly property string appName: CompositorService.isNiri
                 ? String(NiriService.activeWindow?.app_id ?? "")
@@ -2645,13 +2671,27 @@ Item {
             readonly property string winTitle: CompositorService.isNiri
                 ? String(NiriService.activeWindow?.title ?? Translation.tr("Desktop"))
                 : String(ToplevelManager.activeToplevel?.title ?? Translation.tr("Desktop"))
+            readonly property bool hasActiveApp: activeWinWrap.appName.trim().length > 0
+            readonly property int cornerIconSize: Math.max(12, Math.round(16 * Appearance.fontSizeScale * root.contentScale))
+
+            SmartAppIcon {
+                objectName: "cornerWrapActiveWindowAppIcon"
+                visible: activeWinWrap.hasActiveApp
+                x: root.cornerPoint.x - width * 0.5
+                y: root.cornerPoint.y - height * 0.5
+                icon: activeWinWrap.appName
+                fallback: "application-x-executable"
+                iconSize: activeWinWrap.cornerIconSize
+            }
 
             MaterialSymbol {
+                objectName: "cornerWrapActiveWindowDesktopIcon"
+                visible: !activeWinWrap.hasActiveApp
                 x: root.cornerPoint.x - width * 0.5
                 y: root.cornerPoint.y - height * 0.5
                 horizontalAlignment: Text.AlignHCenter
-                text: "web_asset"
-                iconSize: 16 * Appearance.fontSizeScale * root.contentScale
+                text: "desktop_windows"
+                iconSize: activeWinWrap.cornerIconSize
                 color: Appearance.colors.colPrimary
             }
 

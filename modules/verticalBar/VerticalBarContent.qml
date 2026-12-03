@@ -384,7 +384,7 @@ Item { // Bar content region
     }
     Component { id: clockComponent; VerticalClockModule {} }
     Component { id: utilButtonsComponent; Bar.UtilButtons { vertical: true; compactRequested: root.verticalUtilitiesCompact } }
-    Component { id: batteryComponent; Bar.BatteryIndicator {} }
+    Component { id: batteryComponent; Bar.BatteryIndicator { vertical: true } }
     Component { id: trayComponent; Bar.SysTray { vertical: true; invertSide: Config.options?.bar?.bottom ?? false } }
     Component { id: timerComponent; Bar.TimerIndicator { vertical: true } }
     Component { id: shellUpdateComponent; Bar.ShellUpdateIndicator { vertical: true } }

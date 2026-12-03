@@ -178,7 +178,8 @@ console.log('ABYSS_AUTOHIDE_LAYOUT_JS_PASS');
 
 def run_node_layout_tests() -> None:
     res = subprocess.run(
-        ["node", "-e", NODE_LAYOUT_SCRIPT],
+        ["node"],
+        input=NODE_LAYOUT_SCRIPT,
         capture_output=True,
         text=True,
         check=False,

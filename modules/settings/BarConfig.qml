@@ -460,19 +460,19 @@ ContentPage {
                 ConfigRow {
                     uniform: true
                     SettingsSwitch {
-                        buttonIcon: "memory"
+                        buttonIcon: "storage"
                         text: Translation.tr("RAM")
                         checked: Config.options?.bar?.resources?.showMemoryIndicator ?? true
                         onCheckedChanged: Config.setNestedValue("bar.resources.showMemoryIndicator", checked)
                     }
                     SettingsSwitch {
-                        buttonIcon: "planner_review"
+                        buttonIcon: "memory"
                         text: Translation.tr("CPU")
                         checked: Config.options?.bar?.resources?.showCpuIndicator ?? true
                         onCheckedChanged: Config.setNestedValue("bar.resources.showCpuIndicator", checked)
                     }
                     SettingsSwitch {
-                        buttonIcon: "videocam"
+                        buttonIcon: "developer_board"
                         text: Translation.tr("GPU")
                         checked: Config.options?.bar?.resources?.showGpuIndicator ?? true
                         onCheckedChanged: Config.setNestedValue("bar.resources.showGpuIndicator", checked)

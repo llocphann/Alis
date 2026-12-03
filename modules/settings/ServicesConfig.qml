@@ -344,7 +344,7 @@ ContentPage {
                 uniform: true
 
                 SettingsSwitch {
-                    buttonIcon: "memory_alt"
+                    buttonIcon: "developer_board"
                     text: Translation.tr("GPU usage monitoring")
                     autoToggle: false
                     checked: Config.options?.resources?.monitorGpu ?? true

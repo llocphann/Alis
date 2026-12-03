@@ -178,6 +178,7 @@ function cornerWrapGroupScale(groupItems, options) {
         var single = nonCustom[0] || groupItems[0];
         var fallbackW = Number(options?.edgeThickness) > 0 ? bounded(options?.edgeThickness, 16, 10, 40) : 16;
         var singleW = cornerWrapInheritedWidth(single, options, fallbackW);
+        if (single?.detached === true && singleW <= 0) singleW = fallbackW;
         return sharedEdgeSize * (singleW / 16);
     }
     var seen = {}, groupEdges = [];
@@ -202,6 +203,8 @@ function cornerWrapGroupScale(groupItems, options) {
         var sourceW = nonDefaultW.length ? nonDefaultW : widths;
         sharedW = sourceW.reduce(function(sum, w) { return sum + w; }, 0) / sourceW.length;
     }
+    if (sharedW <= 0 && nonCustom.some(function(p) { return p.detached === true; }))
+        sharedW = defaultW;
     return sharedEdgeSize * (sharedW / 16);
 }
 function resolveCornerWrapSizes(placements, options) {
@@ -386,12 +389,12 @@ function isCircleDetachedKind(kind, span, cross) {
     return Math.max(span, cross) <= Math.min(span, cross) * 1.18;
 }
 function detachedOuterSize(kind, rawAlong, rawCross, parallel, fs, size) {
-    var padCross = Math.max(3, Math.round(4 * fs * size));
+    var padCross = Math.max(4, Math.round(5 * fs * size));
     if (isCircleDetachedKind(kind, rawAlong, rawCross)) {
         var diameter = Math.max(Math.round(rawCross + padCross * 2), Math.round(rawAlong + padCross * 2));
         return { shape: "circle", along: diameter, cross: diameter };
     }
-    var padAlong = Math.max(8, Math.round(10 * fs * size));
+    var padAlong = Math.max(10, Math.round(12 * fs * size));
     return {
         shape: "pill",
         along: Math.round(rawAlong + (parallel ? padAlong : padCross) * 2),
@@ -413,9 +416,26 @@ function detachedEdgeOffset(edge, options, fontScale, attachedStripDepth) {
     var gap = Math.round((strip > 0 ? 8 : 10) * fs);
     return strip + gap;
 }
-function cornerWrapMetrics(p, width, height, options, fontScale, sizeOverride) {
+function attachedStripDepthForEdge(placements, edge, options, fontScale) {
+    var bare = edgeThickness(options, edge);
+    if (!(bare > 0) || options?.edgeWidthAffectsModules?.[edge] === false) return 0;
+    var attachedEnabled = (placements || []).filter(function(p) {
+        if (!p || !p.enabled || p.edge !== edge || p.detached === true || p.cornerWrap === true
+                || isUnifiedKind(p.kind) || moduleSize(p, options) <= 0)
+            return false;
+        if (!options?.editing && effectiveModuleAutoHide(p, options?.legacyBarAutoHide))
+            return false;
+        var measured = options?.extents?.[p.id];
+        return options?.editing || !Number.isFinite(measured) || measured > 0;
+    });
+    if (attachedEnabled.length > 0 && (attachedEnabled.length !== 1 || options?.singleModuleExpansion?.[edge] !== "local"))
+        return Math.max(bare, stripDepth(attachedEnabled, edge, options, fontScale));
+    return 0;
+}
+function cornerWrapMetrics(p, width, height, options, fontScale, sizeOverride, insetXOverride, insetYOverride) {
     var fs = bounded(fontScale, 1, 0.7, 2);
     var isCava = p.kind === "cava";
+    var isDetached = p.detached === true;
     var size = Number.isFinite(sizeOverride) ? sizeOverride : moduleSize(p, options);
     var measured = options?.extents?.[p.id];
     var natural = isCava
@@ -424,33 +444,48 @@ function cornerWrapMetrics(p, width, height, options, fontScale, sizeOverride) {
             ? Math.max(0, measured)
             : extent(p.kind, false) * fs);
     var designSpan = Math.max((isCava ? 48 : 40) * fs * size, natural * size);
-    var thickness = isCava
+    var innerThickness = isCava
         ? Math.max(8, (bounded(options?.cavaHeight, 22, 10, 30) + 10) * fs * size)
         : Math.max(8, 32 * fs * size);
-    var contentScale = Math.max(0.25, Math.min(2.6, thickness / Math.max(1, 32 * fs)));
+    var padCross = isDetached ? Math.max(4, Math.round(5 * fs * size)) : 0;
+    var thickness = innerThickness + padCross * 2;
+    var contentScale = Math.max(0.25, Math.min(2.6, innerThickness / Math.max(1, 32 * fs)));
     var inset = isCava ? 2 : 8;
-    var maxArmH = Math.max(thickness + 16, Math.min(width * 0.46, width - inset * 2));
-    var maxArmV = Math.max(thickness + 16, Math.min(height * 0.46, height - inset * 2));
+    var effInsetX = Number.isFinite(insetXOverride) ? insetXOverride : inset;
+    var effInsetY = Number.isFinite(insetYOverride) ? insetYOverride : inset;
+    var maxArmH = Math.max(thickness + 16, Math.min(width * 0.46, width - effInsetX * 2));
+    var maxArmV = Math.max(thickness + 16, Math.min(height * 0.46, height - effInsetY * 2));
     var baseArc = Math.max(14, bounded(options?.cornerRadius, 28, 12, 64) * 0.72);
     var halfT = Math.max(4, thickness * 0.5);
     var endPad = Math.max(4, halfT * 0.55);
     var minLabelArm = p.kind === "timer"
-        ? Math.max(70, Math.ceil(halfT + baseArc + endPad * 0.5 + 35 * fs * contentScale + 8))
+        ? Math.max(70 + padCross * 2, Math.ceil(halfT + baseArc + endPad * 0.5 + 35 * fs * contentScale + 8 + padCross))
         : (p.kind === "shellUpdate"
-            ? Math.max(74, Math.ceil(halfT + baseArc + endPad * 0.5 + 40 * fs * contentScale + 8))
-            : 0);
-    var minCleanArm = Math.max(Math.round(64 * Math.min(1.0, size)), Math.ceil(thickness + 12 + 20 * Math.min(1.0, size)));
+            ? Math.max(74 + padCross * 2, Math.ceil(halfT + baseArc + endPad * 0.5 + 40 * fs * contentScale + 8 + padCross))
+            : (p.kind === "clock"
+                ? Math.max(74 + padCross * 2, Math.ceil(halfT + baseArc + endPad * 0.5 + 46 * fs * contentScale + 8 + padCross))
+                : ((p.kind === "battery" || p.kind === "weather")
+                    ? Math.max(68 + padCross * 2, Math.ceil(halfT + baseArc + endPad * 0.5 + 34 * fs * contentScale + 6 + padCross))
+                    : 0)));
+    var minDetachedArm = isDetached
+        ? Math.ceil(thickness + Math.min(baseArc, thickness * 0.65) + thickness * 0.5 + padCross)
+        : 0;
+    var minCleanArm = Math.max(Math.round(64 * Math.min(1.0, size)) + padCross * 2, Math.ceil(thickness + 12 + 20 * Math.min(1.0, size)));
     var rawDesiredArm = isCava
         ? Math.ceil((designSpan + 2 * (endPad + halfT) + (2 - Math.PI * 0.5) * baseArc) * 0.5)
-        : Math.round(designSpan * 0.56 + thickness * 0.48);
-    var desiredArm = Math.max(thickness + 24 * fs * size, minCleanArm, minLabelArm, rawDesiredArm);
+        : Math.round(designSpan * 0.56 + thickness * 0.48 + padCross);
+    var desiredArm = Math.max(thickness + 24 * fs * size, minCleanArm, minLabelArm, minDetachedArm, rawDesiredArm);
     var armH = Math.min(maxArmH, desiredArm);
     var armV = Math.min(maxArmV, desiredArm);
     var arcRadius = Math.max(10, Math.min(Math.min(armH, armV) - thickness * 0.5, baseArc));
     return {
         designSpan: designSpan,
+        innerThickness: innerThickness,
+        padCross: padCross,
         thickness: thickness,
         inset: inset,
+        insetX: effInsetX,
+        insetY: effInsetY,
         armH: armH,
         armV: armV,
         arcRadius: arcRadius
@@ -475,7 +510,7 @@ function normalize(list, fallbackEdge) {
     return unique.map(function(p) {
         var edge = ["top","right","bottom","left"].indexOf(p.edge)>=0 ? p.edge : fallbackEdge;
         var cornerWrap = p.cornerWrap === true && canCornerWrap(p.kind);
-        var detached = !cornerWrap && p.detached === true && canDetachModule(p.kind);
+        var detached = p.detached === true && canDetachModule(p.kind);
         var joinCorner = !cornerWrap && !detached && p.joinCorner === true;
         var item = {id:String(p.id || p.kind),kind:String(p.kind),
             edge:edge,
@@ -619,7 +654,8 @@ function moduleSize(placement, options) {
     var edgeW = edgeThickness(options, placement.edge);
     var inheritedWidth;
     if (placement.cornerWrap === true) {
-        inheritedWidth = cornerWrapInheritedWidth(placement, options, fallbackWidth);
+        var cwWidth = cornerWrapInheritedWidth(placement, options, fallbackWidth);
+        inheritedWidth = (placement.detached === true && cwWidth <= 0) ? fallbackWidth : cwWidth;
     } else if (placement.detached === true) {
         inheritedWidth = options?.edgeWidthAffectsModules?.[placement.edge] === false
             ? fallbackWidth
@@ -950,7 +986,6 @@ function checkedBatch(placements,ids,action,value,width,height,options,fontScale
             if(action==="cornerWrap") {
                 if (value) {
                     update.cornerWrap = true;
-                    update.detached = false;
                     update.joinCorner = false;
                     update.alignment = "free";
                     if (canRotateCornerWrap(p.kind))
@@ -998,7 +1033,6 @@ function checkedBatch(placements,ids,action,value,width,height,options,fontScale
             if(action==="detached") {
                 if (value) {
                     update.detached = true;
-                    update.cornerWrap = false;
                     update.joinCorner = false;
                 } else {
                     update.detached = false;
@@ -1149,6 +1183,15 @@ function modulePaintedDepth(p, edge, options, fontScale, thickness, minimum, att
     if (p.cornerWrap === true) {
         var ce = cornerEdges(cornerWrapCorner(p));
         if (ce.horizontal !== edge && ce.vertical !== edge) return 0;
+        if (p.detached === true) {
+            var cwPadCross = Math.max(4, Math.round(5 * fs * size));
+            var cwInnerT = p.kind === "cava"
+                ? Math.max(8, (bounded(options?.cavaHeight, 22, 10, 30) + 10) * fs * size)
+                : Math.max(8, 32 * fs * size);
+            var cwOuterT = cwInnerT + cwPadCross * 2;
+            var cwFloatOffset = detachedEdgeOffset(edge, options, fontScale, attachedStripDepth);
+            return Math.ceil(cwFloatOffset + cwOuterT + 6);
+        }
         return Math.ceil(cornerWrapBandDepth(p, options, fontScale, minimum, size));
     }
     if (p.edge !== edge) return 0;
@@ -1399,6 +1442,40 @@ function detachedClearanceRecords(records, width, height) {
     var out = [];
     Array.from(records || []).forEach(function(p) {
         if (!p || p.capacityConflict || p.detached !== true || !p.content) return;
+        if (p.cornerWrap === true) {
+            var ce = cornerEdges(p.wrapCorner || cornerWrapCorner(p));
+            var hRect = p.wrapHorizontalRect;
+            if (hRect && hRect.width > 0 && hRect.height > 0) {
+                var hDepth = ce.horizontal === "top" ? (hRect.y + hRect.height) : (height - hRect.y);
+                if (hDepth > 0) {
+                    out.push({
+                        kind: "",
+                        ownerKind: p.kind,
+                        edge: ce.horizontal,
+                        along: hRect.x,
+                        span: hRect.width,
+                        depth: Math.ceil(hDepth + 6),
+                        detachedClearance: true
+                    });
+                }
+            }
+            var vRect = p.wrapVerticalRect;
+            if (vRect && vRect.width > 0 && vRect.height > 0) {
+                var vDepth = ce.vertical === "left" ? (vRect.x + vRect.width) : (width - vRect.x);
+                if (vDepth > 0) {
+                    out.push({
+                        kind: "",
+                        ownerKind: p.kind,
+                        edge: ce.vertical,
+                        along: vRect.y,
+                        span: vRect.height,
+                        depth: Math.ceil(vDepth + 6),
+                        detachedClearance: true
+                    });
+                }
+            }
+            return;
+        }
         var c = p.content;
         if (!(c.width > 0 && c.height > 0)) return;
         var innerDepth = p.edge === "top" ? (c.y + c.height)
@@ -1597,25 +1674,32 @@ function packCornerWrapRecords(placements, width, height, options, fontScale, bo
         var corner = cornerWrapCorner(p);
         var ce = cornerEdges(corner);
         var wrapSize = wrapSizes[p.id];
-        var m = cornerWrapMetrics(p, width, height, options, fontScale, wrapSize);
-        var inset = m.inset, armH = m.armH, armV = m.armV, thickness = m.thickness;
+        var isDetached = p.detached === true;
+        var insetXOverride = isDetached
+            ? detachedEdgeOffset(ce.vertical, options, fontScale, attachedStripDepthForEdge(placements, ce.vertical, options, fontScale))
+            : undefined;
+        var insetYOverride = isDetached
+            ? detachedEdgeOffset(ce.horizontal, options, fontScale, attachedStripDepthForEdge(placements, ce.horizontal, options, fontScale))
+            : undefined;
+        var m = cornerWrapMetrics(p, width, height, options, fontScale, wrapSize, insetXOverride, insetYOverride);
+        var insetX = m.insetX, insetY = m.insetY, armH = m.armH, armV = m.armV, thickness = m.thickness;
         var content, hRect, vRect;
         if (corner === "topLeft") {
-            content = { x: inset, y: inset, width: armH, height: armV };
-            hRect = { x: inset, y: inset, width: armH, height: thickness };
-            vRect = { x: inset, y: inset, width: thickness, height: armV };
+            content = { x: insetX, y: insetY, width: armH, height: armV };
+            hRect = { x: insetX, y: insetY, width: armH, height: thickness };
+            vRect = { x: insetX, y: insetY, width: thickness, height: armV };
         } else if (corner === "topRight") {
-            content = { x: width - inset - armH, y: inset, width: armH, height: armV };
-            hRect = { x: width - inset - armH, y: inset, width: armH, height: thickness };
-            vRect = { x: width - inset - thickness, y: inset, width: thickness, height: armV };
+            content = { x: width - insetX - armH, y: insetY, width: armH, height: armV };
+            hRect = { x: width - insetX - armH, y: insetY, width: armH, height: thickness };
+            vRect = { x: width - insetX - thickness, y: insetY, width: thickness, height: armV };
         } else if (corner === "bottomLeft") {
-            content = { x: inset, y: height - inset - armV, width: armH, height: armV };
-            hRect = { x: inset, y: height - inset - thickness, width: armH, height: thickness };
-            vRect = { x: inset, y: height - inset - armV, width: thickness, height: armV };
+            content = { x: insetX, y: height - insetY - armV, width: armH, height: armV };
+            hRect = { x: insetX, y: height - insetY - thickness, width: armH, height: thickness };
+            vRect = { x: insetX, y: height - insetY - armV, width: thickness, height: armV };
         } else {
-            content = { x: width - inset - armH, y: height - inset - armV, width: armH, height: armV };
-            hRect = { x: width - inset - armH, y: height - inset - thickness, width: armH, height: thickness };
-            vRect = { x: width - inset - thickness, y: height - inset - armV, width: thickness, height: armV };
+            content = { x: width - insetX - armH, y: height - insetY - armV, width: armH, height: armV };
+            hRect = { x: width - insetX - armH, y: height - insetY - thickness, width: armH, height: thickness };
+            vRect = { x: width - insetX - thickness, y: height - insetY - armV, width: thickness, height: armV };
         }
         var horizontal = p.edge === "top" || p.edge === "bottom";
         var rec = Object.assign({}, p, {
@@ -1623,6 +1707,10 @@ function packCornerWrapRecords(placements, width, height, options, fontScale, bo
             cornerWrapSize: wrapSize,
             wrapCorner: corner,
             wrapThickness: thickness,
+            wrapInnerThickness: m.innerThickness,
+            wrapPadCross: m.padCross,
+            wrapInsetX: insetX,
+            wrapInsetY: insetY,
             wrapArmH: armH,
             wrapArmV: armV,
             wrapArcRadius: m.arcRadius,
@@ -1634,15 +1722,19 @@ function packCornerWrapRecords(placements, width, height, options, fontScale, bo
             designSpan: m.designSpan,
             designCross: thickness,
             depth: thickness,
-            edgeStart: inset,
-            edgeEnd: (horizontal ? width : height) - inset,
+            edgeStart: horizontal ? insetX : insetY,
+            edgeEnd: (horizontal ? width - insetX : height - insetY),
             content: content
         });
+        if (isDetached) {
+            rec.detached = true;
+            rec.detachedShape = "cornerWrap";
+        }
         if (cornerOwners[corner] > 1) {
             rec.capacityConflict = "Only one corner-wrapped module can occupy each corner";
         } else if (bounds) {
-            var hReserve = inset + armH + gap;
-            var vReserve = inset + armV + gap;
+            var hReserve = insetX + armH + gap;
+            var vReserve = insetY + armV + gap;
             if (hReserve > bounds[ce.horizontal][ce.hStart ? "start" : "end"])
                 bounds[ce.horizontal][ce.hStart ? "start" : "end"] = hReserve;
             if (vReserve > bounds[ce.vertical][ce.vStart ? "start" : "end"])

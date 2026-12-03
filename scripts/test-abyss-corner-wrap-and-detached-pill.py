@@ -220,12 +220,12 @@ for (const edge of ['left', 'right']) {
     const rotRecs = geometry(rotPlacements, 1920, 1080, rotOpts, 1);
     const rc = rotRecs[0];
     assert.equal(rc.detachedShape, 'pill', `rotated 0deg clock on ${edge} stays pill, not circle`);
-    assert.equal(rc.content.width, 140, `rotated 0deg 120x32 clock on ${edge} gets 10px long-axis pad => 140px wide`);
-    assert.equal(rc.content.height, 40, `rotated 0deg 120x32 clock on ${edge} gets 4px short-axis pad => 40px tall`);
+    assert.equal(rc.content.width, 144, `rotated 0deg 120x32 clock on ${edge} gets 12px long-axis pad => 144px wide`);
+    assert.equal(rc.content.height, 42, `rotated 0deg 120x32 clock on ${edge} gets 5px short-axis pad => 42px tall`);
     assert.ok(rc.content.width > rc.content.height, `rotated 0deg clock on ${edge} has content.width > content.height`);
-    assert.equal(rc.detachedRadius, 20, `rotated pill radius is half of short axis (20px)`);
+    assert.equal(rc.detachedRadius, 21, `rotated pill radius is half of short axis (21px)`);
     const rotReserve = edgeInsetsForModules(rotPlacements, rotOpts, 1, 16, 48, true);
-    assert.ok(rotReserve[edge] >= 16 + 8 + 140 + 6, `Wayland reservation protects full 140px rotated pill on ${edge}: got ${rotReserve[edge]}`);
+    assert.ok(rotReserve[edge] >= 16 + 8 + 144 + 6, `Wayland reservation protects full 144px rotated pill on ${edge}: got ${rotReserve[edge]}`);
 }
 for (const edge of ['top', 'bottom']) {
     const rotPlacements = normalize([
@@ -235,8 +235,8 @@ for (const edge of ['top', 'bottom']) {
     const rotRecs = geometry(rotPlacements, 1920, 1080, rotOpts, 1);
     const rc = rotRecs[0];
     assert.equal(rc.detachedShape, 'pill', `rotated 90deg clock on ${edge} stays pill, not circle`);
-    assert.equal(rc.content.width, 40, `rotated 90deg 120x32 clock on ${edge} gets 4px short-axis pad => 40px wide`);
-    assert.equal(rc.content.height, 140, `rotated 90deg 120x32 clock on ${edge} gets 10px long-axis pad => 140px tall`);
+    assert.equal(rc.content.width, 42, `rotated 90deg 120x32 clock on ${edge} gets 5px short-axis pad => 42px wide`);
+    assert.equal(rc.content.height, 144, `rotated 90deg 120x32 clock on ${edge} gets 12px long-axis pad => 144px tall`);
     assert.ok(rc.content.height > rc.content.width, `rotated 90deg clock on ${edge} has content.height > content.width`);
 }
 
@@ -278,12 +278,112 @@ for (const tc of [
     assert.equal(cwCavaFlip2.placements[0].rotation, 0, 'second flip on cornerWrap cava must return rotation=0 (outward)');
 }
 
-// 9. Mutual exclusivity in checkedBatch & saveProfile -> resolve roundtrip (both per-output AND global profiles)
+// 9. Coexistence of cornerWrap + detached (floating bent L-island) across all 4 corners,
+//    dual-edge inset/reservation/clearance, checkedBatch toggles, & saveProfile -> resolve roundtrip
+for (const [edge, pos, expectedCorner, hEdge, vEdge] of [
+    ['top', 0.05, 'topLeft', 'top', 'left'],
+    ['top', 0.95, 'topRight', 'top', 'right'],
+    ['bottom', 0.05, 'bottomLeft', 'bottom', 'left'],
+    ['bottom', 0.95, 'bottomRight', 'bottom', 'right'],
+]) {
+    for (const cfgMode of ['global0', 'edge0', 'edge16']) {
+        const bareWidth = cfgMode === 'edge16' ? 16 : 0;
+        const placements = normalize([
+            { id: 'dcw1', kind: 'battery', edge, position: pos, cornerWrap: true, detached: true },
+            { id: 'hNb', kind: 'clock', edge: hEdge, position: pos < 0.5 ? 0.02 : 0.98 },
+            { id: 'vNb', kind: 'weather', edge: vEdge, position: expectedCorner.startsWith('top') ? 0.02 : 0.98 }
+        ], 'top');
+        const opts = cfgMode === 'global0'
+            ? { edgeThickness: 0, gap: 8, cornerRadius: 34 }
+            : (cfgMode === 'edge0'
+                ? { edgeThickness: 16, edgeThicknesses: { [hEdge]: 0, [vEdge]: 0 }, gap: 8, cornerRadius: 34 }
+                : { edgeThickness: 16, gap: 8, cornerRadius: 34 });
+        const recs = geometry(placements, 1920, 1080, opts, 1);
+        const cw = recs.find(r => r.id === 'dcw1');
+        assert.ok(cw && cw.cornerWrap === true && cw.detached === true, `detached cornerWrap present at ${expectedCorner}/${cfgMode}`);
+        assert.equal(cw.detachedShape, 'cornerWrap', `detachedShape is cornerWrap at ${expectedCorner}`);
+        assert.equal(cw.wrapCorner, expectedCorner);
+        assert.ok(cw.wrapPadCross >= 4, `detached bend adds capsule padding: ${cw.wrapPadCross}`);
+        assert.equal(cw.wrapThickness, cw.wrapInnerThickness + cw.wrapPadCross * 2, 'outer thickness includes capsule padding');
+        assert.ok(cw.wrapInsetX >= bareWidth + 8 && cw.wrapInsetY >= bareWidth + 8,
+            `detached bend floats clear of BOTH edges at ${expectedCorner}/${cfgMode}: inset=${cw.wrapInsetX}x${cw.wrapInsetY}`);
+
+        // Verify exact inward shift on all 4 corners
+        if (expectedCorner === 'topLeft') {
+            assert.equal(cw.content.x, cw.wrapInsetX);
+            assert.equal(cw.content.y, cw.wrapInsetY);
+        } else if (expectedCorner === 'topRight') {
+            assert.equal(cw.content.x + cw.content.width, 1920 - cw.wrapInsetX);
+            assert.equal(cw.content.y, cw.wrapInsetY);
+        } else if (expectedCorner === 'bottomLeft') {
+            assert.equal(cw.content.x, cw.wrapInsetX);
+            assert.equal(cw.content.y + cw.content.height, 1080 - cw.wrapInsetY);
+        } else {
+            assert.equal(cw.content.x + cw.content.width, 1920 - cw.wrapInsetX);
+            assert.equal(cw.content.y + cw.content.height, 1080 - cw.wrapInsetY);
+        }
+
+        // Verify neighbors on BOTH edges clear the detached bend arms
+        if (bareWidth > 0) {
+            const hn = recs.find(r => r.id === 'hNb');
+            const vn = recs.find(r => r.id === 'vNb');
+            for (const arm of [cw.wrapHorizontalRect, cw.wrapVerticalRect]) {
+                for (const nb of [hn, vn]) {
+                    const c = nb.content;
+                    const overlaps = !(c.x + c.width <= arm.x + 0.5 || arm.x + arm.width <= c.x + 0.5
+                        || c.y + c.height <= arm.y + 0.5 || arm.y + arm.height <= c.y + 0.5);
+                    assert.equal(overlaps, false, `neighbor ${nb.id} overlaps detached ${expectedCorner} arm`);
+                }
+            }
+        }
+
+        // Zero SDF localSurfaces for detached bend (never melts into Screen Edge)
+        const solo = normalize([{ id: 'soloDcw', kind: 'battery', edge, position: pos, cornerWrap: true, detached: true }], 'top');
+        const soloRecs = geometry(solo, 1920, 1080, opts, 1);
+        const soloLs = localSurfaces(soloRecs, 1920, 1080, opts, 1, 48);
+        assert.equal(soloLs.length, 0, `detached cornerWrap emits zero SDF surfaces at ${expectedCorner}/${cfgMode}`);
+
+        // Dual-arm detachedClearanceRecords covering BOTH horizontal & vertical edges
+        const detClear = detachedClearanceRecords(soloRecs, 1920, 1080);
+        assert.equal(detClear.length, 2, `detached cornerWrap emits 2 clearance records at ${expectedCorner}`);
+        assert.deepEqual(new Set(detClear.map(d => d.edge)), new Set([hEdge, vEdge]), 'clearance covers both corner edges');
+        const hClr = detClear.find(d => d.edge === hEdge);
+        const vClr = detClear.find(d => d.edge === vEdge);
+        assert.ok(hClr.depth >= bareWidth + 8 + cw.wrapThickness + 6 - 1, `horizontal arm clearance covers float + thickness: ${hClr.depth}`);
+        assert.ok(vClr.depth >= bareWidth + 8 + cw.wrapThickness + 6 - 1, `vertical arm clearance covers float + thickness: ${vClr.depth}`);
+
+        // Bare painted strip stays thin while Wayland exclusiveZone protects BOTH corner edges
+        const paint = edgeInsetsForModules(solo, opts, 1, bareWidth, 48, false);
+        assert.equal(paint[hEdge], bareWidth, `detached bend does not bloat bare ${hEdge} paint strip`);
+        assert.equal(paint[vEdge], bareWidth, `detached bend does not bloat bare ${vEdge} paint strip`);
+        const reserve = edgeInsetsForModules(solo, opts, 1, bareWidth, 48, true);
+        assert.ok(reserve[hEdge] >= bareWidth + 8 + cw.wrapThickness + 6 - 1, `Wayland reservation protects detached bend on ${hEdge}: ${reserve[hEdge]}`);
+        assert.ok(reserve[vEdge] >= bareWidth + 8 + cw.wrapThickness + 6 - 1, `Wayland reservation protects detached bend on ${vEdge}: ${reserve[vEdge]}`);
+    }
+}
+
+// 9a. Two adjacent detached corner-wrapped modules on per-edge 0px edges must NEVER collapse via cornerWrapGroupScale
+{
+    const adjDetached = normalize([
+        { id: 'dcwA', kind: 'battery', edge: 'top', position: 0.05, cornerWrap: true, detached: true },
+        { id: 'dcwB', kind: 'clock', edge: 'top', position: 0.95, cornerWrap: true, detached: true },
+    ], 'top');
+    const adjOpts = { edgeThickness: 16, edgeThicknesses: { top: 0, left: 0, right: 0 }, gap: 8, cornerRadius: 34 };
+    const adjRecs = geometry(adjDetached, 1920, 1080, adjOpts, 1);
+    const recA = adjRecs.find(r => r.id === 'dcwA');
+    const recB = adjRecs.find(r => r.id === 'dcwB');
+    assert.ok(recA && recA.cornerWrapSize >= 0.95 && recA.wrapThickness >= 40, `adjacent detached battery collapsed at edge0: size=${recA?.cornerWrapSize} t=${recA?.wrapThickness}`);
+    assert.ok(recB && recB.cornerWrapSize >= 0.95 && recB.wrapThickness >= 40, `adjacent detached clock collapsed at edge0: size=${recB?.cornerWrapSize} t=${recB?.wrapThickness}`);
+    assert.ok(recA.wrapArmH >= 90 && recA.wrapArmV >= 90, `detached battery arm too stubby for label + pill tip: ${recA.wrapArmH}x${recA.wrapArmV}`);
+    assert.ok(recB.wrapArmH >= 104 && recB.wrapArmV >= 104, `detached clock arm too narrow for HH:MM time label: ${recB.wrapArmH}x${recB.wrapArmV}`);
+}
+
 let batchState = normalize([
     { id: 'clk', kind: 'clock', edge: 'top', position: 0.05, joinCorner: true },
     { id: 'bat', kind: 'battery', edge: 'right', position: 0.50 },
     { id: 'leg', kind: 'weather', edge: 'bottom', position: 0.50 }
 ], 'top');
+// Detach -> then Bend keeps BOTH detached=true & cornerWrap=true
 let r1 = checkedBatch(batchState, ['clk'], 'detached', true, 1920, 1080, { edgeThickness: 16 }, 1);
 assert.equal(r1.rejected, '');
 assert.equal(r1.placements.find(p => p.id === 'clk').detached, true);
@@ -293,18 +393,36 @@ assert.equal(r1.placements.find(p => p.id === 'clk').cornerWrap, undefined);
 let r2 = checkedBatch(r1.placements, ['clk'], 'cornerWrap', true, 1920, 1080, { edgeThickness: 16 }, 1);
 assert.equal(r2.rejected, '');
 assert.equal(r2.placements.find(p => p.id === 'clk').cornerWrap, true);
-assert.equal(r2.placements.find(p => p.id === 'clk').detached, undefined);
+assert.equal(r2.placements.find(p => p.id === 'clk').detached, true, 'bending a detached module preserves detached=true');
 assert.equal(r2.placements.find(p => p.id === 'clk').joinCorner, false);
 
-let r3 = checkedBatch(r2.placements, ['bat'], 'detached', true, 1920, 1080, { edgeThickness: 16 }, 1);
+// Re-attaching a detached bend module turns off detached while keeping cornerWrap=true
+let r2Reattach = checkedBatch(r2.placements, ['clk'], 'detached', false, 1920, 1080, { edgeThickness: 16 }, 1);
+assert.equal(r2Reattach.rejected, '');
+assert.equal(r2Reattach.placements.find(p => p.id === 'clk').cornerWrap, true, 're-attaching detached bend preserves cornerWrap=true');
+assert.equal(r2Reattach.placements.find(p => p.id === 'clk').detached, undefined, 're-attaching clears detached');
+
+// Detaching an attached bend module keeps cornerWrap=true
+let r2Redetach = checkedBatch(r2Reattach.placements, ['clk'], 'detached', true, 1920, 1080, { edgeThickness: 16 }, 1);
+assert.equal(r2Redetach.rejected, '');
+assert.equal(r2Redetach.placements.find(p => p.id === 'clk').cornerWrap, true, 'detaching bend preserves cornerWrap=true');
+assert.equal(r2Redetach.placements.find(p => p.id === 'clk').detached, true, 'detaching bend sets detached=true');
+
+// Straightening a detached bend module keeps detached=true
+let r2Straight = checkedBatch(r2Redetach.placements, ['clk'], 'cornerWrap', false, 1920, 1080, { edgeThickness: 16 }, 1);
+assert.equal(r2Straight.rejected, '');
+assert.equal(r2Straight.placements.find(p => p.id === 'clk').cornerWrap, undefined, 'straightening clears cornerWrap');
+assert.equal(r2Straight.placements.find(p => p.id === 'clk').detached, true, 'straightening detached bend preserves detached=true');
+
+let r3 = checkedBatch(r2Redetach.placements, ['bat'], 'detached', true, 1920, 1080, { edgeThickness: 16 }, 1);
 assert.equal(r3.rejected, '');
 assert.equal(r3.placements.find(p => p.id === 'bat').detached, true);
 
-// Per-output profile save -> resolve roundtrip
+// Per-output profile save -> resolve roundtrip (detached bend + detached linear + legacy)
 const savedPerOutput = saveProfile({}, 'DP-1', r3.placements, 8, true);
 const reloadedPerOutput = resolve({ outputLayouts: savedPerOutput['abyss.modules.outputLayouts'] }, 'DP-1', []);
-assert.equal(reloadedPerOutput.find(p => p.id === 'clk').cornerWrap, true, 'per-output cornerWrap survives save/reload');
-assert.equal(reloadedPerOutput.find(p => p.id === 'clk').detached, undefined);
+assert.equal(reloadedPerOutput.find(p => p.id === 'clk').cornerWrap, true, 'per-output detached cornerWrap survives save/reload');
+assert.equal(reloadedPerOutput.find(p => p.id === 'clk').detached, true, 'per-output detached flag on cornerWrap survives save/reload');
 assert.equal(reloadedPerOutput.find(p => p.id === 'bat').detached, true, 'per-output detached survives save/reload');
 assert.equal(reloadedPerOutput.find(p => p.id === 'bat').cornerWrap, undefined);
 assert.equal(reloadedPerOutput.find(p => p.id === 'leg').cornerWrap, undefined, 'unrelated legacy placement stays clean');
@@ -317,7 +435,8 @@ const reloadedGlobal = resolve({
     placements: savedGlobal['abyss.modules.placements'],
     outputLayouts: savedGlobal['abyss.modules.outputLayouts']
 }, 'HDMI-A-1', []);
-assert.equal(reloadedGlobal.find(p => p.id === 'clk').cornerWrap, true, 'global cornerWrap survives save/reload');
+assert.equal(reloadedGlobal.find(p => p.id === 'clk').cornerWrap, true, 'global detached cornerWrap survives save/reload');
+assert.equal(reloadedGlobal.find(p => p.id === 'clk').detached, true, 'global detached flag on cornerWrap survives save/reload');
 assert.equal(reloadedGlobal.find(p => p.id === 'bat').detached, true, 'global detached survives save/reload');
 assert.equal(reloadedGlobal.find(p => p.id === 'leg').cornerWrap, undefined, 'global legacy placement stays clean');
 assert.equal(reloadedGlobal.find(p => p.id === 'leg').detached, undefined, 'global legacy placement stays clean');
@@ -444,6 +563,7 @@ console.log('ABYSS_CORNER_CURVE_MATH_PASS');
 subprocess.run(["node"], input=CURVE_TEST, text=True, check=True, timeout=10)
 
 bar_mod = (ROOT / "modules/abyss/bar/AbyssBarModule.qml").read_text(encoding="utf-8")
+island_surf = (ROOT / "modules/abyss/bar/AbyssDetachedIslandSurface.qml").read_text(encoding="utf-8")
 bar_qml = (ROOT / "modules/abyss/bar/AbyssBar.qml").read_text(encoding="utf-8")
 editor_qml = (ROOT / "modules/abyss/AbyssEdgeEditor.qml").read_text(encoding="utf-8")
 cw_qml = (ROOT / "modules/abyss/bar/AbyssCornerWrapContent.qml").read_text(encoding="utf-8")
@@ -451,14 +571,15 @@ timer_ind = (ROOT / "modules/bar/TimerIndicator.qml").read_text(encoding="utf-8"
 upd_ind = (ROOT / "modules/bar/ShellUpdateIndicator.qml").read_text(encoding="utf-8")
 
 assert "abyssMicMeterEnabled: true" in bar_mod, "concurrent Mic Meter WIP line must remain intact"
-assert 'objectName: "abyssDetachedPillSurface"' in bar_mod
+assert "AbyssDetachedIslandSurface {" in bar_mod, "AbyssBarModule must delegate detached rendering to AbyssDetachedIslandSurface"
 assert 'objectName: "abyssCornerWrapContentLoader"' in bar_mod
-assert "AbyssStyle.surface" in bar_mod
-detached_bg_block = bar_mod.split("id: detachedPillBg", 1)[1].split("Loader {", 1)[0]
-assert "colLayer1Base" not in detached_bg_block, "detachedPillBg must match Screen Edge surface color rather than washing out to colLayer1Base"
-assert "color: AbyssStyle.surface" in detached_bg_block, "detachedPillBg must keep Screen Edge surface color on hover"
-assert "border.width: 0" in detached_bg_block, "detachedPillBg must remain borderless (soft shadow only)"
-assert "StyledRectangularShadow {" in bar_mod, "detachedPillBg must keep its soft StyledRectangularShadow"
+assert 'objectName: "abyssDetachedPillSurface"' in island_surf
+assert "colLayer1Base" not in island_surf, "AbyssDetachedIslandSurface must match Screen Edge surface color rather than washing out to colLayer1Base"
+assert "AbyssStyle.surface" in island_surf and "ColorUtils.tonalStep(" in island_surf, "AbyssDetachedIslandSurface must use stepped tonal AbyssStyle.surface"
+assert "Gradient" not in island_surf and "gradient:" not in island_surf, "AbyssDetachedIslandSurface must not use per-box Gradient"
+assert "StyledRectangularShadow {" in island_surf, "linear/circle islands must keep StyledRectangularShadow"
+assert "MultiEffect {" in island_surf and "PathArc.Counterclockwise" in island_surf, "detached curved L-bend must use curved Shape + MultiEffect shadow"
+assert "GE.OpacityMask {" in island_surf, "detached islands must support frosted wallpaper backdrop mask"
 assert "Config.options?.bar?.cava?.width" in cw_qml and "Config.options?.bar?.cava?.height" in cw_qml
 assert "Config.options?.bar?.cava?.barSpacing" in cw_qml and "Config.options?.bar?.cava?.barRadius" in cw_qml
 assert "Config.options?.bar?.cava?.mirror" in cw_qml and "Config.options?.appearance?.cava?.bars" in cw_qml
@@ -496,16 +617,22 @@ assert "function containsPointerPoint(px: real, py: real): bool" in bar_mod
 assert "containmentMask:" in bar_mod
 assert "import QtQuick.Shapes" in editor_qml
 assert 'objectName: "abyssCornerWrapOutline"' in editor_qml
+assert "handle.isDetached" in editor_qml and "Math.max(4, Math.min(armT * 0.49" in editor_qml
 assert "PathArc.Counterclockwise" in editor_qml
+assert "(isRevealed && isDetached) ? (Number(geometry?.wrapInsetY ?? 0) + 4) : 0" in (ROOT / "modules/abyss/bar/AbyssBar.qml").read_text(encoding="utf-8")
+assert "(isRevealed && isDetached) ? (Number(geometry?.wrapInsetX ?? 0) + 4) : 0" in (ROOT / "modules/abyss/bar/AbyssBar.qml").read_text(encoding="utf-8")
 assert "import qs.modules.abyss.content" in cw_qml
 
 qmlformat = "/usr/lib/qt6/bin/qmlformat"
 if Path(qmlformat).is_file():
     for rel in [
         "modules/abyss/bar/AbyssCornerWrapContent.qml",
+        "modules/abyss/bar/AbyssDetachedIslandSurface.qml",
         "modules/abyss/bar/AbyssBarModule.qml",
         "modules/abyss/bar/AbyssBar.qml",
         "modules/abyss/AbyssEdgeEditor.qml",
+        "modules/bar/BatteryGlyph.qml",
+        "modules/bar/BatteryIndicator.qml",
         "modules/bar/TimerIndicator.qml",
         "modules/bar/ShellUpdateIndicator.qml",
     ]:
@@ -619,7 +746,7 @@ ShellRoot {
             draftPlacements: Layout.normalize([
                 { id: "cwCava", kind: "cava", edge: "top", position: 0.05, cornerWrap: true },
                 { id: "cwWs", kind: "workspaces", edge: "bottom", position: 0.95, cornerWrap: true },
-                { id: "cwRes", kind: "resources", edge: "top", position: 0.95, cornerWrap: true },
+                { id: "cwRes", kind: "resources", edge: "top", position: 0.95, cornerWrap: true, detached: true },
                 { id: "cwClk", kind: "clock", edge: "bottom", position: 0.05, cornerWrap: true },
                 { id: "detClock", kind: "clock", edge: "top", position: 0.5, detached: true },
                 { id: "detIcon", kind: "distroIcon", edge: "top", position: 0.72, detached: true },
@@ -756,11 +883,20 @@ ShellRoot {
                     // Existing Corner Wrap, Detached Pill & Editor assertions
                     const cwItem = bar.itemForId("cwCava")
                     const wsItem = bar.itemForId("cwWs")
+                    const detCwItem = bar.itemForId("cwRes")
                     const clkItem = bar.itemForId("detClock")
                     const iconItem = bar.itemForId("detIcon")
                     const rotClkItem = bar.itemForId("detRotClock")
                     if (!cwItem || !cwItem.cornerWrap || cwItem.wrapCorner !== "topLeft")
                         throw new Error("cwCava cornerWrap state invalid")
+                    if (!detCwItem || !detCwItem.cornerWrap || !detCwItem.detached || detCwItem.detachedShape !== "cornerWrap" || detCwItem.wrapCorner !== "topRight")
+                        throw new Error("cwRes detached cornerWrap state invalid")
+                    const detCwSurface = root.findByObjectName(detCwItem, "abyssDetachedPillSurface")
+                    const detCwShape = root.findByObjectName(detCwItem, "abyssDetachedCornerWrapShape")
+                    if (!detCwSurface || !detCwSurface.visible || !detCwSurface.isCornerWrap || !detCwShape)
+                        throw new Error("cwRes detached L-island surface missing or hidden")
+                    if (!(detCwItem.wrapInsetX >= 20 && detCwItem.wrapInsetY >= 20))
+                        throw new Error("cwRes detached L-island missing floating corner insets: " + detCwItem.wrapInsetX + "x" + detCwItem.wrapInsetY)
                     if (cwItem.popupJoinedEdge !== "left")
                         throw new Error("cwCava popupJoinedEdge expected left, got " + cwItem.popupJoinedEdge)
                     if (!wsItem || !wsItem.cornerWrap || wsItem.wrapCorner !== "bottomRight")
@@ -841,10 +977,15 @@ ShellRoot {
                     if (!outline)
                         throw new Error("editor seamless L-shape abyssCornerWrapOutline missing")
                     editor.change("detached", true)
+                    if (editor.draft[0].detached !== true || editor.draft[0].cornerWrap !== true)
+                        throw new Error("editor detached toggle on bend must preserve cornerWrap=true")
+                    if (editor.canRotateSelection)
+                        throw new Error("rotate should stay disabled while detached module is still bent")
+                    editor.change("cornerWrap", false)
                     if (editor.draft[0].detached !== true || editor.draft[0].cornerWrap === true)
-                        throw new Error("editor detached toggle failed")
+                        throw new Error("straightening detached bend must preserve detached=true")
                     if (!editor.canRotateSelection)
-                        throw new Error("rotate should re-enable after switching from cornerWrap to detached")
+                        throw new Error("rotate should re-enable after straightening detached bend")
                     if (bar.deformations.some(d => d.detachedClearance === true))
                         throw new Error("detached clearance leaked into SDF deformations")
                     if (!bar.clearanceDeformations.some(d => d.detachedClearance === true))

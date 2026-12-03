@@ -1571,13 +1571,14 @@ ShellRoot {
                     check(prioWallpaper.placementPriority === 3, "wallpaper priority === 3")
                     check(prioDialog.placementPriority === 4, "dialog priority === 4")
 
-                    // --- Detached Borderless Pill check ---
+                    // --- Detached iNiR Floating Island check ---
                     const pill = findByObjectName(detachedMod, "abyssDetachedPillSurface")
-                    check(Boolean(pill) && pill.visible, "detached pill visible")
-                    check(pill.border.width === 0, "detached pill has zero border")
-                    check(Qt.colorEqual(pill.color, AbyssStyle.surface),
-                        "detached pill matches AbyssStyle.surface")
-                    check(pill.children.length === 0, "detached pill has no inner hairline border")
+                    const linearFill = findByObjectName(detachedMod, "abyssDetachedLinearSurface")
+                    check(Boolean(pill) && pill.visible, "detached floating island surface visible")
+                    check(Qt.colorEqual(pill.resolvedFillColor, AbyssStyle.surface),
+                        "detached island rests on AbyssStyle.surface")
+                    check(Boolean(linearFill) && linearFill.border.width === 1,
+                        "detached floating island renders crisp 1px glass rim")
 
                     // --- CalendarSync legacy webcal:// + holiday detection + presets ---
                     check(CalendarSync.normalizeUrl("webcal://example.com/a.ics") === "https://example.com/a.ics",

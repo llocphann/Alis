@@ -280,9 +280,15 @@ def test_material_symbols_ligatures() -> None:
     assert len(ligs) > 3500, f"Unexpectedly few ligatures parsed: {len(ligs)}"
     assert "layers" in ligs and "flip_to_back" in ligs and "islands" not in ligs
 
-    # Collect all icon string literals assigned to MaterialSymbol or icon properties in background widgets
-    widget_dir = REPO / "modules" / "background" / "widgets"
-    icon_prop_re = re.compile(r"""\b(?:buttonIcon|icon|iconName|symbol|glyph)\s*:\s*""")
+    # Collect all icon string literals assigned to MaterialSymbol or icon properties across
+    # desktop widgets, bar modules, vertical bar modules, and Abyss Screen Edge modules.
+    scan_dirs = [
+        REPO / "modules" / "background" / "widgets",
+        REPO / "modules" / "bar",
+        REPO / "modules" / "verticalBar",
+        REPO / "modules" / "abyss",
+    ]
+    icon_prop_re = re.compile(r"""\b(?:buttonIcon|icon|materialIcon|iconName|symbol|glyph)\s*:\s*""")
     mat_sym_re = re.compile(r"MaterialSymbol\s*\{")
     text_prop_re = re.compile(r"""\btext\s*:\s*""")
     str_lit_re = re.compile(r'"([a-z][a-z0-9_]{1,40})"')
@@ -326,42 +332,43 @@ def test_material_symbols_ligatures() -> None:
 
     bad: list[tuple[str, int, str]] = []
     files_scanned = 0
-    for qml_file in sorted(widget_dir.rglob("*.qml")):
-        files_scanned += 1
-        src = qml_file.read_text(encoding="utf-8")
-        lines = src.splitlines()
-        # 1. Check icon:/iconName: property lines
-        for lineno, line in enumerate(lines, 1):
-            stripped = line.strip()
-            if stripped.startswith("//"):
-                continue
-            for m in icon_prop_re.finditer(line):
-                expr = slice_value_expr(line, m.end())
-                for tok in extract_result_strings(expr):
-                    if tok not in ligs:
-                        bad.append((str(qml_file.relative_to(REPO)), lineno, tok))
-        # 2. Check MaterialSymbol { ... text: ... } blocks
-        for m in mat_sym_re.finditer(src):
-            start = m.end()
-            depth = 1
-            pos = start
-            while pos < len(src) and depth > 0:
-                ch = src[pos]
-                if ch == "{":
-                    depth += 1
-                elif ch == "}":
-                    depth -= 1
-                pos += 1
-            block = src[start : pos - 1]
-            base_line = src[:start].count("\n") + 1
-            for tm in text_prop_re.finditer(block):
-                expr = slice_value_expr(block, tm.end())
-                for tok in extract_result_strings(expr):
-                    if tok not in ligs:
-                        lineno = base_line + block[: tm.start()].count("\n")
-                        bad.append((str(qml_file.relative_to(REPO)), lineno, tok))
+    for scan_dir in scan_dirs:
+        for qml_file in sorted(scan_dir.rglob("*.qml")):
+            files_scanned += 1
+            src = qml_file.read_text(encoding="utf-8")
+            lines = src.splitlines()
+            # 1. Check icon:/iconName:/buttonIcon:/materialIcon:/symbol:/glyph: property lines
+            for lineno, line in enumerate(lines, 1):
+                stripped = line.strip()
+                if stripped.startswith("//"):
+                    continue
+                for m in icon_prop_re.finditer(line):
+                    expr = slice_value_expr(line, m.end())
+                    for tok in extract_result_strings(expr):
+                        if tok not in ligs:
+                            bad.append((str(qml_file.relative_to(REPO)), lineno, tok))
+            # 2. Check MaterialSymbol { ... text: ... } blocks
+            for m in mat_sym_re.finditer(src):
+                start = m.end()
+                depth = 1
+                pos = start
+                while pos < len(src) and depth > 0:
+                    ch = src[pos]
+                    if ch == "{":
+                        depth += 1
+                    elif ch == "}":
+                        depth -= 1
+                    pos += 1
+                block = src[start : pos - 1]
+                base_line = src[:start].count("\n") + 1
+                for tm in text_prop_re.finditer(block):
+                    expr = slice_value_expr(block, tm.end())
+                    for tok in extract_result_strings(expr):
+                        if tok not in ligs:
+                            lineno = base_line + block[: tm.start()].count("\n")
+                            bad.append((str(qml_file.relative_to(REPO)), lineno, tok))
 
-    assert not bad, f"Invalid MaterialSymbol ligatures found in desktop widgets: {bad}"
+    assert not bad, f"Invalid MaterialSymbol ligatures found across widgets/bar/abyss: {bad}"
     print(f"LIGATURE_GUARD_PASS scanned={files_scanned} files, ligatures={len(ligs)}")
 
 

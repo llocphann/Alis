@@ -161,14 +161,25 @@ MouseArea {
         return Quickshell.iconPath("application-x-executable", true)
     }
 
+    readonly property real baseIconSize: Math.max(1, Math.round(18 * root.sizeScale))
+    readonly property real iconExtent: Math.max(
+        1,
+        Math.min(
+            root.width > 0 ? root.width : root.baseIconSize,
+            root.height > 0 ? root.height : root.baseIconSize,
+            root.baseIconSize
+        )
+    )
+
     IconImage {
         id: trayIcon
-        visible: !root.useMonochromeIcon
+        objectName: "sysTraySquareIcon"
+        visible: !root.useMonochromeIcon && root.resolvedIconSource.length > 0
         source: root.resolvedIconSource
-        implicitSize: Math.max(1, Math.min(128, Math.round(Math.max(parent.width, parent.height, 16))))
+        implicitSize: Math.max(1, Math.min(128, Math.round(root.baseIconSize)))
         anchors.centerIn: parent
-        width: parent.width
-        height: parent.height
+        width: root.iconExtent
+        height: width
         rotation: -root.contentRotation
         onStatusChanged: {
             if (status === Image.Error && !root._iconLoadFailed)
@@ -177,17 +188,19 @@ MouseArea {
     }
 
     Loader {
-        active: root.useMonochromeIcon
+        id: monochromeIconLoader
+        objectName: "sysTrayMonochromeLoader"
+        active: root.useMonochromeIcon && root.resolvedIconSource.length > 0
         anchors.centerIn: parent
-        width: root.width
-        height: root.height
+        width: root.iconExtent
+        height: width
         rotation: -root.contentRotation
         sourceComponent: Item {
             IconImage {
                 id: tintedIcon
                 visible: false
                 anchors.fill: parent
-                implicitSize: Math.max(1, Math.min(128, Math.round(Math.max(root.width, root.height, 16))))
+                implicitSize: Math.max(1, Math.min(128, Math.round(root.baseIconSize)))
                 source: root.resolvedIconSource
                 onStatusChanged: {
                     if (status === Image.Error && !root._iconLoadFailed)
@@ -207,6 +220,21 @@ MouseArea {
                 color: ColorUtils.transparentize(Appearance.colors.colOnLayer0, 0.9)
             }
         }
+    }
+
+    MaterialSymbol {
+        id: trayFallbackGlyph
+        objectName: "sysTrayFallbackGlyph"
+        visible: root.resolvedIconSource.length === 0
+        anchors.centerIn: parent
+        width: root.iconExtent
+        height: width
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
+        text: "apps"
+        iconSize: Math.max(12, Math.round(root.iconExtent * 0.85))
+        rotation: -root.contentRotation
+        color: Appearance.colors.colOnLayer0
     }
 
     PopupToolTip {

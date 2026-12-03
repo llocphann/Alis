@@ -35,6 +35,8 @@ Item {
     property string wrapCorner: "topLeft"
     property real wrapThickness: 32 * Appearance.fontSizeScale
     property real wrapArcRadius: 22
+    property real wrapInsetX: 0
+    property real wrapInsetY: 0
     property string cavaStyle: "bars"
     property bool detached: false
     property string detachedShape: "pill"
@@ -120,35 +122,22 @@ Item {
     }
     PointHandler { acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton; onActiveChanged: root.interaction(active ? 1 : -.3) }
 
-    // Detached floating circle / rounded pill surface (iNiR iRiS island aesthetic).
+    // Detached floating island surface (circle, linear pill, or curved L-bend).
     // Lives strictly outside AbyssField localSurfaces so it never melts back into the screen edge.
-    StyledRectangularShadow {
-        target: detachedPillBg
-        radius: detachedPillBg.radius
-        visible: root.detached && !root.cornerWrap && root.contentAvailable
-            && root.autoHideRevealProgress > 0.01
-            && !Appearance.gameModeMinimal
-            && AbyssStyle.quality !== "performance"
-            && (Config.options?.appearance?.screenEdge?.physicalShadow?.enabled ?? true)
-        blur: Math.max(4, Math.min(20, Math.round((Config.options?.appearance?.screenEdge?.physicalShadow?.size ?? 15) * 0.75)))
-        spread: 0
-        offset: Qt.vector2d(0, 2)
-        color: Qt.alpha(
-            Appearance.m3colors.m3shadow,
-            Math.max(0.18, Math.min(0.65, Number(Config.options?.appearance?.screenEdge?.physicalShadow?.opacity ?? 0.70) * 0.65))
-                * Math.max(0, Math.min(1, root.autoHideRevealProgress))
-        )
-    }
-    Rectangle {
+    AbyssDetachedIslandSurface {
         id: detachedPillBg
-        objectName: "abyssDetachedPillSurface"
         anchors.fill: parent
-        visible: root.detached && !root.cornerWrap && root.contentAvailable
-        radius: Math.min(width, height) * 0.5
-        color: AbyssStyle.surface
-        border.width: 0
-        border.color: "transparent"
-        Behavior on color { enabled: AbyssStyle.motionEnabled; ColorAnimation { duration: AbyssStyle.motionFast } }
+        active: root.detached && root.contentAvailable
+        shape: root.cornerWrap ? "cornerWrap" : root.detachedShape
+        wrapCorner: root.wrapCorner
+        wrapThickness: root.wrapThickness
+        wrapArcRadius: root.wrapArcRadius
+        hovered: root.hovered
+        revealProgress: root.autoHideRevealProgress
+        screenX: root.x + root.autoHideSlideX
+        screenY: root.y + root.autoHideSlideY
+        screenWidth: Math.max(1, root.parent?.width ?? root.QsWindow?.window?.width ?? 1920)
+        screenHeight: Math.max(1, root.parent?.height ?? root.QsWindow?.window?.height ?? 1080)
     }
 
     Loader {
@@ -191,6 +180,7 @@ Item {
             kind: root.kind
             outputName: root.outputName
             editing: root.editing
+            detached: root.detached
             wrapCorner: root.wrapCorner
             wrapThickness: root.wrapThickness
             wrapArcRadius: root.wrapArcRadius

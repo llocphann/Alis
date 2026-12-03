@@ -191,8 +191,7 @@ Item {
                             item: modelData
                             sizeScale: 1
                             trayParent: root
-                            Layout.fillHeight: !root.vertical
-                            Layout.fillWidth: root.vertical
+                            Layout.alignment: Qt.AlignCenter
                             onMenuClosed: (qsWindow) => root.releaseFocus(qsWindow);
                             onMenuOpened: (qsWindow) => root.setExtraWindowAndGrabFocus(qsWindow);
                         }

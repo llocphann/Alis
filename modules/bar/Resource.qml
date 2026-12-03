@@ -53,11 +53,14 @@ Item {
                 height: resourceCircProg.implicitSize
                 
                 MaterialSymbol {
+                    objectName: "resourceRingIcon"
                     anchors.centerIn: parent
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
                     font.weight: Font.DemiBold
                     fill: 1
                     text: iconName
-                    iconSize: Math.round(Appearance.font.pixelSize.normal * Appearance.sizes.barModuleScale)
+                    iconSize: Math.max(10, Math.round(resourceCircProg.implicitSize * 0.58))
                     rotation: -root.contentRotation
                     color: Appearance.colors.colOnSurfaceVariant
                 }

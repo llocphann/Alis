@@ -183,7 +183,7 @@ StyledPopup {
                 spacing: popup.verticalLayout ? 5 : 8
 
                 ResourceHeaderItem {
-                    icon: "memory"
+                    icon: "storage"
                     label: "RAM"
                 }
                 Item {
@@ -253,7 +253,7 @@ StyledPopup {
                         }
                         ResourceItem {
                             Layout.fillWidth: true
-                            icon: "memory_alt"
+                            icon: "developer_board"
                             label: "GPU:"
                             value: ResourceUsage.gpuTemp + "°C"
                             minimumValueSample: "99°C"
@@ -279,7 +279,7 @@ StyledPopup {
                 }
 
                 ResourceHeaderItem {
-                    icon: "planner_review"
+                    icon: "monitoring"
                     label: Translation.tr("Load")
                 }
                 Item {
@@ -294,7 +294,7 @@ StyledPopup {
                         spacing: 4
                         ResourceItem {
                             Layout.fillWidth: true
-                            icon: "bolt"
+                            icon: "memory"
                             label: Translation.tr("CPU:")
                             value: `${Math.round(ResourceUsage.cpuUsage * 100)}%`
                             minimumValueSample: "99%"
@@ -302,7 +302,7 @@ StyledPopup {
                         }
                         ResourceItem {
                             Layout.fillWidth: true
-                            icon: "memory_alt"
+                            icon: "developer_board"
                             label: Translation.tr("GPU:")
                             value: `${Math.round(ResourceUsage.gpuUsage * 100)}%`
                             minimumValueSample: "99%"

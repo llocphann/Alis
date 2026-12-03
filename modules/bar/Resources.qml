@@ -36,7 +36,7 @@ MouseArea {
         anchors.rightMargin: 4 * Appearance.sizes.barModuleScale
 
         Resource {
-            iconName: "memory"
+            iconName: "storage"
             percentage: ResourceUsage.memoryUsedPercentage
             contentRotation: root.contentRotation
             shown: Config.options?.bar?.resources?.showMemoryIndicator ?? true
@@ -57,7 +57,7 @@ MouseArea {
         }
 
         Resource {
-            iconName: "planner_review"
+            iconName: "memory"
             percentage: ResourceUsage.cpuUsage
             contentRotation: root.contentRotation
             shown: (Config.options?.bar?.resources?.showCpuIndicator ?? true) &&
@@ -69,7 +69,7 @@ MouseArea {
         }
 
         Resource {
-            iconName: "memory_alt"
+            iconName: "developer_board"
             percentage: ResourceUsage.gpuUsage
             contentRotation: root.contentRotation
             shown: (Config.options?.bar?.resources?.showGpuIndicator ?? true) &&

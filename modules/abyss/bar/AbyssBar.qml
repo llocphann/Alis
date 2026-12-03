@@ -698,7 +698,8 @@ Item {
                 if (module._autoHideFrac <= 0.0001) return 0
                 if (module.cornerWrap) {
                     const ce = Layout.cornerEdges(module.wrapCorner)
-                    const dist = module.wrapThickness + module._cornerHidePad
+                    const extraInset = module.detached ? Math.max(module.wrapInsetX, module.wrapInsetY) : 0
+                    const dist = module.wrapThickness + module._cornerHidePad + extraInset
                     return (ce.vertical === "left" ? -1 : 1) * module._autoHideFrac * dist
                 }
                 if (module.attachedEdge === "left")
@@ -711,7 +712,8 @@ Item {
                 if (module._autoHideFrac <= 0.0001) return 0
                 if (module.cornerWrap) {
                     const ce = Layout.cornerEdges(module.wrapCorner)
-                    const dist = module.wrapThickness + module._cornerHidePad
+                    const extraInset = module.detached ? Math.max(module.wrapInsetX, module.wrapInsetY) : 0
+                    const dist = module.wrapThickness + module._cornerHidePad + extraInset
                     return (ce.horizontal === "top" ? -1 : 1) * module._autoHideFrac * dist
                 }
                 if (module.attachedEdge === "top")
@@ -796,6 +798,8 @@ Item {
             wrapCorner: String(geometry?.wrapCorner ?? Layout.cornerWrapCorner(placement) ?? "topLeft")
             wrapThickness: Number(geometry?.wrapThickness ?? (32 * Appearance.fontSizeScale))
             wrapArcRadius: Number(geometry?.wrapArcRadius ?? 22)
+            wrapInsetX: Number(geometry?.wrapInsetX ?? 0)
+            wrapInsetY: Number(geometry?.wrapInsetY ?? 0)
             detached: placement?.detached === true && geometry?.detached === true
             detachedShape: String(geometry?.detachedShape ?? "pill")
             innerSpan: Number(geometry?.innerSpan ?? 0)
@@ -808,7 +812,7 @@ Item {
                         : Layout.cornerEdges(wrapCorner).horizontal)
                     : "")
             contentScale: cornerWrap
-                ? Math.max(0.25, Math.min(2.6, wrapThickness / Math.max(1, 32 * Appearance.fontSizeScale)))
+                ? Math.max(0.25, Math.min(2.6, Number(geometry?.wrapInnerThickness ?? wrapThickness) / Math.max(1, 32 * Appearance.fontSizeScale)))
                 : (naturalSpan > 0 ? (((geometry?.designSpan ?? geometry?.span) ?? 0) / naturalSpan) : 1)
             function syncMeasuredSpan(): void {
                 if (!root)
@@ -968,13 +972,21 @@ Item {
             readonly property real linearSpan: Math.max(0, alongEnd - alongStart)
 
             readonly property real cwHThick: isCornerWrap
-                ? Math.max(root.autoHideTriggerThickness, Layout.edgeThickness(root.configuredLayoutOptions, ce.horizontal))
+                ? Math.max(
+                    root.autoHideTriggerThickness,
+                    Layout.edgeThickness(root.configuredLayoutOptions, ce.horizontal),
+                    (isRevealed && isDetached) ? (Number(geometry?.wrapInsetY ?? 0) + 4) : 0
+                )
                 : 0
             readonly property real cwVThick: isCornerWrap
-                ? Math.max(root.autoHideTriggerThickness, Layout.edgeThickness(root.configuredLayoutOptions, ce.vertical))
+                ? Math.max(
+                    root.autoHideTriggerThickness,
+                    Layout.edgeThickness(root.configuredLayoutOptions, ce.vertical),
+                    (isRevealed && isDetached) ? (Number(geometry?.wrapInsetX ?? 0) + 4) : 0
+                )
                 : 0
-            readonly property real cwArmH: isCornerWrap ? Math.min(root.width, Number(geometry?.wrapArmH ?? 96) + 16) : 0
-            readonly property real cwArmV: isCornerWrap ? Math.min(root.height, Number(geometry?.wrapArmV ?? 96) + 16) : 0
+            readonly property real cwArmH: isCornerWrap ? Math.min(root.width, Number(geometry?.wrapArmH ?? 96) + (isDetached ? Number(geometry?.wrapInsetX ?? 0) : 0) + 16) : 0
+            readonly property real cwArmV: isCornerWrap ? Math.min(root.height, Number(geometry?.wrapArmV ?? 96) + (isDetached ? Number(geometry?.wrapInsetY ?? 0) : 0) + 16) : 0
             readonly property real cwHX: isCornerWrap ? (ce.hStart ? 0 : Math.max(0, root.width - cwArmH)) : 0
             readonly property real cwHY: isCornerWrap ? (ce.horizontal === "top" ? 0 : Math.max(0, root.height - cwHThick)) : 0
             readonly property real cwVX: isCornerWrap ? (ce.vertical === "left" ? 0 : Math.max(0, root.width - cwVThick)) : 0
@@ -1039,6 +1051,7 @@ Item {
             }
             onTriggerActiveChanged: _invalidateTrigger()
             onIsCornerWrapChanged: _invalidateTrigger()
+            onIsDetachedChanged: _invalidateTrigger()
             onEdgeNameChanged: _invalidateTrigger()
             onIsRevealedChanged: _invalidateTrigger()
             onAlongStartChanged: _invalidateTrigger()

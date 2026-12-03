@@ -7,80 +7,138 @@ import QtQuick.Layouts
 MouseArea {
     id: root
 
+    property bool vertical: false
     property real contentRotation: 0
-    readonly property bool verticalContent: Math.abs(root.contentRotation) === 90
+    readonly property bool rotatedVertical: Math.abs(root.contentRotation) === 90
+    readonly property bool verticalContent: root.vertical || root.rotatedVertical
     readonly property bool isCharging: Battery.isCharging
+    readonly property bool isPluggedIn: Battery.isPluggedIn
+    readonly property bool isNotCharging: Battery.isNotCharging
+    readonly property bool isChargeLimited: Battery.isChargeLimited
+    readonly property bool isFullyCharged: Battery.isFullyCharged
     readonly property real percentage: Battery.percentage
+    readonly property int displayPercent: Math.max(0, Math.min(100, Math.round((Number.isFinite(root.percentage) ? root.percentage : 0) * 100)))
     readonly property bool isLow: percentage <= (Config.options?.battery?.low ?? 20) / 100
+    readonly property bool acHeld: !root.isCharging
+        && (root.isChargeLimited || root.isNotCharging || root.isFullyCharged || root.isPluggedIn)
+    readonly property real moduleScale: Appearance.sizes.barModuleScale
+    readonly property color textColor: (root.isLow && !root.isCharging && !root.acHeld)
+        ? Appearance.colors.colError
+        : root.isCharging
+            ? Appearance.colors.colPrimary
+            : Appearance.colors.colOnLayer0
 
-    implicitWidth: root.verticalContent
-        ? (batteryProgress.valueBarHeight + Math.round(6 * Appearance.sizes.barModuleScale))
-        : batteryProgress.implicitWidth
-    implicitHeight: Appearance.sizes.barHeight
+    implicitWidth: root.rotatedVertical
+        ? (batteryContent.implicitHeight + Math.round(6 * root.moduleScale))
+        : (root.vertical
+            ? Math.max(Appearance.sizes.baseVerticalBarWidth, batteryContent.implicitWidth + Math.round(4 * root.moduleScale))
+            : (batteryContent.implicitWidth + Math.round(6 * root.moduleScale)))
+    implicitHeight: root.vertical && !root.rotatedVertical
+        ? (batteryContent.implicitHeight + Math.round(6 * root.moduleScale))
+        : Appearance.sizes.barHeight
 
     hoverEnabled: true
     acceptedButtons: Qt.NoButton
     activeFocusOnTab: true
 
     Accessible.role: Accessible.StaticText
-    Accessible.name: Translation.tr("Battery") + " " + Math.round(root.percentage * 100) + "%"
+    Accessible.name: Translation.tr("Battery") + " " + root.displayPercent + "%"
     Accessible.focusable: true
 
-    ClippedProgressBar {
-        id: batteryProgress
+    Item {
+        id: batteryContent
+        objectName: "batteryIndicatorContent"
         anchors.centerIn: parent
         rotation: -root.contentRotation
-        valueBarWidth: Math.round(30 * Appearance.sizes.barModuleScale)
-        valueBarHeight: Math.round(18 * Appearance.sizes.barModuleScale)
-        font.pixelSize: Math.round(13 * Appearance.fontSizeScale * Appearance.sizes.barModuleScale)
-        value: percentage
-        highlightColor: (isLow && !isCharging)
-            ? Appearance.colors.colError
-            : Appearance.colors.colOnLayer0
+        implicitWidth: root.verticalContent ? verticalStack.implicitWidth : horizontalRow.implicitWidth
+        implicitHeight: root.verticalContent ? verticalStack.implicitHeight : horizontalRow.implicitHeight
+        width: implicitWidth
+        height: implicitHeight
 
-        Item {
+        RowLayout {
+            id: horizontalRow
             anchors.centerIn: parent
-            width: batteryProgress.valueBarWidth
-            height: batteryProgress.valueBarHeight
+            visible: !root.verticalContent
+            spacing: Math.max(4, Math.round(5 * root.moduleScale))
 
-            RowLayout {
-                anchors.centerIn: parent
-                spacing: 0
+            BatteryGlyph {
+                id: horizontalGlyph
+                objectName: "batteryIndicatorGlyph"
+                Layout.alignment: Qt.AlignVCenter
+                percentage: root.percentage
+                isCharging: root.isCharging
+                isPluggedIn: root.isPluggedIn
+                isNotCharging: root.isNotCharging
+                isChargeLimited: root.isChargeLimited
+                isFullyCharged: root.isFullyCharged
+                isLow: root.isLow
+                scaleFactor: root.moduleScale
+            }
 
-                MaterialSymbol {
-                    id: boltIcon
-                    Layout.alignment: Qt.AlignVCenter
-                    Layout.leftMargin: -2 * Appearance.sizes.barModuleScale
-                    Layout.rightMargin: -2 * Appearance.sizes.barModuleScale
-                    fill: 1
-                    text: "bolt"
-                    iconSize: Math.round(Appearance.font.pixelSize.smaller * Appearance.sizes.barModuleScale)
-                    opacity: (isCharging && percentage < 1) ? 1 : 0
-                    visible: opacity > 0
-                    
-                    Behavior on opacity {
-                        enabled: Appearance.animationsEnabled
-                        NumberAnimation { 
-                            duration: Appearance.animation.elementMoveFast.duration
-                            easing.type: Appearance.animation.elementMoveFast.type
-                            easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
-                        }
-                    }
+            StyledText {
+                id: horizontalPercentText
+                objectName: "batteryIndicatorPercent"
+                Layout.alignment: Qt.AlignVCenter
+                text: root.displayPercent + "%"
+                color: root.textColor
+                font.pixelSize: Math.round(Appearance.font.pixelSize.small * root.moduleScale)
+                font.weight: Font.Medium
+                font.features: ({ "tnum": 1 })
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+
+                Behavior on color {
+                    enabled: Appearance.animationsEnabled
+                    ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
                 }
-                StyledText {
-                    Layout.alignment: Qt.AlignVCenter
-                    font: batteryProgress.font
-                    text: batteryProgress.text
+            }
+        }
+
+        ColumnLayout {
+            id: verticalStack
+            anchors.centerIn: parent
+            visible: root.verticalContent
+            spacing: Math.max(2, Math.round(2 * root.moduleScale))
+
+            BatteryGlyph {
+                id: verticalGlyph
+                Layout.alignment: Qt.AlignHCenter
+                percentage: root.percentage
+                isCharging: root.isCharging
+                isPluggedIn: root.isPluggedIn
+                isNotCharging: root.isNotCharging
+                isChargeLimited: root.isChargeLimited
+                isFullyCharged: root.isFullyCharged
+                isLow: root.isLow
+                scaleFactor: root.moduleScale * 0.92
+            }
+
+            StyledText {
+                id: verticalPercentText
+                Layout.alignment: Qt.AlignHCenter
+                text: root.displayPercent + "%"
+                color: root.textColor
+                font.pixelSize: Math.round(Appearance.font.pixelSize.smaller * root.moduleScale)
+                font.weight: Font.Medium
+                font.features: ({ "tnum": 1 })
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+
+                Behavior on color {
+                    enabled: Appearance.animationsEnabled
+                    ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
                 }
             }
         }
     }
 
     KeyboardFocusRing {
-        anchors.fill: batteryProgress
-        rotation: batteryProgress.rotation
+        anchors.centerIn: batteryContent
+        width: batteryContent.width + Math.round(6 * root.moduleScale)
+        height: batteryContent.height + Math.round(4 * root.moduleScale)
+        rotation: batteryContent.rotation
         focusVisible: root.activeFocus
-        radius: batteryProgress.radius
+        radius: Appearance.rounding.verysmall
     }
 
     BatteryPopup {

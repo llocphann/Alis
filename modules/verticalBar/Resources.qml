@@ -26,7 +26,7 @@ MouseArea {
 
         Resource {
             Layout.alignment: Qt.AlignHCenter
-            iconName: "memory"
+            iconName: "storage"
             percentage: ResourceUsage.memoryUsedPercentage
             shown: Config.options?.bar?.resources?.showMemoryIndicator ?? true
             warningThreshold: Config.options?.bar?.resources?.memoryWarningThreshold ?? 90
@@ -42,7 +42,7 @@ MouseArea {
 
         Resource {
             Layout.alignment: Qt.AlignHCenter
-            iconName: "planner_review"
+            iconName: "memory"
             percentage: ResourceUsage.cpuUsage
             shown: Config.options?.bar?.resources?.showCpuIndicator ?? true
             warningThreshold: Config.options?.bar?.resources?.cpuWarningThreshold ?? 90
@@ -50,7 +50,7 @@ MouseArea {
 
         Resource {
             Layout.alignment: Qt.AlignHCenter
-            iconName: "memory_alt"
+            iconName: "developer_board"
             percentage: ResourceUsage.gpuUsage
             shown: Config.options?.bar?.resources?.showGpuIndicator ?? true
             warningThreshold: Config.options?.bar?.resources?.gpuWarningThreshold ?? 90

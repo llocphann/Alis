@@ -150,10 +150,31 @@ Item {
     width: root.embeddedSurface ? Math.max(236, root.parent?.width ?? 248) : _panelWidth
     height: root.embeddedSurface ? Math.max(240, root.parent?.height ?? 460) : _panelHeight
 
+    function _parseInspectorTarget(raw): var {
+        if (!raw)
+            return null
+        if (typeof raw === "string") {
+            const text = raw.trim()
+            if (text.length === 0)
+                return null
+            const sep = text.indexOf("::")
+            if (sep >= 0) {
+                return {
+                    outputName: text.slice(0, sep),
+                    layoutKey: text.slice(sep + 2)
+                }
+            }
+            return { outputName: "", layoutKey: text }
+        }
+        if (typeof raw === "object" && raw.layoutKey)
+            return { outputName: String(raw.outputName ?? ""), layoutKey: String(raw.layoutKey ?? "") }
+        return null
+    }
+
     Connections {
         target: GlobalStates
         function onDesktopWidgetInspectorSerialChanged(): void {
-            const req = GlobalStates.desktopWidgetInspectorTarget
+            const req = root._parseInspectorTarget(GlobalStates.desktopWidgetInspectorTarget)
             if (!req || !req.layoutKey)
                 return
             if (req.outputName && req.outputName !== root.outputName)
@@ -835,7 +856,7 @@ Item {
         Connections {
             target: GlobalStates
             function onDesktopWidgetInspectorSerialChanged(): void {
-                const req = GlobalStates.desktopWidgetInspectorTarget
+                const req = root._parseInspectorTarget(GlobalStates.desktopWidgetInspectorTarget)
                 if (!req || req.layoutKey !== card._layoutKey)
                     return
                 if (req.outputName && req.outputName !== root.outputName)
