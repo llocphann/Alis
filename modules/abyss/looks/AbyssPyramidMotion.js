@@ -15,7 +15,7 @@ function cloneRect(rect) {
 }
 function clonePlacement(placement) {
     if (!placement) return null;
-    return {
+    var out = {
         visible:placement.visible !== false,
         evicted:placement.evicted === true,
         along:_number(placement.along,0),
@@ -25,6 +25,18 @@ function clonePlacement(placement) {
         shrunk:placement.shrunk === true,
         content:cloneRect(placement.content)
     };
+    if (placement.vacancyBorrowed === true) {
+        out.vacancyBorrowed = true;
+        out.vacancyDirection = String(placement.vacancyDirection ?? "");
+        out.vacancyDelta = Math.max(0, _number(placement.vacancyDelta, 0));
+        if (placement.startDelta !== undefined)
+            out.startDelta = Math.max(0, _number(placement.startDelta, 0));
+        if (placement.endDelta !== undefined)
+            out.endDelta = Math.max(0, _number(placement.endDelta, 0));
+        if (Number.isFinite(placement.vacancyDepthDelta) && placement.vacancyDepthDelta > 0)
+            out.vacancyDepthDelta = placement.vacancyDepthDelta;
+    }
+    return out;
 }
 function cloneRecord(record) {
     if (!record) return null;

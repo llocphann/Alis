@@ -488,7 +488,9 @@ QtObject {
     readonly property var vacancyParticipants: Object.keys(participants)
         .map(key => ({
             id:key,
-            role:String(participants[key]?.vacancyRole ?? "")
+            role:String(participants[key]?.vacancyRole ?? ""),
+            expandHorizontal:Boolean(participants[key]?.vacancyExpandHorizontal),
+            expandVertical:Boolean(participants[key]?.vacancyExpandVertical)
         }))
     property var externalBlockers: []
     readonly property bool modalBodyActive: Object.keys(participants).some(key =>

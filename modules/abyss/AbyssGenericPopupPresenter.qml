@@ -257,6 +257,8 @@ Item {
 
         placementPriority: root.activeKind === "dockAppMenu" ? -2
             : (body.explicitOrFocused ? 1 : 0)
+        vacancyExpandHorizontal: ["utilities", "wifi", "bluetooth", "clock", "weather", "media", "battery", "resources"].includes(root.activeKind)
+        vacancyExpandVertical: ["utilities", "wifi", "bluetooth", "clock", "weather", "media", "battery"].includes(root.activeKind)
         obstacles: root.obstacles
         contentKind: root.activeKind
         property bool peerHovered: root.peerHovered

@@ -710,7 +710,9 @@ StyledPopup {
 
         // ─── Battery Health History Card (Layer 1) ───
         BatteryHealthHistoryCard {
+            id: historyCard
             Layout.fillWidth: true
+            Layout.fillHeight: true
             visible: Battery.available && (Battery.healthHistory.length > 0 || Battery.healthPercentage >= 0)
             active: root.presentationActive
             cardFrame: true
@@ -720,6 +722,13 @@ StyledPopup {
             showHeaderIcon: false
             showHealthValue: false
             sparklineHeight: 42
+        }
+
+        Item {
+            visible: !historyCard.visible
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 0
         }
         }
     }

@@ -2674,12 +2674,14 @@ Scope {
                     placementCanShiftLaterally: !isEdgebarRole || !sameEdgeAsPairedSidebar
                     maxLateralShift: {
                         if (!placementCanShiftLaterally) return 0
-                        const baseShift = Math.min(240, Math.max(120, span * 0.6))
+                        const axisLen = Geometry.horizontal(edge) ? window.width : window.height
+                        const baseShift = Math.min(
+                            Math.max(240, Math.round(axisLen * 0.24)),
+                            Math.max(160, Math.round(span * 0.85)))
                         if (!isEdgebarRole) return baseShift
                         const peerDepth = Math.max(
                             pairsWithLeftSidebar ? Number(leftPanel.depth ?? 0) : 0,
                             pairsWithRightSidebar ? Number(rightPanel.depth ?? 0) : 0)
-                        const axisLen = Geometry.horizontal(edge) ? window.width : window.height
                         return Math.min(Math.max(baseShift, axisLen * 0.45), Math.max(baseShift, peerDepth + 64))
                     }
                     readonly property bool explicitOrFocusedPopup:
@@ -2712,6 +2714,13 @@ Scope {
                         ? "quickNotes"
                         : ((presentationKind === "notificationCenter" || presentationKind === "notificationActivity")
                             ? "notificationCenter" : "")
+                    vacancyExpandHorizontal: vacancyRole.length > 0
+                        || (presentationKind === "workspaces" && Geometry.horizontal(edge))
+                        || ["clock", "weather", "media", "battery", "resources"].includes(presentationKind)
+                    vacancyExpandVertical: vacancyRole.length > 0
+                        || (presentationKind === "workspaces" && !Geometry.horizontal(edge))
+                        || ["clock", "weather", "media", "battery"].includes(presentationKind)
+                        || (presentationKind === "resources" && !Geometry.horizontal(edge))
                     open: window.presented && field.ready
                         && (hostedPopup?.presentationActive ?? false)
                         && ((hostedPopup?.requestedVisible ?? false)
@@ -2745,8 +2754,14 @@ Scope {
                     depth: (Geometry.horizontal(edge)
                         ? (embeddedItem?.implicitHeight ?? 1)
                         : (embeddedItem?.implicitWidth ?? 1))+padding*2
-                    minimumSpan: Math.min(span, presentationKind === "workspaces" ? 420 : 240)
-                    minimumDepth: Math.min(depth, presentationKind === "workspaces" ? 140 : 180)
+                    readonly property bool popupCanShrink:
+                        presentationKind === "workspaces" || isEdgebarRole
+                    minimumSpan: popupCanShrink
+                        ? Math.min(span, presentationKind === "workspaces" ? 420 : 240)
+                        : span
+                    minimumDepth: popupCanShrink
+                        ? Math.min(depth, presentationKind === "workspaces" ? 140 : 180)
+                        : depth
                     largeSurface: depth
                         > (Geometry.horizontal(edge) ? window.height : window.width)*.42
                     readonly property rect anchorBounds:

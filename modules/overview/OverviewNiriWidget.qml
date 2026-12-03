@@ -188,6 +188,20 @@ Item {
     property int windowZ: 1
     property int windowDraggingZ: 99999
     property real workspaceSpacing: root.overviewWorkspaceSpacing
+    readonly property real _extraHorizontalSpace: root.embeddedSurface && !root.verticalLayout && root.overviewColumns > 1
+        ? Math.max(0, root.width - (root.overviewColumns * root.workspaceImplicitWidth
+            + Math.max(0, root.overviewColumns - 1) * root.workspaceSpacing
+            + overviewBackground.padding * 2 + root.presentationMargin * 2))
+        : 0
+    readonly property real _extraVerticalSpace: root.embeddedSurface && root.verticalLayout && root.overviewRows > 1
+        ? Math.max(0, root.height - (root.overviewRows * root.workspaceImplicitHeight
+            + Math.max(0, root.overviewRows - 1) * root.workspaceSpacing
+            + overviewBackground.padding * 2 + root.presentationMargin * 2))
+        : 0
+    readonly property real effectiveColumnSpacing: root.workspaceSpacing
+        + Math.min(28, root.overviewColumns > 1 ? _extraHorizontalSpace / (root.overviewColumns + 1) : 0)
+    readonly property real effectiveRowSpacing: root.workspaceSpacing
+        + Math.min(28, root.overviewRows > 1 ? _extraVerticalSpace / (root.overviewRows + 1) : 0)
 
     // Context menu
     property bool contextVisible: false
@@ -311,14 +325,14 @@ Item {
 
             z: root.workspaceZ
             anchors.centerIn: parent
-            spacing: workspaceSpacing
+            spacing: root.effectiveRowSpacing
 
             Repeater {
                 model: root.overviewRows
                 delegate: Row {
                     id: row
                     required property int index
-                    spacing: workspaceSpacing
+                    spacing: root.effectiveColumnSpacing
 
                     Repeater {
                         model: root.overviewColumns

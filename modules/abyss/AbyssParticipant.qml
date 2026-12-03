@@ -14,6 +14,8 @@ QtObject {
     property bool surfaceSettled: false
     // Post-allocation metadata only; never part of placementRequest.
     property string vacancyRole: ""
+    property bool vacancyExpandHorizontal: false
+    property bool vacancyExpandVertical: false
     property bool vacancyHovered: false
     property int vacancyHoverOrder: 0
     property var placementRequest: null

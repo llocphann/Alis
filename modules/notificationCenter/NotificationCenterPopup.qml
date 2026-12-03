@@ -59,7 +59,7 @@ Bar.StyledPopup {
     readonly property real _effectiveContentHeight: {
         const requestedInner = Math.max(0, root.requestedPopupHeight - root._contentPadding * 2)
         return contentRoot.height > 0
-            ? Math.min(contentRoot.height, requestedInner)
+            ? contentRoot.height
             : requestedInner
     }
     readonly property bool _activityNarrow: contentRoot.width > 0 && contentRoot.width < 340

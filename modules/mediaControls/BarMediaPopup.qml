@@ -294,6 +294,8 @@ Item {
 
         EqualizerPanel {
             Layout.fillWidth: true
+            Layout.fillHeight: true
+            fillGraphHeight: true
             implicitWidth: root.widgetWidth
             compactLayout: root.compactLayout
             active: root.presentationActive && root.visible

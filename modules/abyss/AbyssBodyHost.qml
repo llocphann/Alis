@@ -27,6 +27,8 @@ Item {
     readonly property var hostWindow: QsWindow.window ?? Window.window
     // Presentation-only semantic metadata for vacancy borrowing.
     property string vacancyRole: ""
+    property bool vacancyExpandHorizontal: root.vacancyRole.length > 0
+    property bool vacancyExpandVertical: root.vacancyRole.length > 0
     property bool vacancyHovered: root.vacancyRole.length > 0
         && vacancyBodyHover.hovered
     property int vacancyHoverOrder: 0
@@ -412,10 +414,9 @@ Item {
                 visualPlacement ? null : (!controller ? obstacles : null),
                 largeSurface,visualPlacement)
     readonly property var effectiveJoinedEdges: {
-        if (joinedEdge.length > 0)
-            return [joinedEdge]
+        const out = joinedEdge.length > 0 ? [joinedEdge] : []
         if (root.visualPlacement?.vacancyBorrowed !== true)
-            return []
+            return out
         const dir = String(root.visualPlacement?.vacancyDirection ?? "")
         const h = Geometry.horizontal(root.edge)
         const dirs = dir === "both"
@@ -423,14 +424,15 @@ Item {
             : (["top", "bottom", "left", "right"].includes(dir)
                 && Geometry.horizontal(dir) !== h ? [dir] : [])
         if (dirs.length === 0)
-            return []
+            return out
         const surf = root.rawPresentationRecord?.surface
         if (!surf || surf.width <= 0 || surf.height <= 0)
-            return []
+            return out
         const insets = root._stableEdgeInsets
-        const out = []
         for (let i = 0; i < dirs.length; ++i) {
             const d = dirs[i]
+            if (out.indexOf(d) >= 0)
+                continue
             const gap = d === "left" ? surf.x - (insets?.left ?? 0)
                 : d === "right" ? root.width - (insets?.right ?? 0) - surf.x - surf.width
                 : d === "top" ? surf.y - (insets?.top ?? 0)
@@ -442,10 +444,17 @@ Item {
     }
     readonly property string effectiveJoinedEdge: effectiveJoinedEdges.length > 0 ? effectiveJoinedEdges[0] : ""
     readonly property var record: {
-        const edges = joinedEdge.length > 0 ? [joinedEdge] : effectiveJoinedEdges
+        const edges = effectiveJoinedEdges
         let rec = rawPresentationRecord
-        for (let i = 0; i < edges.length; ++i)
-            rec = Geometry.joinCorner(rec, edges[i], width, height, _stableEdgeInsets)
+        const applied = []
+        for (let i = 0; i < edges.length; ++i) {
+            const next = Geometry.joinCorner(rec, edges[i], width, height, _stableEdgeInsets)
+            if (next !== rec && next.joinedEdge)
+                applied.push(String(next.joinedEdge))
+            rec = next
+        }
+        if (applied.length > 0)
+            rec = Object.assign({}, rec, { joinedEdge: applied[0], joinedEdges: applied })
         return rec
     }
     // A requested join can be rejected when the popup is too far away.
@@ -521,7 +530,7 @@ Item {
             root.controller?.roundZeroCorners,root.controller?.cornerWidthInsets)
         if (!joined) return primary
         let out = primary
-        const welded = joinedEdge.length > 0 ? [root.appliedJoinedEdge] : root.effectiveJoinedEdges
+        const welded = root.record?.joinedEdges ?? (root.appliedJoinedEdge.length > 0 ? [root.appliedJoinedEdge] : [])
         for (let i = 0; i < welded.length; ++i) {
             if (!welded[i]) continue
             out = out.concat(Geometry.popupShouldersSnapshot(root.width,root.height,
@@ -598,6 +607,8 @@ Item {
             && Math.abs(root.visualPlacementDepth-(root.coordinatedPlacement?.depth ?? root.depth))<.1
             && Math.abs(root.visualPlacementInward-(root.coordinatedPlacement?.inward ?? 0))<.1
         vacancyRole: root.vacancyRole
+        vacancyExpandHorizontal: root.vacancyExpandHorizontal
+        vacancyExpandVertical: root.vacancyExpandVertical
         vacancyHovered: root.vacancyHovered
         vacancyHoverOrder: root.vacancyHoverOrder
         placementRequest: root.semanticOpen

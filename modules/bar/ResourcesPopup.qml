@@ -171,35 +171,45 @@ StyledPopup {
             columns: popup.verticalLayout ? 1 : 3
             columnSpacing: 12
             rowSpacing: 9
-            Layout.fillWidth: popup.verticalLayout
+            Layout.fillWidth: true
+            Layout.fillHeight: popup.verticalLayout
             Layout.alignment: popup.verticalLayout ? Qt.AlignLeft : Qt.AlignHCenter
 
             ColumnLayout {
                 id: ramColumn
                 Layout.alignment: Qt.AlignTop
-                Layout.fillWidth: popup.verticalLayout
+                Layout.fillWidth: true
+                Layout.fillHeight: popup.verticalLayout
                 spacing: popup.verticalLayout ? 5 : 8
 
                 ResourceHeaderItem {
                     icon: "memory"
                     label: "RAM"
                 }
-                ColumnLayout {
-                    Layout.fillWidth: popup.verticalLayout
-                    spacing: 4
-                    ResourceItem {
-                        Layout.fillWidth: popup.verticalLayout
-                        icon: "clock_loader_60"
-                        label: Translation.tr("Used:")
-                        value: (ResourceUsage.memoryUsed / (1024 * 1024)).toFixed(1) + " GB"
-                        minimumValueSample: "99.9 GB"
-                    }
-                    ResourceItem {
-                        Layout.fillWidth: popup.verticalLayout
-                        icon: "empty_dashboard"
-                        label: Translation.tr("Total:")
-                        value: (ResourceUsage.memoryTotal / (1024 * 1024)).toFixed(1) + " GB"
-                        minimumValueSample: "99.9 GB"
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: popup.verticalLayout
+                    implicitWidth: ramMetricsCol.implicitWidth
+                    implicitHeight: ramMetricsCol.implicitHeight
+
+                    ColumnLayout {
+                        id: ramMetricsCol
+                        width: parent.width
+                        spacing: 4
+                        ResourceItem {
+                            Layout.fillWidth: true
+                            icon: "clock_loader_60"
+                            label: Translation.tr("Used:")
+                            value: (ResourceUsage.memoryUsed / (1024 * 1024)).toFixed(1) + " GB"
+                            minimumValueSample: "99.9 GB"
+                        }
+                        ResourceItem {
+                            Layout.fillWidth: true
+                            icon: "empty_dashboard"
+                            label: Translation.tr("Total:")
+                            value: (ResourceUsage.memoryTotal / (1024 * 1024)).toFixed(1) + " GB"
+                            minimumValueSample: "99.9 GB"
+                        }
                     }
                 }
             }
@@ -207,7 +217,8 @@ StyledPopup {
             ColumnLayout {
                 id: thermalColumn
                 Layout.alignment: Qt.AlignTop
-                Layout.fillWidth: popup.verticalLayout
+                Layout.fillWidth: true
+                Layout.fillHeight: popup.verticalLayout
                 spacing: popup.verticalLayout ? 5 : 8
 
                 Rectangle {
@@ -223,22 +234,30 @@ StyledPopup {
                     icon: "thermostat"
                     label: Translation.tr("Thermal")
                 }
-                ColumnLayout {
-                    Layout.fillWidth: popup.verticalLayout
-                    spacing: 4
-                    ResourceItem {
-                        Layout.fillWidth: popup.verticalLayout
-                        icon: "memory"
-                        label: "CPU:"
-                        value: ResourceUsage.cpuTemp + "°C"
-                        minimumValueSample: "99°C"
-                    }
-                    ResourceItem {
-                        Layout.fillWidth: popup.verticalLayout
-                        icon: "memory_alt"
-                        label: "GPU:"
-                        value: ResourceUsage.gpuTemp + "°C"
-                        minimumValueSample: "99°C"
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: popup.verticalLayout
+                    implicitWidth: thermalMetricsCol.implicitWidth
+                    implicitHeight: thermalMetricsCol.implicitHeight
+
+                    ColumnLayout {
+                        id: thermalMetricsCol
+                        width: parent.width
+                        spacing: 4
+                        ResourceItem {
+                            Layout.fillWidth: true
+                            icon: "memory"
+                            label: "CPU:"
+                            value: ResourceUsage.cpuTemp + "°C"
+                            minimumValueSample: "99°C"
+                        }
+                        ResourceItem {
+                            Layout.fillWidth: true
+                            icon: "memory_alt"
+                            label: "GPU:"
+                            value: ResourceUsage.gpuTemp + "°C"
+                            minimumValueSample: "99°C"
+                        }
                     }
                 }
             }
@@ -246,7 +265,8 @@ StyledPopup {
             ColumnLayout {
                 id: cpuColumn
                 Layout.alignment: Qt.AlignTop
-                Layout.fillWidth: popup.verticalLayout
+                Layout.fillWidth: true
+                Layout.fillHeight: popup.verticalLayout
                 spacing: popup.verticalLayout ? 5 : 8
 
                 Rectangle {
@@ -262,24 +282,32 @@ StyledPopup {
                     icon: "planner_review"
                     label: Translation.tr("Load")
                 }
-                ColumnLayout {
-                    Layout.fillWidth: popup.verticalLayout
-                    spacing: 4
-                    ResourceItem {
-                        Layout.fillWidth: popup.verticalLayout
-                        icon: "bolt"
-                        label: Translation.tr("CPU:")
-                        value: `${Math.round(ResourceUsage.cpuUsage * 100)}%`
-                        minimumValueSample: "99%"
-                        valueHorizontalAlignment: popup.verticalLayout ? Text.AlignRight : Text.AlignLeft
-                    }
-                    ResourceItem {
-                        Layout.fillWidth: popup.verticalLayout
-                        icon: "memory_alt"
-                        label: Translation.tr("GPU:")
-                        value: `${Math.round(ResourceUsage.gpuUsage * 100)}%`
-                        minimumValueSample: "99%"
-                        valueHorizontalAlignment: popup.verticalLayout ? Text.AlignRight : Text.AlignLeft
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: popup.verticalLayout
+                    implicitWidth: cpuMetricsCol.implicitWidth
+                    implicitHeight: cpuMetricsCol.implicitHeight
+
+                    ColumnLayout {
+                        id: cpuMetricsCol
+                        width: parent.width
+                        spacing: 4
+                        ResourceItem {
+                            Layout.fillWidth: true
+                            icon: "bolt"
+                            label: Translation.tr("CPU:")
+                            value: `${Math.round(ResourceUsage.cpuUsage * 100)}%`
+                            minimumValueSample: "99%"
+                            valueHorizontalAlignment: popup.verticalLayout ? Text.AlignRight : Text.AlignLeft
+                        }
+                        ResourceItem {
+                            Layout.fillWidth: true
+                            icon: "memory_alt"
+                            label: Translation.tr("GPU:")
+                            value: `${Math.round(ResourceUsage.gpuUsage * 100)}%`
+                            minimumValueSample: "99%"
+                            valueHorizontalAlignment: popup.verticalLayout ? Text.AlignRight : Text.AlignLeft
+                        }
                     }
                 }
             }
@@ -296,8 +324,8 @@ StyledPopup {
             id: fanCompactSection
             objectName: "fanCompactSection"
             Layout.alignment: popup.verticalLayout ? Qt.AlignLeft : Qt.AlignHCenter
-            Layout.fillWidth: popup.verticalLayout
-            Layout.preferredWidth: popup.verticalLayout ? -1 : resourcesRow.implicitWidth
+            Layout.fillWidth: true
+            Layout.preferredWidth: -1
             Layout.minimumWidth: popup.verticalLayout
                 ? Math.max(238, fanHeaderRow.implicitWidth)
                 : Math.max(resourcesRow.implicitWidth, fanHeaderRow.implicitWidth)

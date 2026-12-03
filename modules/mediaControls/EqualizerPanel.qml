@@ -12,6 +12,7 @@ Item {
 
     property bool active: false
     property bool compactLayout: false
+    property bool fillGraphHeight: false
     property bool _registered: false
     property int _editingBand: -1
     // Keep the integrated CAVA + DSP graph, but restore the original
@@ -241,6 +242,7 @@ Item {
         RowLayout {
             visible: root.showTransportStatus
             Layout.fillWidth: true
+            Layout.fillHeight: false
             Layout.leftMargin: root.compactLayout ? 6 : 8
             Layout.rightMargin: root.compactLayout ? 6 : 8
             spacing: root.compactLayout ? 6 : 8
@@ -286,6 +288,8 @@ Item {
         Rectangle {
             id: graphFrame
             Layout.fillWidth: true
+            Layout.fillHeight: root.fillGraphHeight
+            Layout.minimumHeight: root.compactLayout ? (root.fillGraphHeight ? 72 : 112) : 132
             Layout.preferredHeight: root.compactLayout ? 112 : 132
             Layout.leftMargin: root.compactLayout ? 3 : 4
             Layout.rightMargin: root.compactLayout ? 3 : 4
@@ -794,6 +798,9 @@ Item {
         // a filled capsule. Eight equal slots fit the media popup in one row.
         RowLayout {
             Layout.fillWidth: true
+            Layout.fillHeight: false
+            Layout.minimumHeight: root.presetStripHeight
+            Layout.preferredHeight: root.presetStripHeight
             Layout.leftMargin: root.compactLayout ? 3 : 5
             Layout.rightMargin: root.compactLayout ? 3 : 5
             Layout.topMargin: 1

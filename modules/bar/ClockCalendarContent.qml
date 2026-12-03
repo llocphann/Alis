@@ -99,12 +99,14 @@ Item {
     Item {
         id: calendarLayoutHost
         anchors.fill: parent
+        readonly property real horizontalEventsWidth:
+            Math.max(root.paneWidth, width - root.paneWidth - 25)
 
         EventsWidget {
             id: eventsPane
             x: 0
             y: root.verticalLayout ? (monthViewHost.height + 13) : 0
-            width: root.verticalLayout ? parent.width : root.paneWidth
+            width: root.verticalLayout ? parent.width : calendarLayoutHost.horizontalEventsWidth
             height: root.verticalLayout
                 ? Math.max(160, parent.height - y)
                 : parent.height
@@ -123,7 +125,7 @@ Item {
             // A shorter centered hairline keeps the two panes visually related
             // without cutting the popup in half. Use the active theme accent
             // instead of a high-contrast white/outline line.
-            x: root.verticalLayout ? 18 : (root.paneWidth + 12)
+            x: root.verticalLayout ? 18 : (eventsPane.width + 12)
             y: root.verticalLayout
                 ? (monthViewHost.height + 6)
                 : Math.round((parent.height - height) / 2)
@@ -137,7 +139,7 @@ Item {
 
         Item {
             id: monthViewHost
-            x: root.verticalLayout ? 0 : (root.paneWidth + 25)
+            x: root.verticalLayout ? 0 : (eventsPane.width + 25)
             y: 0
             width: root.verticalLayout
                 ? parent.width

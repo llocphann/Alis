@@ -125,6 +125,8 @@ Item {
 
         Item {
             Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: root.sparklineHeight
             Layout.topMargin: root.cardFrame ? 2 : 0
             implicitHeight: root.sparklineHeight
 
