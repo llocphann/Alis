@@ -840,8 +840,70 @@ ShellRoot {
                     runtimeBar.editing = true
                     if (mCw.audioWakeProbe || mStrCava.audioWakeProbe)
                         return root.fail("audioWakeProbe must pause while editing=true")
-                    runtimeBar.editing = false
+                    // Regression: exiting editing with edgeHoverSessionActive=true while silent
+                    // must retract Cava immediately instead of parking in pointer-hover close.
                     MprisController.isPlaying = false
+                    runtimeBar.edgeHoverSessionActive = true
+                    runtimeBar.editing = false
+                    if (mCw.autoHideRevealed || mStrCava.autoHideRevealed
+                            || Boolean(runtimeBar.autoHideRevealedById["ahCw"])
+                            || Boolean(runtimeBar.autoHideRevealedById["ahStrCava"]))
+                        return root.fail("Silent Cava must immediately clear autoHideRevealed on editing exit even during edgeHoverSessionActive")
+                    root.phase = 11
+                    stepTimer.interval = 480
+                    stepTimer.restart()
+                } else if (root.phase === 11) {
+                    const mCw = runtimeBar.itemForId("ahCw")
+                    const mStrCava = runtimeBar.itemForId("ahStrCava")
+                    if (runtimeBar.autoHideProgressById["ahCw"] !== 0 || runtimeBar.autoHideProgressById["ahStrCava"] !== 0)
+                        return root.fail("Silent Cava failed to reach exact autoHideProgress 0 after editing exit: " + JSON.stringify(runtimeBar.autoHideProgressById))
+                    if (mCw.visible || mStrCava.visible)
+                        return root.fail("Silent Cava remained visible after editing exit")
+                    if (runtimeBar.deformations.some(d => d.ownerId === "ahCw" || d.ownerId === "ahStrCava"))
+                        return root.fail("Silent Cava left screen-edge deformation bump after editing exit")
+                    // Toggle Cava autoHide false -> true directly while silent & edgeHoverSessionActive=true
+                    runtimeBar.draftPlacements = Layout.normalize([
+                        { id: "ahTop", kind: "clock", edge: "top", position: 0.5, autoHide: true, autoHidePushWindows: true },
+                        { id: "ahBat", kind: "battery", edge: "top", position: 0.72, autoHide: true, autoHidePushWindows: false },
+                        { id: "statTop", kind: "distroIcon", edge: "top", position: 0.2, autoHide: false },
+                        { id: "ahCw", kind: "cava", edge: "bottom", position: 0.95, cornerWrap: true, autoHide: false, autoHidePushWindows: false },
+                        { id: "ahStrCava", kind: "cava", edge: "bottom", position: 0.45, autoHide: false, autoHidePushWindows: false }
+                    ], "top")
+                    root.phase = 12
+                    stepTimer.interval = 120
+                    stepTimer.restart()
+                } else if (root.phase === 12) {
+                    const mCw = runtimeBar.itemForId("ahCw")
+                    const mStrCava = runtimeBar.itemForId("ahStrCava")
+                    if (mCw.autoHideActive || mStrCava.autoHideActive || !mCw.visible || !mStrCava.visible)
+                        return root.fail("Non-auto-hide Cava should be visible before toggling autoHide=true")
+                    if (!runtimeBar.deformations.some(d => d.ownerId === "ahCw"))
+                        return root.fail("Expected Screen Edge deformation while corner-wrap Cava autoHide=false")
+                    runtimeBar.draftPlacements = Layout.normalize([
+                        { id: "ahTop", kind: "clock", edge: "top", position: 0.5, autoHide: true, autoHidePushWindows: true },
+                        { id: "ahBat", kind: "battery", edge: "top", position: 0.72, autoHide: true, autoHidePushWindows: false },
+                        { id: "statTop", kind: "distroIcon", edge: "top", position: 0.2, autoHide: false },
+                        { id: "ahCw", kind: "cava", edge: "bottom", position: 0.95, cornerWrap: true, autoHide: true, autoHidePushWindows: false },
+                        { id: "ahStrCava", kind: "cava", edge: "bottom", position: 0.45, autoHide: true, autoHidePushWindows: false }
+                    ], "top")
+                    if (!mCw.autoHideActive || !mStrCava.autoHideActive
+                            || mCw.autoHideRevealed || mStrCava.autoHideRevealed
+                            || Boolean(runtimeBar.autoHideRevealedById["ahCw"])
+                            || Boolean(runtimeBar.autoHideRevealedById["ahStrCava"]))
+                        return root.fail("Toggling Cava autoHide false->true while silent must immediately retract autoHideRevealed")
+                    root.phase = 13
+                    stepTimer.interval = 480
+                    stepTimer.restart()
+                } else if (root.phase === 13) {
+                    const mCw = runtimeBar.itemForId("ahCw")
+                    const mStrCava = runtimeBar.itemForId("ahStrCava")
+                    if (runtimeBar.autoHideProgressById["ahCw"] !== 0 || runtimeBar.autoHideProgressById["ahStrCava"] !== 0)
+                        return root.fail("Toggled Cava failed to reach exact autoHideProgress 0: " + JSON.stringify(runtimeBar.autoHideProgressById))
+                    if (mCw.visible || mStrCava.visible)
+                        return root.fail("Toggled Cava remained visible while silent")
+                    if (runtimeBar.deformations.some(d => d.ownerId === "ahCw" || d.ownerId === "ahStrCava"))
+                        return root.fail("Toggled Cava left Screen Edge bump while silent without audio cycle")
+                    runtimeBar.edgeHoverSessionActive = false
                     root.cavaAudioTestsDone = true
                     root.maybeFinish()
                 }

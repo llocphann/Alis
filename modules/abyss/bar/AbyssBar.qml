@@ -78,7 +78,8 @@ Item {
         }
         const clamped = Math.max(0, Math.min(1, Number(value) || 0))
         const prev = autoHideProgressById[id]
-        if (prev !== undefined && Math.abs(prev - clamped) < 0.0005) return
+        if (prev !== undefined && clamped !== 0 && clamped !== 1 && Math.abs(prev - clamped) < 0.0005) return
+        if (prev === clamped) return
         const next = Object.assign({}, autoHideProgressById)
         next[id] = clamped
         autoHideProgressById = next
@@ -547,8 +548,7 @@ Item {
                 && (MprisController.anyAudioPlaying || Audio.hasActivePlayback)
             audioWakeProbe: module.cavaPlaybackWanted
             readonly property bool autoHidePointerHeld:
-                module.autoHideTriggerHovered
-                || module.hovered
+                (module.kind !== "cava" && (module.autoHideTriggerHovered || module.hovered))
                 || (root.legacyBarAutoHide && root.forceRevealAll)
                 || (GlobalStates.superDown && root.superRevealEnabled)
                 || module.autoHidePopupHeld
@@ -590,9 +590,16 @@ Item {
                     if (root)
                         root._setAutoHideRevealed(modelData, true, true, false)
                 } else if (module.autoHideRevealed) {
-                    if (module.kind === "cava" && module._revealedByAudioOnly) {
+                    if (module.kind === "cava") {
                         autoHideCloseTimer.stop()
-                        cavaAudioCloseTimer.restart()
+                        root.liquidController?.cancelHoverSurfaceClose("abyssModule:" + modelData)
+                        root.liquidController?.clearHoverSurface("abyssModule:" + modelData)
+                        if (module._revealedByAudioOnly) {
+                            cavaAudioCloseTimer.restart()
+                        } else {
+                            cavaAudioCloseTimer.stop()
+                            module.autoHideRevealed = false
+                        }
                     } else if (root.edgeHoverSessionActive) {
                         autoHideCloseTimer.stop()
                         root.liquidController?.cancelHoverSurfaceClose("abyssModule:" + modelData)
@@ -612,9 +619,14 @@ Item {
                         return
                     if (root.liquidController) {
                         root.liquidController.requestHoverSurfaceClose("abyssModule:" + modelData, () => {
-                            if (module && module.autoHideActive && !module.autoHideDirectHeld && !root.edgeHoverSessionActive) {
+                            if (!module) return
+                            if (module.autoHideActive && !module.autoHideDirectHeld && !root.edgeHoverSessionActive) {
                                 module._revealedByAudioOnly = false
                                 module.autoHideRevealed = false
+                                root.liquidController?.clearHoverSurface("abyssModule:" + modelData)
+                            } else if (module.autoHideActive && root.edgeHoverSessionActive && module.autoHideRevealed) {
+                                root.liquidController?.noteHoverSurfaceActive("abyssModule:" + modelData, true)
+                            } else {
                                 root.liquidController?.clearHoverSurface("abyssModule:" + modelData)
                             }
                         })
@@ -636,7 +648,16 @@ Item {
                 }
             }
             onAutoHideActiveChanged: {
-                _syncAutoHideRevealState()
+                if (module.autoHideActive && !module.autoHideDirectHeld) {
+                    autoHideCloseTimer.stop()
+                    cavaAudioCloseTimer.stop()
+                    module._revealedByAudioOnly = false
+                    root.liquidController?.cancelHoverSurfaceClose("abyssModule:" + modelData)
+                    root.liquidController?.clearHoverSurface("abyssModule:" + modelData)
+                    module.autoHideRevealed = false
+                } else {
+                    _syncAutoHideRevealState()
+                }
                 if (root) {
                     root._setAutoHideRevealed(modelData, module.autoHideRevealed, module.autoHideActive, module.autoHidePointerHeld)
                     root._setAutoHideProgress(modelData, module.autoHideProgress, module.autoHideActive)
@@ -810,7 +831,7 @@ Item {
             Component.onCompleted: {
                 syncMeasuredSpan()
                 if (root) {
-                    root._setAutoHideRevealed(modelData, module.autoHideRevealed, module.autoHideActive)
+                    root._setAutoHideRevealed(modelData, module.autoHideRevealed, module.autoHideActive, module.autoHidePointerHeld)
                     root._setAutoHideProgress(modelData, module.autoHideProgress, module.autoHideActive)
                 }
                 Qt.callLater(rearmMotion)
@@ -881,13 +902,16 @@ Item {
             Component.onDestruction: if (root) {
                 autoHideCloseTimer.stop()
                 cavaAudioCloseTimer.stop()
-                root.setModuleKindHovered(module.kind, false)
-                root._setAutoHideModuleHovered(modelData, false)
-                root._setAutoHideTriggerHovered(modelData, false)
-                root._setAutoHideRevealed(modelData, false, false, false)
-                root._setAutoHideProgress(modelData, 1, false)
-                root.liquidController?.cancelHoverSurfaceClose("abyssModule:" + modelData)
-                root.liquidController?.clearHoverSurface("abyssModule:" + modelData)
+                const currentItem = root.itemForId(modelData)
+                if (!currentItem || currentItem === module) {
+                    root.setModuleKindHovered(module.kind, false)
+                    root._setAutoHideModuleHovered(modelData, false)
+                    root._setAutoHideTriggerHovered(modelData, false)
+                    root._setAutoHideRevealed(modelData, false, false, false)
+                    root._setAutoHideProgress(modelData, 1, false)
+                    root.liquidController?.cancelHoverSurfaceClose("abyssModule:" + modelData)
+                    root.liquidController?.clearHoverSurface("abyssModule:" + modelData)
+                }
                 if (module.placementAnimating)
                     root._adjustModuleMotion(-1)
                 if (module.autoHideAnimating)
