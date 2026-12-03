@@ -34,7 +34,6 @@ layout(binding = 3) uniform sampler2D fieldTex;
 layout(binding = 4) uniform sampler2D lineTex;
 
 const float PI = 3.14159265;
-const float CELL = 4.0;
 
 float escena(float x) {
     x = clamp(x, 0.0, 1.0);
@@ -84,6 +83,33 @@ float surface(vec2 tuv) {
     );
 }
 
+float lineParamAt(vec2 texel) {
+    vec2 lSize = max(vec2(ubuf.lw, ubuf.lh), vec2(1.0));
+    texel = clamp(texel, vec2(0.0), lSize - 1.0);
+    return texture(lineTex, (texel + 0.5) / lSize).r;
+}
+
+// 4-tap masked bilinear sample for lineTex.r while keeping wallfxLineImg.smooth == false
+// (required so G/B 16-bit surface scalar in s16() stays bit-exact).
+float lineParamSmooth(vec2 tuv) {
+    vec2 lSize = max(vec2(ubuf.lw, ubuf.lh), vec2(1.0));
+    vec2 p = tuv * lSize - 0.5;
+    vec2 i = floor(p);
+    vec2 f = clamp(p - i, 0.0, 1.0);
+    float r00 = lineParamAt(i);
+    float r10 = lineParamAt(i + vec2(1.0, 0.0));
+    float r01 = lineParamAt(i + vec2(0.0, 1.0));
+    float r11 = lineParamAt(i + vec2(1.0, 1.0));
+    float w00 = (1.0 - f.x) * (1.0 - f.y) * step(0.002, r00);
+    float w10 = f.x * (1.0 - f.y) * step(0.002, r10);
+    float w01 = (1.0 - f.x) * f.y * step(0.002, r01);
+    float w11 = f.x * f.y * step(0.002, r11);
+    float wSum = w00 + w10 + w01 + w11;
+    if (wSum <= 0.0001)
+        return 0.0;
+    return (r00 * w00 + r10 * w10 + r01 * w01 + r11 * w11) / wSum;
+}
+
 float arrivalAt(vec2 c) {
     vec2 fSize = max(vec2(ubuf.fw, ubuf.fh), vec2(1.0));
     c = clamp(c, vec2(0.0), fSize - 1.0);
@@ -125,35 +151,61 @@ vec3 contagion(vec2 uv, float t) {
 vec3 outline(vec2 uv, float t) {
     float zCh = 1.0 + 0.03 * (1.0 - escena(t));
     float zBg = 1.0 + 0.015 * (1.0 - escena(t));
-    vec4 f = texture(fieldTex, mapUv(uv, zCh));
+    vec2 uvCh = mapUv(uv, zCh);
+    vec2 uvBg = mapUv(uv, zBg);
+    vec4 f = texture(fieldTex, uvCh);
     float denom = max(ubuf.fw * max(ubuf.mapCrop.z, 0.001), 1.0);
     float sdPx = (f.b * 2.0 - 1.0) * ubuf.wallfxSdRange * max(ubuf.sw, 1.0) * zCh / denom;
-    float fwSd = max(fwidth(sdPx), 1e-3);
+    float fwSd = max(fwidth(sdPx), 0.75);
     float inside = clamp(0.5 - sdPx / fwSd, 0.0, 1.0);
 
     float back = escena(t / 0.18);
     vec3 st = oldAt(uv);
     st = mix(st, vec3(luma(st)), 0.25 * back) * (1.0 - 0.2 * back);
 
-    vec2 grid = max(vec2(ubuf.sw, ubuf.sh) / CELL, vec2(1.0));
-    vec2 cuv = (floor(uv * grid) + 0.5) / grid;
+    // Smooth continuous UV fill & outward shockwave (no chunky CELL quantization)
+    float Ti = escena((t - 0.32) / 0.32) * 1.04 - 0.02;
+    float inReveal = 1.0 - smoothstep(Ti - 0.016, Ti + 0.016, f.g);
+    vec3 cIn = mix(st, newAt(uv, zCh), inReveal);
 
-    float Ti = escena((t - 0.32) / 0.32) * 1.02 - 0.01;
-    vec3 cIn = texture(fieldTex, mapUv(cuv, zCh)).g <= Ti ? newAt(uv, zCh) : st;
-
-    float To = escena((t - 0.45) / 0.50) * 1.02 - 0.01;
-    vec3 cOut = surface(mapUv(cuv, zBg)) <= To ? newAt(uv, zBg) : st;
+    float To = escena((t - 0.45) / 0.50) * 1.04 - 0.02;
+    float outReveal = 1.0 - smoothstep(To - 0.014, To + 0.014, surface(uvBg));
+    vec3 cOut = mix(st, newAt(uv, zBg), outReveal);
     vec3 c = mix(cOut, cIn, inside);
 
     float drawP = escena((t - 0.02) / 0.33);
-    float lp = texture(lineTex, mapUv(uv, zCh)).r;
+    float lp = lineParamSmooth(uvCh);
     float fade = 1.0 - escena((t - 0.45) / 0.25);
     float iAlpha = max(0.0001, ubuf.wallfxInk.a);
     vec3 inkRgb = ubuf.wallfxInk.rgb / iAlpha;
-    if (lp > 0.0 && lp <= drawP && fade > 0.0) {
-        float d = abs(sdPx) - ubuf.wallfxLineW * 0.5;
-        float core = clamp(0.5 - d / fwSd, 0.0, 1.0);
-        c = mix(c, inkRgb, core * 0.75 * fade);
+
+    if (lp > 0.002 && fade > 0.001 && drawP > 0.001) {
+        float revealFront = 1.0 - smoothstep(drawP - 0.018, drawP + 0.004, lp);
+        if (revealFront > 0.001) {
+            float halfW = ubuf.wallfxLineW * 0.5;
+            float dist = abs(sdPx);
+            float core = 1.0 - smoothstep(halfW - fwSd * 0.65, halfW + fwSd * 0.65, dist);
+            float haloBand = 1.0 - smoothstep(halfW + 0.4, halfW + 2.2 + fwSd * 0.6, dist);
+
+            // Adaptive subtle contrast halo so the contour reads clearly on both bright snow and dark nights
+            float bgL = luma(c);
+            float inkL = luma(inkRgb);
+            float lowContrast = 1.0 - smoothstep(0.16, 0.42, abs(inkL - bgL));
+            vec3 haloCol = inkL > 0.5 ? vec3(0.04, 0.05, 0.07) : vec3(0.96, 0.97, 0.99);
+            float haloStrength = haloBand * (1.0 - core * 0.6) * lowContrast * 0.36 * revealFront * fade;
+            c = mix(c, haloCol, haloStrength);
+
+            // Subtle illuminated pen-tip head while actively tracing
+            float tipWindow = exp(-max(0.0, drawP - lp) / 0.042)
+                * smoothstep(0.0, 0.06, drawP)
+                * (1.0 - smoothstep(0.92, 1.0, drawP));
+            vec3 penRgb = mix(inkRgb, vec3(1.0), 0.48 * tipWindow * ubuf.wallfxGlow);
+            float tipHalo = (1.0 - smoothstep(halfW, halfW + 4.0, dist))
+                * tipWindow * revealFront * 0.28 * ubuf.wallfxGlow * fade;
+
+            c = mix(c, penRgb, clamp(core * 0.84 * revealFront * fade, 0.0, 1.0));
+            c += penRgb * tipHalo;
+        }
     }
     return c;
 }

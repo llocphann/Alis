@@ -19,7 +19,7 @@ AbstractBackgroundWidget {
     defaultConfig: ({
         placementStrategy: "free", contentWidth: 320, contentHeight: 92,
         widgetScale: 100, widgetOpacity: 100, colorMode: "auto", dim: 0,
-        showBackground: true, showBorder: true, backgroundOpacity: 0.16,
+        showBackground: true, showBorder: true, backgroundOpacity: 0.76,
         borderWidth: 1, borderOpacity: 0.2, cornerRadius: -1, useBlur: false,
         x: 100, y: 260
     })

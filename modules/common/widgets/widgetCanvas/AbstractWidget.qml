@@ -9,6 +9,9 @@ import qs.modules.common
 Item {
     id: root
 
+    default property alias contentData: _contentLayer.data
+    readonly property alias contentLayer: _contentLayer
+
     property alias animateXPos: xBehavior.enabled
     property alias animateYPos: yBehavior.enabled
     property bool draggable: true
@@ -24,20 +27,38 @@ Item {
         root.y = (root.parent.height - root.height) / 2
     }
 
-    MouseArea {
-        id: _dragArea
-        anchors.fill: parent
-        // When the widget isn't draggable (NotesWidget out of edit mode, locked widgets,
-        // etc.), keep this MouseArea passive so children like TextEdit can receive
-        // clicks and keyboard focus. Otherwise the drag MouseArea swallows the press and
-        // sticky notes / future interactive widgets become un-typeable.
-        enabled: root.draggable
-        drag.target: root.draggable ? root : undefined
-        drag.threshold: root.dragThreshold
-        cursorShape: (root.draggable && pressed) ? Qt.ClosedHandCursor : root.draggable ? Qt.OpenHandCursor : Qt.ArrowCursor
-        onPressed: root.pressed()
-        onReleased: root.released()
-    }
+    data: [
+        MouseArea {
+            id: _dragArea
+            anchors.fill: parent
+            // When the widget isn't draggable (NotesWidget out of edit mode, locked widgets,
+            // etc.), keep this MouseArea passive so children like TextEdit can receive
+            // clicks and keyboard focus. Otherwise the drag MouseArea swallows the press and
+            // sticky notes / future interactive widgets become un-typeable.
+            enabled: root.draggable
+            drag.target: root.draggable ? root : undefined
+            drag.threshold: root.dragThreshold
+            cursorShape: (root.draggable && pressed) ? Qt.ClosedHandCursor : root.draggable ? Qt.OpenHandCursor : Qt.ArrowCursor
+            onPressed: root.pressed()
+            onReleased: root.released()
+        },
+        Item {
+            id: _contentLayer
+            objectName: "widgetContentLayer"
+            anchors.fill: parent
+            property bool powerActive: true
+            property Item wallpaperSourceItem: null
+            property bool wallpaperSourceReady: false
+            Behavior on opacity {
+                enabled: Appearance.animationsEnabled
+                NumberAnimation {
+                    duration: Appearance.animation.elementMoveFast.duration
+                    easing.type: Appearance.animation.elementMoveFast.type
+                    easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
+                }
+            }
+        }
+    ]
 
     Behavior on x {
         id: xBehavior

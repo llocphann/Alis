@@ -672,7 +672,8 @@ Singleton {
                 FamilyPolicy.migrateContentOpacity(root._jsonMirror),
                 FamilyPolicy.migrateRetiredToggles(root._jsonMirror),
                 FamilyPolicy.migrateDefaultApps(root._jsonMirror),
-                FamilyPolicy.migrateNexusConfig(root._jsonMirror));
+                FamilyPolicy.migrateNexusConfig(root._jsonMirror),
+                FamilyPolicy.migrateWidgetSurfaceOpacity(root._jsonMirror));
             if (root._jsonMirror && Object.prototype.hasOwnProperty.call(root._jsonMirror, "musicRecognition")) {
                 delete root._jsonMirror.musicRecognition;
                 root._styleMigrationWritePending = true;
@@ -1459,6 +1460,7 @@ Singleton {
 
             property JsonObject background: JsonObject {
                 property JsonObject widgets: JsonObject {
+                    property int surfaceSchemaVersion: 2
                     property string style: "panel"
                     property int dynamicOpacity: 0
                     property bool adaptColorsToWallpaperPosition: false
@@ -1475,6 +1477,7 @@ Singleton {
                     property JsonObject clock: JsonObject {
                         property bool enable: false
                         property bool locked: false
+                        property bool behindSubject: false
                         property string placementStrategy: "free"
                         property real x: 100
                         property real y: 100
@@ -1495,7 +1498,7 @@ Singleton {
                         property bool showBorder: false
                         property real backgroundOpacity: 0
                         property real borderWidth: 0
-                        property real borderOpacity: 0.08
+                        property real borderOpacity: 0.14
                         property real cornerRadius: -1
                         property string colorMode: "auto"
                         property JsonObject palette: JsonObject {
@@ -1536,6 +1539,7 @@ Singleton {
                     property JsonObject weather: JsonObject {
                         property bool enable: false
                         property bool locked: false
+                        property bool behindSubject: false
                         property string placementStrategy: "free"
                         property real x: 100
                         property real y: 200
@@ -1555,10 +1559,10 @@ Singleton {
                         property int widgetScale: 100
                         property int widgetOpacity: 100
                         property bool showBackground: true
-                property bool showDashboardButton: true
+                        property bool showDashboardButton: true
                         property bool useBlur: false
                         property bool showBorder: true
-                        property real backgroundOpacity: 0.16
+                        property real backgroundOpacity: 0.76
                         property real borderWidth: 1
                         property real borderOpacity: 0.20
                         property real cornerRadius: -1
@@ -1576,6 +1580,7 @@ Singleton {
                     property JsonObject customImage: JsonObject {
                         property bool enable: false
                         property bool locked: false
+                        property bool behindSubject: false
                         property string placementStrategy: "free"
                         property string sourceMode: "file"
                         property string path: ""
@@ -1606,6 +1611,7 @@ Singleton {
                     property JsonObject imageConverter: JsonObject {
                         property bool enable: false
                         property bool locked: false
+                        property bool behindSubject: false
                         property string placementStrategy: "free"
                         property string selectedFormat: "webp"
                         property int contentWidth: 292
@@ -1624,7 +1630,7 @@ Singleton {
                         property bool showBackground: true
                         property bool useBlur: false
                         property bool showBorder: true
-                        property real backgroundOpacity: 0.22
+                        property real backgroundOpacity: 0.77
                         property real borderWidth: 1
                         property real borderOpacity: 0.22
                         property real cornerRadius: -1
@@ -1635,6 +1641,7 @@ Singleton {
                     property JsonObject mediaControls: JsonObject {
                         property bool enable: false
                         property bool locked: false
+                        property bool behindSubject: false
                         property string placementStrategy: "free"
                         property string playerPreset: "full"
                         property string visualizerType: "wave"
@@ -1658,6 +1665,7 @@ Singleton {
                     property JsonObject visualizer: JsonObject {
                         property bool enable: false
                         property bool locked: false
+                        property bool behindSubject: false
                         property string placementStrategy: "free"
                         property string vizType: "bars"
                         property string preset: "default"
@@ -1685,7 +1693,7 @@ Singleton {
                         property bool showBackground: true
                         property bool useBlur: false
                         property bool showBorder: true
-                        property real backgroundOpacity: 0.16
+                        property real backgroundOpacity: 0.76
                         property real borderWidth: 1
                         property real borderOpacity: 0.20
                         property real cornerRadius: -1
@@ -1704,6 +1712,7 @@ Singleton {
                     property JsonObject systemMonitor: JsonObject {
                         property bool enable: false
                         property bool locked: false
+                        property bool behindSubject: false
                         property string placementStrategy: "free"
                         property string displayMode: "bars"
                         property int barCount: 32
@@ -1727,7 +1736,7 @@ Singleton {
                         property bool showBackground: true
                         property bool useBlur: false
                         property bool showBorder: true
-                        property real backgroundOpacity: 0.16
+                        property real backgroundOpacity: 0.76
                         property real borderWidth: 1
                         property real borderOpacity: 0.20
                         property real cornerRadius: -1
@@ -1746,6 +1755,7 @@ Singleton {
                     property JsonObject battery: JsonObject {
                         property bool enable: false
                         property bool locked: false
+                        property bool behindSubject: false
                         property string placementStrategy: "free"
                         property string displayMode: "ring"
                         property bool showTime: true
@@ -1762,7 +1772,7 @@ Singleton {
                         property bool showBackground: true
                         property bool useBlur: false
                         property bool showBorder: true
-                        property real backgroundOpacity: 0.16
+                        property real backgroundOpacity: 0.76
                         property real borderWidth: 1
                         property real borderOpacity: 0.20
                         property real cornerRadius: -1
@@ -1781,6 +1791,7 @@ Singleton {
                     property JsonObject notes: JsonObject {
                         property bool enable: false
                         property bool locked: false
+                        property bool behindSubject: false
                         property string placementStrategy: "free"
                         property string text: ""
                         property int fontSize: 14
@@ -1794,9 +1805,9 @@ Singleton {
                         property bool showBackground: true
                         property bool useBlur: false
                         property bool showBorder: true
-                        property real backgroundOpacity: 0.10
+                        property real backgroundOpacity: 0.74
                         property real borderWidth: 1
-                        property real borderOpacity: 0.12
+                        property real borderOpacity: 0.16
                         property real cornerRadius: -1
                         property string colorMode: "auto"
                         property JsonObject palette: JsonObject {
@@ -1813,6 +1824,7 @@ Singleton {
                     property JsonObject japaneseTypography: JsonObject {
                         property bool enable: false
                         property bool locked: false
+                        property bool behindSubject: false
                         property string placementStrategy: "free"
                         property string preset: "exhibition"
                         property string primaryText: "夏の記憶"
@@ -1869,7 +1881,7 @@ Singleton {
                         property bool showBorder: false
                         property real backgroundOpacity: 0
                         property real borderWidth: 0
-                        property real borderOpacity: 0.12
+                        property real borderOpacity: 0.14
                         property real cornerRadius: -1
                         property string colorMode: "auto"
                         property JsonObject palette: JsonObject {
@@ -1886,6 +1898,7 @@ Singleton {
                     property JsonObject calendarUpcoming: JsonObject {
                         property bool enable: false
                         property bool locked: false
+                        property bool behindSubject: false
                         property string placementStrategy: "free"
                         property int maxEvents: 5
                         property bool showDate: true
@@ -1900,9 +1913,9 @@ Singleton {
                         property bool showBackground: true
                         property bool useBlur: false
                         property bool showBorder: true
-                        property real backgroundOpacity: 0.10
+                        property real backgroundOpacity: 0.74
                         property real borderWidth: 1
-                        property real borderOpacity: 0.12
+                        property real borderOpacity: 0.16
                         property real cornerRadius: -1
                         property string colorMode: "auto"
                         property JsonObject palette: JsonObject {
@@ -1919,6 +1932,7 @@ Singleton {
                     property JsonObject uptime: JsonObject {
                         property bool enable: false
                         property bool locked: false
+                        property bool behindSubject: false
                         property string placementStrategy: "free"
                         property int contentWidth: 250
                         property int contentHeight: 96
@@ -1927,7 +1941,7 @@ Singleton {
                         property bool showBackground: true
                         property bool useBlur: false
                         property bool showBorder: true
-                        property real backgroundOpacity: 0.16
+                        property real backgroundOpacity: 0.76
                         property real borderWidth: 1
                         property real borderOpacity: 0.20
                         property real cornerRadius: -1
@@ -1947,6 +1961,7 @@ Singleton {
                     property JsonObject worldClock: JsonObject {
                         property bool enable: false
                         property bool locked: false
+                        property bool behindSubject: false
                         property string placementStrategy: "free"
                         property int contentWidth: 300
                         property int contentHeight: 210
@@ -1955,7 +1970,7 @@ Singleton {
                         property bool showBackground: true
                         property bool useBlur: false
                         property bool showBorder: true
-                        property real backgroundOpacity: 0.16
+                        property real backgroundOpacity: 0.76
                         property real borderWidth: 1
                         property real borderOpacity: 0.20
                         property real cornerRadius: -1
@@ -1976,6 +1991,7 @@ Singleton {
                     property JsonObject userCard: JsonObject {
                         property bool enable: false
                         property bool locked: false
+                        property bool behindSubject: false
                         property string placementStrategy: "free"
                         property int contentWidth: 280
                         property int contentHeight: 176
@@ -1984,7 +2000,7 @@ Singleton {
                         property bool showBackground: true
                         property bool useBlur: false
                         property bool showBorder: true
-                        property real backgroundOpacity: 0.16
+                        property real backgroundOpacity: 0.76
                         property real borderWidth: 1
                         property real borderOpacity: 0.20
                         property real cornerRadius: -1
@@ -2004,6 +2020,7 @@ Singleton {
                     property JsonObject newsTicker: JsonObject {
                         property bool enable: false
                         property bool locked: false
+                        property bool behindSubject: false
                         property string placementStrategy: "free"
                         property int contentWidth: 320
                         property int contentHeight: 92
@@ -2012,7 +2029,7 @@ Singleton {
                         property bool showBackground: true
                         property bool useBlur: false
                         property bool showBorder: true
-                        property real backgroundOpacity: 0.16
+                        property real backgroundOpacity: 0.76
                         property real borderWidth: 1
                         property real borderOpacity: 0.20
                         property real cornerRadius: -1
@@ -2027,6 +2044,38 @@ Singleton {
                         property int dim: 0
                         property real x: 100
                         property real y: 260
+                    }
+
+                    property JsonObject github: JsonObject {
+                        property bool enable: false
+                        property bool locked: false
+                        property bool behindSubject: false
+                        property string placementStrategy: "free"
+                        property string username: ""
+                        property string range: "6m"
+                        property bool showStats: true
+                        property int contentWidth: 360
+                        property int contentHeight: 196
+                        property int widgetScale: 100
+                        property int widgetOpacity: 100
+                        property bool showBackground: true
+                        property bool useBlur: false
+                        property bool showBorder: true
+                        property real backgroundOpacity: 0.78
+                        property real borderWidth: 1
+                        property real borderOpacity: 0.18
+                        property real cornerRadius: -1
+                        property string colorMode: "auto"
+                        property JsonObject palette: JsonObject {
+                            property string primary: "primary"
+                            property string secondary: "secondary"
+                            property string tertiary: "tertiary"
+                            property string signal: "signal"
+                            property string surface: "surface"
+                        }
+                        property int dim: 0
+                        property real x: 120
+                        property real y: 340
                     }
 
                     property JsonObject editGrid: JsonObject {

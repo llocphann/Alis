@@ -27,7 +27,7 @@ AbstractBackgroundWidget {
         showBackground: true,
         useBlur: false,
         showBorder: true,
-        backgroundOpacity: 0.22,
+        backgroundOpacity: 0.77,
         borderWidth: 1,
         borderOpacity: 0.22,
         cornerRadius: -1,

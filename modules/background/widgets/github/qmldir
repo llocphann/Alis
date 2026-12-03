@@ -1,0 +1,2 @@
+module qs.modules.background.widgets.github
+GithubWidget 1.0 GithubWidget.qml

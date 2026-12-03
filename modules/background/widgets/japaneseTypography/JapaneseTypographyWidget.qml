@@ -395,7 +395,7 @@ AbstractBackgroundWidget {
         surfaceOpacity: root.backgroundOpacity
         surfaceBorderWidth: root.borderWidth
         surfaceBorderOpacity: root.borderOpacity
-        surfaceColor: root.widgetPlateColor
+        surfaceColor: root.widgetSurfaceInk
         colorMode: root.colorMode
         surfaceAccent: root.widgetAccent
         surfaceFill: root.widgetPlateColor

@@ -37,7 +37,8 @@ Item {
         { key: "newsTicker", icon: "newspaper", label: "News Ticker", defaultEnabled: false },
         { key: "japaneseTypography", icon: "translate", label: "Japanese Typography", defaultEnabled: false },
         { key: "worldClock", icon: "public", label: "World clock", defaultEnabled: false },
-        { key: "userCard", icon: "account_circle", label: "User card", defaultEnabled: false }
+        { key: "userCard", icon: "account_circle", label: "User card", defaultEnabled: false },
+        { key: "github", icon: "deployed_code", label: "GitHub", defaultEnabled: false }
     ]
 
     function _setFilter(value: string): void {
@@ -127,14 +128,7 @@ Item {
     property real screenWidth: 1920
     property real screenHeight: 1080
     readonly property bool _widgetBlurAvailable: Appearance.effectsEnabled
-        && (Appearance.angelEverywhere
-            || (Appearance.auroraEverywhere && !Appearance.alisEverywhere)
-            || (!Appearance.zzzEverywhere && !Appearance.cookieEverywhere
-                && !Appearance.angelEverywhere && !Appearance.auroraEverywhere
-                && !Appearance.alisEverywhere
-                && (Config.options?.background?.widgets?.style ?? "panel") === "island"
-                && (Config.options?.appearance?.island?.glass ?? true)
-                && (Config.options?.appearance?.island?.opacity ?? 1) < 0.999))
+        && Appearance.blurBackendFor("widgets", Appearance.blurTopology.unsupported) === "wallpaper"
 
     function _manifestSupportsSurface(configKeys) {
         const keys = configKeys ?? {};
@@ -820,19 +814,20 @@ Item {
         readonly property real _scale: Number(DesktopWidgetLayout.value(
             root.outputName, card._layoutKey, "widgetScale",
             Config.getNestedValue(card._cfgPrefix + ".widgetScale", 100)))
-        // Surface controls are shown only while the active renderer consumes
-        // WidgetSurface. Cookie Clock, Weather Shape and Media Controls own
-        // different backgrounds, so exposing these controls there is misleading.
+        // Surface controls are shown whenever the active renderer consumes
+        // WidgetSurface (including Clock digital/androidStacked, Weather card/detail, and GitHub).
         readonly property bool _supportsAppearance:
             (card.isCustom && root._manifestSupportsSurface(card.customConfigKeys))
             || (!card.isCustom && (
                 (card.widgetKey === "clock"
-                    && Config.getNestedValue(card._cfgPrefix + ".style", "cookie") === "digital")
+                    && ["digital", "androidStacked"].indexOf(
+                        String(Config.getNestedValue(card._cfgPrefix + ".style", "cookie"))) !== -1)
                 || (card.widgetKey === "weather"
-                    && Config.getNestedValue(card._cfgPrefix + ".style", "pill") === "card")
+                    && ["card", "detail"].indexOf(
+                        String(Config.getNestedValue(card._cfgPrefix + ".style", "pill"))) !== -1)
                 || ["imageConverter", "visualizer", "systemMonitor", "battery", "notes",
                     "calendarUpcoming", "uptime", "newsTicker",
-                    "japaneseTypography", "worldClock", "userCard"].indexOf(card.widgetKey) !== -1
+                    "japaneseTypography", "worldClock", "userCard", "github"].indexOf(card.widgetKey) !== -1
             ))
         readonly property bool _expanded: card._enabled && _expandToggle
         property bool _expandToggle: false
@@ -1147,8 +1142,116 @@ Item {
                     // Divider before appearance toggles
                     Rectangle { visible: card._supportsAppearance; width: parent.width; height: 1; color: ColorUtils.applyAlpha(Appearance.colors.colOnLayer1, 0.06) }
 
-                    // Background toggle (per-widget granularity — some users want a flat
-                    // resources widget but a frosted-glass clock, etc.)
+                    // 1-click surface material presets
+                    Column {
+                        visible: card._supportsAppearance
+                        width: parent.width
+                        spacing: 4
+
+                        StyledText {
+                            text: Translation.tr("Surface preset")
+                            color: ColorUtils.applyAlpha(Appearance.colors.colOnLayer1, 0.7)
+                            font.pixelSize: Appearance.font.pixelSize.smallest
+                        }
+
+                        Flow {
+                            width: parent.width
+                            spacing: 4
+
+                            Repeater {
+                                model: [
+                                    {
+                                        id: "glass",
+                                        label: Translation.tr("Frosted Glass"),
+                                        icon: "blur_on",
+                                        showBackground: true, useBlur: true, backgroundOpacity: 0.44,
+                                        showBorder: true, borderWidth: 1, borderOpacity: 0.22
+                                    },
+                                    {
+                                        id: "card",
+                                        label: Translation.tr("Tonal Card"),
+                                        icon: "layers",
+                                        showBackground: true, useBlur: false, backgroundOpacity: 0.84,
+                                        showBorder: true, borderWidth: 1, borderOpacity: 0.14
+                                    },
+                                    {
+                                        id: "outline",
+                                        label: Translation.tr("Outline"),
+                                        icon: "crop_free",
+                                        showBackground: false, useBlur: false,
+                                        showBorder: true, borderWidth: 1, borderOpacity: 0.42
+                                    },
+                                    {
+                                        id: "bare",
+                                        label: Translation.tr("Bare"),
+                                        icon: "visibility_off",
+                                        showBackground: false, useBlur: false,
+                                        showBorder: false
+                                    }
+                                ]
+
+                                delegate: RippleButton {
+                                    id: surfPresetBtn
+                                    required property var modelData
+                                    readonly property bool _matches: {
+                                        void Config.revision
+                                        const sb = Boolean(Config.getNestedValue(card._cfgPrefix + ".showBackground", true))
+                                        const ub = Boolean(Config.getNestedValue(card._cfgPrefix + ".useBlur", false))
+                                        const sbr = Boolean(Config.getNestedValue(card._cfgPrefix + ".showBorder", true))
+                                        return sb === modelData.showBackground && ub === modelData.useBlur && sbr === modelData.showBorder
+                                    }
+                                    padding: 0
+                                    height: 24
+                                    width: surfPresetRow.implicitWidth + 14
+                                    buttonRadius: Appearance.rounding.full
+                                    toggled: _matches
+                                    colBackground: ColorUtils.applyAlpha(Appearance.colors.colOnLayer1, 0.04)
+                                    colBackgroundHover: ColorUtils.applyAlpha(Appearance.colors.colOnLayer1, 0.09)
+                                    colBackgroundToggled: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.18)
+                                    colBackgroundToggledHover: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.26)
+                                    downAction: () => {
+                                        const p = card._cfgPrefix
+                                        const m = surfPresetBtn.modelData
+                                        const updates = {}
+                                        updates[p + ".showBackground"] = m.showBackground
+                                        updates[p + ".useBlur"] = m.useBlur
+                                        if (m.backgroundOpacity !== undefined)
+                                            updates[p + ".backgroundOpacity"] = m.backgroundOpacity
+                                        updates[p + ".showBorder"] = m.showBorder
+                                        if (m.borderWidth !== undefined)
+                                            updates[p + ".borderWidth"] = m.borderWidth
+                                        if (m.borderOpacity !== undefined)
+                                            updates[p + ".borderOpacity"] = m.borderOpacity
+                                        Config.setNestedValues(updates)
+                                    }
+                                    contentItem: Item {
+                                        implicitWidth: surfPresetRow.implicitWidth
+                                        implicitHeight: surfPresetRow.implicitHeight
+                                        Row {
+                                            id: surfPresetRow
+                                            anchors.centerIn: parent
+                                            spacing: 4
+                                            MaterialSymbol {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: surfPresetBtn.modelData.icon
+                                                iconSize: 13
+                                                color: surfPresetBtn._matches ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer1
+                                            }
+                                            StyledText {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: surfPresetBtn.modelData.label
+                                                font.pixelSize: Appearance.font.pixelSize.smallest
+                                                font.weight: surfPresetBtn._matches ? Font.DemiBold : Font.Normal
+                                                color: surfPresetBtn._matches ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer1
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Background toggle
                     RowLayout {
                         visible: card._supportsAppearance
                         width: parent.width
@@ -1163,14 +1266,21 @@ Item {
                         StyledSwitch {
                             checked: Config.getNestedValue(card._cfgPrefix + ".showBackground", true)
                             onCheckedChanged: {
-                                if (checked !== Config.getNestedValue(card._cfgPrefix + ".showBackground", true))
-                                    Config.setNestedValue(card._cfgPrefix + ".showBackground", checked)
+                                if (checked !== Config.getNestedValue(card._cfgPrefix + ".showBackground", true)) {
+                                    const updates = {}
+                                    updates[card._cfgPrefix + ".showBackground"] = checked
+                                    if (checked) {
+                                        const curOp = Number(Config.getNestedValue(card._cfgPrefix + ".backgroundOpacity", 0.76))
+                                        if (!Number.isFinite(curOp) || curOp <= 0.001)
+                                            updates[card._cfgPrefix + ".backgroundOpacity"] = 0.76
+                                    }
+                                    Config.setNestedValues(updates)
+                                }
                             }
                         }
                     }
 
-                    // Blur toggle (only meaningful when current style supports blur —
-                    // aurora / angel. Hidden on material/alis to avoid a no-op control.)
+                    // Blur toggle (available in both Panel and Island styles when effects are enabled)
                     RowLayout {
                         width: parent.width
                         spacing: 8
@@ -1192,14 +1302,14 @@ Item {
                         }
                     }
 
-                    // Background opacity slider — tunes how visible the background fill is
+                    // Fill opacity slider — true linear 0..100% fill visibility
                     RowLayout {
                         width: parent.width
                         spacing: 8
                         visible: card._supportsAppearance && Config.getNestedValue(card._cfgPrefix + ".showBackground", true)
                         MaterialSymbol { text: "opacity"; iconSize: 16; color: ColorUtils.applyAlpha(Appearance.colors.colOnLayer1, 0.5) }
                         StyledText {
-                            text: Translation.tr("Background")
+                            text: Translation.tr("Fill opacity")
                             Layout.preferredWidth: root.width < 300 ? 58 : 80
                             color: ColorUtils.applyAlpha(Appearance.colors.colOnLayer1, 0.7)
                             font.pixelSize: Appearance.font.pixelSize.smaller
@@ -1210,8 +1320,8 @@ Item {
                             configuration: StyledSlider.Configuration.XS
                             stopIndicatorValues: []
                             value: {
-                                const raw = Number(Config.getNestedValue(card._cfgPrefix + ".backgroundOpacity", 0.06));
-                                if (!Number.isFinite(raw)) return 6;
+                                const raw = Number(Config.getNestedValue(card._cfgPrefix + ".backgroundOpacity", 0.76));
+                                if (!Number.isFinite(raw)) return 76;
                                 return Math.max(0, Math.min(100, Math.round(raw <= 1 ? raw * 100 : raw)));
                             }
                             tooltipContent: Math.round(value) + "%"
@@ -1234,8 +1344,19 @@ Item {
                         StyledSwitch {
                             checked: Config.getNestedValue(card._cfgPrefix + ".showBorder", true)
                             onCheckedChanged: {
-                                if (checked !== Config.getNestedValue(card._cfgPrefix + ".showBorder", true))
-                                    Config.setNestedValue(card._cfgPrefix + ".showBorder", checked)
+                                if (checked !== Config.getNestedValue(card._cfgPrefix + ".showBorder", true)) {
+                                    const updates = {}
+                                    updates[card._cfgPrefix + ".showBorder"] = checked
+                                    if (checked) {
+                                        const curW = Number(Config.getNestedValue(card._cfgPrefix + ".borderWidth", 1))
+                                        if (!Number.isFinite(curW) || curW <= 0)
+                                            updates[card._cfgPrefix + ".borderWidth"] = 1
+                                        const curBo = Number(Config.getNestedValue(card._cfgPrefix + ".borderOpacity", 0.18))
+                                        if (!Number.isFinite(curBo) || curBo <= 0.001)
+                                            updates[card._cfgPrefix + ".borderOpacity"] = 0.18
+                                    }
+                                    Config.setNestedValues(updates)
+                                }
                             }
                         }
                     }

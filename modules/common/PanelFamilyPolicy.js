@@ -276,3 +276,75 @@ function migrateNexusConfig(options) {
 
     return out;
 }
+
+// Upgrade desktop widget surface backgroundOpacity from legacy compressed v1
+// (0.72 + v * 0.24) to true linear v2 (0.0..1.0) without darkening existing
+// user cards. Preserves 0 (bare/transparent) and explicit > 0.30 values.
+function migrateWidgetSurfaceOpacity(options) {
+    options = options || {};
+    var widgets = options?.background?.widgets;
+    if (!widgets || typeof widgets !== "object")
+        return {};
+    if (Number(widgets.surfaceSchemaVersion || 0) >= 2)
+        return {};
+
+    var result = { "background.widgets.surfaceSchemaVersion": 2 };
+    var skipKeys = {
+        style: true, dynamicOpacity: true, adaptColorsToWallpaperPosition: true,
+        powerSaving: true, screenList: true, outputOverrides: true,
+        layerOrder: true, editGrid: true, custom: true, surfaceSchemaVersion: true
+    };
+    var keys = Object.keys(widgets);
+    for (var i = 0; i < keys.length; ++i) {
+        var key = keys[i];
+        if (skipKeys[key])
+            continue;
+        var entry = widgets[key];
+        if (!entry || typeof entry !== "object")
+            continue;
+        var raw = entry.backgroundOpacity;
+        if (typeof raw === "number" && Number.isFinite(raw) && raw > 0 && raw <= 0.30) {
+            result["background.widgets." + key + ".backgroundOpacity"] =
+                Math.round((0.72 + raw * 0.24) * 100) / 100;
+        }
+    }
+    var custom = widgets.custom;
+    if (custom && typeof custom === "object") {
+        var ckeys = Object.keys(custom);
+        for (var j = 0; j < ckeys.length; ++j) {
+            var cid = ckeys[j];
+            var centry = custom[cid];
+            if (!centry || typeof centry !== "object")
+                continue;
+            var craw = centry.backgroundOpacity;
+            if (typeof craw === "number" && Number.isFinite(craw) && craw > 0 && craw <= 0.30) {
+                result["background.widgets.custom." + cid + ".backgroundOpacity"] =
+                    Math.round((0.72 + craw * 0.24) * 100) / 100;
+            }
+        }
+    }
+    var overrides = widgets.outputOverrides;
+    if (Array.isArray(overrides) && overrides.length > 0) {
+        var overridesChanged = false;
+        var clonedOverrides = JSON.parse(JSON.stringify(overrides));
+        for (var oi = 0; oi < clonedOverrides.length; ++oi) {
+            var rec = clonedOverrides[oi];
+            if (!rec || typeof rec !== "object" || !rec.widgets || typeof rec.widgets !== "object")
+                continue;
+            var wkeys = Object.keys(rec.widgets);
+            for (var wk = 0; wk < wkeys.length; ++wk) {
+                var wobj = rec.widgets[wkeys[wk]];
+                if (!wobj || typeof wobj !== "object")
+                    continue;
+                var oraw = wobj.backgroundOpacity;
+                if (typeof oraw === "number" && Number.isFinite(oraw) && oraw > 0 && oraw <= 0.30) {
+                    wobj.backgroundOpacity = Math.round((0.72 + oraw * 0.24) * 100) / 100;
+                    overridesChanged = true;
+                }
+            }
+        }
+        if (overridesChanged)
+            result["background.widgets.outputOverrides"] = clonedOverrides;
+    }
+    return result;
+}

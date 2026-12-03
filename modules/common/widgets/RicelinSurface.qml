@@ -5,6 +5,7 @@ import QtQuick.Effects
 import Qt5Compat.GraphicalEffects as GE
 import Quickshell
 import qs.modules.common
+import qs.modules.common.functions
 import qs.services
 
 Item {
@@ -20,13 +21,19 @@ Item {
     property real bottomRightRadiusOverride: -1
     property bool glassEnabled: true
     property bool nativeBlurActive: false
+    property real fillOpacityOverride: -1
+    property color surfaceFillOverride: "transparent"
+    property bool solidTonalMode: false
     property var screen: null
     property real glassScreenX: -1
     property real glassScreenY: -1
     property real glassScreenWidth: -1
     property real glassScreenHeight: -1
 
-    readonly property real fillOpacity: Config.options?.appearance?.island?.opacity ?? 1
+    readonly property real fillOpacity: root.fillOpacityOverride >= 0
+        ? Math.max(0, Math.min(1, root.fillOpacityOverride))
+        : (Config.options?.appearance?.island?.opacity ?? 1)
+    readonly property real _glassBlurScale: 0.25
     readonly property real topLeftRadius: topLeftRadiusOverride >= 0 ? topLeftRadiusOverride : radius
     readonly property real topRightRadius: topRightRadiusOverride >= 0 ? topRightRadiusOverride : radius
     readonly property real bottomLeftRadius: bottomLeftRadiusOverride >= 0 ? bottomLeftRadiusOverride : radius
@@ -109,16 +116,21 @@ Item {
             fillMode: Image.PreserveAspectCrop
             cache: true
             asynchronous: true
-            sourceSize.width: Math.round(root._screenWidth)
-            sourceSize.height: Math.round(root._screenHeight)
+            sourceSize.width: Math.max(1, Math.round(root._screenWidth * root._glassBlurScale))
+            sourceSize.height: Math.max(1, Math.round(root._screenHeight * root._glassBlurScale))
 
             layer.enabled: root.glassActive
+            layer.smooth: true
+            layer.textureSize: Qt.size(
+                Math.max(1, Math.round(width * root._glassBlurScale)),
+                Math.max(1, Math.round(height * root._glassBlurScale))
+            )
             layer.effect: MultiEffect {
                 source: glassWallpaper
                 anchors.fill: source
                 saturation: 0.15
                 blurEnabled: true
-                blurMax: 64
+                blurMax: Math.max(1, Math.round(64 * root._glassBlurScale))
                 blur: Config.options?.appearance?.island?.glassBlur ?? 1
             }
         }
@@ -133,7 +145,15 @@ Item {
         bottomLeftRadius: root.bottomLeftRadius
         bottomRightRadius: root.bottomRightRadius
         border.width: 0
-        gradient: Gradient {
+        readonly property color _tonalBase: root.surfaceFillOverride.a > 0.01
+            ? root.surfaceFillOverride
+            : ColorUtils.tonalStep(Appearance.colors.colLayer1Base, 0.022, 1.04)
+        color: root.solidTonalMode
+            ? Qt.alpha(_tonalBase, root.fillOpacity)
+            : "transparent"
+        gradient: root.solidTonalMode ? null : _legacyIslandGradient
+        Gradient {
+            id: _legacyIslandGradient
             GradientStop { position: 0.0; color: Qt.alpha(Appearance.colors.colLayer3, root.fillOpacity) }
             GradientStop { position: 1.0; color: Qt.alpha(Appearance.colors.colLayer1, root.fillOpacity) }
         }
@@ -146,8 +166,8 @@ Item {
             anchors.leftMargin: root.radius * 0.6
             anchors.rightMargin: root.radius * 0.6
             height: 1
-            visible: Config.options?.appearance?.island?.sheen ?? true
-            color: Qt.alpha(Appearance.colors.colOnLayer0, 0.07)
+            visible: (Config.options?.appearance?.island?.sheen ?? true) && root.fillOpacity > 0.02
+            color: Qt.alpha(Appearance.colors.colOnLayer0, 0.10)
         }
     }
 

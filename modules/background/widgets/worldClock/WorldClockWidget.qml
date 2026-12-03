@@ -22,7 +22,7 @@ AbstractBackgroundWidget {
             dim: 0,
             showBackground: true,
             showBorder: true,
-            backgroundOpacity: 0.16,
+            backgroundOpacity: 0.76,
             borderWidth: 1,
             borderOpacity: 0.2,
             cornerRadius: -1,
@@ -137,6 +137,7 @@ AbstractBackgroundWidget {
                 family: Appearance.font.family.numbers
                 pixelSize: Math.round(Appearance.font.pixelSize.huge * root.scaleFactor)
                 weight: Font.DemiBold
+                features: ({ "tnum": 1 })
             }
         }
 
@@ -221,6 +222,7 @@ AbstractBackgroundWidget {
                                     family: Appearance.font.family.numbers
                                     pixelSize: Math.round(Appearance.font.pixelSize.large * root.scaleFactor)
                                     weight: Font.Bold
+                                    features: ({ "tnum": 1 })
                                 }
                             }
                         }

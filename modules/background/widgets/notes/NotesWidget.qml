@@ -24,7 +24,7 @@ AbstractBackgroundWidget {
         textAlign: "left",
         widgetScale: 100, widgetOpacity: 100,
         showBackground: true, useBlur: false, showBorder: true,
-        backgroundOpacity: 0.10, borderWidth: 1, borderOpacity: 0.12,
+        backgroundOpacity: 0.74, borderWidth: 1, borderOpacity: 0.16,
         cornerRadius: -1, colorMode: "auto", dim: 0,
         x: 80, y: 80
     })

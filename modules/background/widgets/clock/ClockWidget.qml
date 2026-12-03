@@ -313,13 +313,13 @@ AbstractBackgroundWidget {
         surfaceOpacity: root.backgroundOpacity
         surfaceBorderWidth: root.borderWidth
         surfaceBorderOpacity: root.borderOpacity
-        surfaceColor: root.widgetPlateColor
+        surfaceColor: root.widgetSurfaceInk
         colorMode: root.colorMode
         surfaceAccent: root.widgetAccent
         surfaceFill: root.widgetPlateColor
         surfaceUseBlur: root.effectiveBlur
-        screenX: root.x + Math.round(8 * root.scaleFactor)
-        screenY: root.y + Math.round(8 * root.scaleFactor)
+        screenX: root.x - Math.round(8 * root.scaleFactor)
+        screenY: root.y - Math.round(8 * root.scaleFactor)
         screenWidth: root.scaledScreenWidth
         screenHeight: root.scaledScreenHeight
         visible: root.textClockStyle

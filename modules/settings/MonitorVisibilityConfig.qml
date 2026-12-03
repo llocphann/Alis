@@ -103,7 +103,8 @@ ContentPage {
             { key: "newsTicker", title: Translation.tr("News Ticker"), icon: "newspaper", defaultOn: false },
             { key: "japaneseTypography", title: Translation.tr("Japanese Typography"), icon: "translate", defaultOn: false },
             { key: "customImage", title: Translation.tr("Custom image"), icon: "add_photo_alternate", defaultOn: false },
-            { key: "imageConverter", title: Translation.tr("Image converter"), icon: "transform", defaultOn: false }
+            { key: "imageConverter", title: Translation.tr("Image converter"), icon: "transform", defaultOn: false },
+            { key: "github", title: Translation.tr("GitHub"), icon: "deployed_code", defaultOn: false }
         ]
         if (CustomWidgets.ready) {
             for (const widget of CustomWidgets.widgets) {

@@ -44,6 +44,13 @@ AbstractWidget {
     }
     property bool visibleWhenLocked: false
     property int widgetIndex: 0 // stable base stacking order
+    property real windowFadeOpacity: 1.0
+    property Item editChromeOverlay: null
+    property Item wallpaperSourceItem: null
+    property bool wallpaperSourceReady: false
+    property bool subjectMaskAvailable: false
+    property bool subjectMaskUnsupportedMedia: false
+    readonly property bool behindSubject: Boolean(root._readConfigKey("behindSubject") ?? false)
     readonly property string editInstanceKey: root.outputName + "::" + root.configEntryName
     readonly property bool editSelected: GlobalStates.widgetEditMode
         && GlobalStates.selectedDesktopWidget === root.editInstanceKey
@@ -53,10 +60,20 @@ AbstractWidget {
         const index = order.indexOf(root.editInstanceKey)
         return index >= 0 ? 1000 + index : root.widgetIndex
     }
-    // Selection temporarily rises above every widget while editing, but the
-    // persisted order remains active both inside and outside edit mode.
-    readonly property int desktopStackZ: root.editSelected
-        ? 10000 : root.desktopPersistentZ
+    // Depth-tiered stacking order:
+    // - behindSubject widgets stay strictly below subjectCutoutLayer (z: 500),
+    //   even while editSelected (z: 490) so drag/resize previews accurately behind the subject.
+    // - normal widgets sit in [1000..4999] above subjectCutoutLayer and desktop items.
+    // - edit chrome (outline, handles, toolbar, popover) lives on widgetEditChromeOverlay (z: 10000).
+    readonly property int desktopStackZ: {
+        const base = Math.max(0, root.desktopPersistentZ)
+        if (root.behindSubject) {
+            const rel = base >= 1000 ? 200 + ((base - 1000) % 280) : (base % 190)
+            return root.editSelected ? 490 : (10 + rel)
+        }
+        const fgRel = base >= 1000 ? 500 + ((base - 1000) % 3400) : (base % 490)
+        return root.editSelected ? 4999 : (1000 + fgRel)
+    }
     // Diagnostic-only control, supplied by Background.qml when the supervised
     // shell is loaded with ALIS_REGION_DEBUG=1.
     property bool debugQuickControlsOpen: false
@@ -103,18 +120,14 @@ AbstractWidget {
         && !Appearance.angelEverywhere && !Appearance.auroraEverywhere && !Appearance.alisEverywhere
         && (Config.options?.background?.widgets?.style ?? "panel") === "island"
     readonly property bool blurAvailable: Appearance.effectsEnabled
-        && (Appearance.angelEverywhere
-            || (Appearance.auroraEverywhere && !Appearance.alisEverywhere)
-            || (root._widgetIslandStyle
-                && (Config.options?.appearance?.island?.glass ?? true)
-                && (Config.options?.appearance?.island?.opacity ?? 1) < 0.999))
+        && Appearance.blurBackendFor("widgets", Appearance.blurTopology.unsupported) === "wallpaper"
     readonly property bool effectiveBlur: root.showBackground && root.useBlur && root.blurAvailable
     readonly property bool showBorder: root._readConfigKey("showBorder") ?? true
-    // Granular card controls — override booleans when present
+    // Granular card controls — true linear 0.0..1.0 fill opacity (v2 schema)
     readonly property real backgroundOpacity: {
         if (!showBackground) return 0;
         const v = root._readConfigKey("backgroundOpacity");
-        return (v !== undefined && v !== null) ? Math.max(0, Math.min(1, Number(v))) : (showBackground ? 0.06 : 0);
+        return (v !== undefined && v !== null) ? Math.max(0, Math.min(1, Number(v))) : (showBackground ? 0.76 : 0);
     }
     readonly property real borderWidth: {
         if (!showBorder) return 0;
@@ -123,7 +136,7 @@ AbstractWidget {
     }
     readonly property real borderOpacity: {
         const v = root._readConfigKey("borderOpacity");
-        return (v !== undefined && v !== null) ? Math.max(0, Math.min(1, Number(v))) : 0.08;
+        return (v !== undefined && v !== null) ? Math.max(0, Math.min(1, Number(v))) : 0.18;
     }
     readonly property real cornerRadiusOverride: root._readConfigKey("cornerRadius") ?? -1
     readonly property string colorMode: root._readConfigKey("colorMode") ?? "auto"
@@ -335,12 +348,37 @@ AbstractWidget {
         NumberAnimation { duration: Appearance.animation.elementMove.duration; easing.type: Appearance.animation.elementMove.type; easing.bezierCurve: Appearance.animation.elementMove.bezierCurve }
     }
 
+    // Keep widget root at full opacity (except when hidden on lockscreen) so
+    // desktop edit controls, outlines, and resize handles are NEVER dimmed,
+    // faded, or desaturated by widgetOpacity, dim, windowFadeOpacity, or paused MultiEffect.
     visible: opacity > 0
-    opacity: ((GlobalStates.screenLocked && !visibleWhenLocked) ? 0 : 1)
-        * root.widgetOpacity * root.dimOpacity
+    opacity: (GlobalStates.screenLocked && !visibleWhenLocked) ? 0 : 1
     enabled: !GlobalStates.screenLocked
     Behavior on opacity {
         animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+    }
+
+    readonly property real contentEffectiveOpacity: root.widgetOpacity * root.dimOpacity * root.windowFadeOpacity
+
+    Binding {
+        target: root.contentLayer
+        property: "opacity"
+        value: root.contentEffectiveOpacity
+    }
+    Binding {
+        target: root.contentLayer
+        property: "powerActive"
+        value: root.powerActive
+    }
+    Binding {
+        target: root.contentLayer
+        property: "wallpaperSourceItem"
+        value: root.wallpaperSourceItem
+    }
+    Binding {
+        target: root.contentLayer
+        property: "wallpaperSourceReady"
+        value: root.wallpaperSourceReady
     }
 
     // ══════════════════════════════════════════════════════════════════════
@@ -357,33 +395,45 @@ AbstractWidget {
     // Effective animation state: animations enabled AND power active
     readonly property bool animationsActive: Appearance.animationsEnabled && root.powerActive
 
-    // Visual feedback when paused - desaturation + slight dim
-    // Config option to disable visual effect if user only wants GPU savings
+    // Visual feedback when paused - desaturation + slight dim applied ONLY to contentLayer
     readonly property bool _showPausedEffect: Config.options?.background?.widgets?.powerSaving?.showPausedEffect ?? true
     readonly property real _pausedSaturation: root.powerActive ? 0 : -0.7  // -0.7 = mostly grayscale
     readonly property real _pausedBrightness: root.powerActive ? 0 : -0.15 // slight dim
 
-    layer.enabled: !root.powerActive && root._showPausedEffect && root.visible
-    layer.effect: MultiEffect {
-        saturation: root._pausedSaturation
-        brightness: root._pausedBrightness
+    Component {
+        id: _pausedMultiEffectComp
+        MultiEffect {
+            saturation: root._pausedSaturation
+            brightness: root._pausedBrightness
 
-        Behavior on saturation {
-            enabled: Appearance.animationsEnabled
-            NumberAnimation {
-                duration: Appearance.animation.elementMove.duration
-                easing.type: Appearance.animation.elementMove.type
-                easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
+            Behavior on saturation {
+                enabled: Appearance.animationsEnabled
+                NumberAnimation {
+                    duration: Appearance.animation.elementMove.duration
+                    easing.type: Appearance.animation.elementMove.type
+                    easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
+                }
+            }
+            Behavior on brightness {
+                enabled: Appearance.animationsEnabled
+                NumberAnimation {
+                    duration: Appearance.animation.elementMove.duration
+                    easing.type: Appearance.animation.elementMove.type
+                    easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
+                }
             }
         }
-        Behavior on brightness {
-            enabled: Appearance.animationsEnabled
-            NumberAnimation {
-                duration: Appearance.animation.elementMove.duration
-                easing.type: Appearance.animation.elementMove.type
-                easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
-            }
-        }
+    }
+
+    Binding {
+        target: root.contentLayer.layer
+        property: "enabled"
+        value: !root.powerActive && root._showPausedEffect && root.visible
+    }
+    Binding {
+        target: root.contentLayer.layer
+        property: "effect"
+        value: (!root.powerActive && root._showPausedEffect && root.visible) ? _pausedMultiEffectComp : null
     }
 
     // No Item.scale — widgets use scaleFactor for layout math to avoid bitmap blur
@@ -656,19 +706,6 @@ AbstractWidget {
     // The ghost is the exact position that will be committed on release.
     property real _snapPreviewX: _snapEnabled ? root._snapEditX(root.x) : root.x
     property real _snapPreviewY: _snapEnabled ? root._snapEditY(root.y) : root.y
-    Rectangle {
-        id: snapGhost
-        visible: root.containsPress && root._snapEnabled && root.draggable
-        x: root._snapPreviewX - root.x
-        y: root._snapPreviewY - root.y
-        width: root.width
-        height: root.height
-        radius: Appearance.rounding.small
-        color: "transparent"
-        border.width: 1.5
-        border.color: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.35)
-        opacity: 0.7
-    }
 
     // ── Edit engagement ──────────────────────────────────────
     // Heavy controls belong to the explicit selection, never to incidental
@@ -754,6 +791,13 @@ AbstractWidget {
                 action: () => root._setOutputValue("locked", !root.locked)
             },
             {
+                text: root.behindSubject ? Translation.tr("Place in front of subject")
+                    : Translation.tr("Place behind subject"),
+                iconName: root.behindSubject ? "flip_to_front" : "flip_to_back",
+                monochromeIcon: true,
+                action: () => root._setOutputValue("behindSubject", !root.behindSubject)
+            },
+            {
                 text: Translation.tr("Bring to front"),
                 iconName: "layers",
                 monochromeIcon: true,
@@ -778,408 +822,7 @@ AbstractWidget {
         ]
     }
 
-    // ── Edit mode toolbar (proper Material action bar) ─────────
-    // Toolbar is in screen-pixel space (no Item.scale on widget)
-    Item {
-        id: editToolbar
-        z: 200
-        visible: opacity > 0
-        opacity: GlobalStates.widgetEditMode && root._editControlsShown ? 1 : 0
-
-        HoverHandler {
-            id: toolbarEditHover
-            enabled: GlobalStates.widgetEditMode
-        }
-        x: root._editControlsGeometry.toolbarX - root.x
-        y: root._editControlsGeometry.toolbarY - root.y
-        width: toolbarRow.implicitWidth + 16
-        height: 40
-
-        Behavior on x {
-            enabled: Appearance.animationsEnabled
-            NumberAnimation {
-                duration: Appearance.animation.elementMoveFast.duration
-                easing.type: Appearance.animation.elementMoveFast.type
-                easing.bezierCurve: Appearance.animationCurves.standardDecel
-            }
-        }
-        Behavior on y {
-            enabled: Appearance.animationsEnabled
-            NumberAnimation {
-                duration: Appearance.animation.elementMoveFast.duration
-                easing.type: Appearance.animation.elementMoveFast.type
-                easing.bezierCurve: Appearance.animationCurves.standardDecel
-            }
-        }
-
-        Behavior on opacity {
-            enabled: Appearance.animationsEnabled
-            NumberAnimation {
-                duration: Appearance.animation.elementMoveFast.duration
-                easing.type: Appearance.animation.elementMoveFast.type
-                easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
-            }
-        }
-
-        // Prevent drag from starting on toolbar clicks
-        MouseArea {
-            anchors.fill: parent
-            z: -1
-            acceptedButtons: Qt.AllButtons
-            propagateComposedEvents: false
-        }
-
-        Toolbar {
-            anchors.fill: parent
-            padding: 0
-            spacing: 0
-            screenX: root.x + editToolbar.x
-            screenY: root.y + editToolbar.y
-        }
-
-        Row {
-            id: toolbarRow
-            anchors.centerIn: parent
-            spacing: 2
-
-            RippleButton {
-                id: lockBtn
-                width: 32; height: 32
-                buttonRadius: Appearance.rounding.full
-                toggled: root.locked
-                colBackground: "transparent"
-                colBackgroundHover: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.08)
-                colBackgroundToggled: ColorUtils.applyAlpha(Appearance.colors.colError, 0.14)
-                colBackgroundToggledHover: ColorUtils.applyAlpha(Appearance.colors.colError, 0.22)
-                colRipple: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.12)
-                downAction: () => root._setOutputValue("locked", !root.locked)
-                contentItem: MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: root.locked ? "lock" : "lock_open"
-                    iconSize: 18
-                    color: root.locked ? Appearance.colors.colError : Appearance.colors.colOnLayer2
-                }
-                StyledToolTip { text: root.locked ? Translation.tr("Unlock position") : Translation.tr("Lock position") }
-            }
-
-            RippleButton {
-                visible: root.overlappingLayerCount > 1
-                width: 32; height: 32
-                buttonRadius: Appearance.rounding.full
-                colBackground: "transparent"
-                colBackgroundHover: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.08)
-                colRipple: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.12)
-                // Switch only after a completed click. `releaseAction` also runs
-                // on pointer cancellation, which previously changed layers when
-                // the press was dragged away from the button.
-                onClicked: Qt.callLater(() => root._cycleOverlappingWidget())
-                contentItem: MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "layers"
-                    iconSize: 18
-                    color: Appearance.colors.colOnLayer2
-                }
-                StyledToolTip {
-                    text: Translation.tr("Bring next overlapping widget forward (%1)")
-                        .arg(root.overlappingLayerCount)
-                }
-            }
-
-            RippleButton {
-                id: snapZoneBtn
-                visible: !root.locked
-                width: placementStateRow.implicitWidth + 16; height: 32
-                padding: 0
-                leftPadding: 0
-                rightPadding: 0
-                topPadding: 0
-                bottomPadding: 0
-                buttonRadius: Appearance.rounding.full
-                toggled: root._isZonePlacement
-                colBackground: "transparent"
-                colBackgroundHover: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.08)
-                colBackgroundToggled: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.16)
-                colBackgroundToggledHover: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.24)
-                colRipple: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.12)
-                colRippleToggled: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.16)
-                downAction: () => { root._toggleZonePlacement() }
-                altAction: () => { root._cycleSnapZone() }
-                contentItem: Item {
-                    implicitWidth: placementStateRow.implicitWidth
-                    implicitHeight: placementStateRow.implicitHeight
-                    Row {
-                        id: placementStateRow
-                        anchors.centerIn: parent
-                        spacing: 4
-                        MaterialSymbol {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: root._isZonePlacement ? "grid_on" : "open_with"
-                            iconSize: 16
-                            color: root._isZonePlacement ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer2
-                        }
-                        StyledText {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: root._isZonePlacement ? Translation.tr("Zone") : Translation.tr("Free")
-                            font.pixelSize: Appearance.font.pixelSize.smaller
-                            font.weight: Font.Medium
-                            color: root._isZonePlacement ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer2
-                        }
-                    }
-                }
-                StyledToolTip { text: root._isZonePlacement ? Translation.tr("Zone placement active — click for free placement, right-click to cycle") : Translation.tr("Attach this widget to the nearest screen zone") }
-            }
-
-            RippleButton {
-                id: resetBtn
-                property bool armed: false
-                visible: !root.locked
-                width: 32; height: 32
-                buttonRadius: Appearance.rounding.full
-                toggled: armed
-                colBackground: "transparent"
-                colBackgroundHover: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.08)
-                colBackgroundToggled: ColorUtils.applyAlpha(root.widgetSignal, 0.16)
-                colBackgroundToggledHover: ColorUtils.applyAlpha(root.widgetSignal, 0.24)
-                colRipple: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.12)
-                downAction: () => {
-                    if (resetBtn.armed) {
-                        resetBtn.armed = false
-                        resetConfirmTimer.stop()
-                        root.resetToDefaults()
-                    } else {
-                        resetBtn.armed = true
-                        resetConfirmTimer.restart()
-                    }
-                }
-                Timer {
-                    id: resetConfirmTimer
-                    interval: 2500
-                    onTriggered: resetBtn.armed = false
-                }
-                contentItem: MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: resetBtn.armed ? "warning" : "restart_alt"
-                    iconSize: 18
-                    color: resetBtn.armed ? root.widgetSignal : Appearance.colors.colOnLayer2
-                }
-                StyledToolTip {
-                    text: resetBtn.armed
-                        ? Translation.tr("Click again to reset this widget")
-                        : Translation.tr("Reset to defaults")
-                }
-            }
-
-            Rectangle {
-                visible: !root.locked
-                width: 1; height: 20
-                anchors.verticalCenter: parent.verticalCenter
-                color: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.15)
-            }
-
-            RippleButton {
-                id: popoverBtn
-                visible: root._effectivePopover !== null && !root.locked
-                width: 32; height: 32
-                buttonRadius: Appearance.rounding.full
-                toggled: editPopoverPanel.open
-                colBackground: "transparent"
-                colBackgroundHover: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.08)
-                colBackgroundToggled: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.16)
-                colBackgroundToggledHover: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.24)
-                colRipple: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.12)
-                downAction: () => { editPopoverPanel.open = !editPopoverPanel.open }
-                contentItem: MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "tune"
-                    iconSize: 18
-                    color: popoverBtn.toggled ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer2
-                }
-                StyledToolTip { text: Translation.tr("Quick controls") }
-            }
-
-            RippleButton {
-                id: settingsBtn
-                width: 32; height: 32
-                buttonRadius: Appearance.rounding.full
-                colBackground: "transparent"
-                colBackgroundHover: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.08)
-                colRipple: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.12)
-                downAction: () => {
-                    GlobalStates.requestDesktopWidgetInspector(root.outputName, root.configEntryName)
-                }
-                contentItem: MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "settings"
-                    iconSize: 18
-                    color: Appearance.colors.colOnLayer2
-                }
-                StyledToolTip { text: Translation.tr("Widget settings") }
-            }
-        }
-
-        // Inline popover panel follows the toolbar to whichever side has room.
-        Item {
-            id: editPopoverPanel
-            property bool open: false
-            onOpenChanged: {
-                if (!open && GlobalStates.desktopWidgetQuickControls === root.editInstanceKey)
-                    GlobalStates.desktopWidgetQuickControls = ""
-            }
-            visible: opacity > 0
-            enabled: open
-            opacity: open ? 1 : 0
-            x: root._editControlsGeometry.popoverX - root._editControlsGeometry.toolbarX
-            y: root._editControlsGeometry.popoverY - root._editControlsGeometry.toolbarY
-            width: Math.min(root.scaledScreenWidth - 2 * root._editScreenMargin,
-                popoverLoader.item ? popoverLoader.item.implicitWidth + 16 : 200)
-            height: popoverLoader.item ? popoverLoader.item.implicitHeight + 16 : 0
-
-            Behavior on opacity {
-                enabled: Appearance.animationsEnabled
-                NumberAnimation {
-                    duration: Appearance.animation.elementMoveFast.duration
-                    easing.type: Appearance.animation.elementMoveFast.type
-                    easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
-                }
-            }
-            Behavior on x {
-                enabled: Appearance.animationsEnabled
-                NumberAnimation {
-                    duration: Appearance.animation.elementMoveFast.duration
-                    easing.type: Appearance.animation.elementMoveFast.type
-                    easing.bezierCurve: Appearance.animationCurves.standardDecel
-                }
-            }
-            Behavior on y {
-                enabled: Appearance.animationsEnabled
-                NumberAnimation {
-                    duration: Appearance.animation.elementMoveFast.duration
-                    easing.type: Appearance.animation.elementMoveFast.type
-                    easing.bezierCurve: Appearance.animationCurves.standardDecel
-                }
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                z: -1
-                acceptedButtons: Qt.AllButtons
-                propagateComposedEvents: false
-            }
-
-            PanelSurface {
-                id: editPopoverSurface
-                anchors.fill: parent
-                elevation: 2
-                // Floats straight on the wallpaper like the widget manager panel:
-                // without a backdrop the aurora/angel fill is a hole, not glass.
-                wallpaperBackdrop: true
-                readonly property point _screenPos: {
-                    void root.x; void root.y;
-                    void editPopoverPanel.x; void editPopoverPanel.y;
-                    void editPopoverPanel.width; void editPopoverPanel.height;
-                    return editPopoverSurface.mapToItem(null, 0, 0)
-                }
-                backdropScreenX: _screenPos.x
-                backdropScreenY: _screenPos.y
-                backdropScreenWidth: root.screenWidth
-                backdropScreenHeight: root.screenHeight
-                radiusOverride: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius
-                    : Appearance.angelEverywhere ? Appearance.angel.roundingSmall
-                    : Appearance.alisEverywhere ? Appearance.alis.roundingNormal
-                    : Appearance.rounding.small
-            }
-
-            Loader {
-                id: popoverLoader
-                anchors.centerIn: parent
-                sourceComponent: root._effectivePopover
-                // `visible` is effective visibility and inherits the parent chain;
-                // using it as Loader state can latch this popover unloaded forever.
-                active: editPopoverPanel.open && root._effectivePopover !== null
-            }
-        }
-    }
-
-    // ── Edit mode widget name label ─────────────────────────
-    Row {
-        z: 200
-        visible: GlobalStates.widgetEditMode
-        // Calm-state identity: selection is explicit; hover is only a preview.
-        opacity: root.editSelected ? 1 : widgetEditHover.hovered ? 0.78 : 0.46
-        x: Math.round((root.width - width) / 2)
-        y: root._editControlsBelow ? -height - 6 : root.height + 6
-        spacing: 4
-
-        Behavior on opacity {
-            enabled: Appearance.animationsEnabled
-            NumberAnimation { duration: Appearance.animation.elementMoveFast.duration }
-        }
-
-        Behavior on y {
-            enabled: Appearance.animationsEnabled
-            NumberAnimation {
-                duration: Appearance.animation.elementMoveFast.duration
-                easing.type: Appearance.animation.elementMoveFast.type
-                easing.bezierCurve: Appearance.animationCurves.standardDecel
-            }
-        }
-
-        // Placement strategy badge
-        Rectangle {
-            visible: root.placementStrategy !== "free"
-            anchors.verticalCenter: parent.verticalCenter
-            width: strategyIcon.implicitWidth + 6
-            height: strategyIcon.implicitHeight + 4
-            radius: Appearance.rounding.small
-            color: ColorUtils.applyAlpha(
-                root.locked ? Appearance.colors.colError
-                    : root._isZonePlacement ? Appearance.colors.colPrimary
-                    : Appearance.colors.colTertiary, 0.18)
-            MaterialSymbol {
-                id: strategyIcon
-                anchors.centerIn: parent
-                iconSize: 10
-                text: root.locked ? "lock"
-                    : root._isZonePlacement ? "grid_on"
-                    : root._isAutoPlacement ? "auto_awesome" : ""
-                color: root.locked ? Appearance.colors.colError
-                    : root._isZonePlacement ? Appearance.colors.colPrimary
-                    : Appearance.colors.colTertiary
-            }
-        }
-
-        StyledText {
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.configEntryName.split(".").pop()
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            color: ColorUtils.applyAlpha(Appearance.colors.colOnLayer0, 0.5)
-        }
-    }
-
-    // ── Edit mode selection outline ──────────────────────────
-    Rectangle {
-        z: 199
-        anchors.fill: parent
-        anchors.margins: -4
-        visible: GlobalStates.widgetEditMode
-        color: "transparent"
-        radius: Appearance.rounding.small + 4
-        border {
-            width: root.editSelected || root.locked ? 2 : 1
-            color: root.locked
-                ? ColorUtils.applyAlpha(Appearance.colors.colError,
-                    root.editSelected ? 0.86 : 0.42)
-                : ColorUtils.applyAlpha(Appearance.colors.colPrimary,
-                    root.editSelected ? 0.88
-                        : widgetEditHover.hovered ? 0.62 : 0.26)
-        }
-        Behavior on border.color {
-            enabled: Appearance.animationsEnabled
-            ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
-        }
-    }
-
-    // ── Edit mode resize handles ─────────────────────────────
+    // ── Edit mode resize handle component ────────────────────
     readonly property bool _hasResize: Object.keys(root.resizableAxes).length > 0
     readonly property bool _resizeVisible: GlobalStates.widgetEditMode
         && root._hasResize && !root.locked && root._editControlsShown
@@ -1374,51 +1017,531 @@ AbstractWidget {
         }
     }
 
-    // Corner handles (4 corners)
-    ResizeHandle {
-        anchors { right: parent.left; bottom: parent.top; margins: -1 }
-        resizeLeft: true; resizeTop: true
-    }
-    ResizeHandle {
-        anchors { left: parent.right; bottom: parent.top; margins: -1 }
-        resizeRight: true; resizeTop: true
-    }
-    ResizeHandle {
-        anchors { right: parent.left; top: parent.bottom; margins: -1 }
-        resizeLeft: true; resizeBottom: true
-    }
-    ResizeHandle {
-        anchors { left: parent.right; top: parent.bottom; margins: -1 }
-        resizeRight: true; resizeBottom: true
-    }
-    // Edge handles (4 midpoints)
-    ResizeHandle {
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.top; bottomMargin: -1 }
-        resizeTop: true
-    }
-    ResizeHandle {
-        anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: -1 }
-        resizeBottom: true
-    }
-    ResizeHandle {
-        anchors { right: parent.left; verticalCenter: parent.verticalCenter; rightMargin: -1 }
-        resizeLeft: true
-    }
-    ResizeHandle {
-        anchors { left: parent.right; verticalCenter: parent.verticalCenter; leftMargin: -1 }
-        resizeRight: true
-    }
+    // ── Decoupled Edit Chrome Container ─────────────────────────
+    // Mounted on widgetEditChromeOverlay (z: 10000, opacity: 1) when hosted by
+    // Background.qml, or directly on root (also opacity: 1) in standalone mode.
+    // Completely unaffected by widgetOpacity, dim, windowFadeOpacity, paused
+    // MultiEffect, or subjectCutoutLayer occlusion (even when behindSubject=true).
+    Item {
+        id: editChromeContainer
+        objectName: "widgetEditChromeContainer"
+        readonly property string ownerKey: root.editInstanceKey
+        parent: root.editChromeOverlay ?? root
+        x: root.editChromeOverlay ? root.x : 0
+        y: root.editChromeOverlay ? root.y : 0
+        width: root.width
+        height: root.height
+        visible: root.visible && (root.parent ? (root.parent.visible && root.parent.enabled) : true)
+        opacity: 1
+        z: root.editSelected ? 100 : (widgetEditHover.hovered ? 50 : 1)
 
-    ShellEditSizeBadge {
-        z: 203
-        anchors.centerIn: parent
-        active: root._isResizing
-        valueText: Math.round(root.width) + " × " + Math.round(root.height) + " px"
-        accentColor: Appearance.colors.colPrimary
-        surfaceColor: Appearance.colors.colLayer2
-        textColor: Appearance.colors.colOnLayer2
-        fontFamily: Appearance.font.family.main
-        fontPixelSize: Appearance.font.pixelSize.smaller
+        Rectangle {
+            id: snapGhost
+            visible: root.containsPress && root._snapEnabled && root.draggable
+            x: root._snapPreviewX - root.x
+            y: root._snapPreviewY - root.y
+            width: root.width
+            height: root.height
+            radius: Appearance.rounding.small
+            color: "transparent"
+            border.width: 1.5
+            border.color: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.35)
+            opacity: 0.7
+        }
+
+        // ── Edit mode toolbar (proper Material action bar) ─────────
+        // Toolbar is in screen-pixel space (no Item.scale on widget)
+        Item {
+            id: editToolbar
+            objectName: "widgetEditToolbar"
+            z: 200
+            visible: opacity > 0
+            opacity: GlobalStates.widgetEditMode && root._editControlsShown ? 1 : 0
+
+            HoverHandler {
+                id: toolbarEditHover
+                enabled: GlobalStates.widgetEditMode
+            }
+            x: root._editControlsGeometry.toolbarX - root.x
+            y: root._editControlsGeometry.toolbarY - root.y
+            width: toolbarRow.implicitWidth + 16
+            height: 40
+
+            Behavior on x {
+                enabled: Appearance.animationsEnabled
+                NumberAnimation {
+                    duration: Appearance.animation.elementMoveFast.duration
+                    easing.type: Appearance.animation.elementMoveFast.type
+                    easing.bezierCurve: Appearance.animationCurves.standardDecel
+                }
+            }
+            Behavior on y {
+                enabled: Appearance.animationsEnabled
+                NumberAnimation {
+                    duration: Appearance.animation.elementMoveFast.duration
+                    easing.type: Appearance.animation.elementMoveFast.type
+                    easing.bezierCurve: Appearance.animationCurves.standardDecel
+                }
+            }
+
+            Behavior on opacity {
+                enabled: Appearance.animationsEnabled
+                NumberAnimation {
+                    duration: Appearance.animation.elementMoveFast.duration
+                    easing.type: Appearance.animation.elementMoveFast.type
+                    easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
+                }
+            }
+
+            // Prevent drag from starting on toolbar clicks
+            MouseArea {
+                anchors.fill: parent
+                z: -1
+                acceptedButtons: Qt.AllButtons
+                propagateComposedEvents: false
+            }
+
+            Toolbar {
+                anchors.fill: parent
+                padding: 0
+                spacing: 0
+                screenX: root.x + editToolbar.x
+                screenY: root.y + editToolbar.y
+            }
+
+            Row {
+                id: toolbarRow
+                anchors.centerIn: parent
+                spacing: 2
+
+                RippleButton {
+                    id: lockBtn
+                    width: 32; height: 32
+                    buttonRadius: Appearance.rounding.full
+                    toggled: root.locked
+                    colBackground: "transparent"
+                    colBackgroundHover: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.08)
+                    colBackgroundToggled: ColorUtils.applyAlpha(Appearance.colors.colError, 0.14)
+                    colBackgroundToggledHover: ColorUtils.applyAlpha(Appearance.colors.colError, 0.22)
+                    colRipple: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.12)
+                    downAction: () => root._setOutputValue("locked", !root.locked)
+                    contentItem: MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: root.locked ? "lock" : "lock_open"
+                        iconSize: 18
+                        color: root.locked ? Appearance.colors.colError : Appearance.colors.colOnLayer2
+                    }
+                    StyledToolTip { text: root.locked ? Translation.tr("Unlock position") : Translation.tr("Lock position") }
+                }
+
+                RippleButton {
+                    id: behindSubjectBtn
+                    objectName: "widgetEditBehindSubjectButton"
+                    width: 32; height: 32
+                    buttonRadius: Appearance.rounding.full
+                    toggled: root.behindSubject
+                    colBackground: "transparent"
+                    colBackgroundHover: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.08)
+                    colBackgroundToggled: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.16)
+                    colBackgroundToggledHover: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.24)
+                    colRipple: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.12)
+                    colRippleToggled: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.16)
+                    downAction: () => root._setOutputValue("behindSubject", !root.behindSubject)
+                    contentItem: MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: "flip_to_back"
+                        iconSize: 18
+                        color: root.behindSubject ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer2
+                    }
+                    StyledToolTip {
+                        text: root.subjectMaskUnsupportedMedia
+                            ? Translation.tr("Behind subject (static image wallpapers only)")
+                            : (root.behindSubject && !root.subjectMaskAvailable
+                                ? Translation.tr("Behind subject active — no subject cutout detected for this wallpaper")
+                                : (root.behindSubject
+                                    ? Translation.tr("Behind wallpaper subject — click to bring in front")
+                                    : Translation.tr("Place behind wallpaper subject")))
+                    }
+                }
+
+                RippleButton {
+                    visible: root.overlappingLayerCount > 1
+                    width: 32; height: 32
+                    buttonRadius: Appearance.rounding.full
+                    colBackground: "transparent"
+                    colBackgroundHover: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.08)
+                    colRipple: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.12)
+                    // Switch only after a completed click. `releaseAction` also runs
+                    // on pointer cancellation, which previously changed layers when
+                    // the press was dragged away from the button.
+                    onClicked: Qt.callLater(() => root._cycleOverlappingWidget())
+                    contentItem: MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: "layers"
+                        iconSize: 18
+                        color: Appearance.colors.colOnLayer2
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Bring next overlapping widget forward (%1)")
+                            .arg(root.overlappingLayerCount)
+                    }
+                }
+
+                RippleButton {
+                    id: snapZoneBtn
+                    visible: !root.locked
+                    width: placementStateRow.implicitWidth + 16; height: 32
+                    padding: 0
+                    leftPadding: 0
+                    rightPadding: 0
+                    topPadding: 0
+                    bottomPadding: 0
+                    buttonRadius: Appearance.rounding.full
+                    toggled: root._isZonePlacement
+                    colBackground: "transparent"
+                    colBackgroundHover: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.08)
+                    colBackgroundToggled: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.16)
+                    colBackgroundToggledHover: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.24)
+                    colRipple: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.12)
+                    colRippleToggled: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.16)
+                    downAction: () => { root._toggleZonePlacement() }
+                    altAction: () => { root._cycleSnapZone() }
+                    contentItem: Item {
+                        implicitWidth: placementStateRow.implicitWidth
+                        implicitHeight: placementStateRow.implicitHeight
+                        Row {
+                            id: placementStateRow
+                            anchors.centerIn: parent
+                            spacing: 4
+                            MaterialSymbol {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: root._isZonePlacement ? "grid_on" : "open_with"
+                                iconSize: 16
+                                color: root._isZonePlacement ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer2
+                            }
+                            StyledText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: root._isZonePlacement ? Translation.tr("Zone") : Translation.tr("Free")
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                font.weight: Font.Medium
+                                color: root._isZonePlacement ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer2
+                            }
+                        }
+                    }
+                    StyledToolTip { text: root._isZonePlacement ? Translation.tr("Zone placement active — click for free placement, right-click to cycle") : Translation.tr("Attach this widget to the nearest screen zone") }
+                }
+
+                RippleButton {
+                    id: resetBtn
+                    property bool armed: false
+                    visible: !root.locked
+                    width: 32; height: 32
+                    buttonRadius: Appearance.rounding.full
+                    toggled: armed
+                    colBackground: "transparent"
+                    colBackgroundHover: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.08)
+                    colBackgroundToggled: ColorUtils.applyAlpha(root.widgetSignal, 0.16)
+                    colBackgroundToggledHover: ColorUtils.applyAlpha(root.widgetSignal, 0.24)
+                    colRipple: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.12)
+                    downAction: () => {
+                        if (resetBtn.armed) {
+                            resetBtn.armed = false
+                            resetConfirmTimer.stop()
+                            root.resetToDefaults()
+                        } else {
+                            resetBtn.armed = true
+                            resetConfirmTimer.restart()
+                        }
+                    }
+                    Timer {
+                        id: resetConfirmTimer
+                        interval: 2500
+                        onTriggered: resetBtn.armed = false
+                    }
+                    contentItem: MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: resetBtn.armed ? "warning" : "restart_alt"
+                        iconSize: 18
+                        color: resetBtn.armed ? root.widgetSignal : Appearance.colors.colOnLayer2
+                    }
+                    StyledToolTip {
+                        text: resetBtn.armed
+                            ? Translation.tr("Click again to reset this widget")
+                            : Translation.tr("Reset to defaults")
+                    }
+                }
+
+                Rectangle {
+                    visible: !root.locked
+                    width: 1; height: 20
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.15)
+                }
+
+                RippleButton {
+                    id: popoverBtn
+                    visible: root._effectivePopover !== null && !root.locked
+                    width: 32; height: 32
+                    buttonRadius: Appearance.rounding.full
+                    toggled: editPopoverPanel.open
+                    colBackground: "transparent"
+                    colBackgroundHover: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.08)
+                    colBackgroundToggled: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.16)
+                    colBackgroundToggledHover: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.24)
+                    colRipple: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.12)
+                    downAction: () => { editPopoverPanel.open = !editPopoverPanel.open }
+                    contentItem: MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: "tune"
+                        iconSize: 18
+                        color: popoverBtn.toggled ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer2
+                    }
+                    StyledToolTip { text: Translation.tr("Quick controls") }
+                }
+
+                RippleButton {
+                    id: settingsBtn
+                    width: 32; height: 32
+                    buttonRadius: Appearance.rounding.full
+                    colBackground: "transparent"
+                    colBackgroundHover: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.08)
+                    colRipple: ColorUtils.applyAlpha(Appearance.colors.colOnLayer2, 0.12)
+                    downAction: () => {
+                        GlobalStates.requestDesktopWidgetInspector(root.outputName, root.configEntryName)
+                    }
+                    contentItem: MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: "settings"
+                        iconSize: 18
+                        color: Appearance.colors.colOnLayer2
+                    }
+                    StyledToolTip { text: Translation.tr("Widget settings") }
+                }
+            }
+
+            // Inline popover panel follows the toolbar to whichever side has room.
+            Item {
+                id: editPopoverPanel
+                property bool open: false
+                onOpenChanged: {
+                    if (!open && GlobalStates.desktopWidgetQuickControls === root.editInstanceKey)
+                        GlobalStates.desktopWidgetQuickControls = ""
+                }
+                visible: opacity > 0
+                enabled: open
+                opacity: open ? 1 : 0
+                x: root._editControlsGeometry.popoverX - root._editControlsGeometry.toolbarX
+                y: root._editControlsGeometry.popoverY - root._editControlsGeometry.toolbarY
+                width: Math.min(root.scaledScreenWidth - 2 * root._editScreenMargin,
+                    popoverLoader.item ? popoverLoader.item.implicitWidth + 16 : 200)
+                height: popoverLoader.item ? popoverLoader.item.implicitHeight + 16 : 0
+
+                Behavior on opacity {
+                    enabled: Appearance.animationsEnabled
+                    NumberAnimation {
+                        duration: Appearance.animation.elementMoveFast.duration
+                        easing.type: Appearance.animation.elementMoveFast.type
+                        easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
+                    }
+                }
+                Behavior on x {
+                    enabled: Appearance.animationsEnabled
+                    NumberAnimation {
+                        duration: Appearance.animation.elementMoveFast.duration
+                        easing.type: Appearance.animation.elementMoveFast.type
+                        easing.bezierCurve: Appearance.animationCurves.standardDecel
+                    }
+                }
+                Behavior on y {
+                    enabled: Appearance.animationsEnabled
+                    NumberAnimation {
+                        duration: Appearance.animation.elementMoveFast.duration
+                        easing.type: Appearance.animation.elementMoveFast.type
+                        easing.bezierCurve: Appearance.animationCurves.standardDecel
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    z: -1
+                    acceptedButtons: Qt.AllButtons
+                    propagateComposedEvents: false
+                }
+
+                PanelSurface {
+                    id: editPopoverSurface
+                    anchors.fill: parent
+                    elevation: 2
+                    wallpaperBackdrop: true
+                    readonly property point _screenPos: {
+                        void root.x; void root.y;
+                        void editPopoverPanel.x; void editPopoverPanel.y;
+                        void editPopoverPanel.width; void editPopoverPanel.height;
+                        return editPopoverSurface.mapToItem(null, 0, 0)
+                    }
+                    backdropScreenX: _screenPos.x
+                    backdropScreenY: _screenPos.y
+                    backdropScreenWidth: root.screenWidth
+                    backdropScreenHeight: root.screenHeight
+                    radiusOverride: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius
+                        : Appearance.angelEverywhere ? Appearance.angel.roundingSmall
+                        : Appearance.alisEverywhere ? Appearance.alis.roundingNormal
+                        : Appearance.rounding.small
+                }
+
+                Loader {
+                    id: popoverLoader
+                    anchors.centerIn: parent
+                    sourceComponent: root._effectivePopover
+                    active: editPopoverPanel.open && root._effectivePopover !== null
+                }
+            }
+        }
+
+        // ── Edit mode widget name label ─────────────────────────
+        Row {
+            id: widgetNameLabel
+            z: 200
+            visible: GlobalStates.widgetEditMode
+            opacity: root.editSelected ? 1 : widgetEditHover.hovered ? 0.84 : 0.56
+            x: Math.round((root.width - width) / 2)
+            y: root._editControlsBelow ? -height - 6 : root.height + 6
+            spacing: 4
+
+            Behavior on opacity {
+                enabled: Appearance.animationsEnabled
+                NumberAnimation { duration: Appearance.animation.elementMoveFast.duration }
+            }
+
+            Behavior on y {
+                enabled: Appearance.animationsEnabled
+                NumberAnimation {
+                    duration: Appearance.animation.elementMoveFast.duration
+                    easing.type: Appearance.animation.elementMoveFast.type
+                    easing.bezierCurve: Appearance.animationCurves.standardDecel
+                }
+            }
+
+            // Behind-subject depth badge
+            Rectangle {
+                visible: root.behindSubject
+                anchors.verticalCenter: parent.verticalCenter
+                width: depthBadgeIcon.implicitWidth + 6
+                height: depthBadgeIcon.implicitHeight + 4
+                radius: Appearance.rounding.small
+                color: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.22)
+                MaterialSymbol {
+                    id: depthBadgeIcon
+                    anchors.centerIn: parent
+                    iconSize: 10
+                    text: "flip_to_back"
+                    color: Appearance.colors.colPrimary
+                }
+            }
+
+            // Placement strategy badge
+            Rectangle {
+                visible: root.placementStrategy !== "free"
+                anchors.verticalCenter: parent.verticalCenter
+                width: strategyIcon.implicitWidth + 6
+                height: strategyIcon.implicitHeight + 4
+                radius: Appearance.rounding.small
+                color: ColorUtils.applyAlpha(
+                    root.locked ? Appearance.colors.colError
+                        : root._isZonePlacement ? Appearance.colors.colPrimary
+                        : Appearance.colors.colTertiary, 0.18)
+                MaterialSymbol {
+                    id: strategyIcon
+                    anchors.centerIn: parent
+                    iconSize: 10
+                    text: root.locked ? "lock"
+                        : root._isZonePlacement ? "grid_on"
+                        : root._isAutoPlacement ? "auto_awesome" : ""
+                    color: root.locked ? Appearance.colors.colError
+                        : root._isZonePlacement ? Appearance.colors.colPrimary
+                        : Appearance.colors.colTertiary
+                }
+            }
+
+            StyledText {
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.configEntryName.split(".").pop()
+                font.pixelSize: Appearance.font.pixelSize.smaller
+                color: ColorUtils.applyAlpha(Appearance.colors.colOnLayer0, 0.72)
+            }
+        }
+
+        // ── Edit mode selection outline ──────────────────────────
+        Rectangle {
+            id: selectionOutline
+            objectName: "widgetSelectionOutline"
+            z: 199
+            anchors.fill: parent
+            anchors.margins: -4
+            visible: GlobalStates.widgetEditMode
+            color: "transparent"
+            radius: Appearance.rounding.small + 4
+            border {
+                width: root.editSelected || root.locked ? 2 : 1
+                color: root.locked
+                    ? ColorUtils.applyAlpha(Appearance.colors.colError,
+                        root.editSelected ? 0.86 : 0.42)
+                    : ColorUtils.applyAlpha(Appearance.colors.colPrimary,
+                        root.editSelected ? 0.88
+                            : widgetEditHover.hovered ? 0.62 : 0.26)
+            }
+            Behavior on border.color {
+                enabled: Appearance.animationsEnabled
+                ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
+            }
+        }
+
+        // Corner handles (4 corners)
+        ResizeHandle {
+            anchors { right: parent.left; bottom: parent.top; margins: -1 }
+            resizeLeft: true; resizeTop: true
+        }
+        ResizeHandle {
+            anchors { left: parent.right; bottom: parent.top; margins: -1 }
+            resizeRight: true; resizeTop: true
+        }
+        ResizeHandle {
+            anchors { right: parent.left; top: parent.bottom; margins: -1 }
+            resizeLeft: true; resizeBottom: true
+        }
+        ResizeHandle {
+            anchors { left: parent.right; top: parent.bottom; margins: -1 }
+            resizeRight: true; resizeBottom: true
+        }
+        // Edge handles (4 midpoints)
+        ResizeHandle {
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.top; bottomMargin: -1 }
+            resizeTop: true
+        }
+        ResizeHandle {
+            anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: -1 }
+            resizeBottom: true
+        }
+        ResizeHandle {
+            anchors { right: parent.left; verticalCenter: parent.verticalCenter; rightMargin: -1 }
+            resizeLeft: true
+        }
+        ResizeHandle {
+            anchors { left: parent.right; verticalCenter: parent.verticalCenter; leftMargin: -1 }
+            resizeRight: true
+        }
+
+        ShellEditSizeBadge {
+            z: 203
+            anchors.centerIn: parent
+            active: root._isResizing
+            valueText: Math.round(root.width) + " × " + Math.round(root.height) + " px"
+            accentColor: Appearance.colors.colPrimary
+            surfaceColor: Appearance.colors.colLayer2
+            textColor: Appearance.colors.colOnLayer2
+            fontFamily: Appearance.font.family.main
+            fontPixelSize: Appearance.font.pixelSize.smaller
+        }
     }
 
     onReleased: {
@@ -1651,6 +1774,10 @@ AbstractWidget {
         root._syncPlacementStrategy();
         Qt.callLater(root.applyPlacementFromConfig);
     }
+    Component.onDestruction: {
+        editChromeContainer.visible = false
+        editChromeContainer.parent = null
+    }
     function resetToDefaults(): void {
         const prefix = root._configPath;
         const defaults = root.defaultConfig;
@@ -1663,13 +1790,14 @@ AbstractWidget {
                 continue;
             updates[prefix + "." + key] = defaults[key];
         }
+        updates[prefix + ".behindSubject"] = false
         updates[prefix + ".palette.primary"] = "primary"
         updates[prefix + ".palette.secondary"] = "secondary"
         updates[prefix + ".palette.tertiary"] = "tertiary"
         updates[prefix + ".palette.signal"] = "signal"
         updates[prefix + ".palette.surface"] = "surface"
         Config.setNestedValues(updates);
-        const layoutKeys = ["locked", "placementStrategy", "x", "y", "widgetScale",
+        const layoutKeys = ["locked", "behindSubject", "placementStrategy", "x", "y", "widgetScale",
             "palette.primary", "palette.secondary", "palette.tertiary", "palette.signal", "palette.surface"]
         for (const axis of Object.keys(root.resizableAxes ?? {})) {
             const key = String(root.resizableAxes[axis] ?? "")

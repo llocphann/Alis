@@ -89,7 +89,8 @@ Item {
         { key: "userCard", icon: "account_circle", label: Translation.tr("User Card"), defaultOn: false, accent: "#7e57c2", tags: "profile avatar host whoami" },
         { key: "customImage", icon: "add_photo_alternate", label: Translation.tr("Custom Image"), defaultOn: false, accent: "#ec407a", tags: "picture photo sticker frame" },
         { key: "imageConverter", icon: "transform", label: Translation.tr("Image Converter"), defaultOn: false, accent: "#5c6bc0", tags: "png jpg webp format convert" },
-        { key: "japaneseTypography", icon: "translate", label: Translation.tr("Japanese Typography"), defaultOn: false, accent: "#ff7043", tags: "kana kanji vertical quote" }
+        { key: "japaneseTypography", icon: "translate", label: Translation.tr("Japanese Typography"), defaultOn: false, accent: "#ff7043", tags: "kana kanji vertical quote" },
+        { key: "github", icon: "deployed_code", label: Translation.tr("GitHub"), defaultOn: false, accent: "#43a047", tags: "github commits heatmap streak code activity" }
     ]
 
     function isWidgetEnabled(layoutKey: string, defaultOn: bool): bool {
@@ -351,6 +352,7 @@ Item {
             case "customImage": return customImagePreviewComp;
             case "imageConverter": return converterPreviewComp;
             case "japaneseTypography": return typographyPreviewComp;
+            case "github": return githubPreviewComp;
             default: return null;
             }
         }
@@ -1098,6 +1100,56 @@ Item {
         }
     }
 
+    Component {
+        id: githubPreviewComp
+        Item {
+            Column {
+                anchors.centerIn: parent
+                spacing: 4
+
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 4
+                    CustomIcon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 11
+                        height: 11
+                        source: "github-symbolic.svg"
+                        colorize: true
+                        color: "#66bb6a"
+                    }
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 30
+                        height: 3.5
+                        radius: 1.75
+                        color: Qt.alpha(Appearance.colors.colOnLayer1, 0.65)
+                    }
+                }
+
+                Grid {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    columns: 9
+                    spacing: 2
+                    Repeater {
+                        model: [0, 1, 2, 0, 3, 2, 4, 1, 3,
+                                1, 3, 4, 2, 1, 0, 3, 4, 2,
+                                0, 2, 1, 4, 3, 2, 1, 2, 4]
+                        Rectangle {
+                            required property int modelData
+                            width: 5.5
+                            height: 5.5
+                            radius: 1.5
+                            color: modelData === 0
+                                ? Qt.alpha(Appearance.colors.colOnLayer1, 0.14)
+                                : Qt.alpha("#43a047", 0.28 + 0.18 * modelData)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // ── Main 2-Tier Abyss Customization Dock ──
     AbyssCustomizationDock {
         id: dock
@@ -1534,7 +1586,7 @@ Item {
                             }
                             TrayActionChip {
                                 objectName: "widgetDockStyleIslandChip"
-                                icon: "islands"
+                                icon: "layers"
                                 label: Translation.tr("Island")
                                 activeState: {
                                     void Config.revision;

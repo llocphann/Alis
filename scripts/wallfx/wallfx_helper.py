@@ -50,6 +50,8 @@ POOL = 8
 FIELD_MAX = 1280
 SD_RANGE = 16.0
 WIDE = 48.0
+PERFIL_SCHEMA_VERSION = 2
+SUBJECT_MASK_LRU_MAX = 16
 STATIC_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
 
 
@@ -359,6 +361,512 @@ def _cutout_mask(im):
     return remove(im, session=_rembg_session, only_mask=True)
 
 
+def _save_subject_mask_rgba_np(dest: str, alpha_u8) -> None:
+    """Atomically write an RGBA PNG with RGB=255 and A=alpha_u8 for Qt MultiEffect masking."""
+    import numpy as np
+    from PIL import Image
+
+    h, w = alpha_u8.shape
+    rgba = np.empty((h, w, 4), dtype=np.uint8)
+    rgba[..., 0] = 255
+    rgba[..., 1] = 255
+    rgba[..., 2] = 255
+    rgba[..., 3] = alpha_u8
+    tmp = f"{dest}.{os.getpid()}.tmp.png"
+    Image.fromarray(rgba, "RGBA").save(tmp)
+    os.replace(tmp, dest)
+
+
+def _save_subject_mask_rgba_pil(dest: str, mask_l) -> None:
+    """Atomically write an RGBA PNG from a Pillow 'L' image."""
+    from PIL import Image
+
+    white = Image.new("L", mask_l.size, 255)
+    rgba = Image.merge("RGBA", (white, white, white, mask_l))
+    tmp = f"{dest}.{os.getpid()}.tmp.png"
+    rgba.save(tmp, format="PNG")
+    os.replace(tmp, dest)
+
+
+def _guided_filter_gray(guide, src, radius: int = 4, eps: float = 2e-3):
+    """Fast box-filter guided filter (He et al.) without opencv-contrib."""
+    import cv2
+    import numpy as np
+
+    k = max(1, int(radius)) * 2 + 1
+    mean_i = cv2.boxFilter(guide, cv2.CV_32F, (k, k))
+    mean_p = cv2.boxFilter(src, cv2.CV_32F, (k, k))
+    mean_ip = cv2.boxFilter(guide * src, cv2.CV_32F, (k, k))
+    cov_ip = mean_ip - mean_i * mean_p
+    mean_ii = cv2.boxFilter(guide * guide, cv2.CV_32F, (k, k))
+    var_i = mean_ii - mean_i * mean_i
+    a = cov_ip / (var_i + eps)
+    b = mean_p - a * mean_i
+    mean_a = cv2.boxFilter(a, cv2.CV_32F, (k, k))
+    mean_b = cv2.boxFilter(b, cv2.CV_32F, (k, k))
+    return np.clip(mean_a * guide + mean_b, 0.0, 1.0)
+
+
+def _write_json_atomic(dest: str, payload: dict) -> None:
+    """Atomically write JSON metadata so mid-run cancellation never leaves truncated files."""
+    tmp = f"{dest}.{os.getpid()}.tmp.json"
+    Path(tmp).write_text(json.dumps(payload), encoding="utf-8")
+    os.replace(tmp, dest)
+
+
+def _compute_edge_strength(im_rgb):
+    """Normalized CIELAB Scharr gradient magnitude in [0, 1] with physical edge floor."""
+    import cv2
+    import numpy as np
+
+    lab = cv2.cvtColor(im_rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+    gx_l = cv2.Scharr(lab[..., 0], cv2.CV_32F, 1, 0)
+    gy_l = cv2.Scharr(lab[..., 0], cv2.CV_32F, 0, 1)
+    gx_a = cv2.Scharr(lab[..., 1], cv2.CV_32F, 1, 0)
+    gy_a = cv2.Scharr(lab[..., 1], cv2.CV_32F, 0, 1)
+    gx_b = cv2.Scharr(lab[..., 2], cv2.CV_32F, 1, 0)
+    gy_b = cv2.Scharr(lab[..., 2], cv2.CV_32F, 0, 1)
+    mag = np.sqrt(
+        (gx_l * gx_l + gy_l * gy_l)
+        + 0.75 * (gx_a * gx_a + gy_a * gy_a + gx_b * gx_b + gy_b * gy_b)
+    )
+    p98 = float(np.percentile(mag, 98.5))
+    if p98 < 1e-3:
+        return np.zeros_like(mag, dtype=np.float32)
+    # Physical floor prevents smooth radial/linear gradients (Scharr mag ~10..55)
+    # from being normalized up to 1.0 and impersonating sharp object boundaries (~400..3000).
+    denom = max(p98, 220.0)
+    return np.clip(mag / denom, 0.0, 1.0)
+
+
+def _fill_small_holes(mask_u8, max_hole_ratio: float = 0.025):
+    """Fill interior background holes smaller than max_hole_ratio of image area."""
+    import cv2
+    import numpy as np
+
+    h, w = mask_u8.shape
+    inv = (1 - (mask_u8 > 0).astype(np.uint8))
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(inv, connectivity=4)
+    if n <= 1:
+        return (mask_u8 > 0).astype(np.uint8)
+    border_labels = set()
+    border_labels.update(np.unique(lab[0, :]).tolist())
+    border_labels.update(np.unique(lab[-1, :]).tolist())
+    border_labels.update(np.unique(lab[:, 0]).tolist())
+    border_labels.update(np.unique(lab[:, -1]).tolist())
+    max_area = int(max_hole_ratio * w * h)
+    out = (mask_u8 > 0).astype(np.uint8).copy()
+    for cid in range(1, n):
+        if cid in border_labels:
+            continue
+        if int(stats[cid, cv2.CC_STAT_AREA]) <= max_area:
+            out[lab == cid] = 1
+    return out
+
+
+def _score_component(
+    comp_u8,
+    edge_map,
+    area: int,
+    w: int,
+    h: int,
+    bbox: tuple[int, int, int, int],
+    centroid: tuple[float, float],
+    reject_top_sky: bool = False,
+) -> float:
+    """Focal-subject quality score in [0, 1] combining area, edge alignment, composition, and compactness."""
+    import cv2
+    import numpy as np
+
+    cover = area / float(max(1, w * h))
+    if cover < 0.004 or cover > 0.88:
+        return 0.0
+
+    # Area curve: strongly prefers 6%..52%, softly penalizes tiny moons (<1.5%) and huge fills (>75%)
+    if cover < 0.015:
+        area_score = 0.18 * (cover / 0.015)
+    elif cover < 0.06:
+        area_score = 0.18 + 0.82 * ((cover - 0.015) / 0.045)
+    elif cover <= 0.52:
+        area_score = 1.0
+    elif cover <= 0.78:
+        area_score = max(0.25, 1.0 - 0.75 * ((cover - 0.52) / 0.26))
+    else:
+        area_score = max(0.0, 0.25 * (1.0 - (cover - 0.78) / 0.10))
+
+    # Perimeter & edge alignment (ignoring image border pixels where edges aren't real subject edges)
+    kernel = np.ones((3, 3), np.uint8)
+    eroded = cv2.erode(comp_u8, kernel, iterations=1)
+    perim_mask = (comp_u8 > 0) & (eroded == 0)
+    perim_px = int(perim_mask.sum())
+    if perim_px < 12:
+        return 0.0
+    interior_perim = perim_mask.copy()
+    interior_perim[:2, :] = False
+    interior_perim[-2:, :] = False
+    interior_perim[:, :2] = False
+    interior_perim[:, -2:] = False
+    if interior_perim.any():
+        e_vals = edge_map[interior_perim]
+        edge_align = float(np.clip(np.percentile(e_vals, 70) * 0.65 + np.mean(e_vals) * 0.55, 0.0, 1.0))
+    else:
+        edge_align = 0.1
+
+    # Composition score: reward central / rule-of-thirds focus and bottom-grounded foregrounds
+    cx, cy = centroid[0] / float(max(1, w)), centroid[1] / float(max(1, h))
+    bx, by, bw, bh = bbox
+    dist_center = math.hypot((cx - 0.5) * 1.15, (cy - 0.54) * 1.05)
+    comp_score = max(0.15, 1.0 - min(1.0, dist_center * 1.35))
+    touches_bottom = (by + bh) >= h - 3
+    touches_top = by <= 2
+    touches_left = bx <= 2
+    touches_right = (bx + bw) >= w - 3
+    borders_touched = int(touches_bottom) + int(touches_top) + int(touches_left) + int(touches_right)
+    if reject_top_sky:
+        # In CV fallback mode, reject top-border-only sky/cloud openings framed by dark foliage
+        # and require genuine contour edge alignment (rejects smooth radial/linear gradients).
+        if touches_top and not touches_bottom and cy < 0.48:
+            return 0.0
+        if edge_align < 0.22:
+            return 0.0
+    if touches_bottom and not touches_top:
+        comp_score = min(1.0, comp_score + 0.20)
+    elif borders_touched >= 4:
+        comp_score *= 0.45
+
+    # Compactness: penalize shredded noise while allowing articulated silhouettes
+    iso = (4.0 * math.pi * area) / float(max(1, perim_px * perim_px))
+    compactness = float(min(1.0, math.sqrt(max(0.0, iso)) * 2.1))
+
+    return float(area_score * (0.40 + 0.38 * edge_align + 0.22 * comp_score) * (0.42 + 0.58 * compactness))
+
+
+def _stage_c_cleanup_and_score(raw_bin, im_rgb, edge_map, prob_hint=None, reject_top_sky: bool = False):
+    """Stage C: morphological cleanup, small-hole fill, focal-subject selection, guided edge alpha."""
+    import cv2
+    import numpy as np
+
+    h, w = raw_bin.shape
+    b = (raw_bin > 0).astype(np.uint8)
+    if not b.any():
+        return np.zeros((h, w), np.uint8), np.zeros((h, w), np.float32), 0.0, 0.0
+
+    # Morphological close to seal tiny cracks + open to prune isolated pixel spurs
+    k_close = max(3, min(7, int(round(min(w, h) * 0.005)) | 1))
+    ell_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_close, k_close))
+    ell_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    b = cv2.morphologyEx(b, cv2.MORPH_CLOSE, ell_close)
+    b = cv2.morphologyEx(b, cv2.MORPH_OPEN, ell_open)
+    b = _fill_small_holes(b, max_hole_ratio=0.025)
+
+    n, lab, stats, centroids = cv2.connectedComponentsWithStats(b, connectivity=8)
+    if n <= 1:
+        return np.zeros((h, w), np.uint8), np.zeros((h, w), np.float32), 0.0, 0.0
+
+    scored: list[tuple[float, int, int]] = []
+    min_area = max(32, int(0.002 * w * h))
+    for cid in range(1, n):
+        area = int(stats[cid, cv2.CC_STAT_AREA])
+        if area < min_area:
+            continue
+        bx = int(stats[cid, cv2.CC_STAT_LEFT])
+        by = int(stats[cid, cv2.CC_STAT_TOP])
+        bw = int(stats[cid, cv2.CC_STAT_WIDTH])
+        bh = int(stats[cid, cv2.CC_STAT_HEIGHT])
+        sub_mask = (lab[by : by + bh, bx : bx + bw] == cid).astype(np.uint8)
+        sub_edge = edge_map[by : by + bh, bx : bx + bw]
+        cx, cy = float(centroids[cid][0]), float(centroids[cid][1])
+        sc = _score_component(
+            sub_mask, sub_edge, area, w, h, (bx, by, bw, bh), (cx, cy), reject_top_sky=reject_top_sky
+        )
+        if sc > 0.05:
+            scored.append((sc, cid, area))
+
+    if not scored:
+        return np.zeros((h, w), np.uint8), np.zeros((h, w), np.float32), 0.0, 0.0
+
+    scored.sort(key=lambda item: item[0], reverse=True)
+    best_score, best_cid, best_area = scored[0]
+    keep = np.zeros(n, dtype=bool)
+    keep[best_cid] = True
+    total_area = best_area
+    max_total_area = int(0.78 * w * h)
+    for sc, cid, area in scored[1:]:
+        if sc >= best_score * 0.55 and area >= int(0.012 * w * h) and (total_area + area) <= max_total_area:
+            keep[cid] = True
+            total_area += area
+
+    clean_bin = keep[lab].astype(np.uint8)
+    cover = float(clean_bin.mean())
+
+    # Edge-aware guided filter inside a narrow border band so interior is 100% solid and edges stay crisp
+    base_alpha = clean_bin.astype(np.float32)
+    band_r = max(2, min(5, int(round(min(w, h) * 0.004))))
+    band_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (band_r * 2 + 1, band_r * 2 + 1))
+    dilated = cv2.dilate(clean_bin, band_k, iterations=1)
+    eroded = cv2.erode(clean_bin, band_k, iterations=1)
+    edge_band = (dilated > 0) & (eroded == 0)
+
+    if prob_hint is not None and prob_hint.shape == clean_bin.shape:
+        blended = np.where(edge_band, np.clip(0.55 * base_alpha + 0.45 * prob_hint, 0.0, 1.0), base_alpha)
+    else:
+        blended = base_alpha
+
+    guide = cv2.cvtColor(im_rgb, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255.0
+    refined = _guided_filter_gray(guide, blended, radius=band_r, eps=2.5e-3)
+    soft_alpha = np.where(eroded > 0, 1.0, np.where(dilated == 0, 0.0, np.clip(refined, 0.0, 1.0))).astype(np.float32)
+    return clean_bin, soft_alpha, cover, float(best_score)
+
+
+def _hysteresis_from_prob(prob):
+    """Adaptive Otsu + hysteresis threshold from a [0, 1] probability map."""
+    import cv2
+    import numpy as np
+
+    u8 = np.clip(prob * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    mid = u8[(u8 >= 16) & (u8 <= 240)]
+    if mid.size >= 256:
+        otsu_raw, _ = cv2.threshold(mid, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        t_mid = float(otsu_raw) / 255.0
+    else:
+        t_mid = 0.50
+    t_mid = max(0.32, min(0.68, t_mid))
+    t_hi = max(0.58, min(0.84, t_mid + 0.14))
+    t_lo = max(0.24, min(0.46, t_mid - 0.16))
+
+    strong = (prob >= t_hi).astype(np.uint8)
+    weak = (prob >= t_lo).astype(np.uint8)
+    if not strong.any():
+        return (prob >= 0.5).astype(np.uint8)
+
+    n, lab = cv2.connectedComponents(weak, connectivity=8)
+    keep = np.zeros(n, dtype=bool)
+    strong_labels = np.unique(lab[strong > 0])
+    for cid in strong_labels:
+        if cid > 0:
+            keep[cid] = True
+    out = keep[lab].astype(np.uint8)
+    return out if out.any() else (prob >= 0.5).astype(np.uint8)
+
+
+def _run_grabcut_scaled(im_rgb, gc_mask_full, max_side: int = 512, iters: int = 2):
+    """Run GrabCut at bounded working resolution and upscale binary result."""
+    import cv2
+    import numpy as np
+
+    h, w = im_rgb.shape[:2]
+    scale = min(1.0, float(max_side) / float(max(w, h)))
+    sw = max(32, int(round(w * scale)))
+    sh = max(32, int(round(h * scale)))
+    im_s = cv2.resize(im_rgb, (sw, sh), interpolation=cv2.INTER_AREA) if scale < 1.0 else im_rgb
+    m_s = cv2.resize(gc_mask_full, (sw, sh), interpolation=cv2.INTER_NEAREST) if scale < 1.0 else gc_mask_full.copy()
+
+    fg_cnt = int(((m_s == cv2.GC_FGD) | (m_s == cv2.GC_PR_FGD)).sum())
+    bg_cnt = int(((m_s == cv2.GC_BGD) | (m_s == cv2.GC_PR_BGD)).sum())
+    if fg_cnt < 48 or bg_cnt < 48:
+        return None
+    bgd_model = np.zeros((1, 65), np.float64)
+    fgd_model = np.zeros((1, 65), np.float64)
+    try:
+        cv2.grabCut(im_s, m_s, None, bgd_model, fgd_model, iters, cv2.GC_INIT_WITH_MASK)
+    except cv2.error:
+        return None
+    res_s = np.where((m_s == cv2.GC_FGD) | (m_s == cv2.GC_PR_FGD), 1, 0).astype(np.uint8)
+    if scale < 1.0:
+        return cv2.resize(res_s, (w, h), interpolation=cv2.INTER_NEAREST)
+    return res_s
+
+
+def _stage_a_ai_refine(im_rgb, raw_prob, edge_map):
+    """Stage A: Adaptive hysteresis + optional GrabCut refinement over AI probability map."""
+    import cv2
+    import numpy as np
+
+    hyst = _hysteresis_from_prob(raw_prob)
+    unsure = float(((raw_prob > 0.12) & (raw_prob < 0.88)).mean())
+    candidate = hyst
+    if unsure > 0.004 and float(im_rgb.std()) > 8.0:
+        gc_mask = np.full(raw_prob.shape, cv2.GC_PR_BGD, dtype=np.uint8)
+        gc_mask[raw_prob < 0.08] = cv2.GC_BGD
+        gc_mask[raw_prob >= 0.48] = cv2.GC_PR_FGD
+        gc_mask[raw_prob >= 0.88] = cv2.GC_FGD
+        gc_res = _run_grabcut_scaled(im_rgb, gc_mask, max_side=512, iters=2)
+        if gc_res is not None:
+            inter = float(((gc_res > 0) & (hyst > 0)).sum())
+            union = float(((gc_res > 0) | (hyst > 0)).sum())
+            iou = inter / max(1.0, union)
+            gc_cov = float(gc_res.mean())
+            if iou >= 0.35 and 0.008 <= gc_cov <= 0.82:
+                candidate = gc_res
+
+    clean_bin, soft_alpha, cover, score = _stage_c_cleanup_and_score(candidate, im_rgb, edge_map, prob_hint=raw_prob)
+    ok = 0.008 <= cover <= 0.78 and score >= 0.18 and unsure <= 0.22
+    return clean_bin, soft_alpha, cover, unsure, score, ok
+
+
+def _stage_b_cv_fallback(im_rgb, edge_map):
+    """Stage B: Horizon/skyline + CIELAB border-saliency + Scharr + GrabCut fallback (zero extra models)."""
+    import cv2
+    import numpy as np
+
+    h, w = im_rgb.shape[:2]
+    if float(im_rgb.std()) < 10.0 or float(np.percentile(edge_map, 99.5)) < 0.35:
+        return None
+
+    scale = min(1.0, 480.0 / float(max(w, h)))
+    sw = max(48, int(round(w * scale)))
+    sh = max(48, int(round(h * scale)))
+    im_s = cv2.resize(im_rgb, (sw, sh), interpolation=cv2.INTER_AREA)
+    lab_s = cv2.cvtColor(im_s, cv2.COLOR_RGB2LAB).astype(np.float32)
+    edge_s = cv2.resize(edge_map, (sw, sh), interpolation=cv2.INTER_AREA)
+
+    candidates: list[tuple[float, str, np.ndarray, np.ndarray, float]] = []
+
+    # B1: Landscape horizon / skyline foreground (mountains, buildings, silhouettes under sky)
+    top_h = max(6, int(sh * 0.12))
+    bot_y = int(sh * 0.65)
+    top_strip = lab_s[:top_h, :, :]
+    sky_med = np.median(top_strip.reshape(-1, 3), axis=0)
+    sky_std = float(np.std(top_strip[..., 0]) * 0.6 + np.std(top_strip[..., 1]) * 0.2 + np.std(top_strip[..., 2]) * 0.2)
+    sky_dist = np.linalg.norm(lab_s - sky_med[None, None, :], axis=2)
+    bot_dist_med = float(np.median(sky_dist[bot_y:, :]))
+    if sky_std < 28.0 and bot_dist_med > 15.0:
+        yy = np.linspace(0.0, 1.0, sh, dtype=np.float32)[:, None]
+        d_norm = np.clip(sky_dist / max(float(np.percentile(sky_dist, 92)), 18.0), 0.0, 1.0)
+        fg_score = d_norm * (0.55 + 0.45 * yy) + 0.15 * cv2.GaussianBlur(edge_s, (0, 0), 3.0)
+        gc_mask = np.full((sh, sw), cv2.GC_PR_BGD, dtype=np.uint8)
+        gc_mask[: max(4, int(sh * 0.08)), :] = cv2.GC_BGD
+        gc_mask[fg_score < 0.24] = cv2.GC_BGD
+        gc_mask[fg_score >= 0.48] = cv2.GC_PR_FGD
+        gc_mask[(fg_score >= 0.72) & (yy >= 0.35)] = cv2.GC_FGD
+        gc_res = _run_grabcut_scaled(im_s, gc_mask, max_side=480, iters=2)
+        if gc_res is not None:
+            full_bin = cv2.resize(gc_res, (w, h), interpolation=cv2.INTER_NEAREST)
+            cb, sa, cov, sc = _stage_c_cleanup_and_score(full_bin, im_rgb, edge_map, reject_top_sky=True)
+            if 0.03 <= cov <= 0.76 and sc >= 0.36:
+                candidates.append((sc + 0.06, "cv_horizon", cb, sa, cov))
+
+    # B2: CIELAB border-contrast saliency + Scharr edge density + GrabCut
+    border_px = np.concatenate(
+        [
+            lab_s[: max(4, sh // 14), :, :].reshape(-1, 3),
+            lab_s[:, : max(4, sw // 14), :].reshape(-1, 3),
+            lab_s[:, -max(4, sw // 14) :, :].reshape(-1, 3),
+        ],
+        axis=0,
+    )
+    bg_med = np.median(border_px, axis=0)
+    sal = np.linalg.norm(lab_s - bg_med[None, None, :], axis=2)
+    sal = cv2.GaussianBlur(sal, (0, 0), max(2.0, min(sw, sh) * 0.015))
+    sal_hi = max(float(np.percentile(sal, 96)), 12.0)
+    sal_n = np.clip(sal / sal_hi, 0.0, 1.0)
+    edge_density = cv2.GaussianBlur(edge_s, (0, 0), max(2.0, min(sw, sh) * 0.018))
+    ed_hi = max(float(np.percentile(edge_density, 96)), 0.15)
+    ed_n = np.clip(edge_density / ed_hi, 0.0, 1.0)
+
+    xs = np.linspace(-1.0, 1.0, sw, dtype=np.float32)[None, :]
+    ys = np.linspace(-1.0, 1.0, sh, dtype=np.float32)[:, None]
+    center_prior = np.exp(-0.5 * ((xs / 0.85) ** 2 + ((ys - 0.08) / 0.85) ** 2))
+    comb = 0.62 * sal_n + 0.23 * ed_n + 0.15 * center_prior
+    p28 = float(np.percentile(comb, 28))
+    p58 = float(np.percentile(comb, 58))
+    p82 = float(np.percentile(comb, 82))
+    gc_mask2 = np.full((sh, sw), cv2.GC_PR_BGD, dtype=np.uint8)
+    gc_mask2[comb <= p28] = cv2.GC_BGD
+    gc_mask2[comb >= p58] = cv2.GC_PR_FGD
+    gc_mask2[comb >= p82] = cv2.GC_FGD
+    gc_res2 = _run_grabcut_scaled(im_s, gc_mask2, max_side=480, iters=2)
+    if gc_res2 is not None:
+        full_bin2 = cv2.resize(gc_res2, (w, h), interpolation=cv2.INTER_NEAREST)
+        cb2, sa2, cov2, sc2 = _stage_c_cleanup_and_score(full_bin2, im_rgb, edge_map, reject_top_sky=True)
+        if 0.015 <= cov2 <= 0.74 and sc2 >= 0.42:
+            candidates.append((sc2, "cv_saliency", cb2, sa2, cov2))
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    score, source, clean_bin, soft_alpha, cover = candidates[0]
+    return clean_bin, soft_alpha, cover, float(min(1.0, score)), source
+
+
+def _resample_and_smooth_contour(pts, step: float = 1.5, sigma: float = 2.0):
+    """Uniform arc-length resample + periodic circular Gaussian smooth for a closed contour."""
+    import numpy as np
+
+    pts = np.asarray(pts, dtype=np.float32)
+    if len(pts) < 12:
+        return pts
+    diffs = np.diff(pts, axis=0, append=pts[:1])
+    seg = np.sqrt((diffs * diffs).sum(axis=1))
+    total_len = float(seg.sum())
+    if total_len < 16.0:
+        return pts
+
+    s_cum = np.concatenate([[0.0], np.cumsum(seg)])
+    pts_closed = np.vstack([pts, pts[:1]])
+    n_samples = max(48, min(4096, int(round(total_len / max(0.75, step)))))
+    target_s = np.linspace(0.0, total_len, n_samples, endpoint=False)
+    rx = np.interp(target_s, s_cum, pts_closed[:, 0])
+    ry = np.interp(target_s, s_cum, pts_closed[:, 1])
+
+    # Periodic circular Gaussian kernel
+    rad = max(2, int(round(sigma * 3.0)))
+    if rad * 2 + 1 < n_samples:
+        kx = np.arange(-rad, rad + 1, dtype=np.float32)
+        kern = np.exp(-0.5 * (kx / max(0.5, sigma)) ** 2)
+        kern /= float(kern.sum())
+        rx_pad = np.concatenate([rx[-rad:], rx, rx[:rad]])
+        ry_pad = np.concatenate([ry[-rad:], ry, ry[:rad]])
+        rx = np.convolve(rx_pad, kern, mode="valid")
+        ry = np.convolve(ry_pad, kern, mode="valid")
+
+    return np.stack([rx, ry], axis=1).astype(np.float32)
+
+
+def _rasterize_smooth_contours(b_u8, w: int, h: int):
+    """Stage D: RETR_CCOMP resampled smooth contours -> edge mask + dual-pen top-down parameter map."""
+    import cv2
+    import numpy as np
+
+    edge = np.zeros((h, w), np.uint8)
+    param_at = np.zeros((h, w), np.float32)
+    contours, hierarchy = cv2.findContours(b_u8, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+    if not contours or hierarchy is None:
+        return edge, param_at
+    hier = hierarchy[0]
+    for idx, c in enumerate(contours):
+        is_hole = int(hier[idx][3]) >= 0
+        min_area = (0.0025 if is_hole else 0.0010) * w * h
+        if len(c) < 36 or abs(cv2.contourArea(c)) < min_area:
+            continue
+        sm = _resample_and_smooth_contour(c[:, 0, :], step=1.5, sigma=2.0)
+        diffs = np.diff(sm, axis=0, append=sm[:1])
+        seg = np.sqrt((diffs * diffs).sum(axis=1))
+        s = np.concatenate([[0.0], np.cumsum(seg)[:-1]])
+        L = float(s[-1] + seg[-1])
+        if L < 16.0:
+            continue
+        top_idx = int(np.argmin(sm[:, 1]))
+        s = (s - s[top_idx]) % L
+        p = np.minimum(s, L - s) / max(L / 2.0, 1e-4)
+
+        xs = np.clip(np.round(sm[:, 0]).astype(np.int32), 0, w - 1)
+        ys = np.clip(np.round(sm[:, 1]).astype(np.int32), 0, h - 1)
+        on_border = (xs <= 1) | (xs >= w - 2) | (ys <= 1) | (ys >= h - 2)
+        p_masked = np.where(on_border, -1.0, p).astype(np.float32)
+
+        # Fill consecutive points and their 1-step midpoints so the contour is strictly watertight
+        nxt_x = np.roll(xs, -1)
+        nxt_y = np.roll(ys, -1)
+        mid_x = (xs + nxt_x) >> 1
+        mid_y = (ys + nxt_y) >> 1
+        edge[ys, xs] = 1
+        param_at[ys, xs] = p_masked
+        edge[mid_y, mid_x] = 1
+        param_at[mid_y, mid_x] = p_masked
+    return edge, param_at
+
+
 def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False) -> tuple[str, str] | None:
     if not os.path.isfile(img_path) or not img_path.lower().endswith(STATIC_EXTS):
         return None
@@ -370,14 +878,16 @@ def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False) -> tuple[str, s
     meta_path = base + ".json"
     campo_path = base + "-campo.png"
     linea_path = base + "-linea.png"
+    subject_path = base + "-subject.png"
 
     if not force and os.path.isfile(meta_path):
         try:
             meta = json.loads(Path(meta_path).read_text(encoding="utf-8"))
-            if not meta.get("ok"):
-                return None
-            if os.path.isfile(campo_path) and os.path.isfile(linea_path):
-                return campo_path, linea_path
+            if int(meta.get("v", 1)) >= PERFIL_SCHEMA_VERSION:
+                if not meta.get("ok"):
+                    return None
+                if os.path.isfile(campo_path) and os.path.isfile(linea_path):
+                    return campo_path, linea_path
         except Exception:
             pass
 
@@ -388,10 +898,11 @@ def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False) -> tuple[str, s
         if not force and os.path.isfile(meta_path):
             try:
                 meta = json.loads(Path(meta_path).read_text(encoding="utf-8"))
-                if not meta.get("ok"):
-                    return None
-                if os.path.isfile(campo_path) and os.path.isfile(linea_path):
-                    return campo_path, linea_path
+                if int(meta.get("v", 1)) >= PERFIL_SCHEMA_VERSION:
+                    if not meta.get("ok"):
+                        return None
+                    if os.path.isfile(campo_path) and os.path.isfile(linea_path):
+                        return campo_path, linea_path
             except Exception:
                 pass
 
@@ -400,11 +911,18 @@ def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False) -> tuple[str, s
         im = Image.open(img_path).convert("RGB")
         im.thumbnail((FIELD_MAX, FIELD_MAX))
         mask_path = base + "-mascara.png"
-        if os.path.isfile(mask_path) and not force:
-            mask_img = Image.open(mask_path).convert("L")
-        else:
+        # Reuse raw AI probability map across v1->v2 upgrades unless missing or corrupt
+        mask_img = None
+        if os.path.isfile(mask_path) and not (force and os.environ.get("ALIS_WALLFX_FORCE_REMASK") == "1"):
+            try:
+                mask_img = Image.open(mask_path).convert("L")
+            except Exception:
+                mask_img = None
+        if mask_img is None:
             mask_img = _cutout_mask(im).convert("L")
-            mask_img.save(mask_path)
+            tmp_m = f"{mask_path}.{os.getpid()}.tmp.png"
+            mask_img.save(tmp_m, format="PNG")
+            os.replace(tmp_m, mask_path)
 
         try:
             import cv2
@@ -414,29 +932,48 @@ def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False) -> tuple[str, s
             except Exception:
                 pass
 
-            m = np.asarray(mask_img.resize(im.size), np.float32) / 255.0
-            h, w = m.shape
-            b = (m > 0.5).astype(np.uint8)
-            n, lab, stats, _ = cv2.connectedComponentsWithStats(b, connectivity=8)
-            keep = np.zeros(n, bool)
-            keep[1:] = stats[1:, cv2.CC_STAT_AREA] >= 0.002 * w * h
-            b = keep[lab].astype(np.uint8)
-            cover = float(b.mean())
-            unsure = float(((m > 0.1) & (m < 0.9)).mean())
-            ok = 0.008 <= cover <= 0.72 and unsure <= 0.06
-            meta = {"img": img_path, "ok": ok, "cover": round(cover, 3), "unsure": round(unsure, 3), "w": w, "h": h}
+            im_np = np.asarray(im, dtype=np.uint8)
+            raw_prob = np.asarray(mask_img.resize(im.size), dtype=np.float32) / 255.0
+            h, w = raw_prob.shape
+            edge_map = _compute_edge_strength(im_np)
+
+            # Stage A: Adaptive hysteresis + GrabCut refinement + Stage C cleanup/scoring
+            b, soft_alpha, cover, unsure, score, ok = _stage_a_ai_refine(im_np, raw_prob, edge_map)
+            source = "ai"
+
+            # Stage B: Smart CV fallback (landscape horizon/skyline or Lab saliency) if Stage A fails
             if not ok:
-                Path(meta_path).write_text(json.dumps(meta), encoding="utf-8")
+                fb = _stage_b_cv_fallback(im_np, edge_map)
+                if fb is not None:
+                    b, soft_alpha, cover, score, source = fb
+                    ok = True
+
+            meta = {
+                "v": PERFIL_SCHEMA_VERSION,
+                "img": img_path,
+                "ok": ok,
+                "source": source,
+                "cover": round(float(cover), 3),
+                "unsure": round(float(unsure), 3),
+                "score": round(float(score), 3),
+                "w": w,
+                "h": h,
+            }
+            if not ok:
+                _write_json_atomic(meta_path, meta)
                 return None
 
-            din = cv2.distanceTransform(b, cv2.DIST_L2, 5)
-            dout = cv2.distanceTransform(1 - b, cv2.DIST_L2, 5)
+            # Smooth binary silhouette slightly so SDF matches resampled smooth contours cleanly
+            b_smooth = (cv2.GaussianBlur(b.astype(np.float32), (0, 0), 1.0) >= 0.5).astype(np.uint8)
+            if not b_smooth.any():
+                b_smooth = b
+
+            din = cv2.distanceTransform(b_smooth, cv2.DIST_L2, 5)
+            dout = cv2.distanceTransform(1 - b_smooth, cv2.DIST_L2, 5)
             sd = dout - din
-            inner = np.clip(din / max(float(np.percentile(din[b > 0], 99)), 1.0), 0, 1)
+            inner = np.clip(din / max(float(np.percentile(din[b_smooth > 0], 99)), 1.0), 0, 1)
 
             rng = np.random.default_rng(int(key[:8], 16))
-            nx1, ny1 = int(w / (w / 9.0)) + 3, int(h / (w / 9.0)) + 3
-            # Value noise via numpy
             def _np_noise(scale: float):
                 nx, ny = int(w / scale) + 3, int(h / scale) + 3
                 lat = rng.random((ny, nx))
@@ -452,7 +989,7 @@ def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False) -> tuple[str, s
 
             noise = 0.6 * _np_noise(max(2.0, w / 9.0)) + 0.4 * _np_noise(max(2.0, w / 28.0))
             warped = dout * (0.75 + 0.5 * noise) + noise * 0.08 * max(w, h)
-            outside = b == 0
+            outside = b_smooth == 0
             order = np.zeros((h, w), np.float32)
             vals = warped[outside]
             if vals.size > 0:
@@ -460,21 +997,8 @@ def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False) -> tuple[str, s
                 r[np.argsort(vals, kind="stable")] = np.arange(vals.size)
                 order[outside] = r / max(vals.size - 1, 1)
 
-            edge = np.zeros((h, w), np.uint8)
-            param_at = np.zeros((h, w), np.float32)
-            contours, _ = cv2.findContours(b, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
-            for c in contours:
-                if len(c) < 40 or abs(cv2.contourArea(c)) < 0.0008 * w * h:
-                    continue
-                c = c[:, 0, :]
-                seg = np.sqrt((np.diff(c, axis=0, append=c[:1]) ** 2).sum(1))
-                s = np.concatenate([[0], np.cumsum(seg)[:-1]])
-                L = s[-1] + seg[-1]
-                s = (s - s[np.argmin(c[:, 1])]) % L
-                p = np.minimum(s, L - s) / max(L / 2.0, 1e-4)
-                p[(c[:, 0] <= 1) | (c[:, 0] >= w - 2) | (c[:, 1] <= 1) | (c[:, 1] >= h - 2)] = -1
-                edge[c[:, 1], c[:, 0]] = 1
-                param_at[c[:, 1], c[:, 0]] = p
+            # Stage D: Resampled smooth RETR_CCOMP contours
+            edge, param_at = _rasterize_smooth_contours(b_smooth, w, h)
 
             line = np.zeros((h, w), np.uint8)
             if edge.any():
@@ -502,7 +1026,8 @@ def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False) -> tuple[str, s
                 tmp = f"{dest}.{pid}.tmp.png"
                 Image.fromarray(arr, "RGB").save(tmp)
                 os.replace(tmp, dest)
-            Path(meta_path).write_text(json.dumps(meta), encoding="utf-8")
+            _save_subject_mask_rgba_np(subject_path, np.clip(soft_alpha * 255.0 + 0.5, 0, 255).astype(np.uint8))
+            _write_json_atomic(meta_path, meta)
             return campo_path, linea_path
         except ImportError:
             # Pure-Pillow fallback when ALIS_WALLFX_MOCK_MASK is used in system python without cv2/numpy
@@ -514,9 +1039,19 @@ def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False) -> tuple[str, s
             fg_count = sum(1 for px in raw_m if px > 127)
             cover = fg_count / max(1, w * h)
             ok = 0.008 <= cover <= 0.72
-            meta = {"img": img_path, "ok": ok, "cover": round(cover, 3), "unsure": 0.0, "w": w, "h": h}
+            meta = {
+                "v": PERFIL_SCHEMA_VERSION,
+                "img": img_path,
+                "ok": ok,
+                "source": "mock",
+                "cover": round(cover, 3),
+                "unsure": 0.0,
+                "score": 1.0 if ok else 0.0,
+                "w": w,
+                "h": h,
+            }
             if not ok:
-                Path(meta_path).write_text(json.dumps(meta), encoding="utf-8")
+                _write_json_atomic(meta_path, meta)
                 return None
             blurred = resized.filter(ImageFilter.GaussianBlur(radius=6.0)).tobytes()
             campo_bytes = bytearray(w * h * 3)
@@ -535,19 +1070,220 @@ def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False) -> tuple[str, s
                 linea_bytes[idx * 3 + 2] = out_q & 255
             Image.frombytes("RGB", (w, h), bytes(campo_bytes)).save(campo_path)
             Image.frombytes("RGB", (w, h), bytes(linea_bytes)).save(linea_path)
-            Path(meta_path).write_text(json.dumps(meta), encoding="utf-8")
+            _save_subject_mask_rgba_pil(subject_path, resized)
+            _write_json_atomic(meta_path, meta)
             return campo_path, linea_path
     finally:
         lock_fh.close()
 
 
-def _spawn_background_bake(img_path: str) -> None:
+def _prune_subject_masks_lru(sm_dir: str, max_entries: int = SUBJECT_MASK_LRU_MAX) -> int:
+    """Keep at most max_entries newest subject masks under CACHE_DIR/subject-masks/."""
+    if not os.path.isdir(sm_dir):
+        return 0
+    entries: list[tuple[float, str]] = []
+    for fn in os.listdir(sm_dir):
+        if not fn.endswith(".json"):
+            continue
+        key = fn[:-5]
+        fp = os.path.join(sm_dir, fn)
+        try:
+            entries.append((os.stat(fp).st_mtime_ns, key))
+        except OSError:
+            pass
+    if len(entries) <= max_entries:
+        return 0
+    entries.sort(key=lambda item: item[0], reverse=True)
+    removed = 0
+    for _, key in entries[max_entries:]:
+        for ext in (".png", ".json", ".lock"):
+            try:
+                os.unlink(os.path.join(sm_dir, f"{key}{ext}"))
+            except FileNotFoundError:
+                pass
+            except OSError:
+                pass
+        removed += 1
+    return removed
+
+
+def subject_mask_for_wallpaper(img_path: str, force: bool = False) -> dict:
+    """Resolve or extract a clean RGBA subject cutout mask for Desktop Widgets `behindSubject`."""
+    clean = img_path[7:] if img_path.startswith("file://") else img_path
+    if not clean or not os.path.isfile(clean) or not clean.lower().endswith(STATIC_EXTS):
+        return {"ok": False, "reason": "unsupported"}
+
+    key = _key_for_image(clean)
+    # 1. Reuse favourite perfil subject mask immediately if already baked
+    perfil_dir = os.path.join(CACHE_DIR, "perfil")
+    perfil_meta_path = os.path.join(perfil_dir, f"{key}.json")
+    perfil_subject_path = os.path.join(perfil_dir, f"{key}-subject.png")
+    if not force and os.path.isfile(perfil_subject_path) and os.path.isfile(perfil_meta_path):
+        try:
+            pmeta = json.loads(Path(perfil_meta_path).read_text(encoding="utf-8"))
+            if pmeta.get("ok"):
+                return {
+                    "ok": True,
+                    "mask": perfil_subject_path,
+                    "source": "perfil",
+                    "cover": pmeta.get("cover", 0.0),
+                    "score": pmeta.get("score", 1.0),
+                }
+        except Exception:
+            pass
+
+    # 2. Check dedicated LRU cache (untouched by prune_non_favourites)
+    sm_dir = os.path.join(CACHE_DIR, "subject-masks")
+    os.makedirs(sm_dir, exist_ok=True)
+    sm_mask_path = os.path.join(sm_dir, f"{key}.png")
+    sm_meta_path = os.path.join(sm_dir, f"{key}.json")
+    if not force and os.path.isfile(sm_meta_path):
+        try:
+            smeta = json.loads(Path(sm_meta_path).read_text(encoding="utf-8"))
+            if int(smeta.get("v", 1)) >= PERFIL_SCHEMA_VERSION:
+                now = time.time()
+                try:
+                    os.utime(sm_meta_path, (now, now))
+                    if os.path.isfile(sm_mask_path):
+                        os.utime(sm_mask_path, (now, now))
+                except OSError:
+                    pass
+                if smeta.get("ok") and os.path.isfile(sm_mask_path):
+                    return {
+                        "ok": True,
+                        "mask": sm_mask_path,
+                        "source": str(smeta.get("source", "cache")),
+                        "cover": smeta.get("cover", 0.0),
+                        "score": smeta.get("score", 1.0),
+                    }
+                return {"ok": False, "reason": str(smeta.get("reason", "no_subject"))}
+        except Exception:
+            pass
+
+    _reexec_in_venv_if_needed()
+
+    import fcntl
+    lock_fh = open(os.path.join(sm_dir, f"{key}.lock"), "w", encoding="utf-8")
+    fcntl.flock(lock_fh, fcntl.LOCK_EX)
+    try:
+        # Re-check cache after acquiring lock so concurrent multi-monitor requests never double-extract
+        if not force and os.path.isfile(sm_meta_path):
+            try:
+                smeta = json.loads(Path(sm_meta_path).read_text(encoding="utf-8"))
+                if int(smeta.get("v", 1)) >= PERFIL_SCHEMA_VERSION:
+                    if smeta.get("ok") and os.path.isfile(sm_mask_path):
+                        return {
+                            "ok": True,
+                            "mask": sm_mask_path,
+                            "source": str(smeta.get("source", "cache")),
+                            "cover": smeta.get("cover", 0.0),
+                            "score": smeta.get("score", 1.0),
+                        }
+                    return {"ok": False, "reason": str(smeta.get("reason", "no_subject"))}
+            except Exception:
+                pass
+
+        try:
+            from PIL import Image
+        except ImportError:
+            return {"ok": False, "reason": "pil_unavailable"}
+
+        im = Image.open(clean).convert("RGB")
+        im.thumbnail((FIELD_MAX, FIELD_MAX))
+
+        # Reuse cached v1/v2 raw AI probability map from perfil/{key}-mascara.png when present
+        perfil_mascara_path = os.path.join(perfil_dir, f"{key}-mascara.png")
+        raw_prob_img = None
+        if os.path.isfile(perfil_mascara_path) and not (force and os.environ.get("ALIS_WALLFX_FORCE_REMASK") == "1"):
+            try:
+                raw_prob_img = Image.open(perfil_mascara_path).convert("L")
+            except Exception:
+                raw_prob_img = None
+        if raw_prob_img is None and _ai_available():
+            try:
+                raw_prob_img = _cutout_mask(im).convert("L")
+            except Exception:
+                raw_prob_img = None
+
+        try:
+            import cv2
+            import numpy as np
+            try:
+                cv2.setNumThreads(_MAX_COMPUTE_THREADS)
+            except Exception:
+                pass
+
+            im_np = np.asarray(im, dtype=np.uint8)
+            edge_map = _compute_edge_strength(im_np)
+            ok = False
+            soft_alpha = None
+            cover = 0.0
+            score = 0.0
+            source = "none"
+
+            if raw_prob_img is not None:
+                raw_prob = np.asarray(raw_prob_img.resize(im.size), dtype=np.float32) / 255.0
+                _, soft_alpha, cover, _, score, ok = _stage_a_ai_refine(im_np, raw_prob, edge_map)
+                if ok:
+                    source = "ai"
+
+            if not ok:
+                fb = _stage_b_cv_fallback(im_np, edge_map)
+                if fb is not None:
+                    _, soft_alpha, cover, score, source = fb
+                    ok = True
+
+            if ok and soft_alpha is not None:
+                _save_subject_mask_rgba_np(sm_mask_path, np.clip(soft_alpha * 255.0 + 0.5, 0, 255).astype(np.uint8))
+                smeta = {
+                    "v": PERFIL_SCHEMA_VERSION,
+                    "img": clean,
+                    "ok": True,
+                    "source": source,
+                    "cover": round(float(cover), 3),
+                    "score": round(float(score), 3),
+                }
+                _write_json_atomic(sm_meta_path, smeta)
+                _prune_subject_masks_lru(sm_dir)
+                return {
+                    "ok": True,
+                    "mask": sm_mask_path,
+                    "source": source,
+                    "cover": smeta["cover"],
+                    "score": smeta["score"],
+                }
+
+            smeta = {"v": PERFIL_SCHEMA_VERSION, "img": clean, "ok": False, "reason": "no_subject"}
+            _write_json_atomic(sm_meta_path, smeta)
+            _prune_subject_masks_lru(sm_dir)
+            return {"ok": False, "reason": "no_subject"}
+        except ImportError:
+            if raw_prob_img is not None and os.environ.get("ALIS_WALLFX_MOCK_MASK"):
+                resized = raw_prob_img.resize(im.size)
+                raw_m = resized.tobytes()
+                cover = sum(1 for px in raw_m if px > 127) / float(max(1, len(raw_m)))
+                ok = 0.008 <= cover <= 0.78
+                if ok:
+                    _save_subject_mask_rgba_pil(sm_mask_path, resized)
+                    smeta = {"v": PERFIL_SCHEMA_VERSION, "img": clean, "ok": True, "source": "mock", "cover": round(cover, 3), "score": 1.0}
+                    _write_json_atomic(sm_meta_path, smeta)
+                    _prune_subject_masks_lru(sm_dir)
+                    return {"ok": True, "mask": sm_mask_path, "source": "mock", "cover": smeta["cover"], "score": 1.0}
+            return {"ok": False, "reason": "cv_unavailable"}
+    finally:
+        lock_fh.close()
+
+
+def _spawn_background_bake(img_path: str, force: bool = False) -> None:
     if not _ai_available() or os.environ.get("ALIS_WALLFX_NO_BG_SPAWN") == "1":
         return
     py = VENV_PY if os.path.isfile(VENV_PY) else sys.executable
+    cmd = ["/usr/bin/nice", "-n", "19", py, os.path.abspath(__file__), "bake", img_path]
+    if force:
+        cmd.append("--force")
     try:
         subprocess.Popen(
-            ["/usr/bin/nice", "-n", "19", py, os.path.abspath(__file__), "bake", img_path],
+            cmd,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -577,6 +1313,7 @@ def resolve_for_wallpaper(img_path: str, fav_override: bool | None = None, fav_f
     meta_path = base + ".json"
     campo_path = base + "-campo.png"
     linea_path = base + "-linea.png"
+    mascara_path = base + "-mascara.png"
 
     meta = None
     if os.path.isfile(meta_path):
@@ -586,6 +1323,11 @@ def resolve_for_wallpaper(img_path: str, fav_override: bool | None = None, fav_f
             meta = None
 
     if meta is not None and meta.get("ok") and os.path.isfile(campo_path) and os.path.isfile(linea_path):
+        # Return existing v1/v2 perfil immediately; silently queue background v2 upgrade if mascara is present
+        upgrading = False
+        if int(meta.get("v", 1)) < PERFIL_SCHEMA_VERSION and _ai_available() and os.path.isfile(mascara_path):
+            _spawn_background_bake(clean, force=True)
+            upgrading = True
         return {
             "eligible": True,
             "mode": "perfil",
@@ -596,11 +1338,12 @@ def resolve_for_wallpaper(img_path: str, fav_override: bool | None = None, fav_f
             "lineW": 2.2,
             "sdRange": SD_RANGE,
             "baked": True,
+            "upgrading": upgrading,
         }
 
-    needs_bake = meta is None and _ai_available()
+    needs_bake = (meta is None or (not meta.get("ok") and int(meta.get("v", 1)) < PERFIL_SCHEMA_VERSION)) and _ai_available()
     if needs_bake:
-        _spawn_background_bake(clean)
+        _spawn_background_bake(clean, force=meta is not None)
 
     spread_field, spread_line = ensure_one_spread()
     return {
@@ -617,7 +1360,7 @@ def resolve_for_wallpaper(img_path: str, fav_override: bool | None = None, fav_f
     }
 
 
-_KEY_FILE_RE = re.compile(r"^([0-9a-f]{16})(?:-campo\.png|-linea\.png|-mascara\.png|\.json|\.lock)$")
+_KEY_FILE_RE = re.compile(r"^([0-9a-f]{16})(?:-campo\.png|-linea\.png|-mascara\.png|-subject\.png|\.json|\.lock)$")
 
 
 def _collect_favourite_paths(
@@ -667,13 +1410,19 @@ def _has_cached_perfil_or_decided(img_path: str) -> tuple[bool, bool]:
     meta_path = base + ".json"
     campo_path = base + "-campo.png"
     linea_path = base + "-linea.png"
+    mascara_path = base + "-mascara.png"
     if not os.path.isfile(meta_path):
         return False, False
     try:
         meta = json.loads(Path(meta_path).read_text(encoding="utf-8"))
+        ver = int(meta.get("v", 1))
         if not meta.get("ok"):
+            if ver < PERFIL_SCHEMA_VERSION:
+                return False, False
             return True, False
         if os.path.isfile(campo_path) and os.path.isfile(linea_path):
+            if ver < PERFIL_SCHEMA_VERSION and os.path.isfile(mascara_path):
+                return False, False
             return True, True
     except Exception:
         pass
@@ -688,6 +1437,7 @@ def _remove_key_artifacts(perfil_dir: str, key: str) -> bool:
         os.path.join(perfil_dir, f"{key}-campo.png"),
         os.path.join(perfil_dir, f"{key}-linea.png"),
         os.path.join(perfil_dir, f"{key}-mascara.png"),
+        os.path.join(perfil_dir, f"{key}-subject.png"),
         os.path.join(perfil_dir, f"{key}.json"),
     )
     lock_fh = None
@@ -807,7 +1557,7 @@ def sync_favourites(fav_file: str | None = None, wallpapers_root: str | None = N
     ensure_spread_pool(3)
     baked_now = 0
     for path in missing:
-        res = _bake_perfil_pure_or_cv2(path)
+        res = _bake_perfil_pure_or_cv2(path, force=True)
         if res:
             ready_count += 1
             baked_now += 1
@@ -899,6 +1649,13 @@ def main(argv: list[str]) -> int:
         res = _bake_perfil_pure_or_cv2(rest[0], force="--force" in rest)
         print(json.dumps({"ok": bool(res), "paths": list(res) if res else []}))
         return 0 if res else 1
+    if cmd == "subject-mask":
+        if not rest:
+            print(json.dumps({"ok": False, "reason": "missing_path"}))
+            return 1
+        res = subject_mask_for_wallpaper(rest[0], force="--force" in rest)
+        print(json.dumps(res))
+        return 0
     if cmd == "prune":
         fav_file = rest[0] if len(rest) >= 1 and rest[0] else None
         wall_root = rest[1] if len(rest) >= 2 and rest[1] else None

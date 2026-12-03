@@ -19,7 +19,7 @@ AbstractBackgroundWidget {
         padding: 20, tempFontWeight: 500, conditionOpacity: 0.7,
         widgetScale: 100, widgetOpacity: 100, colorMode: "auto", dim: 0,
         showBackground: true, useBlur: false, showBorder: true,
-        backgroundOpacity: 0.16, borderWidth: 1, borderOpacity: 0.2, cornerRadius: -1,
+        backgroundOpacity: 0.76, borderWidth: 1, borderOpacity: 0.2, cornerRadius: -1,
         x: 100, y: 200
     })
 
@@ -308,6 +308,7 @@ AbstractBackgroundWidget {
                         family: Appearance.font.family.expressive
                         pixelSize: Math.round(38 * root.scaleFactor)
                         weight: Font.Bold
+                        features: ({ "tnum": 1 })
                     }
                 }
 

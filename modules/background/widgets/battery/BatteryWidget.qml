@@ -21,7 +21,7 @@ AbstractBackgroundWidget {
         barCount: 20, barSpacing: 2, barRadius: 2, pillHeight: 12,
         dim: 0, widgetScale: 100, widgetOpacity: 100, colorMode: "auto",
         showBackground: true, useBlur: false, showBorder: true,
-        backgroundOpacity: 0.16, borderWidth: 1, borderOpacity: 0.2,
+        backgroundOpacity: 0.76, borderWidth: 1, borderOpacity: 0.2,
         cornerRadius: -1, x: 50, y: 50
     })
 
@@ -152,6 +152,7 @@ AbstractBackgroundWidget {
                         pixelSize: Math.round(Appearance.font.pixelSize.normal * root.scaleFactor)
                         family: Appearance.font.family.numbers
                         weight: Font.DemiBold
+                        features: ({ "tnum": 1 })
                     }
                 }
             }

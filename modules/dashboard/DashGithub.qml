@@ -14,13 +14,14 @@ import qs.modules.common.functions
 DashCard {
     id: root
 
-    readonly property string username: Config.options?.dashboard?.github?.username ?? ""
+    readonly property string username: String(Config.options?.dashboard?.github?.username ?? "").trim().replace(/^@+/, "")
     readonly property bool configured: root.username.length > 0
     property var weeks: [] // [[level 0–4 per day] per week]
     property int total: -1
     property double _lastFetch: 0
     property double _lastFailedFetch: 0
-    property bool fetching: false
+    readonly property var _summary: GithubContributions.summaryFor(root.username)
+    readonly property bool fetching: Boolean(root._summary.loading)
     readonly property bool hasData: total >= 0 && weeks.length > 0
 
     Timer {
@@ -30,28 +31,72 @@ DashCard {
         onTriggered: root.refresh()
     }
 
-    function _restoreCached(): bool {
-        if (!root.configured) return false
-        const entry = GlobalStates.githubContributionCache?.[root.username]
-        if (!entry || !Array.isArray(entry.weeks) || entry.weeks.length === 0 || !(entry.total >= 0))
+    function _syncFromService(): bool {
+        const user = root.username.trim()
+        if (user.length === 0) {
+            root.total = -1
+            root.weeks = []
+            root._lastFetch = 0
+            root._lastFailedFetch = 0
             return false
-        root.total = entry.total
-        root.weeks = entry.weeks
-        root._lastFetch = Number(entry.fetchedAt ?? 0)
-        root._lastFailedFetch = 0
+        }
+        const days = GithubContributions.daysFor(user)
+        const summary = GithubContributions.summaryFor(user)
+        root._lastFetch = Number(summary.fetchedAt ?? 0)
+        root._lastFailedFetch = Number(summary.lastFailedAt ?? 0)
+        if (!Array.isArray(days) || days.length === 0) {
+            const cacheMap = GlobalStates.githubContributionCache ?? ({})
+            const entry = cacheMap[user.toLowerCase()] ?? cacheMap[user]
+            if (entry && Array.isArray(entry.weeks) && entry.weeks.length > 0 && entry.total >= 0) {
+                root.total = entry.total
+                root.weeks = entry.weeks
+                root._lastFetch = Number(entry.fetchedAt ?? 0)
+                if (heatmap.available) heatmap.requestPaint()
+                return true
+            }
+            return false
+        }
+        // The Dashboard intentionally presents only the most recent
+        // 26 weeks. Keep the headline total on the exact same window
+        // so the number and heatmap always describe one period.
+        const recentDays = days.slice(Math.max(0, days.length - 26 * 7))
+        let total = 0
+        const wk = []
+        let week = []
+        for (let i = 0; i < recentDays.length; i++) {
+            const day = recentDays[i]
+            total += day.count ?? 0
+            week.push(day.level ?? 0)
+            if (week.length === 7) {
+                wk.push(week)
+                week = []
+            }
+        }
+        if (week.length > 0)
+            wk.push(week)
+        root.total = total
+        root.weeks = wk
         if (heatmap.available) heatmap.requestPaint()
         return true
     }
 
+    Connections {
+        target: GithubContributions
+        function onRevisionChanged(): void {
+            if (root.visible && root.username.trim().length > 0)
+                root._syncFromService()
+        }
+    }
+
     function _scheduleRefresh(): void {
-        if (!visible || !root.configured) {
+        const user = root.username.trim()
+        if (!visible || user.length === 0) {
             deferredRefreshTimer.stop()
             return
         }
-        root._restoreCached()
-        const now = Date.now()
-        if (now - root._lastFetch < 3600 * 1000) return
-        if (now - root._lastFailedFetch < 60 * 1000) return
+        root._syncFromService()
+        if (GithubContributions.isFresh(user))
+            return
         deferredRefreshTimer.restart()
     }
 
@@ -70,62 +115,9 @@ DashCard {
     }
 
     function refresh() {
-        if (!root.configured || root.fetching) return
-        const now = Date.now()
-        if (now - root._lastFetch < 3600 * 1000) return
-        if (now - root._lastFailedFetch < 60 * 1000) return
-        root.fetching = true
-        const requestedUser = root.username
-        const xhr = new XMLHttpRequest()
-        xhr.onreadystatechange = () => {
-            if (xhr.readyState !== XMLHttpRequest.DONE) return
-            if (!root) return  // dashboard closed mid-fetch
-            root.fetching = false
-            if (requestedUser !== root.username) return
-            if (xhr.status !== 200) {
-                root._lastFailedFetch = Date.now()
-                return
-            }
-            try {
-                const data = JSON.parse(xhr.responseText)
-                const days = data?.contributions ?? []
-                // The Dashboard intentionally presents only the most recent
-                // 26 weeks. Keep the headline total on the exact same window
-                // so the number and heatmap always describe one period.
-                const recentDays = days.slice(Math.max(0, days.length - 26 * 7))
-                let total = 0
-                const wk = []
-                let week = []
-                for (let i = 0; i < recentDays.length; i++) {
-                    const day = recentDays[i]
-                    total += day.count ?? 0
-                    week.push(day.level ?? 0)
-                    if (week.length === 7) {
-                        wk.push(week)
-                        week = []
-                    }
-                }
-                if (week.length > 0)
-                    wk.push(week)
-                root.total = total
-                root.weeks = wk
-                root._lastFetch = Date.now()
-                root._lastFailedFetch = 0
-                const nextCache = Object.assign({}, GlobalStates.githubContributionCache ?? {})
-                nextCache[requestedUser] = {
-                    total: total,
-                    weeks: wk,
-                    fetchedAt: root._lastFetch
-                }
-                GlobalStates.githubContributionCache = nextCache
-                if (heatmap.available) heatmap.requestPaint()
-            } catch (e) {
-                root._lastFailedFetch = Date.now()
-                console.log("[DashGithub] failed to parse contributions:", e)
-            }
-        }
-        xhr.open("GET", `https://github-contributions-api.jogruber.de/v4/${encodeURIComponent(requestedUser)}?y=last`)
-        xhr.send()
+        const user = root.username.trim()
+        if (user.length === 0) return
+        GithubContributions.ensureLoaded(user, false)
     }
 
     // No username configured

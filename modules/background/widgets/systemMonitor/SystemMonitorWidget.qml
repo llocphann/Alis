@@ -24,7 +24,7 @@ AbstractBackgroundWidget {
         contentWidth: 320, contentHeight: 120, dim: 0,
         widgetScale: 100, widgetOpacity: 100, colorMode: "auto",
         showBackground: true, useBlur: false, showBorder: true,
-        backgroundOpacity: 0.16, borderWidth: 1, borderOpacity: 0.2,
+        backgroundOpacity: 0.76, borderWidth: 1, borderOpacity: 0.2,
         cornerRadius: -1, x: 50, y: 400
     })
 

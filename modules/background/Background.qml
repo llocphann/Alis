@@ -8,6 +8,7 @@ import qs.modules.common.widgets.widgetCanvas
 import qs.modules.common.functions as CF
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Effects
 import Qt5Compat.GraphicalEffects
 import QtMultimedia
 import Quickshell
@@ -103,7 +104,7 @@ Scope {
                 visualizer: false, systemMonitor: false, battery: false,
                 notes: false, calendarUpcoming: false, uptime: false,
                 newsTicker: false, japaneseTypography: false,
-                worldClock: false, userCard: false
+                worldClock: false, userCard: false, github: false
             })
             let known = builtinDefaults[name] !== undefined
             let baseEnabled = known
@@ -163,7 +164,7 @@ Scope {
             const knownWidgets = ["weather", "clock", "customImage", "imageConverter",
                 "mediaControls", "visualizer", "systemMonitor", "battery", "notes",
                 "calendarUpcoming", "uptime", "newsTicker", "japaneseTypography",
-                "worldClock", "userCard"];
+                "worldClock", "userCard", "github"];
             if (!knownWidgets.includes(widgetName))
                 return "unknown widget: " + widgetName;
             DesktopWidgetLayout.setGloballyEnabled(widgetName, enabled);
@@ -290,6 +291,27 @@ Scope {
         property var _wallpaperSizeCache: ({})
         property var _wallpaperSizeCacheKeys: []
         readonly property int _wallpaperSizeCacheLimit: 64
+
+        // Shared cache for subject cutout masks used by behindSubject desktop widgets
+        property var _subjectMaskCache: ({})
+        property var _subjectMaskCacheKeys: []
+        readonly property int _subjectMaskCacheLimit: 64
+
+        function cacheSubjectMask(path, result) {
+            const next = Object.assign({}, root._subjectMaskCache)
+            const keys = root._subjectMaskCacheKeys.slice()
+            const idx = keys.indexOf(path)
+            if (idx >= 0)
+                keys.splice(idx, 1)
+            next[path] = result
+            keys.push(path)
+            while (keys.length > root._subjectMaskCacheLimit) {
+                const oldest = keys.shift()
+                delete next[oldest]
+            }
+            root._subjectMaskCacheKeys = keys
+            root._subjectMaskCache = next
+        }
 
         function cacheWallpaperSize(path, width, height) {
             const cache = Object.assign({}, root._wallpaperSizeCache)
@@ -497,8 +519,185 @@ Scope {
             { key: "newsTicker",         defaultOn: false, icon: "newspaper" },
             { key: "japaneseTypography", defaultOn: false, icon: "translate" },
             { key: "worldClock",         defaultOn: false, icon: "public" },
-            { key: "userCard",           defaultOn: false, icon: "account_circle" }
+            { key: "userCard",           defaultOn: false, icon: "account_circle" },
+            { key: "github",             defaultOn: false, icon: "deployed_code" }
         ]
+
+        // Per-output depth layering state for widgets placed behind the wallpaper subject
+        readonly property bool hasBehindSubjectWidget: {
+            void Config.revision
+            for (const w of bgRoot._builtinWidgets) {
+                if (!bgRoot._widgetEnabled(w.key, w.defaultOn)) continue
+                if (Boolean(bgRoot._widgetConfigValue(w.key, "behindSubject", false)))
+                    return true
+            }
+            if (typeof CustomWidgets !== "undefined" && CustomWidgets.ready) {
+                const list = CustomWidgets.widgets
+                for (let i = 0; i < list.length; ++i) {
+                    const key = "custom." + list[i].id
+                    if (!bgRoot._widgetEnabled(key, false)) continue
+                    if (Boolean(bgRoot._widgetConfigValue(key, "behindSubject", false)))
+                        return true
+                }
+            }
+            return false
+        }
+        readonly property bool selectedWidgetBehindSubject: {
+            void Config.revision
+            const sel = String(GlobalStates.selectedDesktopWidget ?? "")
+            const prefix = bgRoot.screenName + "::"
+            if (!sel.startsWith(prefix))
+                return false
+            const key = sel.slice(prefix.length)
+            return Boolean(bgRoot._widgetConfigValue(key, "behindSubject", false))
+        }
+        property string subjectMaskPath: ""
+        property bool subjectMaskReady: false
+        property bool subjectMaskPending: false
+        property string subjectMaskReason: ""
+        property string _subjectMaskTargetPath: ""
+        property int _subjectMaskReqSeq: 0
+        property bool _subjectMaskRelaunchQueued: false
+        readonly property string _subjectMaskWallpaperClean: {
+            const raw = String(bgRoot.wallpaperPathRaw ?? "")
+            return raw.startsWith("file://") ? raw.slice(7) : raw
+        }
+        readonly property bool _subjectMaskEligible: bgRoot.hasBehindSubjectWidget
+            && !bgRoot.backdropActive
+            && !bgRoot.wallpaperIsVideo
+            && !bgRoot.wallpaperIsGif
+            && bgRoot._subjectMaskWallpaperClean.length > 0
+
+        function _launchSubjectMask(clean: string): void {
+            const seq = ++bgRoot._subjectMaskReqSeq
+            bgRoot._subjectMaskTargetPath = clean
+            bgRoot._subjectMaskRelaunchQueued = false
+            bgRoot.subjectMaskReady = false
+            bgRoot.subjectMaskPath = ""
+            bgRoot.subjectMaskPending = true
+            bgRoot.subjectMaskReason = ""
+            subjectMaskProc.reqSeq = seq
+            subjectMaskProc.targetPath = clean
+            subjectMaskProc.command = [
+                "/usr/bin/python3",
+                Quickshell.shellPath("scripts/wallfx/wallfx_helper.py"),
+                "subject-mask",
+                clean
+            ]
+            subjectMaskProc.running = true
+        }
+
+        function _syncSubjectMask(): void {
+            if (!bgRoot._subjectMaskEligible) {
+                bgRoot._subjectMaskReqSeq++
+                bgRoot._subjectMaskRelaunchQueued = false
+                bgRoot.subjectMaskPath = ""
+                bgRoot.subjectMaskReady = false
+                bgRoot.subjectMaskPending = false
+                bgRoot.subjectMaskReason = (bgRoot.wallpaperIsVideo || bgRoot.wallpaperIsGif) ? "unsupported" : ""
+                bgRoot._subjectMaskTargetPath = ""
+                if (subjectMaskProc.running)
+                    subjectMaskProc.running = false
+                return
+            }
+            const clean = bgRoot._subjectMaskWallpaperClean
+            const cached = root._subjectMaskCache[clean]
+            if (cached) {
+                bgRoot._subjectMaskReqSeq++
+                bgRoot._subjectMaskRelaunchQueued = false
+                bgRoot._subjectMaskTargetPath = clean
+                bgRoot.subjectMaskPending = false
+                bgRoot.subjectMaskReady = Boolean(cached.ok && cached.mask)
+                bgRoot.subjectMaskPath = cached.ok && cached.mask ? String(cached.mask) : ""
+                bgRoot.subjectMaskReason = String(cached.reason ?? "")
+                if (subjectMaskProc.running && subjectMaskProc.targetPath !== clean)
+                    subjectMaskProc.running = false
+                return
+            }
+            if (bgRoot._subjectMaskTargetPath === clean && subjectMaskProc.running && subjectMaskProc.targetPath === clean)
+                return
+            // If a stale request is still running for another wallpaper, invalidate its sequence
+            // WITHOUT overwriting subjectMaskProc.targetPath/reqSeq, stop it, and relaunch on exit.
+            if (subjectMaskProc.running) {
+                bgRoot._subjectMaskReqSeq++
+                bgRoot._subjectMaskTargetPath = clean
+                bgRoot._subjectMaskRelaunchQueued = true
+                bgRoot.subjectMaskReady = false
+                bgRoot.subjectMaskPath = ""
+                bgRoot.subjectMaskPending = true
+                bgRoot.subjectMaskReason = ""
+                subjectMaskProc.running = false
+                return
+            }
+            bgRoot._launchSubjectMask(clean)
+        }
+
+        on_SubjectMaskEligibleChanged: bgRoot._syncSubjectMask()
+        on_SubjectMaskWallpaperCleanChanged: bgRoot._syncSubjectMask()
+        Component.onCompleted: Qt.callLater(bgRoot._syncSubjectMask)
+
+        Process {
+            id: subjectMaskProc
+            property int reqSeq: 0
+            property string targetPath: ""
+            stdout: StdioCollector {
+                onStreamFinished: {
+                    const req = subjectMaskProc.targetPath
+                    const seq = subjectMaskProc.reqSeq
+                    // Discard output from any cancelled/superseded request so it can never poison cache
+                    if (seq !== bgRoot._subjectMaskReqSeq || req !== bgRoot._subjectMaskTargetPath)
+                        return
+                    const rawText = String(text ?? "").trim()
+                    if (rawText.length === 0)
+                        return
+                    let parsed = null
+                    try {
+                        parsed = JSON.parse(rawText)
+                    } catch (_e) {
+                        parsed = null
+                    }
+                    if (!parsed || typeof parsed !== "object") {
+                        bgRoot.subjectMaskPending = false
+                        bgRoot.subjectMaskReady = false
+                        bgRoot.subjectMaskPath = ""
+                        bgRoot.subjectMaskReason = "parse_error"
+                        return
+                    }
+                    const reason = String(parsed.reason ?? (parsed.ok ? "" : "no_subject"))
+                    // Only cache deterministic outcomes; transient/aborted failures must remain retryable
+                    if (parsed.ok && parsed.mask) {
+                        root.cacheSubjectMask(req, { ok: true, mask: String(parsed.mask), reason: "" })
+                    } else if (reason === "no_subject" || reason === "unsupported") {
+                        root.cacheSubjectMask(req, { ok: false, mask: "", reason: reason })
+                    }
+                    bgRoot.subjectMaskPending = false
+                    if (parsed.ok && parsed.mask) {
+                        bgRoot.subjectMaskPath = String(parsed.mask)
+                        bgRoot.subjectMaskReady = true
+                        bgRoot.subjectMaskReason = ""
+                    } else {
+                        bgRoot.subjectMaskPath = ""
+                        bgRoot.subjectMaskReady = false
+                        bgRoot.subjectMaskReason = reason
+                    }
+                }
+            }
+            onExited: exitCode => {
+                if (bgRoot._subjectMaskRelaunchQueued) {
+                    bgRoot._subjectMaskRelaunchQueued = false
+                    Qt.callLater(bgRoot._syncSubjectMask)
+                    return
+                }
+                if (subjectMaskProc.reqSeq === bgRoot._subjectMaskReqSeq
+                        && subjectMaskProc.targetPath === bgRoot._subjectMaskTargetPath
+                        && bgRoot.subjectMaskPending) {
+                    bgRoot.subjectMaskPending = false
+                    bgRoot.subjectMaskReady = false
+                    bgRoot.subjectMaskPath = ""
+                    bgRoot.subjectMaskReason = exitCode !== 0 ? "helper_error" : "no_subject"
+                }
+            }
+        }
         // Revision counter to force re-evaluation
         property int _zoneRevision: 0
         Connections {
@@ -686,6 +885,15 @@ Scope {
         Behavior on focusPresenceProgress {
             enabled: Appearance.animationsEnabled
             animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+        }
+
+        // Per-widget window fade factor (applied to widget contentLayer + desktop items,
+        // NEVER to widgetCanvas or widgetEditChromeOverlay so edit controls stay 100% opaque).
+        readonly property real widgetWindowFadeOpacity: {
+            const dynOp = Math.max(0, Math.min(100, Number(Config.options?.background?.widgets?.dynamicOpacity) || 0))
+            if (dynOp <= 0 || !bgRoot.focusWindowsPresent)
+                return 1
+            return 1 - (dynOp / 100) * bgRoot.focusPresenceProgress
         }
 
         // Runtime invariant:
@@ -1428,15 +1636,7 @@ Scope {
                 visible: !GlobalStates.shellLayoutEditMode
                     && DesktopWidgetLayout.outputAllowed(modelData?.name ?? "")
                 enabled: visible && !GlobalStates.screenLocked  // Disable all widget input during lock
-                opacity: {
-                    const dynOp = Math.max(0, Math.min(100, Number(Config.options?.background?.widgets?.dynamicOpacity) || 0));
-                    if (dynOp <= 0 || !bgRoot.focusWindowsPresent) return 1;
-                    return 1 - (dynOp / 100) * bgRoot.focusPresenceProgress;
-                }
-                Behavior on opacity {
-                    enabled: Appearance.animationsEnabled
-                    animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
-                }
+                opacity: 1
                 anchors {
                     left: parent.left
                     right: parent.right
@@ -1445,6 +1645,121 @@ Scope {
                 }
                 width: parent.width
                 height: parent.height
+
+                // Foreground subject cutout layer (z: 500, 100% click-through)
+                // Sits between behindSubject widgets (z: 10..490) and normal widgets (z: 1000..4999).
+                // Works across both internal QML wallpaper and awww external wallpaper modes.
+                // Disabled during lockscreen/lock-blur and Pad/Tile fill modes (where unscaled masks diverge),
+                // fades seamlessly with workspace blurProgress, and mirrors dimOverlay.color.
+                Loader {
+                    id: subjectCutoutLayer
+                    objectName: "desktopSubjectCutoutLayer"
+                    anchors.fill: parent
+                    z: 500
+                    enabled: false
+                    active: bgRoot._subjectMaskEligible
+                        && bgRoot.subjectMaskReady
+                        && bgRoot.subjectMaskPath.length > 0
+                        && !GlobalStates.screenLocked
+                        && !blurLoader.active
+                        && bgRoot.fillMode !== "tile"
+                        && bgRoot.fillMode !== "center"
+                    sourceComponent: Item {
+                        id: cutoutRoot
+                        anchors.fill: parent
+                        enabled: false
+                        clip: true
+
+                        readonly property string _wpUrl: {
+                            const raw = bgRoot._subjectMaskWallpaperClean
+                            return raw.startsWith("/") ? ("file://" + raw) : raw
+                        }
+                        readonly property string _maskUrl: {
+                            const raw = bgRoot.subjectMaskPath
+                            return raw.startsWith("file://") ? raw : ("file://" + raw)
+                        }
+                        readonly property bool _ready: subjectSourceImg.status === Image.Ready
+                            && subjectMaskImg.status === Image.Ready
+                            && !wallpaper.transitionBusy
+
+                        opacity: !cutoutRoot._ready ? 0
+                            : Math.max(0, 1 - bgRoot.blurProgress)
+                                * (GlobalStates.widgetEditMode && bgRoot.selectedWidgetBehindSubject ? 0.72 : 1.0)
+                        Behavior on opacity {
+                            enabled: Appearance.animationsEnabled
+                            NumberAnimation {
+                                duration: Appearance.animation.elementMoveFast.duration
+                                easing.type: Appearance.animation.elementMoveFast.type
+                                easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
+                            }
+                        }
+
+                        Item {
+                            id: cutoutAlignedHost
+                            x: wallpaperContainer.x
+                            y: wallpaperContainer.y
+                            width: wallpaperContainer.width
+                            height: wallpaperContainer.height
+
+                            Item {
+                                id: subjectSourceComposite
+                                anchors.fill: parent
+                                visible: false
+
+                                Image {
+                                    id: subjectSourceImg
+                                    anchors.fill: parent
+                                    source: cutoutRoot._wpUrl
+                                    fillMode: wallpaper.fillMode
+                                    cache: true
+                                    asynchronous: true
+                                    smooth: true
+                                    sourceSize: wallpaper.sourceSize
+                                }
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    visible: dimOverlay.color.a > 0.001
+                                    color: dimOverlay.color
+                                }
+                            }
+
+                            Image {
+                                id: subjectMaskImg
+                                anchors.fill: parent
+                                visible: false
+                                layer.enabled: true
+                                layer.smooth: true
+                                source: cutoutRoot._maskUrl
+                                fillMode: wallpaper.fillMode
+                                cache: false
+                                asynchronous: true
+                                smooth: true
+                            }
+
+                            MultiEffect {
+                                anchors.fill: parent
+                                source: subjectSourceComposite
+                                maskEnabled: true
+                                maskSource: subjectMaskImg
+                                maskThresholdMin: 0.02
+                                maskSpreadAtMin: 0.06
+                                visible: cutoutRoot._ready
+                            }
+                        }
+                    }
+                }
+
+                // Decoupled edit chrome overlay (z: 10000, always opacity: 1)
+                // Hosts widget outlines, 8 resize handles, size badge, name label,
+                // edit toolbar and quick controls popover above every widget and above subjectCutoutLayer.
+                Item {
+                    id: widgetEditChromeOverlay
+                    objectName: "widgetEditChromeOverlay"
+                    anchors.fill: parent
+                    z: 10000
+                    opacity: 1
+                }
 
                 // Managed desktop items are a separate, lightweight canvas model.
                 // The coordinator is deliberately beneath widget receivers so
@@ -1468,6 +1783,12 @@ Scope {
                     delegate: DesktopItemDelegate {
                         id: desktopItemDelegate
                         required property var modelData
+                        z: 600 + Math.max(0, Math.min(299, Number(modelData?.layer ?? 0)))
+                        opacity: bgRoot.widgetWindowFadeOpacity
+                        Behavior on opacity {
+                            enabled: Appearance.animationsEnabled
+                            NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+                        }
                         itemId: String(modelData.id ?? "")
                         itemData: modelData
                         outputName: bgRoot.screen?.name ?? ""
@@ -1494,6 +1815,7 @@ Scope {
                 DesktopImageChoice {
                     id: imageChoice
                     anchors.fill: parent
+                    z: 6000
                     onChosen: action => bgRoot._handleImageChoice(action)
                 }
 
@@ -2022,7 +2344,7 @@ Scope {
                     anchors.fill: parent
                     visible: opacity > 0
                     opacity: GlobalStates.widgetEditMode ? 1 : 0
-                    z: 200
+                    z: 12000
 
                     Behavior on opacity {
                         enabled: Appearance.animationsEnabled
@@ -2224,12 +2546,50 @@ Scope {
                                     screenHeight: bgRoot.screen.height,
                                     scaledScreenWidth: bgRoot.screen.width,
                                     scaledScreenHeight: bgRoot.screen.height,
-                                    wallpaperScale: 1
+                                    wallpaperScale: 1,
+                                    editChromeOverlay: widgetEditChromeOverlay,
+                                    wallpaperSourceItem: wallpaperContainer
                                 })
                             }
                         } else if (source.toString().length > 0) {
                             source = ""
                         }
+                    }
+                    Binding {
+                        target: dwLoader.item
+                        property: "windowFadeOpacity"
+                        value: bgRoot.widgetWindowFadeOpacity
+                        when: dwLoader.item !== null && dwLoader.item.windowFadeOpacity !== undefined
+                    }
+                    Binding {
+                        target: dwLoader.item
+                        property: "editChromeOverlay"
+                        value: widgetEditChromeOverlay
+                        when: dwLoader.item !== null && dwLoader.item.editChromeOverlay !== undefined
+                    }
+                    Binding {
+                        target: dwLoader.item
+                        property: "wallpaperSourceItem"
+                        value: wallpaperContainer
+                        when: dwLoader.item !== null && dwLoader.item.wallpaperSourceItem !== undefined
+                    }
+                    Binding {
+                        target: dwLoader.item
+                        property: "wallpaperSourceReady"
+                        value: wallpaperContainer.showInternalStaticWallpaper && (wallpaper.ready || bgRoot.wallpaperIsGif || bgRoot.wallpaperIsVideo)
+                        when: dwLoader.item !== null && dwLoader.item.wallpaperSourceReady !== undefined
+                    }
+                    Binding {
+                        target: dwLoader.item
+                        property: "subjectMaskAvailable"
+                        value: bgRoot.subjectMaskReady
+                        when: dwLoader.item !== null && dwLoader.item.subjectMaskAvailable !== undefined
+                    }
+                    Binding {
+                        target: dwLoader.item
+                        property: "subjectMaskUnsupportedMedia"
+                        value: bgRoot.wallpaperIsVideo || bgRoot.wallpaperIsGif
+                        when: dwLoader.item !== null && dwLoader.item.subjectMaskUnsupportedMedia !== undefined
                     }
                     Component.onCompleted: _syncSource()
                     onActiveChanged: _syncSource()
@@ -2364,6 +2724,12 @@ Scope {
                     widgetIndex: 13
                 }
 
+                DesktopWidgetLoader {
+                    shown: bgRoot._widgetEnabled("github", false)
+                    widgetSource: "widgets/github/GithubWidget.qml"
+                    widgetIndex: 18
+                }
+
                 // Custom user widgets from ~/.config/alis/widgets/
                 Repeater {
                     model: CustomWidgets.ready ? CustomWidgets.widgets : []
@@ -2394,6 +2760,8 @@ Scope {
                                 scaledScreenWidth: bgRoot.screen.width,
                                 scaledScreenHeight: bgRoot.screen.height,
                                 wallpaperScale: 1,
+                                editChromeOverlay: widgetEditChromeOverlay,
+                                wallpaperSourceItem: wallpaperContainer
                             };
                             // Pass manifest data for auto-popover and resize
                             if (modelData.configKeys && Object.keys(modelData.configKeys).length > 0)
@@ -2404,6 +2772,43 @@ Scope {
                             props.resizableAxes = axes;
                             active = true;
                             setSource(modelData.qmlPath, props);
+                        }
+
+                        Binding {
+                            target: customWidgetLoader.item
+                            property: "windowFadeOpacity"
+                            value: bgRoot.widgetWindowFadeOpacity
+                            when: customWidgetLoader.item !== null && customWidgetLoader.item.windowFadeOpacity !== undefined
+                        }
+                        Binding {
+                            target: customWidgetLoader.item
+                            property: "editChromeOverlay"
+                            value: widgetEditChromeOverlay
+                            when: customWidgetLoader.item !== null && customWidgetLoader.item.editChromeOverlay !== undefined
+                        }
+                        Binding {
+                            target: customWidgetLoader.item
+                            property: "wallpaperSourceItem"
+                            value: wallpaperContainer
+                            when: customWidgetLoader.item !== null && customWidgetLoader.item.wallpaperSourceItem !== undefined
+                        }
+                        Binding {
+                            target: customWidgetLoader.item
+                            property: "wallpaperSourceReady"
+                            value: wallpaperContainer.showInternalStaticWallpaper && (wallpaper.ready || bgRoot.wallpaperIsGif || bgRoot.wallpaperIsVideo)
+                            when: customWidgetLoader.item !== null && customWidgetLoader.item.wallpaperSourceReady !== undefined
+                        }
+                        Binding {
+                            target: customWidgetLoader.item
+                            property: "subjectMaskAvailable"
+                            value: bgRoot.subjectMaskReady
+                            when: customWidgetLoader.item !== null && customWidgetLoader.item.subjectMaskAvailable !== undefined
+                        }
+                        Binding {
+                            target: customWidgetLoader.item
+                            property: "subjectMaskUnsupportedMedia"
+                            value: bgRoot.wallpaperIsVideo || bgRoot.wallpaperIsGif
+                            when: customWidgetLoader.item !== null && customWidgetLoader.item.subjectMaskUnsupportedMedia !== undefined
                         }
 
                         function _unload(): void {

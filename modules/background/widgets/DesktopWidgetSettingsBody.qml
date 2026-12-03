@@ -51,13 +51,14 @@ Column {
     readonly property var _paletteWidgets: [
         "clock", "weather", "mediaControls", "visualizer",
         "systemMonitor", "battery", "notes", "calendarUpcoming",
-        "uptime", "worldClock", "userCard", "newsTicker"
+        "uptime", "worldClock", "userCard", "newsTicker", "github"
     ]
     readonly property bool _supportsPalette: root._paletteWidgets.indexOf(root.widgetKey) !== -1
     readonly property bool _supportsPlacement: !root.isCustom && [
         "clock", "weather", "customImage", "imageConverter", "mediaControls",
         "visualizer", "systemMonitor", "battery", "notes", "calendarUpcoming",
-        "uptime", "worldClock", "userCard", "newsTicker", "japaneseTypography"
+        "uptime", "worldClock", "userCard", "newsTicker", "japaneseTypography",
+        "github"
     ].indexOf(root.widgetKey) !== -1
 
     function _cfg(key: string, defVal) {
@@ -323,9 +324,24 @@ Column {
         color: ColorUtils.applyAlpha(Appearance.colors.colOnLayer1, 0.06)
     }
 
-    // ── Surface Extras (Border Width, Corner Radius, Palette) ────────────
+    // ── Surface Extras (Border Width/Opacity, Corner Radius, Depth, Palette) ──
+    readonly property bool _borderVisible: root.supportsAppearance && Boolean(root._cfg("showBorder", true))
+    readonly property bool _behindSubject: Boolean(DesktopWidgetLayout.value(
+        root.outputName, root.layoutKey, "behindSubject", root._cfg("behindSubject", false)))
+    readonly property bool _wallpaperIsAnimated: {
+        let wp = String(Config.options?.background?.wallpaperPath ?? "");
+        if (root.outputName.length > 0 && typeof WallpaperListener !== "undefined" && WallpaperListener.multiMonitorEnabled) {
+            const perMon = WallpaperListener.effectivePerMonitor?.[root.outputName];
+            if (perMon && perMon.path)
+                wp = String(perMon.path);
+        }
+        const p = wp.toLowerCase();
+        return p.endsWith(".gif") || p.endsWith(".mp4") || p.endsWith(".webm")
+            || p.endsWith(".mkv") || p.endsWith(".avi") || p.endsWith(".mov");
+    }
+
     CompactSliderRow {
-        visible: root.supportsAppearance
+        visible: root._borderVisible
         label: Translation.tr("Border width")
         icon: "line_weight"
         from: 1; to: 4; stepSize: 1
@@ -335,12 +351,47 @@ Column {
     }
 
     CompactSliderRow {
+        visible: root._borderVisible
+        label: Translation.tr("Border opacity")
+        icon: "border_style"
+        from: 0; to: 100; stepSize: 1
+        suffix: "%"
+        value: {
+            const raw = Number(root._cfg("borderOpacity", 0.18));
+            if (!Number.isFinite(raw)) return 18;
+            return Math.max(0, Math.min(100, Math.round(raw <= 1 ? raw * 100 : raw)));
+        }
+        onEdited: v => root._setCfg("borderOpacity", Math.round(v) / 100)
+    }
+
+    CompactSliderRow {
         visible: root.supportsAppearance
         label: Translation.tr("Corner radius (-1 auto)")
         icon: "rounded_corner"
         from: -1; to: 32; stepSize: 1
         value: Number(root._cfg("cornerRadius", -1))
         onEdited: v => root._setCfg("cornerRadius", Math.round(v))
+    }
+
+    CompactSwitchRow {
+        label: Translation.tr("Behind wallpaper subject")
+        icon: "flip_to_back"
+        value: root._behindSubject
+        onToggledByUser: nextVal => {
+            if (root.outputName.length > 0)
+                DesktopWidgetLayout.setValue(root.outputName, root.layoutKey, "behindSubject", nextVal);
+            else
+                root._setCfg("behindSubject", nextVal);
+        }
+    }
+
+    StyledText {
+        visible: root._behindSubject && root._wallpaperIsAnimated
+        width: parent.width
+        text: Translation.tr("Depth cutout requires a static image wallpaper.")
+        color: ColorUtils.applyAlpha(Appearance.colors.colOnLayer1, 0.56)
+        font.pixelSize: Appearance.font.pixelSize.smallest
+        wrapMode: Text.WordWrap
     }
 
     Column {
@@ -1233,6 +1284,53 @@ Column {
                 label: Translation.tr("Show footer")
                 value: Boolean(root._cfg("showFooter", true))
                 onToggledByUser: v => root._setCfg("showFooter", v)
+            }
+        }
+    }
+
+    // ── GITHUB SETTINGS ──────────────────────────────────────────────────
+    Loader {
+        active: root.widgetKey === "github"
+        visible: active
+        width: parent.width
+        sourceComponent: Column {
+            width: parent ? parent.width : 200
+            spacing: 6
+
+            CompactSectionHeader { text: Translation.tr("GitHub") }
+            CompactTextRow {
+                label: Translation.tr("Username (empty = Dashboard default)")
+                value: String(root._cfg("username", ""))
+                placeholder: String(Config.options?.dashboard?.github?.username ?? "octocat")
+                onCommitted: v => root._setCfg("username", v.trim())
+            }
+            CompactChipFlow {
+                label: Translation.tr("Time window")
+                currentValue: String(root._cfg("range", "6m"))
+                options: [
+                    { label: "3M", value: "3m" },
+                    { label: "6M", value: "6m" },
+                    { label: "1Y", value: "1y" }
+                ]
+                onChosen: v => root._setCfg("range", v)
+            }
+            CompactSwitchRow {
+                label: Translation.tr("Show summary chips")
+                icon: "local_fire_department"
+                value: Boolean(root._cfg("showStats", true))
+                onToggledByUser: v => root._setCfg("showStats", v)
+            }
+            CompactSliderRow {
+                label: Translation.tr("Width")
+                from: 260; to: 760; stepSize: 10; suffix: "px"
+                value: Number(root._cfg("contentWidth", 360))
+                onEdited: v => root._setCfg("contentWidth", Math.round(v))
+            }
+            CompactSliderRow {
+                label: Translation.tr("Height")
+                from: 150; to: 360; stepSize: 10; suffix: "px"
+                value: Number(root._cfg("contentHeight", 196))
+                onEdited: v => root._setCfg("contentHeight", Math.round(v))
             }
         }
     }

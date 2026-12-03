@@ -19,9 +19,9 @@ Rectangle {
     property real screenHeight: 1080
 
     // Widget customization passthrough
-    property real surfaceOpacity: 0.06
+    property real surfaceOpacity: 0.76
     property real surfaceBorderWidth: 1
-    property real surfaceBorderOpacity: 0.08
+    property real surfaceBorderOpacity: 0.18
     property color surfaceColor: Appearance.colors.colOnLayer0
     property color surfaceFill: Appearance.colors.colLayer1
     // Auto preserves each global style's native plate. Explicit ink modes
@@ -30,24 +30,19 @@ Rectangle {
     // The widget's accent identity (usually root.widgetAccent) — gives the plate
     // an actual color seat instead of a neutral wallpaper-luminance scrim.
     property color surfaceAccent: Appearance.colors.colPrimary
-    property real surfaceRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.small
-    // Allows per-widget blur override for styles that do not explicitly own
-    // their material. Ricelin Island glass follows the shared Island setting.
+    property real surfaceRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.normal
+    // Allows per-widget blur override across Panel and Island surfaces.
     property bool surfaceUseBlur: true
 
-    // Follow the owning widget's per-output power state. Standalone surfaces
-    // keep the global summary as a compatibility fallback.
-    property bool powerActive: parent?.powerActive ?? WidgetPowerManager.widgetsActive
+    // Follow the owning widget's per-output power state and shared wallpaper source.
+    // Works both when parented directly to AbstractBackgroundWidget or via its contentLayer.
+    property bool powerActive: parent?.powerActive ?? parent?.parent?.powerActive ?? WidgetPowerManager.widgetsActive
+    property Item wallpaperSourceItem: parent?.wallpaperSourceItem ?? parent?.parent?.wallpaperSourceItem ?? null
+    property bool wallpaperSourceReady: parent?.wallpaperSourceReady ?? parent?.parent?.wallpaperSourceReady ?? false
 
-    // The glass behind a widget is a screen-sized crop of the wallpaper, and
-    // every WidgetSurface keeps its own copy plus its own screen-sized FBO (see
-    // the note on blurredWallpaper below). At full resolution that was ~15 MB of
-    // GPU memory per widget for something the user only ever sees through a
-    // 64px blur. Rendering the source and its layer at half resolution is
-    // invisible once blurred — provided the blur radius is scaled by the same
-    // factor (blurMax is measured in source pixels, so a half-size texture would
-    // otherwise blur twice as wide) and the layer is smoothed on upscale.
-    readonly property real _blurScale: 0.5
+    readonly property real _liveBlurScale: 0.5
+    readonly property real _fallbackBlurScale: 0.25
+    readonly property int _blurMargin: 40
 
     readonly property string _surfaceDialect: (Config.options?.background?.widgets?.style ?? "panel") === "island"
         ? "island" : Appearance.globalStyle
@@ -59,28 +54,25 @@ Rectangle {
     readonly property bool _regalia: root._surfaceDialect === "regalia"
     readonly property bool _island: root._surfaceDialect === "island"
     readonly property real _surfaceStrength: Math.max(0, Math.min(1, Number(root.surfaceOpacity) || 0))
-    readonly property bool _backgroundVisible: root._surfaceStrength > 0.001
-    // Explicit Island style owns its material opacity. A widget's legacy
-    // backgroundOpacity controls whether the plate exists, but must not multiply
-    // the shared Ricelin opacity again or every widget becomes nearly invisible.
-    readonly property real _plateAlpha: root._backgroundVisible
-        ? (root._island ? 1 : Math.min(0.96, 0.72 + root._surfaceStrength * 0.24)) : 0
-    readonly property bool _glass: !root._island && root._backgroundVisible
+    readonly property bool _blurBackendReady: Appearance.effectsEnabled
         && Appearance.blurBackendFor("widgets", Appearance.blurTopology.unsupported) === "wallpaper"
-        && root.surfaceUseBlur
+    readonly property bool _glass: root.surfaceUseBlur && root._blurBackendReady
+        && !root._zzz && !root._cookie && !root._regalia
+    readonly property bool _backgroundVisible: root._surfaceStrength > 0.001
+    // True linear plate opacity (0.0..1.0) in both Panel and Island modes.
+    // Legacy v1 configs (<= 0.30) are migrated once by Config/PanelFamilyPolicy.
+    readonly property real _plateAlpha: root._backgroundVisible ? root._surfaceStrength : 0
+    readonly property bool _useLiveWallpaperCapture: root._glass
+        && root.wallpaperSourceItem !== null && root.wallpaperSourceReady
+        && root.width > 0 && root.height > 0
     readonly property string _wallpaperUrl: WallpaperListener.wallpaperUrlForScreen(root.QsWindow?.window?.screen ?? null)
 
     // Wallpaper region brightness behind the widget (0-1; -1 = unknown).
-    // Parent widgets bind their own regionBrightness so the plate opposes the
-    // wallpaper: near-black on bright regions, theme container on dark ones.
     property real regionBrightness: -1
     readonly property bool _regionBright: regionBrightness >= 0
         ? regionBrightness > 0.55
         : !Appearance.m3colors.darkmode
 
-    // A widget surface is a Material container, not another wallpaper sample.
-    // Keep the generated hue while preserving a predictable surface/on-surface
-    // relationship. Accent belongs to active data and icons, not to the whole card.
     readonly property color _plateDark: {
         const p = Qt.color(root.surfaceAccent);
         return Qt.hsla(p.hslHue, Math.min(0.22, p.hslSaturation), 0.11, 1.0);
@@ -89,17 +81,16 @@ Rectangle {
         const p = Qt.color(root.surfaceAccent);
         return Qt.hsla(p.hslHue, Math.min(0.20, p.hslSaturation), 0.93, 1.0);
     }
-    // Mirrors AbstractBackgroundWidget.widgetPlateIsDark — dark theme stays black
-    // everywhere; light theme gets a paper plate except over a bright wallpaper
-    // region, where a light card would read as glare.
     readonly property bool _plateIsDark: root.colorMode === "light" ? true
         : root.colorMode === "dark" ? false
         : ColorUtils.relativeLuminance(root.surfaceFill) < 0.38
     readonly property color _plate: root._plateIsDark ? root._plateDark : root._plateLight
-    readonly property color _flatFill: ColorUtils.applyAlpha(
-        root.colorMode === "auto" ? root.surfaceFill : root._plate, root._plateAlpha)
-    readonly property color _cookieFillBase: root.colorMode === "auto"
-        ? root.surfaceFill : root._plate
+    readonly property color _resolvedFillBase: root.colorMode === "auto" ? root.surfaceFill : root._plate
+    readonly property color _islandTonalBase: root.colorMode === "auto"
+        ? ColorUtils.tonalStep(Appearance.colors.colLayer1Base, 0.022, 1.04)
+        : root._plate
+    readonly property color _flatFill: ColorUtils.applyAlpha(root._resolvedFillBase, root._plateAlpha)
+    readonly property color _cookieFillBase: root._resolvedFillBase
     readonly property color _cookieFill: root._backgroundVisible
         ? ColorUtils.applyAlpha(root._cookieFillBase, root._plateAlpha)
         : "transparent"
@@ -116,8 +107,10 @@ Rectangle {
         cookie: root._cookie,
         island: root._island,
         glass: root._glass,
+        liveBlur: root._useLiveWallpaperCapture,
         visible: root.visible,
         backgroundOpacity: root.surfaceOpacity,
+        plateAlpha: root._plateAlpha,
         backgroundVisible: root._backgroundVisible,
         borderWidth: root.surfaceBorderWidth,
         borderOpacity: root.surfaceBorderOpacity,
@@ -140,21 +133,12 @@ Rectangle {
     ZzzPlate {
         anchors.fill: parent
         visible: root._zzz
-        // ZZZ separates by FILL contrast, not outlines (maintainer design law:
-        // bright edge strokes read as accent borders on every card). But the
-        // per-widget showBackground/showBorder toggles still apply —
-        // INDEPENDENTLY, so "border only" (transparent fill + hairline) is
-        // reachable like material. Before this, ZzzPlate always filled with
-        // paper, so toggling Border read as adding a background plate.
         fillColor: root._backgroundVisible
             ? ColorUtils.applyAlpha(root.colorMode === "auto" ? Appearance.zzz.paper : root._plate,
                 root._plateAlpha)
             : "transparent"
-        // ZZZ hairline is subtle by design (plates separate by FILL, not
-        // outlines). Respect the per-widget borderOpacity so the slider works in
-        // zzz too, but cap at 0.5 so it never becomes a loud accent border.
         strokeColor: ColorUtils.applyAlpha(Appearance.zzz.onColor,
-            Math.min(0.5, root.surfaceBorderOpacity * 1.4))
+            Math.min(0.5, root.surfaceBorderOpacity))
         strokeWidth: root.surfaceBorderWidth > 0 ? Appearance.zzz.hairlineThick : 0
         chamfer: Appearance.zzz.cutCorner
         radius: Appearance.zzz.round ? root.radius : 0
@@ -182,109 +166,132 @@ Rectangle {
         enabled: Appearance.animationsEnabled
         ColorAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
     }
-    Behavior on border.width {
-        enabled: Appearance.animationsEnabled
-        NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
-    }
-    Behavior on border.color {
-        enabled: Appearance.animationsEnabled
-        ColorAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
-    }
 
-    // Separate border overlay — avoids Qt's interior bleed when border.width > 0 on a transparent Rectangle
-    Rectangle {
+    // Isolated glass backdrop layer (masked cleanly so z: 5 border overlay never bleeds through FBO)
+    Item {
+        id: glassBackdropLayer
         anchors.fill: parent
-        radius: root.radius
-        color: "transparent"
-        visible: !root._zzz && !root._cookie && !root._regalia && !root._island && !root._angel
-            && root.surfaceBorderWidth > 0 && root.surfaceBorderOpacity > 0
-        border.width: root.surfaceBorderWidth
-        border.color: root._alis
-            ? ColorUtils.applyAlpha(Appearance.alis.colBorder, root.surfaceBorderOpacity * 3)
-            : root._aurora
-                ? ColorUtils.applyAlpha(Appearance.aurora.colTooltipBorder,
-                    root.surfaceBorderOpacity)
-                : ColorUtils.applyAlpha(
-                    ColorUtils.ensureReadable(root.surfaceAccent, root._flatFill, 3),
-                    Math.min(1, root.surfaceBorderOpacity * 2))
-    }
+        z: 0
+        visible: root._glass && root.visible && root.powerActive
+        layer.enabled: visible
+        layer.effect: GE.OpacityMask {
+            maskSource: Rectangle {
+                width: glassBackdropLayer.width
+                height: glassBackdropLayer.height
+                radius: root.radius
+            }
+        }
 
-    Rectangle {
-        anchors.fill: parent
-        visible: root._regalia && root.surfaceBorderWidth > 0
-            && root.surfaceBorderOpacity > 0
-        radius: root.radius
-        color: "transparent"
-        border.width: root.surfaceBorderWidth
-        border.color: ColorUtils.applyAlpha(root.surfaceColor,
-            Math.min(0.45, root.surfaceBorderOpacity * 0.6))
-    }
+        // Primary blur path: live 40px-margin ShaderEffectSource crop from wallpaperContainer at 0.5x
+        // Clamped strictly inside wallpaperSourceItem bounds so widgets near screen edges never sample
+        // transparent black out-of-bounds pixels into the blur kernel (zero edge vignette).
+        Item {
+            id: liveBlurHost
+            readonly property real _wpX: root.wallpaperSourceItem?.x ?? 0
+            readonly property real _wpY: root.wallpaperSourceItem?.y ?? 0
+            readonly property real _wpW: Math.max(1, root.wallpaperSourceItem?.width ?? root.screenWidth)
+            readonly property real _wpH: Math.max(1, root.wallpaperSourceItem?.height ?? root.screenHeight)
+            readonly property real _relX: root.screenX - _wpX
+            readonly property real _relY: root.screenY - _wpY
+            readonly property real _cropX: Math.max(0, Math.min(_wpW - 1, _relX - root._blurMargin))
+            readonly property real _cropY: Math.max(0, Math.min(_wpH - 1, _relY - root._blurMargin))
+            readonly property real _cropRight: Math.max(_cropX + 1, Math.min(_wpW, _relX + root.width + root._blurMargin))
+            readonly property real _cropBottom: Math.max(_cropY + 1, Math.min(_wpH, _relY + root.height + root._blurMargin))
+            readonly property real _cropW: Math.max(1, _cropRight - _cropX)
+            readonly property real _cropH: Math.max(1, _cropBottom - _cropY)
 
-    // Removed: the ZZZ accent registration tick. Every fix to keep it inside
-    // the rounded/chamfered corner still read as visual clutter across every
-    // desktop widget at once — removed outright per explicit request instead
-    // of iterating on its geometry again.
+            x: _cropX - _relX
+            y: _cropY - _relY
+            width: _cropW
+            height: _cropH
+            visible: root._useLiveWallpaperCapture
 
-    // Blur mask FBO is only useful while the surface can contribute pixels.
-    // Keep the decoded wallpaper cached for instant resume, but release the
-    // per-widget mask and blur targets during fullscreen/GameMode pauses.
-    layer.enabled: root._glass && root.visible && root.powerActive
-    layer.effect: GE.OpacityMask {
-        maskSource: Rectangle {
-            width: root.width
-            height: root.height
-            radius: root.radius
+            ShaderEffectSource {
+                id: liveWallpaperCrop
+                anchors.fill: parent
+                visible: false
+                live: glassBackdropLayer.visible && root._useLiveWallpaperCapture
+                smooth: true
+                sourceItem: live ? root.wallpaperSourceItem : null
+                sourceRect: Qt.rect(
+                    liveBlurHost._cropX,
+                    liveBlurHost._cropY,
+                    liveBlurHost._cropW,
+                    liveBlurHost._cropH
+                )
+                textureSize: Qt.size(
+                    Math.max(2, Math.round(liveBlurHost._cropW * root._liveBlurScale)),
+                    Math.max(2, Math.round(liveBlurHost._cropH * root._liveBlurScale))
+                )
+            }
+
+            MultiEffect {
+                anchors.fill: parent
+                source: liveWallpaperCrop
+                visible: liveWallpaperCrop.live
+                autoPaddingEnabled: false
+                saturation: root._angel
+                    ? (Appearance.angel.blurSaturation * Appearance.angel.colorStrength)
+                    : 0.14
+                blurEnabled: true
+                blurMax: Math.max(1, Math.round(64 * root._liveBlurScale))
+                blur: root._angel ? Appearance.angel.blurIntensity : 0.85
+            }
+        }
+
+        // Fallback blur path (awww external wallpaper or standalone previews): shared 0.25x cached image
+        Image {
+            id: blurredWallpaper
+            x: -root.screenX
+            y: -root.screenY
+            width: root.screenWidth
+            height: root.screenHeight
+            visible: glassBackdropLayer.visible && !root._useLiveWallpaperCapture && status === Image.Ready
+            source: (glassBackdropLayer.visible && !root._useLiveWallpaperCapture) ? root._wallpaperUrl : ""
+            fillMode: Image.PreserveAspectCrop
+            cache: true
+            asynchronous: true
+            sourceSize.width: Math.max(1, Math.round(root.screenWidth * root._fallbackBlurScale))
+            sourceSize.height: Math.max(1, Math.round(root.screenHeight * root._fallbackBlurScale))
+
+            layer.enabled: visible
+            layer.smooth: true
+            layer.textureSize: Qt.size(
+                Math.max(1, Math.round(width * root._fallbackBlurScale)),
+                Math.max(1, Math.round(height * root._fallbackBlurScale))
+            )
+            layer.effect: MultiEffect {
+                autoPaddingEnabled: false
+                saturation: root._angel
+                    ? (Appearance.angel.blurSaturation * Appearance.angel.colorStrength)
+                    : 0.14
+                blurEnabled: true
+                blurMax: Math.max(1, Math.round(64 * root._fallbackBlurScale))
+                blur: root._angel ? Appearance.angel.blurIntensity : 0.85
+            }
         }
     }
 
-    Image {
-        id: blurredWallpaper
-        x: -root.screenX
-        y: -root.screenY
-        width: root.screenWidth
-        height: root.screenHeight
-        // Don't load/blur when the compositor is already blurring underneath.
-        // Each WidgetSurface keeps its own FBO when layer.enabled is true; with
-        // many widgets enabled this multiplies fast. See #159.
-        visible: root._glass && status === Image.Ready
-        source: root._glass ? root._wallpaperUrl : ""
-        fillMode: Image.PreserveAspectCrop
-        cache: true
-        asynchronous: true
-        sourceSize.width: Math.round(root.screenWidth * root._blurScale)
-        sourceSize.height: Math.round(root.screenHeight * root._blurScale)
-
-        // OPTIMIZATION: Release FBO when widget is not visible or power is off
-        layer.enabled: root._glass && root.visible && root.powerActive
-        layer.smooth: true
-        layer.textureSize: Qt.size(Math.round(width * root._blurScale),
-                                   Math.round(height * root._blurScale))
-        layer.effect: MultiEffect {
-            source: blurredWallpaper
-            anchors.fill: source
-            saturation: root._angel
-                ? (Appearance.angel.blurSaturation * Appearance.angel.colorStrength)
-                : 0.15
-            blurEnabled: true
-            blurMax: Math.max(1, Math.round(64 * root._blurScale))
-            blur: root._angel ? Appearance.angel.blurIntensity : 0.8
-        }
-    }
-
-    // Tinted overlay for aurora/angel — island tints with its own gradient below.
+    // Glass tint overlay — honors surfaceOpacity (linear), surfaceFill, and colorMode
     Rectangle {
+        id: glassTintOverlay
         anchors.fill: parent
-        visible: root._glass && !root._island
-        color: root._angel
-            ? ColorUtils.transparentize(Appearance.colors.colLayer0Base, Appearance.angel.overlayOpacity)
-            : ColorUtils.transparentize(Appearance.colors.colLayer0Base, Appearance.aurora.popupTransparentize * 1.2)
+        z: 1
+        radius: root.radius
+        visible: root._glass && !root._island && root._backgroundVisible
+        color: ColorUtils.applyAlpha(root._resolvedFillBase, root._plateAlpha)
     }
 
+    // Island tonal solid surface (linear opacity, zero per-box Gradient; blur handled by glassBackdropLayer)
     RicelinSurface {
         anchors.fill: parent
+        z: 1
         visible: root._island && root._backgroundVisible
         radius: root.radius
-        glassEnabled: root.powerActive
+        glassEnabled: false
+        solidTonalMode: true
+        fillOpacityOverride: root._plateAlpha
+        surfaceFillOverride: root._islandTonalBase
         screen: root.QsWindow?.window?.screen ?? null
         glassScreenX: root.screenX
         glassScreenY: root.screenY
@@ -293,43 +300,91 @@ Rectangle {
         shadow: false
     }
 
+    // Alis subtle fill (true linear opacity)
+    Rectangle {
+        anchors.fill: parent
+        z: 1
+        visible: root._alis && !root._glass && root._backgroundVisible
+        radius: root.radius
+        color: ColorUtils.applyAlpha(root._resolvedFillBase, root._plateAlpha)
+    }
+
+    // Regalia desktop widgets use the same fitted chassis/content construction as shell panels.
+    RegaliaPlate {
+        id: regaliaCard
+        anchors.fill: parent
+        z: 1
+        visible: root._regalia && root._backgroundVisible
+        radius: root.radius
+        fillColor: ColorUtils.applyAlpha(root._resolvedFillBase, root._plateAlpha)
+        inset: Appearance.regalia.surfaceInset
+        elevated: true
+    }
+
+    // Subtle specular top hairline on frosted glass cards
+    Rectangle {
+        z: 4
+        anchors {
+            top: parent.top
+            left: parent.left
+            right: parent.right
+            topMargin: 1
+            leftMargin: Math.min(root.width * 0.25, Math.max(8, root.radius * 0.65))
+            rightMargin: Math.min(root.width * 0.25, Math.max(8, root.radius * 0.65))
+        }
+        height: 1
+        visible: root._glass && !root._island && !root._angel && (root._backgroundVisible || root.surfaceBorderOpacity > 0.02)
+        color: ColorUtils.applyAlpha(root._plateIsDark ? Qt.rgba(1, 1, 1, 1) : Qt.rgba(0, 0, 0, 1), 0.14)
+    }
+
     // Inset glow — angel only
     Rectangle {
+        z: 4
         anchors { top: parent.top; left: parent.left; right: parent.right }
         height: Appearance.angel.insetGlowHeight
         visible: root._angel && root._backgroundVisible
         color: Appearance.angel.colInsetGlow
     }
 
+    // Unified border overlay at z: 5 — sits crisply above Panel, Island, and Glass surfaces
+    // Uses linear surfaceBorderOpacity (no harsh x2 multiplier) and never bleeds into FBO.
+    Rectangle {
+        id: borderOverlay
+        anchors.fill: parent
+        z: 5
+        radius: root.radius
+        color: "transparent"
+        visible: !root._zzz && !root._cookie && !root._regalia && !root._angel
+            && root.surfaceBorderWidth > 0 && root.surfaceBorderOpacity > 0
+        border.width: root.surfaceBorderWidth
+        border.color: root._alis
+            ? ColorUtils.applyAlpha(Appearance.alis.colBorder, Math.min(1, root.surfaceBorderOpacity))
+            : root._aurora
+                ? ColorUtils.applyAlpha(Appearance.aurora.colTooltipBorder, root.surfaceBorderOpacity)
+                : ColorUtils.applyAlpha(
+                    ColorUtils.mix(root.surfaceColor, root.surfaceAccent, 0.28),
+                    root.surfaceBorderOpacity)
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        z: 5
+        visible: root._regalia && root.surfaceBorderWidth > 0
+            && root.surfaceBorderOpacity > 0
+        radius: root.radius
+        color: "transparent"
+        border.width: root.surfaceBorderWidth
+        border.color: ColorUtils.applyAlpha(root.surfaceColor,
+            Math.min(0.65, root.surfaceBorderOpacity))
+    }
+
     // Partial border — angel only
     AngelPartialBorder {
+        z: 5
         visible: root._angel && root.surfaceBorderWidth > 0 && root.surfaceBorderOpacity > 0
         targetRadius: root.radius
         borderWidth: Math.max(1, root.surfaceBorderWidth)
         borderColor: ColorUtils.applyAlpha(Appearance.angel.colBorder,
             root.surfaceBorderOpacity)
-    }
-
-    // Regalia desktop widgets use the same fitted chassis/content construction
-    // as shell panels. The widget remains one visual object, but no longer reads
-    // as a generic card with a different fill.
-    RegaliaPlate {
-        id: regaliaCard
-        anchors.fill: parent
-        visible: root._regalia && root._backgroundVisible
-        radius: root.radius
-        fillColor: ColorUtils.applyAlpha(
-            root.colorMode === "auto" ? root.surfaceFill : root._plate,
-            root._plateAlpha)
-        inset: Appearance.regalia.surfaceInset
-        elevated: true
-    }
-
-    // Alis subtle fill
-    Rectangle {
-        anchors.fill: parent
-        visible: root._alis && root._backgroundVisible
-        radius: root.radius
-        color: ColorUtils.applyAlpha(root._plate, Math.min(0.96, 0.72 + root.surfaceOpacity * 0.24))
     }
 }

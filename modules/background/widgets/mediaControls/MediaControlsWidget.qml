@@ -252,7 +252,10 @@ AbstractBackgroundWidget {
 
     property list<real> visualizerPoints: cavaProcess.points
 
-    readonly property point widgetScreenPos: root.mapToItem(null, 0, 0)
+    readonly property point widgetScreenPos: {
+        void root.x; void root.y; void root.width; void root.height;
+        return root.mapToItem(null, 0, 0)
+    }
     
     readonly property Component presetComponent: {
         switch (root.effectiveRenderedPreset) {

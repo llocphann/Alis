@@ -15,7 +15,7 @@ AbstractBackgroundWidget {
     defaultConfig: ({
         placementStrategy: "free", contentWidth: 250, contentHeight: 96,
         widgetScale: 100, widgetOpacity: 100, colorMode: "auto", dim: 0,
-        showBackground: true, showBorder: true, backgroundOpacity: 0.16,
+        showBackground: true, showBorder: true, backgroundOpacity: 0.76,
         borderWidth: 1, borderOpacity: 0.2, cornerRadius: -1, useBlur: false,
         x: 80, y: 80
     })
@@ -52,20 +52,33 @@ AbstractBackgroundWidget {
         anchors.margins: Math.round(14 * root.scaleFactor)
         spacing: Math.round(12 * root.scaleFactor)
 
-        MaterialSymbol {
-            text: "avg_pace"
-            iconSize: Math.round(38 * root.scaleFactor)
-            color: root.widgetAccent3Visible
+        Rectangle {
+            Layout.preferredWidth: Math.round(44 * root.scaleFactor)
+            Layout.preferredHeight: Math.round(44 * root.scaleFactor)
+            Layout.alignment: Qt.AlignVCenter
+            radius: width / 2
+            color: ColorUtils.applyAlpha(root.widgetAccent3Visible, 0.14)
+
+            MaterialSymbol {
+                anchors.centerIn: parent
+                text: "avg_pace"
+                iconSize: Math.round(24 * root.scaleFactor)
+                color: root.widgetAccent3Visible
+            }
         }
 
         ColumnLayout {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             spacing: Math.round(2 * root.scaleFactor)
 
             StyledText {
+                Layout.fillWidth: true
                 text: Translation.tr("System uptime")
-                color: ColorUtils.applyAlpha(root.surfaceInk, 0.66)
+                color: ColorUtils.applyAlpha(root.surfaceInk, 0.68)
                 font.pixelSize: Math.round(Appearance.font.pixelSize.smaller * root.scaleFactor)
+                font.weight: Font.Medium
+                elide: Text.ElideRight
             }
             StyledText {
                 Layout.fillWidth: true
@@ -77,6 +90,7 @@ AbstractBackgroundWidget {
                     family: Appearance.font.family.numbers
                     pixelSize: Math.round(Appearance.font.pixelSize.large * root.scaleFactor)
                     weight: Font.DemiBold
+                    features: ({ "tnum": 1 })
                 }
             }
         }
