@@ -19,6 +19,7 @@ QtObject {
     property bool vacancyHovered: false
     property int vacancyHoverOrder: 0
     property var placementRequest: null
+    property var requestBuilder: null
     property rect inputBounds: Qt.rect(0,0,0,0)
     // Optional composite native mask; geometry/read-order APIs stay unchanged.
     property var nativeInputRegion: null

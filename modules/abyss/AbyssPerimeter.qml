@@ -2317,6 +2317,40 @@ Scope {
                 }
                 return minOrder
             }
+            function liveOverviewPopupOpen(): bool {
+                return (aux.open && GlobalStates.overviewMode === "taskview")
+                    || window._popupHosts().some(h => h.open && h.presentationKind === "workspaces")
+            }
+            function liveEarliestSidebarOrder(): int {
+                const l = leftPanel.open && leftPanel.activationOrder > 0 ? leftPanel.activationOrder : 0
+                const r = rightPanel.open && rightPanel.activationOrder > 0 ? rightPanel.activationOrder : 0
+                if (l > 0 && r > 0) return Math.min(l, r)
+                return l > 0 ? l : r
+            }
+            function liveEarliestOverviewOrder(): int {
+                let minOrder = aux.open && GlobalStates.overviewMode === "taskview" && aux.activationOrder > 0
+                    ? aux.activationOrder : 0
+                for (const h of window._popupHosts()) {
+                    if (h.open && h.presentationKind === "workspaces" && h.activationOrder > 0)
+                        minOrder = minOrder > 0 ? Math.min(minOrder, h.activationOrder) : h.activationOrder
+                }
+                return minOrder
+            }
+            function liveSidebarPlacementPriority(panel): int {
+                const ovOrder = window.liveEarliestOverviewOrder()
+                return window.liveOverviewPopupOpen()
+                    && ((leftPanel.open && rightPanel.open)
+                        || (ovOrder > 0
+                            && (panel.activationOrder <= 0 || ovOrder < panel.activationOrder)))
+                    ? 1 : 2
+            }
+            function liveOverviewPlacementPriority(orderValue): int {
+                const sbOrder = window.liveEarliestSidebarOrder()
+                return (leftPanel.open && rightPanel.open)
+                    || !(sbOrder > 0
+                        && (orderValue <= 0 || sbOrder < orderValue))
+                    ? 2 : 1
+            }
             component SidebarReveal: AbyssSidebarReveal {
                 required property string attachedEdge
                 required property var sidebarBody
@@ -2468,6 +2502,7 @@ Scope {
                         || (window.earliestOverviewOrder > 0
                             && (leftPanel.activationOrder <= 0 || window.earliestOverviewOrder < leftPanel.activationOrder)))
                     ? 1 : 2
+                placementPriorityResolver: () => window.liveSidebarPlacementPriority(leftPanel)
                 open: window.presented && field.ready && (Config.options?.enabledPanels ?? []).includes("abyssSidebarLeft")
                     && GlobalStates.sidebarLeftOpen && GlobalStates.sidebarLeftPresentationOutput === window.outputName
 
@@ -2531,6 +2566,7 @@ Scope {
                         || (window.earliestOverviewOrder > 0
                             && (rightPanel.activationOrder <= 0 || window.earliestOverviewOrder < rightPanel.activationOrder)))
                     ? 1 : 2
+                placementPriorityResolver: () => window.liveSidebarPlacementPriority(rightPanel)
                 open: window.presented && field.ready && (Config.options?.enabledPanels ?? []).includes("abyssSidebarRight")
                     && GlobalStates.sidebarRightOpen && GlobalStates.sidebarRightPresentationOutput === window.outputName
 
@@ -2710,6 +2746,24 @@ Scope {
                                             ? rightPanel.placementPriority
                                             : Math.max(leftPanel.placementPriority, rightPanel.placementPriority)))
                             : (_latchedExplicitIntent ? 1 : 0)
+                    placementPriorityResolver: () => {
+                        if (presentationKind === "workspaces")
+                            return window.liveOverviewPlacementPriority(styledPopupHost.activationOrder)
+                        if (isEdgebarRole) {
+                            if (pairsWithLeftSidebar && !pairsWithRightSidebar)
+                                return window.liveSidebarPlacementPriority(leftPanel)
+                            if (pairsWithRightSidebar && !pairsWithLeftSidebar)
+                                return window.liveSidebarPlacementPriority(rightPanel)
+                            if (leftPanel.open && !rightPanel.open)
+                                return window.liveSidebarPlacementPriority(leftPanel)
+                            if (rightPanel.open && !leftPanel.open)
+                                return window.liveSidebarPlacementPriority(rightPanel)
+                            return Math.max(
+                                window.liveSidebarPlacementPriority(leftPanel),
+                                window.liveSidebarPlacementPriority(rightPanel))
+                        }
+                        return _latchedExplicitIntent ? 1 : 0
+                    }
                     vacancyRole: (presentationKind === "quickNotes" || presentationKind === "notesTimers")
                         ? "quickNotes"
                         : ((presentationKind === "notificationCenter" || presentationKind === "notificationActivity")
@@ -3210,6 +3264,9 @@ Scope {
                         || !(window.earliestSidebarOrder > 0
                             && (aux.activationOrder <= 0 || window.earliestSidebarOrder < aux.activationOrder))
                         ? 2 : 1)
+                placementPriorityResolver: () => GlobalStates.overviewMode !== "taskview"
+                    ? 3
+                    : window.liveOverviewPlacementPriority(aux.activationOrder)
                 open: window.presented && field.ready && GlobalStates.overviewOpen
                     && (Config.options?.enabledPanels ?? []).includes("abyssOverview")
                     && GlobalStates.overviewPresentationOutput === window.outputName

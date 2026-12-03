@@ -496,10 +496,33 @@ QtObject {
     readonly property bool modalBodyActive: Object.keys(participants).some(key =>
         Boolean(participants[key]?.placementRequest?.open
             && participants[key]?.placementRequest?.intent === "modal"))
+    readonly property var _resolvedPlacementRequests: {
+        const base = placementRequests
+        const keys = Object.keys(participants)
+        let hasBuilder = false
+        for (let i = 0; i < keys.length; ++i) {
+            if (typeof participants[keys[i]]?.requestBuilder === "function") {
+                hasBuilder = true
+                break
+            }
+        }
+        if (!hasBuilder)
+            return base
+        const out = []
+        for (let i = 0; i < keys.length; ++i) {
+            const p = participants[keys[i]]
+            const req = typeof p?.requestBuilder === "function"
+                ? p.requestBuilder()
+                : p?.placementRequest
+            if (req !== null && req !== undefined)
+                out.push(req)
+        }
+        return out
+    }
     readonly property var baseBodyPlacements: BodyPlacement.arrange(
-        placementRequests,outputWidth,outputHeight,edgeInsets,24,externalBlockers,connectionSoftness)
+        _resolvedPlacementRequests,outputWidth,outputHeight,edgeInsets,24,externalBlockers,connectionSoftness)
     readonly property var bodyPlacements: VacancyBorrowing.resolve(
-        placementRequests,vacancyParticipants,baseBodyPlacements,
+        _resolvedPlacementRequests,vacancyParticipants,baseBodyPlacements,
         outputWidth,outputHeight,edgeInsets,24,externalBlockers,connectionSoftness)
     property real outputWidth: 1920
     property real outputHeight: 1080

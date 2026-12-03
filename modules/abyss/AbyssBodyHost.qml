@@ -199,6 +199,7 @@ Item {
         : ["dashboard","utility","edgeEditor","settings","nexus","files","controls","clipboard","wallpaper"].includes(identity) ? 3
         : ["leftPanel","rightPanel"].includes(identity) ? 2
         : identity === "dock" ? -1 : 0
+    property var placementPriorityResolver: null
     readonly property var placementMemo: ({})
     readonly property var placement: PlacementMemo.stable(placementMemo,
         controller?.bodyPlacements?.[identity] ?? null)
@@ -228,9 +229,13 @@ Item {
             return
         }
         if (_hoverFreezeDesired) {
-            if (_frozenPlacementSnapshot === null && retainedPlacement !== null
-                    && (retainedPlacement.vacancyBorrowed === true || root._stackedClosePeerFreeze))
+            if (_frozenPlacementSnapshot === null && retainedPlacement !== null) {
                 _frozenPlacementSnapshot = retainedPlacement
+            } else if (_frozenPlacementSnapshot !== null && placement && placement.visible !== false
+                    && Number(placement.inward ?? 0) > Number(_frozenPlacementSnapshot.inward ?? 0) + 0.5) {
+                retainedPlacement = placement
+                _frozenPlacementSnapshot = placement
+            }
             return
         }
         if (_frozenPlacementSnapshot !== null)
@@ -587,6 +592,35 @@ Item {
         }
     }
     signal closeRequested()
+    function _buildPlacementRequest(): var {
+        if (!root.semanticOpen || (root.controller?.nextPresentationOrder && root.activationOrder <= 0))
+            return null
+        const resolvedPriority = typeof root.placementPriorityResolver === "function"
+            ? Number(root.placementPriorityResolver())
+            : root.placementPriority
+        const effectivePriority = Number.isFinite(resolvedPriority)
+            ? resolvedPriority : root.placementPriority
+        return {
+            id:root.identity,open:root.semanticOpen,order:root.activationOrder,
+            priority:effectivePriority,intentWeight:root.intentWeight,padding:root.padding,
+            minSpan:root.minimumSpan,minDepth:root.minimumDepth,
+            allowInward:root.placementCanStackInward,
+            allowLateralShift:root.placementCanShiftLaterally,
+            allowPerpendicularShift:root.placementCanShiftPerpendicular,
+            maxLateralShift:root.maxLateralShift,
+            cooperativeShrink:root.cooperativeShrink,
+            cooperativePeer:root.cooperativePeer,
+            intent:root.placementIntent,
+            minimumInward:root.minimumInward,
+            oppositeClearance:root.oppositeClearance,
+            stackPolicy:root.stackPolicy,
+            pyramidAnchor:root.pyramidAnchor,
+            stackProximity:root.stackProximity,
+            preserveAspect:root.preserveAspect,
+            edgeInsets:root._stableEdgeInsets,
+            record:root.requestedRecord
+        }
+    }
     AbyssParticipant {
         id: participant
         identity: root.identity
@@ -611,27 +645,8 @@ Item {
         vacancyExpandVertical: root.vacancyExpandVertical
         vacancyHovered: root.vacancyHovered
         vacancyHoverOrder: root.vacancyHoverOrder
-        placementRequest: root.semanticOpen
-            && (!root.controller?.nextPresentationOrder || root.activationOrder > 0)
-            ? ({id:root.identity,open:root.semanticOpen,order:root.activationOrder,
-                priority:root.placementPriority,intentWeight:root.intentWeight,padding:root.padding,
-                minSpan:root.minimumSpan,minDepth:root.minimumDepth,
-                allowInward:root.placementCanStackInward,
-                allowLateralShift:root.placementCanShiftLaterally,
-                allowPerpendicularShift:root.placementCanShiftPerpendicular,
-                maxLateralShift:root.maxLateralShift,
-                cooperativeShrink:root.cooperativeShrink,
-                cooperativePeer:root.cooperativePeer,
-                intent:root.placementIntent,
-                minimumInward:root.minimumInward,
-                oppositeClearance:root.oppositeClearance,
-                stackPolicy:root.stackPolicy,
-                pyramidAnchor:root.pyramidAnchor,
-                stackProximity:root.stackProximity,
-                preserveAspect:root.preserveAspect,
-                edgeInsets:root._stableEdgeInsets,
-                record:root.requestedRecord})
-            : null
+        placementRequest: root._buildPlacementRequest()
+        requestBuilder: root._buildPlacementRequest
         inputBounds: root.inputBounds
         nativeInputRegion: root.includeEdgeConnection ? root.nativeInputRegion : null
         mass: root.mass
@@ -797,8 +812,8 @@ Item {
                 retainedPlacement = placement
             else if (!placement && progress <= 0.001)
                 retainedPlacement = null
-            root._syncFreezeSnapshot()
         }
+        root._syncFreezeSnapshot()
         if (initialized && semanticOpen && pyramidMotionEnabled
                 && !pyramidClosing && !pyramidReopening) {
             root.capturePyramidRestingState()

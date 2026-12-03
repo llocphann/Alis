@@ -219,6 +219,147 @@ ShellRoot {
     AbyssBodyHost { id: fifoTopRight; width: 1920; height: 1080; controller: isoCtrl; outputName: "TEST-ISO"; identity: "styledPopup5"; stackPolicy: "pyramid"; edge: "top"; edgeInsets: isoCtrl.edgeInsets; along: 900; span: 220; depth: 120; padding: 12; placementCanResize: false; stableContentSize: true; animatePresentation: false; animatePlacementChanges: false; embeddedItem: dummyIso }
     AbyssBodyHost { id: fifoLeftSide; width: 1920; height: 1080; controller: isoCtrl; outputName: "TEST-ISO"; identity: "leftPanel"; edge: "left"; edgeInsets: isoCtrl.edgeInsets; along: 300; span: 300; depth: 260; padding: 16; placementCanResize: false; stableContentSize: true; animatePresentation: false; animatePlacementChanges: false; embeddedItem: dummyIso }
 
+    // Case 8 dedicated controller mirroring Overview + Left/Right Sidebars + NotificationCenter
+    Item {
+        id: tearScene
+        width: 1920; height: 1200
+        AbyssSurfaceController {
+            id: tearCtrl
+            outputName: "TEST-TEAR"
+            outputWidth: 1920
+            outputHeight: 1200
+            edgeInsets: ({ left: 10, top: 46, right: 10, bottom: 10 })
+            fifoCloseStepMs: 30
+            fifoWaitCapMs: 850
+        }
+        readonly property bool overviewPopupOpen: tearOverview.open
+        readonly property int earliestSidebarOrder: {
+            const l = tearLeftPanel.open && tearLeftPanel.activationOrder > 0 ? tearLeftPanel.activationOrder : 0
+            const r = tearRightPanel.open && tearRightPanel.activationOrder > 0 ? tearRightPanel.activationOrder : 0
+            if (l > 0 && r > 0) return Math.min(l, r)
+            return l > 0 ? l : r
+        }
+        readonly property int earliestOverviewOrder: tearOverview.open && tearOverview.activationOrder > 0 ? tearOverview.activationOrder : 0
+        function liveOverviewPopupOpen() { return tearOverview.open }
+        function liveEarliestSidebarOrder() {
+            const l = tearLeftPanel.open && tearLeftPanel.activationOrder > 0 ? tearLeftPanel.activationOrder : 0
+            const r = tearRightPanel.open && tearRightPanel.activationOrder > 0 ? tearRightPanel.activationOrder : 0
+            if (l > 0 && r > 0) return Math.min(l, r)
+            return l > 0 ? l : r
+        }
+        function liveEarliestOverviewOrder() {
+            return tearOverview.open && tearOverview.activationOrder > 0 ? tearOverview.activationOrder : 0
+        }
+        function liveSidebarPlacementPriority(panel) {
+            const ovOrder = tearScene.liveEarliestOverviewOrder()
+            return tearScene.liveOverviewPopupOpen()
+                && ((tearLeftPanel.open && tearRightPanel.open)
+                    || (ovOrder > 0 && (panel.activationOrder <= 0 || ovOrder < panel.activationOrder)))
+                ? 1 : 2
+        }
+        function liveOverviewPlacementPriority(orderValue) {
+            const sbOrder = tearScene.liveEarliestSidebarOrder()
+            return (tearLeftPanel.open && tearRightPanel.open)
+                || !(sbOrder > 0 && (orderValue <= 0 || sbOrder < orderValue))
+                ? 2 : 1
+        }
+        Item { id: tearDummyOv; implicitWidth: 1722; implicitHeight: 212 }
+        Item { id: tearDummyLeft; implicitWidth: 432; implicitHeight: 672 }
+        Item { id: tearDummyNotif; implicitWidth: 392; implicitHeight: 532 }
+        Item { id: tearDummyRight; implicitWidth: 432; implicitHeight: 672 }
+        property var notifPlacementTrace: []
+        property var notifEffTrace: []
+        property var rightPlacementTrace: []
+        property bool traceActive: false
+
+        AbyssBodyHost {
+            id: tearLeftPanel
+            width: 1920; height: 1200; controller: tearCtrl; outputName: "TEST-TEAR"; identity: "leftPanel"
+            edge: "left"; edgeInsets: tearCtrl.edgeInsets; along: 250; span: 700; depth: 460; padding: 14
+            minimumSpan: 320; minimumDepth: 320; placementCanShiftLaterally: false; placementCanShiftPerpendicular: true
+            vacancyRole: "featureSidebar"; embeddedItem: tearDummyLeft; stableContentSize: true; animatePresentation: false; animatePlacementChanges: false
+            placementPriority: tearScene.overviewPopupOpen
+                && ((tearLeftPanel.open && tearRightPanel.open)
+                    || (tearScene.earliestOverviewOrder > 0
+                        && (tearLeftPanel.activationOrder <= 0 || tearScene.earliestOverviewOrder < tearLeftPanel.activationOrder)))
+                ? 1 : 2
+            placementPriorityResolver: () => tearScene.liveSidebarPlacementPriority(tearLeftPanel)
+        }
+        AbyssBodyHost {
+            id: tearRightPanel
+            width: 1920; height: 1200; controller: tearCtrl; outputName: "TEST-TEAR"; identity: "rightPanel"
+            edge: "right"; edgeInsets: tearCtrl.edgeInsets; along: 250; span: 700; depth: 460; padding: 14
+            minimumSpan: 420; minimumDepth: 360; placementCanShiftLaterally: false; placementCanShiftPerpendicular: true
+            vacancyRole: "systemSidebar"; embeddedItem: tearDummyRight; stableContentSize: true; animatePresentation: false; animatePlacementChanges: false
+            property string simIntent: "hover"
+            placementIntent: simIntent
+            placementPriority: tearScene.overviewPopupOpen
+                && ((tearLeftPanel.open && tearRightPanel.open)
+                    || (tearScene.earliestOverviewOrder > 0
+                        && (tearRightPanel.activationOrder <= 0 || tearScene.earliestOverviewOrder < tearRightPanel.activationOrder)))
+                ? 1 : 2
+            placementPriorityResolver: () => tearScene.liveSidebarPlacementPriority(tearRightPanel)
+            onPlacementChanged: {
+                if (tearScene.traceActive && placement)
+                    tearScene.rightPlacementTrace.push({ inward: Number(placement.inward ?? 0), along: Number(placement.along ?? 0) })
+            }
+        }
+        AbyssBodyHost {
+            id: tearOverview
+            width: 1920; height: 1200; controller: tearCtrl; outputName: "TEST-TEAR"; identity: "styledPopup0"
+            stackPolicy: "pyramid"; edge: "top"; edgeInsets: tearCtrl.edgeInsets; along: 85; span: 1750; depth: 240; padding: 14
+            minimumSpan: 420; minimumDepth: 140; preserveAspect: true
+            vacancyExpandHorizontal: true; vacancyExpandVertical: false
+            embeddedItem: tearDummyOv; stableContentSize: true; animatePresentation: false; animatePlacementChanges: false
+            property bool simOpen: false; property bool simSem: false; property real simProg: 1
+            open: simOpen; semanticOpenOverride: simSem; externalProgress: simProg
+            placementPriority: (tearLeftPanel.open && tearRightPanel.open)
+                || !(tearScene.earliestSidebarOrder > 0
+                    && (tearOverview.activationOrder <= 0 || tearScene.earliestSidebarOrder < tearOverview.activationOrder))
+                ? 2 : 1
+            placementPriorityResolver: () => tearScene.liveOverviewPlacementPriority(tearOverview.activationOrder)
+        }
+        AbyssBodyHost {
+            id: tearNotif
+            width: 1920; height: 1200; controller: tearCtrl; outputName: "TEST-TEAR"; identity: "styledPopup1"
+            stackPolicy: "pyramid"; edge: "right"; edgeInsets: tearCtrl.edgeInsets; along: 915; span: 560; depth: 420; padding: 14
+            minimumSpan: 240; minimumDepth: 180; placementCanShiftLaterally: false; maxLateralShift: 0
+            vacancyRole: "notificationCenter"; vacancyExpandHorizontal: true; vacancyExpandVertical: true
+            embeddedItem: tearDummyNotif; stableContentSize: true; animatePresentation: false; animatePlacementChanges: false
+            property bool simOpen: false; property bool simSem: false; property real simProg: 1
+            open: simOpen; semanticOpenOverride: simSem; externalProgress: simProg
+            placementPriority: tearRightPanel.placementPriority
+            placementPriorityResolver: () => tearScene.liveSidebarPlacementPriority(tearRightPanel)
+            onPlacementChanged: {
+                if (tearScene.traceActive && placement)
+                    tearScene.notifPlacementTrace.push({ inward: Number(placement.inward ?? 0), along: Number(placement.along ?? 0) })
+            }
+            onEffectivePlacementChanged: {
+                if (tearScene.traceActive && effectivePlacement)
+                    tearScene.notifEffTrace.push({ inward: Number(effectivePlacement.inward ?? 0), along: Number(effectivePlacement.along ?? 0) })
+            }
+        }
+        function resetTear() {
+            traceActive = false
+            notifPlacementTrace = []
+            notifEffTrace = []
+            rightPlacementTrace = []
+            tearCtrl._fifoStaggerTimer.stop(); tearCtrl._fifoWaitTimer.stop(); tearCtrl._fifoBatchTimer.stop()
+            tearCtrl._fifoHoverSeq = 0; tearCtrl._fifoHoverState = ({}); tearCtrl._fifoLastClosedId = ""; tearCtrl._fifoLastCloseStartedMs = 0
+            tearCtrl._externalClosingStartedMs = ({})
+            tearOverview.simOpen = false; tearOverview.simSem = false; tearOverview.simProg = 1
+            tearNotif.simOpen = false; tearNotif.simSem = false; tearNotif.simProg = 1
+            tearLeftPanel.open = false
+            tearRightPanel.open = false; tearRightPanel.simIntent = "hover"
+        }
+        function clearTearOwners() {
+            tearOverview.resetPresentationOwner()
+            tearNotif.resetPresentationOwner()
+            tearLeftPanel.resetPresentationOwner()
+            tearRightPanel.resetPresentationOwner()
+        }
+    }
+
     TestCase {
         id: tc
         when: false
@@ -500,6 +641,86 @@ ShellRoot {
                 tryVerify(() => fifoClosed.length === 3, 1500)
                 root.check(JSON.stringify(fifoClosed) === JSON.stringify(["topLeft", "leftSide", "topRight"]),
                     "Case 7: Non-stacked/cross-edge FIFO order violated: " + JSON.stringify(fifoClosed))
+
+                // ── Case 8: Eliminated torn priority & freeze latching on Overview close + explicit yield ──
+                // 8a: Overview -> Left -> Notifications -> Right open; pointer leaves all; Overview closes.
+                // Notifications stacked inward behind Right Sidebar must NEVER steal inward=0 or pop above Right Sidebar.
+                tearScene.resetTear(); wait(20); tearScene.clearTearOwners()
+                tearOverview.simSem = true; tearOverview.simOpen = true; tearCtrl.noteHoverSurfaceActive("styledPopup0", true); wait(15)
+                tearLeftPanel.open = true; tearCtrl.noteHoverSurfaceActive("leftPanel", true); wait(15)
+                tearNotif.simSem = true; tearNotif.simOpen = true; tearCtrl.noteHoverSurfaceActive("styledPopup1", true); wait(15)
+                tearRightPanel.open = true; tearCtrl.noteHoverSurfaceActive("rightPanel", true); wait(25)
+
+                root.check(tearRightPanel.placement.inward === 0 && tearNotif.placement.inward > 300,
+                    "Case 8a setup: Right must own inward=0 and Notifications inward>300 (R="
+                        + tearRightPanel.placement?.inward + ", N=" + tearNotif.placement?.inward + ")")
+                root.check(tearRightPanel.z > tearNotif.z,
+                    "Case 8a setup: Outer Right Sidebar must render above inward Notifications")
+
+                tearCtrl.noteHoverSurfaceLeave("styledPopup0", true)
+                tearCtrl.noteHoverSurfaceLeave("leftPanel", true)
+                tearCtrl.noteHoverSurfaceLeave("styledPopup1", true)
+                tearCtrl.noteHoverSurfaceLeave("rightPanel", true)
+                wait(20)
+                root.check(tearNotif.placementFrozenForExit === true,
+                    "Case 8a: Unhovered stacked-inward Notifications waiting for FIFO must hold placementFrozenForExit")
+
+                tearScene.traceActive = true
+                tearOverview.simSem = false; tearOverview.simProg = 0.5; wait(20)
+                tearOverview.simProg = 0; tearOverview.simOpen = false; wait(25)
+                tearScene.traceActive = false
+
+                root.check(tearScene.notifPlacementTrace.every(e => e.inward > 300 && e.along > 500),
+                    "Case 8a: Torn priority detected! Notifications placement transiently swapped: " + JSON.stringify(tearScene.notifPlacementTrace))
+                root.check(tearScene.notifEffTrace.every(e => e.inward > 300 && e.along > 500),
+                    "Case 8a: Notifications effectivePlacement drifted during Overview close: " + JSON.stringify(tearScene.notifEffTrace))
+                root.check(tearNotif.placementFrozenForExit === true && tearNotif.effectivePlacement.inward > 300,
+                    "Case 8a: Notifications must remain frozen inward behind Right Sidebar")
+                root.check(tearRightPanel.z > tearNotif.z,
+                    "Case 8a: Right Sidebar z must stay above Notifications after Overview closes (R.z="
+                        + tearRightPanel.z + ", N.z=" + tearNotif.z + ")")
+
+                const rightBoundaryX = tearRightPanel.record.surface.x
+                tearNotif.simSem = false; tearNotif.simProg = 0.4; wait(15)
+                root.check(tearNotif.pyramidClosing === true && tearRightPanel.z > tearNotif.z,
+                    "Case 8a: Closing Notifications must stay behind Right Sidebar with lower z")
+                root.check(root.near(tearNotif.pyramidOriginRecord.content.x, rightBoundaryX),
+                    "Case 8a: Closing Notifications must collapse behind Right Sidebar left boundary (got x="
+                        + tearNotif.pyramidOriginRecord?.content?.x + ", expected=" + rightBoundaryX + ")")
+                tearNotif.simProg = 0; tearNotif.simOpen = false; wait(15)
+
+                // 8b: Reverse open order while actively hovered — Notifications outer, Right inward — Overview closes with zero swap
+                tearScene.resetTear(); wait(20); tearScene.clearTearOwners()
+                tearOverview.simSem = true; tearOverview.simOpen = true; tearCtrl.noteHoverSurfaceActive("styledPopup0", true); wait(15)
+                tearLeftPanel.open = true; tearCtrl.noteHoverSurfaceActive("leftPanel", true); wait(15)
+                tearRightPanel.open = true; tearCtrl.noteHoverSurfaceActive("rightPanel", true); wait(15)
+                tearNotif.simSem = true; tearNotif.simOpen = true; tearCtrl.noteHoverSurfaceActive("styledPopup1", true); wait(25)
+
+                root.check(tearNotif.placement.inward === 0 && tearRightPanel.placement.inward > 300,
+                    "Case 8b setup: Newer Notifications must own inward=0 and older Right inward>300")
+                tearScene.traceActive = true
+                tearOverview.simSem = false; tearOverview.simProg = 0; tearOverview.simOpen = false; wait(25)
+                tearScene.traceActive = false
+                root.check(tearScene.notifPlacementTrace.every(e => e.inward <= 0.5),
+                    "Case 8b: Newer Notifications lost inward=0 during Overview close: " + JSON.stringify(tearScene.notifPlacementTrace))
+                root.check(tearScene.rightPlacementTrace.every(e => e.inward > 300),
+                    "Case 8b: Older Right jumped outward during Overview close: " + JSON.stringify(tearScene.rightPlacementTrace))
+
+                // 8c: Frozen unhovered hover-only Notifications at inward=0 yields when explicit Right Sidebar opens
+                tearScene.resetTear(); wait(20); tearScene.clearTearOwners()
+                tearNotif.simSem = true; tearNotif.simOpen = true; tearCtrl.noteHoverSurfaceActive("styledPopup1", true); wait(20)
+                root.check(tearNotif.placement.inward === 0, "Case 8c setup: Notifications alone owns inward=0")
+                tearCtrl.noteHoverSurfaceLeave("styledPopup1", true); wait(20)
+                root.check(tearNotif.placementFrozenForExit === true && tearNotif.effectivePlacement.inward === 0,
+                    "Case 8c: Unhovered Notifications freezes at inward=0 while waiting close")
+                tearRightPanel.simIntent = "explicit"
+                tearRightPanel.open = true; wait(25)
+                root.check(tearRightPanel.placement.inward === 0,
+                    "Case 8c: Explicit Right Sidebar takes outer tier inward=0")
+                root.check(tearNotif.effectivePlacement.inward > 300 && tearRightPanel.z > tearNotif.z,
+                    "Case 8c: Frozen unhovered Notifications must yield deeper inward behind explicit Right Sidebar (N.inward="
+                        + tearNotif.effectivePlacement?.inward + ", N.z=" + tearNotif.z + ", R.z=" + tearRightPanel.z + ")")
+                tearScene.resetTear(); wait(20); tearScene.clearTearOwners()
 
                 console.info("PYRAMID_CASCADE_CLOSE_PASS", "checks=" + root.checks)
             } catch (err) {
