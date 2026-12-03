@@ -392,6 +392,8 @@ Scope {
         searchDebounce.stop()
         refresh()
         searchText = ""
+        if (typeof searchField !== "undefined" && searchField && searchField.text.length > 0)
+            searchField.text = ""
         navigateMode = false
         showClearConfirmation = false
         pendingViewReset = true

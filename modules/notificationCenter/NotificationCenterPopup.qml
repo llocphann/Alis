@@ -329,6 +329,7 @@ Bar.StyledPopup {
             sequence: "Ctrl+1"
             context: Qt.WindowShortcut
             enabled: root.presentationActive
+                && root.keyboardAllowed
                 && (root.explicitForThisOutput || root.keyboardInteraction)
             onActivated: root.selectTabByKeyboard(0)
         }
@@ -337,6 +338,7 @@ Bar.StyledPopup {
             sequence: "Ctrl+2"
             context: Qt.WindowShortcut
             enabled: root.presentationActive
+                && root.keyboardAllowed
                 && (root.explicitForThisOutput || root.keyboardInteraction)
             onActivated: root.selectTabByKeyboard(1)
         }
@@ -345,6 +347,7 @@ Bar.StyledPopup {
             sequence: "Alt+D"
             context: Qt.WindowShortcut
             enabled: root.presentationActive
+                && root.keyboardAllowed
                 && (root.explicitForThisOutput || root.keyboardInteraction)
             onActivated: Notifications.toggleSilent()
         }
