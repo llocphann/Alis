@@ -196,7 +196,7 @@ function cornerWrapGroupScale(groupItems, options) {
     var affected = groupEdges.filter(function(edge) {
         return options?.edgeWidthAffectsModules?.[edge] !== false;
     });
-    var sharedW = defaultW;
+    var sharedW = 16;
     if (affected.length) {
         var widths = affected.map(function(edge) { return edgeThickness(options, edge, defaultW); });
         var nonDefaultW = widths.filter(function(w) { return Math.abs(w - defaultW) > 0.001; });
@@ -1170,7 +1170,7 @@ function cornerWrapBandDepth(p, options, fontScale, minimum, sizeOverride) {
     var size = Number.isFinite(sizeOverride) ? sizeOverride : moduleSize(p, options);
     if (size <= 0) return 0;
     if (p.kind === "cava")
-        return Math.max(12, Math.round(bounded(options?.cavaHeight, 22, 10, 30) * fs * size + 6));
+        return Math.max(14, Math.round(bounded(options?.cavaHeight, 22, 10, 30) * fs * size + 10));
     return Math.max(minimum || 0, Math.max(8, 32 * fs * size) + 16);
 }
 function modulePaintedDepth(p, edge, options, fontScale, thickness, minimum, attachedStripDepth, sizeOverride) {
@@ -1287,7 +1287,7 @@ function localSurfaces(records, width, height, options, fontScale, minimum) {
         if (rev <= 0.001) return;
         var ce = cornerEdges(p.wrapCorner || cornerWrapCorner(p));
         var isCava = p.kind === "cava";
-        var pad = isCava ? 2 : 8;
+        var pad = isCava ? 4 : 8;
         var bandDepth = cornerWrapBandDepth(p, options, fontScale, minimum, p.cornerWrapSize);
         var armH = (p.wrapArmH || 96) + pad * 2;
         var armV = (p.wrapArmV || 96) + pad * 2;
@@ -1336,15 +1336,21 @@ function localSurfaces(records, width, height, options, fontScale, minimum) {
         var unified = isUnifiedKind(p.kind);
         var isCava = p.kind === "cava";
         var fs = bounded(fontScale, 1, 0.7, 2);
-        var pad = isCava ? 2 : (unified ? unifiedSurfacePad(p, options) : 8);
         var protrude = Math.max(0, Number(p.protrudeOffset) || 0);
         var rawCross = p.vertical ? p.content.width : p.content.height;
-        var cross = isCava
-            ? Math.min(rawCross, (bounded(options?.cavaHeight, 22, 10, 30) + 4) * fs * moduleSize(p, options))
+        var cavaParallel = isCava ? isParallelToEdge(p.edge, normalizeRotation(p.rotation, p.edge)) : true;
+        var cavaSidebarProtruding = isCava && cavaParallel && protrude > 0.5;
+        var pad = isCava ? (cavaSidebarProtruding ? 2 : 4) : (unified ? unifiedSurfacePad(p, options) : 8);
+        var cross = (isCava && cavaParallel)
+            ? Math.min(rawCross, (bounded(options?.cavaHeight, 22, 10, 30) + (cavaSidebarProtruding ? 4 : 0)) * fs * moduleSize(p, options))
             : rawCross;
         var edgeFloor = unified ? edgeThickness(options, p.edge) + 4
-            : (isCava ? Math.max(edgeThickness(options, p.edge), 12) : minimum);
-        var fullDepth = Math.max(edgeFloor, cross + pad * 2) + protrude;
+            : (isCava ? Math.max(edgeThickness(options, p.edge), cavaSidebarProtruding ? 12 : 14) : minimum);
+        var fullDepth = cavaSidebarProtruding
+            ? Math.max(edgeFloor, cross + pad * 2) + protrude
+            : ((isCava && cavaParallel)
+                ? Math.max(edgeFloor, Math.ceil(8 + (rawCross + cross) * 0.5 + 5)) + protrude
+                : Math.max(edgeFloor, cross + (isCava ? 16 : pad * 2)) + protrude);
         var depth = isAutoHidden ? (fullDepth * rev) : fullDepth;
         // Slide auto-hidden linear surfaces smoothly past AbyssField's fillet
         // support so they never pop into/out of existence at rev ~ 0.001.

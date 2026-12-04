@@ -87,6 +87,50 @@ Item {
         next[id] = clamped
         autoHideProgressById = next
     }
+    function _syncDictionariesEqual(a, b): bool {
+        const ka = Object.keys(a ?? ({}))
+        const kb = Object.keys(b ?? ({}))
+        if (ka.length !== kb.length)
+            return false
+        for (let i = 0; i < ka.length; ++i) {
+            const k = ka[i]
+            if (a[k] !== b[k])
+                return false
+        }
+        return true
+    }
+    function _resyncAutoHideStateFromDelegates(): void {
+        const nextRevealed = ({})
+        const nextHoverRevealed = ({})
+        const nextProgress = ({})
+        const nextHovered = ({})
+        for (let i = 0; i < modules.count; ++i) {
+            const item = modules.itemAt(i)
+            if (!item || item._destroyed || !item.autoHideActive)
+                continue
+            const id = item.modelData
+            if (!id)
+                continue
+            const rev = Boolean(item.autoHideRevealed)
+            if (rev) {
+                nextRevealed[id] = true
+                if (item.autoHidePointerHeld)
+                    nextHoverRevealed[id] = true
+            }
+            nextProgress[id] = Math.max(0, Math.min(1, Number(item.autoHideProgress) || 0))
+            if (item.hovered)
+                nextHovered[id] = true
+        }
+        if (!root._syncDictionariesEqual(root.autoHideRevealedById, nextRevealed))
+            root.autoHideRevealedById = nextRevealed
+        if (!root._syncDictionariesEqual(root._autoHideHoverRevealedById, nextHoverRevealed))
+            root._autoHideHoverRevealedById = nextHoverRevealed
+        if (!root._syncDictionariesEqual(root.autoHideProgressById, nextProgress))
+            root.autoHideProgressById = nextProgress
+        if (!root._syncDictionariesEqual(root.autoHideHoveredById, nextHovered))
+            root.autoHideHoveredById = nextHovered
+        root._syncModuleMotionState()
+    }
     readonly property bool hasAnyAutoHideModule: !root.editing
         && activePlacements.some(p => p && p.enabled && Layout.effectiveModuleAutoHide(p, root.legacyBarAutoHide))
     property var autoHideModuleIds: []
@@ -275,11 +319,20 @@ Item {
     property string widthModeKey: ""
     property string widthContextKey: ""
     readonly property bool widthMorphActive: fromFrame!==null && widthProgress<1
-    property int _activeModuleMotions: 0
-    function _adjustModuleMotion(delta: int): void {
-        _activeModuleMotions = Math.max(0, _activeModuleMotions + delta)
+    property bool _anyModuleAnimating: false
+    function _syncModuleMotionState(): void {
+        let active = false
+        for (let i = 0; i < modules.count; ++i) {
+            const item = modules.itemAt(i)
+            if (item && !item._destroyed && (item.autoHideAnimating || item.placementAnimating)) {
+                active = true
+                break
+            }
+        }
+        if (root._anyModuleAnimating !== active)
+            root._anyModuleAnimating = active
     }
-    readonly property bool motionActive: widthMorphActive || _activeModuleMotions > 0
+    readonly property bool motionActive: widthMorphActive || _anyModuleAnimating
     readonly property var presentedFrame: widthMorphActive
         ? Layout.widthFrameBetween(fromFrame,targetFrame,widthProgress) : targetFrame
     readonly property var presentedLayoutRecords: presentedFrame?.records ?? layoutRecords
@@ -447,13 +500,17 @@ Item {
                 }
             }
         }
-        if (changed) moduleIds=next
+        if (changed) {
+            moduleIds=next
+            Qt.callLater(root._resyncAutoHideStateFromDelegates)
+        }
         syncAutoHideModuleIds()
         refreshWidthFrame()
     }
     onDeferModulesChanged: syncModuleIds()
     onEditingChanged: {
         syncAutoHideModuleIds()
+        Qt.callLater(root._resyncAutoHideStateFromDelegates)
         if (!editing) {
             for (let i = 0; i < modules.count; ++i)
                 modules.itemAt(i)?.invalidateInputRegion()
@@ -467,16 +524,22 @@ Item {
         model: root.moduleIds
         onItemAdded: (index,item) => {
             root.inputRegions = root.inputRegions.concat([item.inputRegion])
+            root._syncModuleMotionState()
             root.revision++
         }
         onItemRemoved: (index,item) => {
             root.inputRegions = root.inputRegions.filter(region => region !== item.inputRegion)
+            root._syncModuleMotionState()
             root.revision++
         }
         AbyssBarModule {
             id: module
             required property string modelData
             required property int index
+            property bool _destroyed: false
+            function _isActiveDelegate(): bool {
+                return !module._destroyed && root !== null && root.itemForId(modelData) === module
+            }
             readonly property var placement: root.placements.find(p=>p.id===modelData)
             // The full-output PanelWindow and this bar share item coordinates.
             // Bind the compositor hit box to the *computed* module geometry,
@@ -563,6 +626,8 @@ Item {
             property bool _revealedByAudioOnly: false
             property bool autoHideRevealed: !module.autoHideActive || module.autoHideDirectHeld
             function _syncAutoHideRevealState(): void {
+                if (!module._isActiveDelegate())
+                    return
                 if (!module.autoHideActive) {
                     autoHideCloseTimer.stop()
                     cavaAudioCloseTimer.stop()
@@ -574,6 +639,7 @@ Item {
                         root._setAutoHideRevealed(modelData, true, false, false)
                     return
                 }
+                const audioHeldNow = module.kind === "cava" && module.autoHideActive && module.cavaAudioSignalActive
                 if (module.autoHidePointerHeld) {
                     autoHideCloseTimer.stop()
                     cavaAudioCloseTimer.stop()
@@ -583,7 +649,7 @@ Item {
                     module.autoHideRevealed = true
                     if (root)
                         root._setAutoHideRevealed(modelData, true, true, true)
-                } else if (module.cavaAudioHeld) {
+                } else if (audioHeldNow) {
                     autoHideCloseTimer.stop()
                     cavaAudioCloseTimer.stop()
                     module._revealedByAudioOnly = true
@@ -618,11 +684,13 @@ Item {
                 interval: 220
                 repeat: false
                 onTriggered: {
+                    if (!module._isActiveDelegate())
+                        return
                     if (!module.autoHideActive || module.autoHideDirectHeld || root.edgeHoverSessionActive)
                         return
                     if (root.liquidController) {
                         root.liquidController.requestHoverSurfaceClose("abyssModule:" + modelData, () => {
-                            if (!module) return
+                            if (!module || !module._isActiveDelegate()) return
                             if (module.autoHideActive && !module.autoHideDirectHeld && !root.edgeHoverSessionActive) {
                                 module._revealedByAudioOnly = false
                                 module.autoHideRevealed = false
@@ -644,6 +712,8 @@ Item {
                 interval: module.cavaPlaybackWanted ? 220 : 800
                 repeat: false
                 onTriggered: {
+                    if (!module._isActiveDelegate())
+                        return
                     if (!module.autoHideActive || module.cavaAudioHeld || module.autoHidePointerHeld)
                         return
                     module._revealedByAudioOnly = false
@@ -651,7 +721,11 @@ Item {
                 }
             }
             onAutoHideActiveChanged: {
-                if (module.autoHideActive && !module.autoHideDirectHeld) {
+                if (!module._isActiveDelegate())
+                    return
+                const audioHeldNow = module.kind === "cava" && module.autoHideActive && module.cavaAudioSignalActive
+                const directHeldNow = module.autoHidePointerHeld || audioHeldNow
+                if (module.autoHideActive && !directHeldNow) {
                     autoHideCloseTimer.stop()
                     cavaAudioCloseTimer.stop()
                     module._revealedByAudioOnly = false
@@ -659,6 +733,8 @@ Item {
                     root.liquidController?.clearHoverSurface("abyssModule:" + modelData)
                     module.autoHideRevealed = false
                 } else {
+                    if (module.autoHideActive && !module.autoHidePointerHeld && audioHeldNow)
+                        module._revealedByAudioOnly = true
                     _syncAutoHideRevealState()
                 }
                 if (root) {
@@ -668,9 +744,11 @@ Item {
                 }
                 invalidateInputRegion()
             }
-            onAutoHideDirectHeldChanged: _syncAutoHideRevealState()
-            onAutoHidePointerHeldChanged: _syncAutoHideRevealState()
+            onAutoHideDirectHeldChanged: if (module._isActiveDelegate()) _syncAutoHideRevealState()
+            onAutoHidePointerHeldChanged: if (module._isActiveDelegate()) _syncAutoHideRevealState()
             onAutoHideRevealedChanged: {
+                if (!module._isActiveDelegate())
+                    return
                 if (root)
                     root._setAutoHideRevealed(modelData, module.autoHideRevealed, module.autoHideActive, module.autoHidePointerHeld)
                 invalidateInputRegion()
@@ -678,6 +756,8 @@ Item {
             Connections {
                 target: root
                 function onEdgeHoverSessionActiveChanged(): void {
+                    if (!module._isActiveDelegate())
+                        return
                     if (module.autoHideActive && module.autoHideRevealed && !module.autoHideDirectHeld && !module._revealedByAudioOnly)
                         module._syncAutoHideRevealState()
                 }
@@ -692,8 +772,8 @@ Item {
                 }
             }
             readonly property bool autoHideAnimating: autoHideSlideAnim.running
-            onAutoHideAnimatingChanged: if (root) root._adjustModuleMotion(autoHideAnimating ? 1 : -1)
-            onAutoHideProgressChanged: if (root) root._setAutoHideProgress(modelData, module.autoHideProgress, module.autoHideActive)
+            onAutoHideAnimatingChanged: if (root) root._syncModuleMotionState()
+            onAutoHideProgressChanged: if (module._isActiveDelegate()) root._setAutoHideProgress(modelData, module.autoHideProgress, module.autoHideActive)
             autoHideRevealProgress: module.autoHideActive ? module.autoHideProgress : 1
             readonly property real _autoHideFrac: module.autoHideActive ? Math.max(0, Math.min(1, 1 - module.autoHideProgress)) : 0
             readonly property real _cornerHidePad: Math.max(48, Math.round(AbyssStyle.perimeterRadius + 28))
@@ -837,7 +917,7 @@ Item {
             onPlacementChanged: syncMeasuredSpan()
             Component.onCompleted: {
                 syncMeasuredSpan()
-                if (root) {
+                if (module._isActiveDelegate()) {
                     root._setAutoHideRevealed(modelData, module.autoHideRevealed, module.autoHideActive, module.autoHidePointerHeld)
                     root._setAutoHideProgress(modelData, module.autoHideProgress, module.autoHideActive)
                 }
@@ -885,7 +965,7 @@ Item {
             Behavior on x { enabled:module.animatePlacement && module.motionHeight===module.height && module.cavaProtrusion < 0.01; NumberAnimation { id:xMotion;duration:root.draggedIds.length > 0 ? 75 : Math.min(140,Appearance.animation.elementMove.duration);easing.type:root.draggedIds.length > 0 ? Easing.OutQuad : Easing.OutCubic } }
             Behavior on y { enabled:module.animatePlacement && (module.motionHeight===module.height || module.kind==="cava"); NumberAnimation { id:yMotion;duration:root.draggedIds.length > 0 ? 75 : Math.min(140,Appearance.animation.elementMove.duration);easing.type:root.draggedIds.length > 0 ? Easing.OutQuad : Easing.OutCubic } }
             readonly property bool placementAnimating: xMotion.running || yMotion.running
-            onPlacementAnimatingChanged: root._adjustModuleMotion(placementAnimating ? 1 : -1)
+            onPlacementAnimatingChanged: if (root) root._syncModuleMotionState()
             x: ((module.cavaProtrusion < 0.01 && !root.widthMorphActive) ? Math.round(geometry?.content.x ?? 0) : (geometry?.content.x ?? 0)) + cavaShiftX
             y: module.kind === "cava" && module.vertical && cavaAdjusted
                 ? cavaAdjusted.along
@@ -904,13 +984,15 @@ Item {
                 if (geometry)
                     root.popupHoverStateChanged(kind,geometry.edge,geometry.along+geometry.span/2,hovered)
             }
-            onHoveredChanged: if (root) {
+            onHoveredChanged: if (module._isActiveDelegate()) {
                 root.setModuleKindHovered(module.kind, module.hovered)
                 root._setAutoHideModuleHovered(modelData, module.autoHideActive && module.hovered)
             }
-            Component.onDestruction: if (root) {
+            Component.onDestruction: {
+                module._destroyed = true
                 autoHideCloseTimer.stop()
                 cavaAudioCloseTimer.stop()
+                if (!root) return
                 const currentItem = root.itemForId(modelData)
                 if (!currentItem || currentItem === module) {
                     root.setModuleKindHovered(module.kind, false)
@@ -921,10 +1003,7 @@ Item {
                     root.liquidController?.cancelHoverSurfaceClose("abyssModule:" + modelData)
                     root.liquidController?.clearHoverSurface("abyssModule:" + modelData)
                 }
-                if (module.placementAnimating)
-                    root._adjustModuleMotion(-1)
-                if (module.autoHideAnimating)
-                    root._adjustModuleMotion(-1)
+                root._syncModuleMotionState()
             }
         }
     }
@@ -944,6 +1023,10 @@ Item {
             id: ahTrigger
             objectName: "abyssAutoHideTrigger_" + modelData
             required property string modelData
+            property bool _destroyed: false
+            function _isActiveTrigger(): bool {
+                return !ahTrigger._destroyed && root !== null && autoHideTriggers.itemAt(root.autoHideModuleIds.indexOf(modelData)) === ahTrigger
+            }
             readonly property var placement: root.placements.find(p => p.id === modelData)
             readonly property var geometry: root.presentedLayoutRecords.find(rec => rec.id === modelData)
             readonly property bool triggerActive: !root.editing
@@ -1032,7 +1115,7 @@ Item {
             }
             readonly property bool hovered: ahTrigger.triggerActive
                 && (linearHover.hovered || cwHHover.hovered || cwVHover.hovered)
-            onHoveredChanged: if (root) root._setAutoHideTriggerHovered(modelData, hovered)
+            onHoveredChanged: if (ahTrigger._isActiveTrigger()) root._setAutoHideTriggerHovered(modelData, hovered)
             readonly property Region triggerRegion: Region {
                 x: Math.floor(linearStrip.x)
                 y: Math.floor(linearStrip.y)
@@ -1075,7 +1158,13 @@ Item {
                 function onWidthChanged(): void { ahTrigger._invalidateTrigger() }
                 function onHeightChanged(): void { ahTrigger._invalidateTrigger() }
             }
-            Component.onDestruction: if (root) root._setAutoHideTriggerHovered(modelData, false)
+            Component.onDestruction: {
+                ahTrigger._destroyed = true
+                if (!root) return
+                const cur = autoHideTriggers.itemAt(root.autoHideModuleIds.indexOf(modelData))
+                if (!cur || cur === ahTrigger)
+                    root._setAutoHideTriggerHovered(modelData, false)
+            }
         }
     }
     Repeater {

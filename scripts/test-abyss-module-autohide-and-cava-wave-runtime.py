@@ -18,9 +18,10 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import time
 import zlib
 
-from native_test_session import run_qs
+from native_test_session import private_wayland, run_qs
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -1070,9 +1071,227 @@ def run_qml_runtime_and_pixel_tests() -> None:
         print("CAVA_PIXEL_AUDIT_PASS", json.dumps([wave_stats, ribbon_stats, straight_stats]))
 
 
+def run_perimeter_editor_close_regression_test() -> None:
+    if not shutil.which("qs"):
+        print("SKIP: qs unavailable for AbyssPerimeter Editor-close Cava regression")
+        return
+    with tempfile.TemporaryDirectory(prefix="alis-cava-editor-close-") as tmp:
+        folder = Path(tmp)
+        for item in ROOT.iterdir():
+            if item.name in ("shell.qml", ".git", ".cache"):
+                continue
+            (folder / item.name).symlink_to(item)
+        with private_wayland(folder, need_niri=bool(shutil.which("niri"))) as env:
+            if env is None:
+                print("SKIP: private_wayland unavailable for AbyssPerimeter Editor-close Cava regression")
+                return
+            cfg_dir = Path(env["XDG_CONFIG_HOME"]) / "alis"
+            cfg_dir.mkdir(parents=True, exist_ok=True)
+            data = json.loads((ROOT / "defaults/config.json").read_text(encoding="utf-8"))
+            data["panelFamily"] = "abyss"
+            data["abyss"]["companion"]["enabled"] = False
+            data["abyss"]["perimeter"] = {"radius": 20, "thickness": 10, "visibleInFullscreen": False}
+            data["bar"] = dict(data.get("bar", {}), cava={"barSpacing": 1, "width": 64, "height": 22})
+            data["shellUpdates"]["enabled"] = False
+            data["dock"] = dict(data.get("dock", {}), enable=True, pinnedOnStartup=False, hoverToReveal=False, showOnDesktop=False)
+            layouts = []
+            for out_name in ("Virtual-0", "Virtual-1", "winit", "WL-1", "headless-1"):
+                layouts.append({
+                    "outputName": out_name,
+                    "size": 1,
+                    "gap": 9.65,
+                    "edgeSizes": {"top": 1.3, "right": 1, "bottom": 0.6, "left": 1},
+                    "edgeThicknesses": {"top": 10, "right": 10, "bottom": -1, "left": 10},
+                    "edgeWidthAffectsModules": {"top": False, "right": False, "bottom": False, "left": False},
+                    "edgeJoinModules": {"top": True, "right": False, "bottom": False, "left": True},
+                    "edgeRoundZeroCorners": {"top": True, "right": False, "bottom": False, "left": False},
+                    "singleModuleExpansion": {"top": "edge", "right": "edge", "bottom": "edge", "left": "edge"},
+                    "placements": [
+                        {"id": "distroIcon", "kind": "distroIcon", "edge": "top", "position": 0.02, "enabled": True, "joinCorner": True},
+                        {"id": "clock", "kind": "clock", "edge": "top", "position": 0.5, "enabled": True},
+                        {"id": "battery", "kind": "battery", "edge": "top", "position": 0.98, "enabled": True},
+                        {"id": "notesTimers", "kind": "notesTimers", "edge": "left", "position": 0.94, "enabled": True, "rotation": 270},
+                        {"id": "notificationActivity", "kind": "notificationActivity", "edge": "right", "position": 0.94, "enabled": True, "rotation": 90},
+                        {"id": "cava-bl", "kind": "cava", "edge": "bottom", "position": 0.05, "rotation": 180, "cornerWrap": True, "cornerWrapGroupSize": 1.3, "autoHide": True, "autoHidePushWindows": True, "enabled": True},
+                        {"id": "cava-br", "kind": "cava", "edge": "bottom", "position": 0.95, "rotation": 180, "cornerWrap": True, "cornerWrapGroupSize": 1.3, "cavaStyle": "wave", "autoHide": True, "autoHidePushWindows": True, "enabled": True},
+                    ],
+                })
+            data["abyss"]["modules"] = {
+                "configured": True,
+                "unifiedLaunchersConfigured": True,
+                "launcherMode": "edgebar",
+                "notesTimersMode": "edgebar",
+                "notificationActivityMode": "edgebar",
+                "outputLayouts": layouts,
+            }
+            (cfg_dir / "config.json").write_text(json.dumps(data), encoding="utf-8")
+
+            shell_qml = """import QtQuick
+import Quickshell
+import qs
+import qs.services
+import qs.services.deferred
+import qs.modules.common
+import qs.modules.abyss
+
+ShellRoot {
+    Component.onCompleted: {
+        GlobalStates.shellEntryReady = true
+        GlobalStates.deferredPanelsReady = true
+        MprisController.isPlaying = true
+        CavaService.points = [16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16]
+        CavaService.normalizationCeiling = 100
+        CavaService.audioSignalActive = true
+    }
+    Connections {
+        target: CavaService
+        function onFramePublished(): void {
+            CavaService.points = [16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16]
+            CavaService.normalizationCeiling = 100
+            CavaService.audioSignalActive = true
+        }
+        function onAudioSignalActiveChanged(): void {
+            if (!CavaService.audioSignalActive)
+                CavaService.audioSignalActive = true
+        }
+    }
+    AbyssPerimeter { id: perim }
+    property int step: 0
+    function fail(msg) {
+        console.error("PERIM_CAVA_EDITOR_REGRESSION_FAIL:", msg)
+        Qt.quit()
+    }
+    Timer {
+        interval: 350
+        running: true
+        repeat: true
+        onTriggered: {
+            try {
+                const host = perim.outputHosts && perim.outputHosts.length > 0 ? perim.outputHosts[0] : null
+                if (!host || !host.nativeFieldReady) return
+                const bar = host.widthModuleLayer
+                const field = bar?.liquidController?.presentationItem
+                if (!bar || !field) return
+                const mBl = bar.itemForId("cava-bl")
+                const mBr = bar.itemForId("cava-br")
+                if (!mBl || !mBr) return
+                step++
+                if (step === 3) {
+                    if (!(mBl.width >= 75 && mBl.height >= 75 && mBr.width >= 75 && mBr.height >= 75))
+                        return fail("1.3x Cava size shrunk before editor: bl=" + mBl.width + "x" + mBl.height + " br=" + mBr.width + "x" + mBr.height)
+                    if (!mBl.visible || !mBr.visible || bar.autoHideProgressById["cava-bl"] !== 1 || bar.autoHideProgressById["cava-br"] !== 1)
+                        return fail("Audio-revealed Cava not settled at 1 before editor: prog=" + JSON.stringify(bar.autoHideProgressById))
+                    const cavaDeforms = bar.deformations.filter(d => d.kind === "cava").length
+                    const fieldCava = field.records.filter(r => r.kind === "cava").length
+                    if (cavaDeforms !== 4 || fieldCava !== 4)
+                        return fail("Expected 4 Cava cornerWrapArm deformations before editor, got " + cavaDeforms + "/" + fieldCava)
+                    GlobalStates.startAbyssEditing(host.outputName)
+                } else if (step === 5) {
+                    if (!bar.editing || !GlobalStates.abyssEditing)
+                        return fail("Editor failed to open")
+                    GlobalStates.abyssEditing = false
+                } else if (step === 8) {
+                    const postBl = bar.itemForId("cava-bl")
+                    const postBr = bar.itemForId("cava-br")
+                    if (!postBl || !postBr || !postBl.visible || !postBr.visible || !postBl.enabled || !postBr.enabled)
+                        return fail("Cava visibility/enabled broke after Editor close: bl=" + (postBl ? JSON.stringify({vis:postBl.visible, en:postBl.enabled, rev:postBl.autoHideRevealed, prog:postBl.autoHideProgress, sig:postBl.cavaAudioSignalActive, svc:CavaService.audioSignalActive}) : "null"))
+                    if (bar.autoHideProgressById["cava-bl"] !== 1 || bar.autoHideProgressById["cava-br"] !== 1
+                            || !bar.autoHideRevealedById["cava-bl"] || !bar.autoHideRevealedById["cava-br"])
+                        return fail("Ghost delegate poisoned bar autoHide state after Editor close: prog=" + JSON.stringify(bar.autoHideProgressById) + " rev=" + JSON.stringify(bar.autoHideRevealedById))
+                    const cavaDeforms = bar.deformations.filter(d => d.kind === "cava").length
+                    const fieldCava = field.records.filter(r => r.kind === "cava").length
+                    if (cavaDeforms !== 4 || fieldCava !== 4)
+                        return fail("Missing Cava Screen Edge background deformations after Editor close: " + cavaDeforms + "/" + fieldCava)
+                    if (bar.motionActive)
+                        return fail("bar.motionActive leaked true after Editor close settle")
+                    console.info("PERIM_CAVA_EDITOR_READY_FOR_SHOT", JSON.stringify({
+                        output: host.outputName,
+                        w: host.width,
+                        h: host.height,
+                        blRect: [postBl.x, postBl.y, postBl.width, postBl.height],
+                        brRect: [postBr.x, postBr.y, postBr.width, postBr.height],
+                        cavaDeforms,
+                        fieldCava
+                    }))
+                } else if (step >= 11) {
+                    console.info("PERIM_CAVA_EDITOR_REGRESSION_PASS")
+                    Qt.quit()
+                }
+            } catch (e) {
+                fail(String(e))
+            }
+        }
+    }
+}
+"""
+            (folder / "shell.qml").write_text(shell_qml, encoding="utf-8")
+            proc = subprocess.Popen(
+                ["dbus-run-session", "--", "qs", "-p", str(folder), "--no-color"],
+                env=dict(env, LC_ALL="C.UTF-8", QT_NO_XDG_DESKTOP_PORTAL="1"),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+            shot_path = folder / "post_editor_cava.png"
+            out_lines: list[str] = []
+            ready_info = None
+            has_niri = bool(env.get("NIRI_SOCKET")) and bool(shutil.which("niri"))
+            try:
+                assert proc.stdout is not None
+                for raw_line in proc.stdout:
+                    line = raw_line.rstrip("\n")
+                    out_lines.append(line)
+                    if "PERIM_CAVA_EDITOR_READY_FOR_SHOT" in line and has_niri:
+                        try:
+                            ready_info = json.loads(line.split("PERIM_CAVA_EDITOR_READY_FOR_SHOT", 1)[1].strip())
+                        except Exception:
+                            ready_info = None
+                        subprocess.run(
+                            ["niri", "msg", "action", "screenshot-screen", "--path", str(shot_path)],
+                            env=env,
+                            check=False,
+                        )
+                code = proc.wait(timeout=20)
+            except Exception:
+                proc.kill()
+                raise
+            log = "\n".join(out_lines)
+            bad = ["PERIM_CAVA_EDITOR_REGRESSION_FAIL", "ReferenceError:", "TypeError:", "Binding loop", "Cannot assign", "Cannot override FINAL"]
+            if code != 0 or "PERIM_CAVA_EDITOR_REGRESSION_PASS" not in log or any(b in log for b in bad):
+                print(log)
+                raise SystemExit("AbyssPerimeter Editor-close Cava regression test failed")
+
+            if has_niri and ready_info and shot_path.exists():
+                w, h, rgba = decode_png_rgba(shot_path)
+                def px(x: int, y: int) -> tuple[int, int, int]:
+                    cx = max(0, min(w - 1, x))
+                    cy = max(0, min(h - 1, y))
+                    off = (cy * w + cx) * 4
+                    return (rgba[off], rgba[off + 1], rgba[off + 2])
+
+                bg = px(w // 2, h // 2)
+                edge_ref = px(w // 2, h - 4)
+                # Samples directly inside the 39px bottom-left and bottom-right corner-wrap Screen Edge backing
+                # (outside the 10px bare perimeter and above the low-level Cava wave/bars).
+                bl_arm_pt = px(54, h - 26)
+                bl_vert_pt = px(26, h - 54)
+                br_arm_pt = px(w - 55, h - 26)
+                br_vert_pt = px(w - 27, h - 54)
+                def dist(a: tuple[int, int, int], b: tuple[int, int, int]) -> float:
+                    return math.sqrt(sum((a[i] - b[i]) ** 2 for i in range(3)))
+                assert dist(bg, edge_ref) > 8.0, f"Test setup could not distinguish bg={bg} from edge={edge_ref}"
+                for name, sample in (("bl_arm", bl_arm_pt), ("bl_vert", bl_vert_pt), ("br_arm", br_arm_pt), ("br_vert", br_vert_pt)):
+                    assert dist(sample, edge_ref) <= 12.0 and dist(sample, bg) > dist(bg, edge_ref) * 0.6, (
+                        f"Missing Screen Edge background behind Cava at {name}: sample={sample}, edge_ref={edge_ref}, bg={bg}"
+                    )
+            print("PERIM_CAVA_EDITOR_REGRESSION_PASS")
+
+
 def main() -> None:
     run_node_layout_tests()
     run_qml_runtime_and_pixel_tests()
+    run_perimeter_editor_close_regression_test()
     print("ABYSS_MODULE_AUTOHIDE_AND_CAVA_WAVE_RUNTIME_PASS")
 
 

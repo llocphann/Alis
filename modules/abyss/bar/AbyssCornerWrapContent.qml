@@ -48,8 +48,12 @@ Item {
 
     readonly property bool mirrorX: wrapCorner === "topRight" || wrapCorner === "bottomRight"
     readonly property bool mirrorY: wrapCorner === "bottomLeft" || wrapCorner === "bottomRight"
+    readonly property int _cavaConfigHeight: Math.max(10, Math.min(30, Number(Config.options?.bar?.cava?.height ?? 22)))
+    readonly property real _cavaSizeScale: root.kind === "cava"
+        ? Math.max(0.25, Math.min(2.6, (root.contentScale * 32) / Math.max(10, _cavaConfigHeight + 10)))
+        : root.contentScale
     readonly property real halfT: (root.kind === "cava" && !root.detached)
-        ? Math.max(4, Math.max(10, Math.min(30, Number(Config.options?.bar?.cava?.height ?? 22))) * root.contentScale * 0.5 + 1.5)
+        ? Math.max(4, root._cavaConfigHeight * root._cavaSizeScale * 0.5 + 1.5)
         : Math.max(4, wrapThickness * 0.5)
     readonly property real safeRadius: Math.max(6, Math.min(wrapArcRadius, Math.min(width, height) - halfT - 6))
     readonly property real endPad: Math.max(4, halfT * 0.55)
@@ -210,7 +214,7 @@ Item {
                 const gapTotal = Math.max(0, count - 1) * barSpacing * Math.min(1.2, root.contentScale)
                 return Math.max(1.5, Math.min(10, (pathSpan - gapTotal) / count))
             }
-            readonly property real maxBarHeight: Math.max(6, Math.min(root.wrapThickness * 0.88, configuredHeight * root.contentScale))
+            readonly property real maxBarHeight: Math.max(6, Math.min(root.wrapThickness * 0.88, configuredHeight * root._cavaSizeScale))
             readonly property bool audioActive: MprisController.anyAudioPlaying || Audio.hasActivePlayback
             readonly property bool cavaAudioSignalActive: cornerCavaProc.audioSignalActive
             readonly property var paletteColors: {

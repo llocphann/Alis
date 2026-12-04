@@ -504,6 +504,74 @@ assert.equal(reloadedGlobal.find(p => p.id === 'leg').detached, undefined, 'glob
         assert.equal(mid.deformations.filter(d => d.cornerWrapArm === true).length, 2, 'widthFrameBetween preserves 2 cornerWrapArms');
         assert.equal(mid.deformations.filter(d => d.cornerWrapFillet === true).length, 0, 'widthFrameBetween preserves zero cornerWrapFillet');
     }
+
+    // 9c. Two adjacent corner-wrap Cava modules with cornerWrapGroupSize=1.3 and edgeWidthAffectsModules=false
+    //     must match solo scale (no 10/16 shrinkage from bare edgeThickness=10).
+    {
+        const groupOpts = {
+            edgeThickness: 10,
+            edgeThicknesses: { top: 10, right: 10, bottom: -1, left: 10 },
+            edgeWidthAffectsModules: { top: false, right: false, bottom: false, left: false },
+            cavaWidth: 64,
+            cavaHeight: 22,
+            cornerRadius: 20,
+            gap: 9.65,
+        };
+        const soloPl = normalize([
+            { id: 'cwBl', kind: 'cava', edge: 'bottom', position: 0.05, rotation: 180, cornerWrap: true, cornerWrapGroupSize: 1.3 },
+        ], 'top');
+        const pairPl = normalize([
+            { id: 'cwBl', kind: 'cava', edge: 'bottom', position: 0.05, rotation: 180, cornerWrap: true, cornerWrapGroupSize: 1.3 },
+            { id: 'cwBr', kind: 'cava', edge: 'bottom', position: 0.95, rotation: 180, cornerWrap: true, cornerWrapGroupSize: 1.3 },
+        ], 'top');
+        const soloRec = geometry(soloPl, 1920, 1200, groupOpts, 1)[0];
+        const pairRecs = geometry(pairPl, 1920, 1200, groupOpts, 1);
+        assert.equal(pairRecs.length, 2);
+        for (const r of pairRecs) {
+            assert.ok(Math.abs(r.cornerWrapSize - 1.3) < 1e-6, `pair cornerWrapSize expected 1.3, got ${r.cornerWrapSize}`);
+            assert.ok(Math.abs(r.cornerWrapSize - soloRec.cornerWrapSize) < 1e-6, `pair size must match solo size ${soloRec.cornerWrapSize}, got ${r.cornerWrapSize}`);
+            assert.ok(r.wrapArmH >= 75 && r.wrapArmV >= 75, `expected full 1.3x arm >= 75px, got ${r.wrapArmH}x${r.wrapArmV}`);
+            assert.ok(r.wrapThickness >= 40, `expected full 1.3x wrapThickness >= 40px, got ${r.wrapThickness}`);
+        }
+    }
+
+    // 9d. cornerWrapBandDepth encloses inset + halfT + maxBarHeight * 0.5 across cavaHeight & size variants
+    for (const cavaHeight of [10, 22, 30]) {
+        for (const sz of [0.6, 1.0, 1.3, 1.8]) {
+            const p = normalize([
+                { id: 'cwDepth', kind: 'cava', edge: 'bottom', position: 0.05, rotation: 180, cornerWrap: true, customSize: true, size: sz }
+            ], 'top')[0];
+            const opts = { edgeThickness: 10, cavaWidth: 64, cavaHeight, cornerRadius: 20 };
+            const rec = geometry([p], 1920, 1200, opts, 1)[0];
+            const band = cornerWrapBandDepth(p, opts, 1, 48, rec.cornerWrapSize);
+            const scaledH = cavaHeight * sz;
+            const halfT = scaledH * 0.5 + 1.5;
+            const maxBarH = Math.min(rec.wrapThickness * 0.88, scaledH);
+            const barReachFromEdge = rec.wrapInsetY + halfT + maxBarH * 0.5;
+            assert.ok(band > barReachFromEdge + 3, `cornerWrapBandDepth ${band} must exceed bar reach ${barReachFromEdge} (cavaHeight=${cavaHeight}, sz=${sz})`);
+        }
+    }
+
+    // 9e. Linear Cava localSurfaces depth encloses parallel bars and rotated perpendicular Cava
+    for (const cavaHeight of [10, 22, 30]) {
+        for (const sz of [0.8, 1.0, 1.3]) {
+            const parPl = normalize([
+                { id: 'linPar', kind: 'cava', edge: 'bottom', position: 0.5, rotation: 0, customSize: true, size: sz }
+            ], 'top');
+            const perpPl = normalize([
+                { id: 'linPerp', kind: 'cava', edge: 'bottom', position: 0.25, rotation: 90, customSize: true, size: sz }
+            ], 'top');
+            const opts = { edgeThickness: 10, edgeWidthAffectsModules: { bottom: false }, cavaWidth: 64, cavaHeight, cornerRadius: 20 };
+            const parRecs = geometry(parPl, 1920, 1200, opts, 1);
+            const parSurf = localSurfaces(parRecs, 1920, 1200, opts, 1, 48).find(s => s.ownerId === 'linPar');
+            const parReach = 8 + (parRecs[0].content.height + cavaHeight * sz) * 0.5;
+            assert.ok(parSurf && parSurf.depth > parReach + 3, `parallel linear Cava depth ${parSurf?.depth} must exceed ${parReach}`);
+            const perpRecs = geometry(perpPl, 1920, 1200, opts, 1);
+            const perpSurf = localSurfaces(perpRecs, 1920, 1200, opts, 1, 48).find(s => s.ownerId === 'linPerp');
+            const perpReach = 8 + perpRecs[0].content.height;
+            assert.ok(perpSurf && perpSurf.depth > perpReach + 4, `perpendicular linear Cava depth ${perpSurf?.depth} must exceed ${perpReach}`);
+        }
+    }
 }
 
 console.log('ABYSS_CORNER_WRAP_AND_DETACHED_LAYOUT_PASS');
