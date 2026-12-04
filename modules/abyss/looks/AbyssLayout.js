@@ -1378,6 +1378,12 @@ function localSurfaces(records, width, height, options, fontScale, minimum) {
             record.radius=Math.max(4,Math.round(depth * 0.42));
         return record;
     });
+    var edgeOrder = { top: 0, right: 1, bottom: 2, left: 3 };
+    surfaces.sort(function(a, b) {
+        return (edgeOrder[a.edge] ?? 9) - (edgeOrder[b.edge] ?? 9)
+            || a.along - b.along
+            || String(a.ownerId || a.kind || "").localeCompare(String(b.ownerId || b.kind || ""));
+    });
     var result=[],nearby=bounded(options?.gap,8,0,32)+16;
     surfaces.forEach(function(record) {
         var previous=result[result.length-1];
@@ -1924,15 +1930,109 @@ function adjacentEdge(record,width,height) {
 // Foreground packing and popup anchors remain independent of this paint weld.
 function cornerForModule(records,id,width,height) {
     var own=records.find(function(p) {return p.id===id && p.span>0;});
-    if(!own || own.detached === true || own.cornerWrap === true) return "";
+    if(!own || own.capacityConflict || own.detached === true || own.cornerWrap === true) return "";
     var corner=adjacentEdge(own,width,height);
     if(!corner) return "";
     var start=corner==="left" || corner==="top";
     var closer=records.some(function(p) {
-        return p.id!==id && p.edge===own.edge && p.span>0 && p.cornerWrap !== true
+        return p.id!==id && p.edge===own.edge && p.span>0
+            && !p.capacityConflict && p.cornerWrap !== true && p.detached !== true
             && (start ? p.along<own.along : p.along+p.span>own.along+own.span);
     });
     return closer ? "" : corner;
+}
+function joinedCornerForModule(records, id, width, height, options) {
+    var list = Array.from(records || []);
+    if (!list.length || !id || !(width > 0) || !(height > 0)) return "";
+    var own = list.find(function(p) { return p && p.id === id && p.span > 0; });
+    if (!own || own.capacityConflict || own.detached === true) return "";
+    if (own.cornerWrap === true) {
+        var ceOwn = cornerEdges(own.wrapCorner || cornerWrapCorner(own));
+        return (own.edge === "top" || own.edge === "bottom") ? ceOwn.vertical : ceOwn.horizontal;
+    }
+    var adj = adjacentEdge(own, width, height);
+    if (own.joinCorner === true) return adj;
+    var edge = own.edge;
+    var joinEnabled = (options?.edgeWidthAffectsModules?.[edge] === false || edgeThickness(options, edge) === 0)
+        && options?.edgeJoinModules?.[edge] === true;
+    if (!joinEnabled) return "";
+    if (!options?.editing && effectiveModuleAutoHide(own, options?.legacyBarAutoHide)) return "";
+    var linearRecords = list.filter(function(p) {
+        return p && !p.capacityConflict && p.detached !== true && p.cornerWrap !== true && p.span > 0
+            && (!isUnifiedKind(p.kind) || options?.editing || unifiedLauncherMode(options, p.kind) === "module");
+    });
+    var sameEdge = linearRecords.filter(function(p) {
+        if (p.edge !== edge) return false;
+        return options?.editing || !effectiveModuleAutoHide(p, options?.legacyBarAutoHide);
+    }).sort(function(a, b) {
+        return a.along - b.along || String(a.id || "").localeCompare(String(b.id || ""));
+    });
+    if (!sameEdge.length) return "";
+    var nearby = bounded(options?.gap, 8, 0, 32) + 16;
+    var runs = [];
+    sameEdge.forEach(function(rec) {
+        var cur = runs[runs.length - 1];
+        if (cur && rec.along - cur.endAlong <= nearby) {
+            cur.endAlong = Math.max(cur.endAlong, rec.along + rec.span);
+            cur.members.push(rec);
+        } else {
+            runs.push({
+                first: rec,
+                endAlong: rec.along + rec.span,
+                members: [rec]
+            });
+        }
+    });
+    var strip = runs.find(function(run) {
+        return run.members.some(function(m) { return m.id === id; });
+    });
+    if (!strip) return "";
+    var firstMod = strip.first;
+    var lastMod = strip.members.reduce(function(best, m) {
+        return (m.along + m.span > best.along + best.span) ? m : best;
+    }, strip.first);
+    var horizontal = edge === "top" || edge === "bottom";
+    var length = horizontal ? width : height;
+    var startCorner = horizontal ? "left" : "top";
+    var endCorner = horizontal ? "right" : "bottom";
+    var startConnected = firstMod.joinCorner === true
+        && cornerForModule(linearRecords, firstMod.id, width, height) === startCorner;
+    var endConnected = lastMod.joinCorner === true
+        && cornerForModule(linearRecords, lastMod.id, width, height) === endCorner;
+    if (!startConnected || !endConnected) {
+        list.forEach(function(cw) {
+            if (!cw || cw.capacityConflict || cw.detached === true || cw.cornerWrap !== true) return;
+            if (!options?.editing && effectiveModuleAutoHide(cw, options?.legacyBarAutoHide)) return;
+            var ce = cornerEdges(cw.wrapCorner || cornerWrapCorner(cw));
+            if (ce.horizontal !== edge && ce.vertical !== edge) return;
+            var cwIsHoriz = ce.horizontal === edge;
+            var cwPad = cw.kind === "cava" ? 2 : 8;
+            var cwArmLen = (cwIsHoriz ? (cw.wrapArmH || 96) : (cw.wrapArmV || 96)) + cwPad * 2;
+            var cwAtStart = cwIsHoriz ? ce.hStart : ce.vStart;
+            var cwAlong = cwAtStart ? 0 : (length - cwArmLen);
+            if (!startConnected && cwAtStart && firstMod.along >= cwAlong - 4
+                    && (firstMod.along - (cwAlong + cwArmLen)) <= nearby) {
+                startConnected = true;
+            }
+            if (!endConnected && !cwAtStart && cwAlong >= lastMod.along - 4
+                    && (cwAlong - (lastMod.along + lastMod.span)) <= nearby) {
+                endConnected = true;
+            }
+        });
+    }
+    if (!startConnected && !endConnected) return "";
+    if (adj && ((adj === startCorner && startConnected) || (adj === endCorner && endConnected)))
+        return adj;
+    var distStart = Math.max(0, own.along);
+    var distEnd = Math.max(0, length - own.along - own.span);
+    var maxReach = 260;
+    if (startConnected && endConnected) {
+        if (Math.min(distStart, distEnd) > maxReach) return "";
+        return distStart <= distEnd ? startCorner : endCorner;
+    }
+    if (startConnected && distStart <= maxReach) return startCorner;
+    if (endConnected && distEnd <= maxReach) return endCorner;
+    return "";
 }
 
 // Small corner token, derived from the existing curvature and type scale.

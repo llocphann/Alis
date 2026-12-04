@@ -720,6 +720,8 @@ Item {
     property var inputRegions: []
     readonly property string nearbyCorner: root.visible && selectedId.length > 0
         ? Placement.cornerForModule(moduleLayer.layoutRecords,selectedId,width,height) : ""
+    readonly property string joinedStripCorner: root.visible && selectedId.length > 0 && !nearbyCorner
+        ? Placement.joinedCornerForModule(moduleLayer.layoutRecords,selectedId,width,height,draftOptions) : ""
     readonly property var selected: draft.find(p => p.id === selectedId)
     readonly property var layoutConflicts: root.visible
         ? Placement.conflicts(moduleLayer.layoutRecords) : []
@@ -2722,7 +2724,9 @@ Item {
                                     checkable: true
                                     description: root.nearbyCorner
                                         ? "Extend this module's local surface to the corner and attach its popup to both Screen Edges. Module size stays unchanged."
-                                        : "The nearest visible module within 160 px of a corner can connect to it."
+                                        : (root.joinedStripCorner
+                                            ? "Connected to the " + root.joinedStripCorner + " corner via joined modules. Toggle corner connection on the outermost module in this strip."
+                                            : "The nearest visible module within 160 px of a corner can connect to it.")
                                     Layout.preferredWidth: 28 * Appearance.fontSizeScale
                                     Layout.preferredHeight: 28 * Appearance.fontSizeScale
                                     Layout.maximumWidth: root.editorActionSize

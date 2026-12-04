@@ -787,7 +787,7 @@ Item {
             onHeightChanged: {invalidateInputRegion();settleDimensionChange()}
             onInputRegionActiveChanged: invalidateInputRegion()
             onCornerWrapChanged: {invalidateInputRegion();settleDimensionChange();syncMeasuredSpan()}
-            onDetachedChanged: {invalidateInputRegion();settleDimensionChange()}
+            onDetachedChanged: {invalidateInputRegion();settleDimensionChange();syncMeasuredSpan()}
             onGeometryChanged: if (module.cornerWrap) invalidateInputRegion()
             onUnifiedEdgeLauncherChanged: invalidateInputRegion()
             onModuleIconHitOnlyChanged: invalidateInputRegion()
@@ -808,12 +808,12 @@ Item {
             innerSpan: Number(geometry?.innerSpan ?? 0)
             innerCross: Number(geometry?.innerCross ?? 0)
             moduleRotation: placement?.rotation !== undefined ? Layout.normalizeRotation(placement.rotation, attachedEdge) : -1
-            popupJoinedEdge: placement?.joinCorner ? Layout.adjacentEdge(geometry,root.width,root.height)
-                : (cornerWrap
+            popupJoinedEdge: placement?.joinCorner && !detached ? Layout.adjacentEdge(geometry,root.width,root.height)
+                : (cornerWrap && !detached
                     ? ((attachedEdge === "top" || attachedEdge === "bottom")
                         ? Layout.cornerEdges(wrapCorner).vertical
                         : Layout.cornerEdges(wrapCorner).horizontal)
-                    : "")
+                    : Layout.joinedCornerForModule(root.presentedLayoutRecords,modelData,root.width,root.height,root.configuredLayoutOptions))
             contentScale: cornerWrap
                 ? Math.max(0.25, Math.min(2.6, Number(geometry?.wrapInnerThickness ?? wrapThickness) / Math.max(1, 32 * Appearance.fontSizeScale)))
                 : (naturalSpan > 0 ? (((geometry?.designSpan ?? geometry?.span) ?? 0) / naturalSpan) : 1)
