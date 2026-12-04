@@ -308,7 +308,7 @@ AbstractBackgroundWidget {
         screenY: root.y
         screenWidth: root.scaledScreenWidth
         screenHeight: root.scaledScreenHeight
-        visible: root.displayMode !== "tiles"
+        visible: (root._isAbyssFamily || root.displayMode !== "tiles")
             && (root.backgroundOpacity > 0 || root.borderWidth > 0 || root.effectiveBlur)
     }
 
@@ -348,8 +348,8 @@ AbstractBackgroundWidget {
 
                     Rectangle {
                         anchors.fill: parent
-                        radius: Appearance.rounding.verysmall
-                        color: root._metricTrackColor(barRow.modelData.key)
+                        radius: root._isAbyssFamily ? Appearance.rounding.full : Appearance.rounding.verysmall
+                        color: root._isAbyssFamily ? root.widgetSubSurface : root._metricTrackColor(barRow.modelData.key)
                     }
 
                     Rectangle {
@@ -357,7 +357,7 @@ AbstractBackgroundWidget {
                         property real targetWidth: parent.width * Math.min(1, barRow._liveValue)
                         width: targetWidth
                         height: parent.height
-                        radius: Appearance.rounding.verysmall
+                        radius: root._isAbyssFamily ? Appearance.rounding.full : Appearance.rounding.verysmall
                         color: barRow._liveColor
                         opacity: root.fillOpacity
 
@@ -375,6 +375,7 @@ AbstractBackgroundWidget {
                     font {
                         pixelSize: Appearance.font.pixelSize.smaller
                         family: Appearance.font.family.numbers
+                        features: ({ "tnum": 1 })
                     }
                     horizontalAlignment: Text.AlignRight
                     Layout.preferredWidth: barRow.modelData.key === "temp" ? 40 : 32
@@ -397,7 +398,7 @@ AbstractBackgroundWidget {
             visible: root.showLabels
             z: 1
             spacing: Appearance.sizes.spacingSmall ?? 4
-            anchors { top: parent.top; left: parent.left; margins: 2 }
+            anchors { top: parent.top; left: parent.left; right: parent.right }
 
             Repeater {
                 model: root._resourceModel
@@ -413,7 +414,11 @@ AbstractBackgroundWidget {
                     StyledText {
                         text: root._getDisplayText(modelData.key)
                         color: root._graphColor(modelData.key)
-                        font { pixelSize: Appearance.font.pixelSize.smaller; family: Appearance.font.family.numbers }
+                        font {
+                            pixelSize: Appearance.font.pixelSize.smaller
+                            family: Appearance.font.family.numbers
+                            features: ({ "tnum": 1 })
+                        }
                         anchors.verticalCenter: parent.verticalCenter
                     }
                 }
@@ -506,10 +511,10 @@ AbstractBackgroundWidget {
                 id: ringCol
                 required property var modelData
                 spacing: Appearance.sizes.spacingSmall ?? 4
-                readonly property int _ringSize: Math.min(
+                readonly property int _ringSize: Math.max(24, Math.min(
                     Math.round((root.height - root._innerMargin * 2 - (root.showLabels ? 20 : 0)) * 0.85),
                     Math.round((root.width - root._innerMargin * 2) / Math.max(1, root._resourceModel.length) - (Appearance.sizes.spacingNormal ?? 8))
-                )
+                ))
                 readonly property real _liveValue: root._getValue(modelData.key)
                 readonly property color _liveColor: root._getColor(modelData.key)
 
@@ -550,6 +555,7 @@ AbstractBackgroundWidget {
                             pixelSize: Math.max(10, Math.round(ringCol._ringSize * 0.26))
                             family: Appearance.font.family.numbers
                             weight: Font.DemiBold
+                            features: ({ "tnum": 1 })
                         }
                     }
                 }
@@ -592,10 +598,12 @@ AbstractBackgroundWidget {
                 id: textChip
                 required property var modelData
                 readonly property color _liveColor: root._getColor(modelData.key)
-                width: chipRow.implicitWidth + 12
-                height: chipRow.implicitHeight + 8
-                radius: Appearance.rounding.small
-                color: root._metricTrackColor(textChip.modelData.key)
+                width: chipRow.implicitWidth + Math.round(14 * root.scaleFactor)
+                height: chipRow.implicitHeight + Math.round(8 * root.scaleFactor)
+                radius: root._isAbyssFamily ? height / 2 : Appearance.rounding.small
+                color: root._isAbyssFamily
+                    ? root.widgetSubSurface
+                    : root._metricTrackColor(textChip.modelData.key)
 
                 Row {
                     id: chipRow
@@ -626,6 +634,7 @@ AbstractBackgroundWidget {
                             pixelSize: Math.round(Appearance.font.pixelSize.normal * root.scaleFactor)
                             family: Appearance.font.family.numbers
                             weight: Font.DemiBold
+                            features: ({ "tnum": 1 })
                         }
                         anchors.verticalCenter: parent.verticalCenter
                     }
@@ -650,11 +659,13 @@ AbstractBackgroundWidget {
                 id: tile
                 required property var modelData
                 readonly property var role: root._tileRole(modelData.key)
+                readonly property color _abyssMetricColor: root._metricColor(modelData.key)
 
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                radius: root.cardRadius
-                color: Appearance.regaliaEverywhere ? "transparent" : tile.role.bg
+                radius: root._isAbyssFamily ? root.widgetInnerRadius : root.cardRadius
+                color: Appearance.regaliaEverywhere ? "transparent"
+                    : (root._isAbyssFamily ? root.widgetSubSurface : tile.role.bg)
 
                 RegaliaPlate {
                     anchors.fill: parent
@@ -679,7 +690,7 @@ AbstractBackgroundWidget {
                     target: tile
                     z: -2
                     visible: !Appearance.zzzEverywhere && !Appearance.alisEverywhere
-                        && !Appearance.regaliaEverywhere
+                        && !Appearance.regaliaEverywhere && !root._isAbyssFamily
                 }
 
                 ColumnLayout {
@@ -690,9 +701,11 @@ AbstractBackgroundWidget {
                     MaterialShapeWrappedMaterialSymbol {
                         Layout.alignment: Qt.AlignRight
                         visible: tile.height >= 76
-                        shape: root._tileShape(tile.modelData.key)
-                        color: tile.role.badge
-                        colSymbol: tile.role.onBadge
+                        shape: root._isAbyssFamily ? MaterialShape.Shape.Circle : root._tileShape(tile.modelData.key)
+                        color: root._isAbyssFamily
+                            ? ColorUtils.applyAlpha(tile._abyssMetricColor, root.widgetPlateIsDark ? 0.16 : 0.13)
+                            : tile.role.badge
+                        colSymbol: root._isAbyssFamily ? tile._abyssMetricColor : tile.role.onBadge
                         text: tile.modelData.icon
                         fill: 1
                         iconSize: Math.max(13, Math.round(tile.height * 0.17))
@@ -704,7 +717,7 @@ AbstractBackgroundWidget {
                     StyledText {
                         Layout.fillWidth: true
                         text: root._getDisplayText(tile.modelData.key)
-                        color: tile.role.ink
+                        color: root._isAbyssFamily ? root.widgetInk : tile.role.ink
                         elide: Text.ElideRight
                         font {
                             pixelSize: Math.max(14, Math.min(
@@ -713,6 +726,7 @@ AbstractBackgroundWidget {
                                 Math.round(tile.width * 0.34)))
                             family: Appearance.font.family.numbers
                             weight: Font.Bold
+                            features: ({ "tnum": 1 })
                         }
                     }
 
@@ -721,7 +735,9 @@ AbstractBackgroundWidget {
                         Layout.topMargin: -Math.round(tile.height * 0.03)
                         visible: root.showLabels && tile.height >= 62
                         text: tile.modelData.label
-                        color: ColorUtils.applyAlpha(tile.role.ink, 0.62)
+                        color: root._isAbyssFamily
+                            ? root.widgetInkMuted
+                            : ColorUtils.applyAlpha(tile.role.ink, 0.62)
                         elide: Text.ElideRight
                         font.pixelSize: Math.max(10, Math.min(
                             Math.round(Appearance.font.pixelSize.small * root.scaleFactor),

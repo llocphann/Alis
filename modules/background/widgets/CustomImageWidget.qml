@@ -92,6 +92,7 @@ AbstractBackgroundWidget {
     readonly property string currentName: FileUtils.fileNameForPath(root.currentPath)
     readonly property bool activeFailed: root.activeSlot === 0 ? mediaSlotA.failed : mediaSlotB.failed
     readonly property int shapeEnum: root.shapeForName(root.shapeName)
+    readonly property bool isRoundedCard: root.shapeName === "RoundedCard"
     readonly property string activeSourceChoice:
         root.sourceMode === "file" ? "file" : root.mediaFilter
 
@@ -663,15 +664,16 @@ AbstractBackgroundWidget {
 
             GridLayout {
                 Layout.fillWidth: true
-                columns: 4
+                columns: 5
                 columnSpacing: 4
                 rowSpacing: 4
                 Repeater {
                     model: [
-                        { label: Translation.tr("Circle"), value: "Circle", shape: MaterialShape.Shape.Circle },
-                        { label: Translation.tr("Square"), value: "Square", shape: MaterialShape.Shape.Square },
-                        { label: Translation.tr("Cookie"), value: "Cookie4Sided", shape: MaterialShape.Shape.Cookie4Sided },
-                        { label: Translation.tr("Heart"), value: "Heart", shape: MaterialShape.Shape.Heart }
+                        { label: Translation.tr("Card"), value: "RoundedCard", shape: MaterialShape.Shape.Square, isCard: true },
+                        { label: Translation.tr("Circle"), value: "Circle", shape: MaterialShape.Shape.Circle, isCard: false },
+                        { label: Translation.tr("Square"), value: "Square", shape: MaterialShape.Shape.Square, isCard: false },
+                        { label: Translation.tr("Cookie"), value: "Cookie4Sided", shape: MaterialShape.Shape.Cookie4Sided, isCard: false },
+                        { label: Translation.tr("Heart"), value: "Heart", shape: MaterialShape.Shape.Heart, isCard: false }
                     ]
                     Rectangle {
                         id: quickShape
@@ -689,8 +691,18 @@ AbstractBackgroundWidget {
 
                         MaterialShape {
                             anchors.centerIn: parent
-                            implicitSize: 23
+                            visible: !Boolean(quickShape.modelData.isCard)
+                            implicitSize: 22
                             shape: quickShape.modelData.shape
+                            color: root.shapeName === quickShape.modelData.value
+                                ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer2
+                        }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            visible: Boolean(quickShape.modelData.isCard)
+                            width: 24
+                            height: 18
+                            radius: 5
                             color: root.shapeName === quickShape.modelData.value
                                 ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer2
                         }
@@ -749,9 +761,17 @@ AbstractBackgroundWidget {
         visible: false
     }
 
+    Rectangle {
+        id: roundedShadowRect
+        anchors.fill: parent
+        radius: root.widgetCardRadius
+        color: root.widgetSemanticContainer(root.widgetPrimaryRole)
+        visible: false
+    }
+
     StyledDropShadow {
-        target: shadowShape
-        visible: root.currentPath.length > 0
+        target: root.isRoundedCard ? roundedShadowRect : shadowShape
+        visible: root.currentPath.length > 0 && !root._isAbyssFamily
     }
 
     Item {
@@ -759,16 +779,27 @@ AbstractBackgroundWidget {
         anchors.fill: parent
         layer.enabled: true
         layer.effect: GE.OpacityMask {
-            maskSource: MaterialShape {
+            maskSource: Item {
                 width: maskedContent.width
                 height: maskedContent.height
-                shape: root.shapeEnum
+                MaterialShape {
+                    anchors.fill: parent
+                    visible: !root.isRoundedCard
+                    shape: root.shapeEnum
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    visible: root.isRoundedCard
+                    radius: root.widgetCardRadius
+                }
             }
         }
 
         Rectangle {
             anchors.fill: parent
-            color: root.widgetSemanticContainer(root.widgetPrimaryRole)
+            color: (root.currentPath.length === 0 || root.activeFailed) && root._isAbyssFamily
+                ? root.widgetPlateColor
+                : root.widgetSemanticContainer(root.widgetPrimaryRole)
         }
 
         MediaSlot {
@@ -801,19 +832,37 @@ AbstractBackgroundWidget {
             }
         }
 
+        Rectangle {
+            anchors.centerIn: parent
+            visible: root._isAbyssFamily && (root.currentPath.length === 0 || root.activeFailed)
+            width: Math.max(48, Math.round(Math.min(root.renderedWidth, root.renderedHeight) * 0.36))
+            height: width
+            radius: width / 2
+            color: root.widgetMedallionBg
+        }
+
         MaterialSymbol {
             anchors.centerIn: parent
             visible: root.currentPath.length === 0 || root.activeFailed
             text: root.activeFailed ? "broken_image" : (root.dropHover ? "download" : "perm_media")
             fill: root.dropHover ? 1 : 0
-            iconSize: Math.max(28, Math.round(Math.min(root.renderedWidth, root.renderedHeight) * 0.24))
-            color: root.widgetSemanticOnContainer(root.widgetPrimaryRole)
+            iconSize: Math.max(24, Math.round(Math.min(root.renderedWidth, root.renderedHeight) * 0.22))
+            color: root._isAbyssFamily
+                ? root.widgetAccentVisible
+                : root.widgetSemanticOnContainer(root.widgetPrimaryRole)
         }
 
         MaterialShape {
             anchors.fill: parent
-            visible: root.dropHover
+            visible: root.dropHover && !root.isRoundedCard
             shape: root.shapeEnum
+            color: ColorUtils.applyAlpha(root.widgetAccentVisible, 0.22)
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            visible: root.dropHover && root.isRoundedCard
+            radius: root.widgetCardRadius
             color: ColorUtils.applyAlpha(root.widgetAccentVisible, 0.22)
         }
     }

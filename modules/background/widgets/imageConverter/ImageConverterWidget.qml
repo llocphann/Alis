@@ -239,17 +239,21 @@ AbstractBackgroundWidget {
             id: dropZone
             Layout.fillWidth: true
             Layout.fillHeight: true
-            radius: Math.max(10, root.widgetCardRadius - 5)
+            radius: root._isAbyssFamily ? root.widgetInnerRadius : Math.max(10, root.widgetCardRadius - 5)
             color: {
                 switch (root.conversionState) {
                 case "hover": return ColorUtils.applyAlpha(root.widgetAccent, 0.18)
                 case "converting": return ColorUtils.applyAlpha(root.widgetAccent2, 0.18)
                 case "done": return ColorUtils.applyAlpha(root.widgetAccent3, 0.18)
                 case "error": return ColorUtils.applyAlpha(root.widgetSignal, 0.14)
-                default: return ColorUtils.applyAlpha(root.widgetInk, 0.06)
+                default: return root._isAbyssFamily
+                    ? root.widgetSubSurface
+                    : ColorUtils.applyAlpha(root.widgetInk, 0.06)
                 }
             }
-            border.width: root.conversionState === "hover" ? 2 : 1
+            border.width: root._isAbyssFamily
+                ? (root.conversionState === "hover" ? 1.5 : 0)
+                : (root.conversionState === "hover" ? 2 : 1)
             border.color: {
                 switch (root.conversionState) {
                 case "hover": return root.widgetAccent
@@ -267,6 +271,18 @@ AbstractBackgroundWidget {
             Behavior on border.color {
                 enabled: Appearance.animationsEnabled
                 ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
+            }
+
+            Rectangle {
+                anchors.centerIn: parent
+                anchors.verticalCenterOffset: -16 * root.scaleFactor
+                visible: root._isAbyssFamily
+                width: Math.round(52 * root.scaleFactor)
+                height: width
+                radius: width / 2
+                color: root.conversionState === "error"
+                    ? ColorUtils.applyAlpha(root.widgetSignal, 0.14)
+                    : root.widgetMedallionBg
             }
 
             MaterialLoadingIndicator {
@@ -290,7 +306,7 @@ AbstractBackgroundWidget {
                     }
                 }
                 fill: root.conversionState === "done" ? 1 : 0
-                iconSize: Math.round(34 * root.scaleFactor)
+                iconSize: Math.round(28 * root.scaleFactor)
                 color: root.conversionState === "error"
                     ? root.widgetSemanticForeground(root.widgetSignalRole) : root.widgetAccentVisible
             }

@@ -17,6 +17,7 @@ Item {
     property string source
     property int fillMode: Image.PreserveAspectCrop
     property size sourceSize
+    property bool wallfxAllowed: true
 
     // Transition config — read from Config with sensible defaults
     property int transitionBaseDuration: Config.options?.background?.transition?.duration ?? 800
@@ -74,7 +75,7 @@ Item {
             wallfxActive: shader === "wallfx",
             wallfxMode: Number(root._wallfxMode),
             durationMs: shader === "wallfx"
-                ? Math.max(root.transitionDuration, Appearance.calcEffectiveDuration(root._wallfxMode > 0.5 ? 1850 : 1650))
+                ? Math.max(root.transitionDuration, Appearance.calcEffectiveDuration(root._wallfxMode > 0.5 ? 1450 : 1300))
                 : root.transitionDuration
         }
     }
@@ -98,7 +99,7 @@ Item {
         : _activeConfiguredType
     readonly property bool shaderTransitionRequested: Quickshell.env("ALIS_DISABLE_LIQUID_SHADER") !== "1"
         && (isShaderTransitionType(_activeConfiguredType)
-            || isWallfxTransitionType(_activeConfiguredType)
+            || (root.wallfxAllowed && isWallfxTransitionType(_activeConfiguredType))
             || _activeConfiguredType === "shaderRandom")
     readonly property bool transitionBusy: _transitioning
         || internal.pendingSource !== "" || internal.loadingSource !== ""
@@ -311,7 +312,19 @@ Item {
         const sh = Math.max(1, root.height || 1080)
         const imgAspect = iw / ih
         const scrAspect = sw / sh
-        if (root.fillMode !== Image.PreserveAspectCrop || Math.abs(imgAspect - scrAspect) < 0.0005) {
+        if (Math.abs(imgAspect - scrAspect) < 0.0005) {
+            root._wallfxMapCrop = Qt.vector4d(0, 0, 1, 1)
+        } else if (root.fillMode === Image.PreserveAspectFit) {
+            if (imgAspect > scrAspect) {
+                const fitH = scrAspect / imgAspect
+                const padY = (1 - fitH) * 0.5
+                root._wallfxMapCrop = Qt.vector4d(0, -padY / fitH, 1, 1 / fitH)
+            } else {
+                const fitW = imgAspect / scrAspect
+                const padX = (1 - fitW) * 0.5
+                root._wallfxMapCrop = Qt.vector4d(-padX / fitW, 0, 1 / fitW, 1)
+            }
+        } else if (root.fillMode !== Image.PreserveAspectCrop) {
             root._wallfxMapCrop = Qt.vector4d(0, 0, 1, 1)
         } else if (imgAspect > scrAspect) {
             const visW = scrAspect / imgAspect
@@ -322,9 +335,26 @@ Item {
         }
     }
 
+    function _applyWallfxInfo(info: var): bool {
+        if (!info || !info.eligible || !info.field || !info.line)
+            return false
+        root._wallfxMode = (info.mode === "perfil" || info.mode === 1 || info.modeId === 1) ? 1 : 0
+        root._wallfxGlow = Number(info.glow ?? 1.0)
+        root._wallfxLineW = Number(info.lineW ?? 2.2)
+        root._wallfxSdRange = Number(info.sdRange ?? 16.0)
+        root._wallfxResolvedInkHex = String(info.inkHex ?? "")
+        root._wallfxResolvedEmberHex = String(info.emberHex ?? "")
+        root._wallfxResolvedEligible = true
+        const fUrl = String(info.field).startsWith("file://") ? String(info.field) : ("file://" + String(info.field))
+        const lUrl = String(info.line).startsWith("file://") ? String(info.line) : ("file://" + String(info.line))
+        wallfxFieldImg.source = fUrl
+        wallfxLineImg.source = lUrl
+        return true
+    }
+
     function _startWallfxResolveForSource(sourceUrl: string): void {
         const clean = FileUtils.trimFileProtocol(String(sourceUrl ?? ""))
-        if (!clean || !root.isWallfxTransitionType(root.transitionType) || !Wallpapers.isFavourite(clean)) {
+        if (!root.wallfxAllowed || !clean || !root.isWallfxTransitionType(root.transitionType) || !Wallpapers.isFavourite(clean)) {
             root._resetWallfxState(false)
             return
         }
@@ -332,8 +362,15 @@ Item {
             return
         root._resetWallfxState(true)
         root._wallfxTargetSource = sourceUrl
-        root._wallfxResolvePending = true
         root._wallfxSeed = Math.random()
+        const cached = Wallpapers.cachedWallfxResolve(clean)
+        if (cached && root._applyWallfxInfo(cached)) {
+            root._wallfxResolvePending = false
+            if (root._wallfxMapsReady())
+                root._onWallfxMapStatusChanged()
+            return
+        }
+        root._wallfxResolvePending = true
         wallfxResolveProc.targetSource = sourceUrl
         wallfxResolveProc.command = [
             "/usr/bin/python3",
@@ -513,7 +550,10 @@ Item {
             // Pocket-Dots (`wallfx`) applies strictly to ♥ Favourite wallpapers.
             // Non-favourite wallpapers fall back immediately to `alisMelt` (`Liquid`)
             // with zero AI cutout or map resolution overhead.
-            if (!Wallpapers.isFavourite(cleanPending)) {
+            if (!root.wallfxAllowed) {
+                root._resetWallfxState(true)
+                root._activeShader = "alisMelt"
+            } else if (!Wallpapers.isFavourite(cleanPending)) {
                 root._resetWallfxState(true)
                 root._activeShader = "alisMelt"
             } else {
@@ -645,7 +685,7 @@ Item {
         from: 0
         to: 1
         duration: root._activeShader === "wallfx"
-            ? Math.max(root.transitionDuration, Appearance.calcEffectiveDuration(root._wallfxMode > 0.5 ? 1850 : 1650))
+            ? Math.max(root.transitionDuration, Appearance.calcEffectiveDuration(root._wallfxMode > 0.5 ? 1450 : 1300))
             : root.transitionDuration
         easing.type: root._activeShader === "wallfx" ? Easing.Linear : Easing.BezierSpline
         easing.bezierCurve: root.transitionProgressCurve
@@ -1409,18 +1449,8 @@ Item {
                 root._wallfxResolvePending = false
                 try {
                     const info = JSON.parse((text ?? "").trim() || "{}")
-                    if (info && info.eligible && info.field && info.line) {
-                        root._wallfxMode = (info.mode === "perfil" || info.mode === 1 || info.modeId === 1) ? 1 : 0
-                        root._wallfxGlow = Number(info.glow ?? 1.0)
-                        root._wallfxLineW = Number(info.lineW ?? 2.2)
-                        root._wallfxSdRange = Number(info.sdRange ?? 16.0)
-                        root._wallfxResolvedInkHex = String(info.inkHex ?? "")
-                        root._wallfxResolvedEmberHex = String(info.emberHex ?? "")
-                        root._wallfxResolvedEligible = true
-                        const fUrl = String(info.field).startsWith("file://") ? String(info.field) : ("file://" + String(info.field))
-                        const lUrl = String(info.line).startsWith("file://") ? String(info.line) : ("file://" + String(info.line))
-                        wallfxFieldImg.source = fUrl
-                        wallfxLineImg.source = lUrl
+                    if (root._applyWallfxInfo(info)) {
+                        Wallpapers.cacheWallfxResolve(wallfxResolveProc.targetSource, info)
                         if (root._wallfxMapsReady())
                             root._onWallfxMapStatusChanged()
                         return

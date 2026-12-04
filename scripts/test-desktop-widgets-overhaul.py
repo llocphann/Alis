@@ -496,7 +496,7 @@ def test_wallfx_v2_and_subject_mask() -> None:
         assert len(metas) == 1, f"Expected 1 perfil meta, got {metas}"
         meta = json.loads(metas[0].read_text())
         key = metas[0].stem
-        assert int(meta.get("v", 0)) == 4, f"Expected schema v4, got {meta}"
+        assert int(meta.get("v", 0)) == 5, f"Expected schema v5, got {meta}"
         assert meta.get("ok") is True and meta.get("source") == "ai", f"Unexpected Stage A meta: {meta}"
         assert re.match(r"^#[0-9a-fA-F]{6}$", str(meta.get("inkHex", ""))), f"Missing inkHex in v3 meta: {meta}"
         assert re.match(r"^#[0-9a-fA-F]{6}$", str(meta.get("emberHex", ""))), f"Missing emberHex in v3 meta: {meta}"
@@ -740,8 +740,11 @@ def test_wallfx_v2_and_subject_mask() -> None:
         assert '"subjectMaskPending"' in bg_src and "property bool subjectMaskPending: false" in abw_src
         assert "Detecting wallpaper subject cutout..." in abw_src and "Detecting wallpaper subject cutout..." in dws_src
         assert "subjectMaskPending: root.subjectMaskPending" in wmp_src
+        assert "function _syncFreePositionIfIdle()" in abw_src, "Missing free-position resync helper in AbstractBackgroundWidget"
+        assert 'if (v === "zone")' in dws_src and 'isZone ? cur : "center"' in dws_src, "DesktopWidgetSettingsBody must map zone selection fallback to center"
+        assert "clearEnableOverrides(widgetKey)" in (REPO / "services/DesktopWidgetLayout.qml").read_text(encoding="utf-8")
 
-        # 2g. v4 pure-AI hero (no blind horizon fusion), cloud-top veto, and side-corner scrap vs tall structure
+        # 2g. v5 pure-AI hero (no blind horizon fusion), cloud-top veto, delicate extension hysteresis & side scrap veto
         v4_venv = Path.home() / ".local/share/alis/wallfx-venv/venv/bin/python"
         if v4_venv.is_file():
             v4_probe = r"""
@@ -760,7 +763,7 @@ yy, xx = np.ogrid[:h, :w_px]
 hero_mask = (((xx - 160) / 30.0) ** 2 + ((yy - 110) / 44.0) ** 2) <= 1.0
 im1[hero_mask] = (230, 120, 70) # elliptical focal hero straddling horizon
 prob1 = np.where(hero_mask, 0.96, 0.0).astype(np.float32)
-_, _, cov1, _, _, ok1, src1 = w._stage_v4_segment(im1, prob1, edge_map_fn(im1))
+_, _, cov1, _, _, ok1, src1 = w._stage_v5_segment(im1, prob1, edge_map_fn(im1))
 assert ok1 and src1 == "ai" and cov1 < 0.25, f"Expected pure AI hero without horizon fusion, got src={src1} cov={cov1:.3f}"
 
 # 2. Bright glowing cloud over dark bottom terrain MUST veto cloud top and find lower treeline
@@ -785,7 +788,7 @@ im3[yy >= ridge3] = (32, 36, 44) # dark mountain range
 scrap_mask = (((xx - 308) / 14.0) ** 2 + ((yy - 172) / 12.0) ** 2) <= 1.0
 im3[scrap_mask] = (240, 220, 160)
 prob3 = np.where(scrap_mask, 0.95, 0.0).astype(np.float32)
-_, _, cov3, _, _, ok3, src3 = w._stage_v4_segment(im3, prob3, edge_map_fn(im3))
+_, _, cov3, _, _, ok3, src3 = w._stage_v5_segment(im3, prob3, edge_map_fn(im3))
 assert ok3 and src3 == "cv_horizon" and cov3 > 0.35, f"Tiny corner scrap should yield to horizon, got src={src3} cov={cov3:.3f}"
 
 im4 = im3.copy()
@@ -793,12 +796,20 @@ im4[scrap_mask] = (32, 36, 44)
 tower_mask = (((xx - 48) / 22.0) ** 2 + ((yy - 95) / 76.0) ** 2) <= 1.0  # tall structure (bh >= 0.35*h)
 im4[tower_mask] = (15, 22, 32)
 prob4 = np.where(tower_mask, 0.96, 0.0).astype(np.float32)
-_, _, _, _, _, ok4, src4 = w._stage_v4_segment(im4, prob4, edge_map_fn(im4))
+_, _, _, _, _, ok4, src4 = w._stage_v5_segment(im4, prob4, edge_map_fn(im4))
 assert ok4 and src4 == "ai", f"Tall articulated left structure should remain AI, got src={src4}"
-print("V4_SEG_PROBES_PASS")
+
+# 4. Delicate extension recovery (attached antler/branch recovered, detached low-prob noise stays zero)
+ext_line = (np.abs(xx - 160) <= 2) & (yy >= 44) & (yy <= 95)
+detached_speck = (np.abs(xx - 280) <= 2) & (np.abs(yy - 28) <= 2)
+prob5 = np.where(hero_mask, 0.92, np.where(ext_line | detached_speck, 0.36, 0.0)).astype(np.float32)
+hyst5 = w._hysteresis_from_prob(prob5)
+assert hyst5[55, 160] > 0.5, "Connected delicate extension must be recovered by hysteresis"
+assert hyst5[28, 280] < 0.2, "Detached dim corner speck must not survive hysteresis"
+print("V5_SEG_PROBES_PASS")
 """
             rv4 = subprocess.run([str(v4_venv), "-c", v4_probe], capture_output=True, text=True, timeout=20)
-            assert rv4.returncode == 0 and "V4_SEG_PROBES_PASS" in rv4.stdout, f"v4 segmentation probe failed:\n{rv4.stdout}\n{rv4.stderr}"
+            assert rv4.returncode == 0 and "V5_SEG_PROBES_PASS" in rv4.stdout, f"v5 segmentation probe failed:\n{rv4.stdout}\n{rv4.stderr}"
 
     print("WALLFX_V3_AND_SUBJECT_MASK_PASS stageA+horizonFusion+notch+maxP+editWysiwyg+lru16+pruneIsolation")
 

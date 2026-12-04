@@ -239,7 +239,9 @@ AbstractBackgroundWidget {
     // ── Visualizer rendering ─────────────────────────────────────
     CavaSpectrum {
         anchors.fill: parent
-        anchors.margins: Appearance.angelEverywhere || Appearance.alisEverywhere ? 4 : 0
+        anchors.margins: root._isAbyssFamily && root.widgetHasSurface
+            ? Math.round(8 * root.scaleFactor)
+            : (Appearance.angelEverywhere || Appearance.alisEverywhere ? 4 : 0)
         points: cavaProcess.points
         active: root._active && cavaProcess.audioSignalActive
         threadedRendering: true
@@ -270,9 +272,12 @@ AbstractBackgroundWidget {
             "background.widgets.visualizer.frequencyProfile", "flat")
         accentStrength: Config.getNestedValue(
             "background.widgets.visualizer.accentStrength", 70) / 100
-        topLeftRadius: cardBg.surfaceRadius
-        topRightRadius: cardBg.surfaceRadius
-        bottomLeftRadius: cardBg.surfaceRadius
-        bottomRightRadius: cardBg.surfaceRadius
+        readonly property real _spectrumRadius: (root._isAbyssFamily && root.widgetHasSurface)
+            ? Appearance.concentricRadius(cardBg.surfaceRadius, Math.round(8 * root.scaleFactor))
+            : cardBg.surfaceRadius
+        topLeftRadius: _spectrumRadius
+        topRightRadius: _spectrumRadius
+        bottomLeftRadius: _spectrumRadius
+        bottomRightRadius: _spectrumRadius
     }
 }

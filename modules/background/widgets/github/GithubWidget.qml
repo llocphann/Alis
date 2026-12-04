@@ -73,12 +73,16 @@ AbstractBackgroundWidget {
         ? Number(root.summary.total3m ?? 0)
         : (root.timeRange === "1y" ? Number(root.summary.total1y ?? 0) : Number(root.summary.total6m ?? 0))
 
-    readonly property color subSurfaceColor: root.widgetHasSurface
-        ? ColorUtils.tonalStep(root.widgetPlateColor, root.widgetPlateIsDark ? 0.032 : -0.025, 1.04)
-        : ColorUtils.applyAlpha(root.widgetInk, 0.08)
-    readonly property color emptyCellColor: root.widgetHasSurface
-        ? ColorUtils.tonalStep(root.subSurfaceColor, root.widgetPlateIsDark ? 0.035 : -0.03, 1.02)
-        : ColorUtils.applyAlpha(root.widgetInk, 0.14)
+    readonly property color subSurfaceColor: root._isAbyssFamily
+        ? root.widgetSubSurface
+        : (root.widgetHasSurface
+            ? ColorUtils.tonalStep(root.widgetPlateColor, root.widgetPlateIsDark ? 0.032 : -0.025, 1.04)
+            : ColorUtils.applyAlpha(root.widgetInk, 0.08))
+    readonly property color emptyCellColor: root._isAbyssFamily
+        ? ColorUtils.applyAlpha(root.widgetInk, 0.10)
+        : (root.widgetHasSurface
+            ? ColorUtils.tonalStep(root.subSurfaceColor, root.widgetPlateIsDark ? 0.035 : -0.03, 1.02)
+            : ColorUtils.applyAlpha(root.widgetInk, 0.14))
     readonly property color accentCellColor: root.widgetAccentVisible
     readonly property bool compactHeight: root.height < Math.round(174 * root.scaleFactor)
     readonly property bool narrowWidth: root.width < Math.round(300 * root.scaleFactor)
@@ -205,7 +209,9 @@ AbstractBackgroundWidget {
                 implicitWidth: Math.round(28 * root.scaleFactor)
                 implicitHeight: Math.round(28 * root.scaleFactor)
                 radius: height / 2
-                color: ColorUtils.applyAlpha(root.accentCellColor, 0.14)
+                color: root._isAbyssFamily
+                    ? root.widgetMedallionBg
+                    : ColorUtils.applyAlpha(root.accentCellColor, 0.14)
 
                 CustomIcon {
                     anchors.centerIn: parent
@@ -302,7 +308,9 @@ AbstractBackgroundWidget {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: Math.round(52 * root.scaleFactor)
-            radius: Math.max(8, Math.round(10 * root.scaleFactor))
+            radius: root._isAbyssFamily
+                ? root.widgetInnerRadius
+                : Math.max(8, Math.round(10 * root.scaleFactor))
             color: root.subSurfaceColor
 
             // Unconfigured empty state
@@ -527,7 +535,9 @@ AbstractBackgroundWidget {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     implicitHeight: Math.round(28 * root.scaleFactor)
-                    radius: Math.max(7, Math.round(8 * root.scaleFactor))
+                    radius: root._isAbyssFamily
+                        ? root.widgetInnerRadius
+                        : Math.max(7, Math.round(8 * root.scaleFactor))
                     color: root.subSurfaceColor
                     clip: true
 

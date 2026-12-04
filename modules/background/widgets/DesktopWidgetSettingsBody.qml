@@ -36,8 +36,16 @@ Column {
     }
     readonly property string _currentPlacement: {
         void Config.revision;
-        return String(Config.getNestedValue(root.configPrefix + ".placementStrategy",
+        return String(root._readLayoutCfg("placementStrategy",
             root._cfgEntry?.placementStrategy ?? "free"));
+    }
+    readonly property string _placementChipValue: {
+        const s = root._currentPlacement;
+        return [
+            "topLeft", "topCenter", "topRight",
+            "centerLeft", "center", "centerRight",
+            "bottomLeft", "bottomCenter", "bottomRight"
+        ].indexOf(s) >= 0 ? "zone" : s;
     }
     readonly property var _zoneOptions: [
         { zone: "topLeft", icon: "north_west" },
@@ -71,6 +79,20 @@ Column {
 
     function _setCfg(key: string, val): void {
         Config.setNestedValue(root.configPrefix + "." + key, val);
+    }
+
+    function _readLayoutCfg(key: string, defVal) {
+        const fb = root._cfg(key, defVal);
+        if (root.outputName.length > 0 && root.layoutKey.length > 0)
+            return DesktopWidgetLayout.value(root.outputName, root.layoutKey, key, fb);
+        return fb;
+    }
+
+    function _writeLayoutCfg(key: string, val): void {
+        if (root.outputName.length > 0 && root.layoutKey.length > 0)
+            DesktopWidgetLayout.setValue(root.outputName, root.layoutKey, key, val);
+        else
+            root._setCfg(key, val);
     }
 
     function _currentPalettePreset(): string {
@@ -481,22 +503,26 @@ Column {
     CompactChipFlow {
         visible: root._supportsPlacement
         label: Translation.tr("Placement")
-        currentValue: root._currentPlacement
+        currentValue: root._placementChipValue
         options: [
             { label: Translation.tr("Free"), icon: "drag_pan", value: "free" },
             { label: Translation.tr("Least"), icon: "category", value: "leastBusy" },
             { label: Translation.tr("Most"), icon: "shapes", value: "mostBusy" },
             { label: Translation.tr("Zone"), icon: "grid_view", value: "zone" }
         ]
-        onChosen: v => root._setCfg("placementStrategy", v)
+        onChosen: v => {
+            if (v === "zone") {
+                const cur = root._currentPlacement;
+                const isZone = root._zoneOptions.some(opt => opt.zone === cur);
+                root._writeLayoutCfg("placementStrategy", isZone ? cur : "center");
+            } else {
+                root._writeLayoutCfg("placementStrategy", v);
+            }
+        }
     }
 
     Flow {
-        visible: root._supportsPlacement && [
-            "topLeft", "topCenter", "topRight",
-            "centerLeft", "center", "centerRight",
-            "bottomLeft", "bottomCenter", "bottomRight"
-        ].indexOf(root._currentPlacement) >= 0 || root._currentPlacement === "zone"
+        visible: root._supportsPlacement && root._placementChipValue === "zone"
         width: parent.width
         spacing: 4
 
@@ -516,7 +542,7 @@ Column {
                     colBackgroundHover: ColorUtils.applyAlpha(Appearance.colors.colOnLayer1, 0.09)
                     colBackgroundToggled: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.20)
                     colBackgroundToggledHover: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.28)
-                    downAction: () => root._setCfg("placementStrategy", zoneBtn.modelData.zone)
+                    downAction: () => root._writeLayoutCfg("placementStrategy", zoneBtn.modelData.zone)
                     contentItem: MaterialSymbol {
                         anchors.centerIn: parent
                         text: zoneBtn.modelData.icon
@@ -625,9 +651,13 @@ Column {
             CompactSliderRow {
                 visible: String(root._cfg("style", "cookie")) !== "cookie"
                 label: Translation.tr("Time scale")
-                from: 0.5; to: 1.5; stepSize: 0.05
-                value: Number(root._cfg("timeScale", 1.0))
-                onEdited: v => root._setCfg("timeScale", v)
+                from: 50; to: 200; stepSize: 5; suffix: "%"
+                value: {
+                    const raw = Number(root._readLayoutCfg("timeScale", 100));
+                    if (!Number.isFinite(raw)) return 100;
+                    return raw <= 3.0 ? Math.round(raw * 100) : Math.round(raw);
+                }
+                onEdited: v => root._writeLayoutCfg("timeScale", Math.round(v))
             }
             CompactChipFlow {
                 visible: String(root._cfg("style", "cookie")) === "cookie"
@@ -652,8 +682,8 @@ Column {
                 visible: String(root._cfg("style", "cookie")) === "cookie"
                 label: Translation.tr("Cookie size")
                 from: 120; to: 320; stepSize: 10; suffix: "px"
-                value: Number(root._cfg("cookie.size", 200))
-                onEdited: v => root._setCfg("cookie.size", Math.round(v))
+                value: Number(root._readLayoutCfg("cookie.size", 200))
+                onEdited: v => root._writeLayoutCfg("cookie.size", Math.round(v))
             }
             CompactSwitchRow {
                 visible: String(root._cfg("style", "cookie")) === "cookie"
@@ -740,8 +770,8 @@ Column {
             CompactSliderRow {
                 label: Translation.tr("Size")
                 from: 100; to: 320; stepSize: 10; suffix: "px"
-                value: Number(root._cfg("size", 200))
-                onEdited: v => root._setCfg("size", Math.round(v))
+                value: Number(root._readLayoutCfg("size", 200))
+                onEdited: v => root._writeLayoutCfg("size", Math.round(v))
             }
         }
     }
@@ -851,14 +881,14 @@ Column {
             CompactSliderRow {
                 label: Translation.tr("Width")
                 from: 100; to: 800; stepSize: 20; suffix: "px"
-                value: Number(root._cfg("contentWidth", 360))
-                onEdited: v => root._setCfg("contentWidth", Math.round(v))
+                value: Number(root._readLayoutCfg("contentWidth", 360))
+                onEdited: v => root._writeLayoutCfg("contentWidth", Math.round(v))
             }
             CompactSliderRow {
                 label: Translation.tr("Height")
                 from: 40; to: 400; stepSize: 10; suffix: "px"
-                value: Number(root._cfg("contentHeight", 100))
-                onEdited: v => root._setCfg("contentHeight", Math.round(v))
+                value: Number(root._readLayoutCfg("contentHeight", 100))
+                onEdited: v => root._writeLayoutCfg("contentHeight", Math.round(v))
             }
         }
     }
@@ -910,8 +940,8 @@ Column {
             CompactSliderRow {
                 label: Translation.tr("Width")
                 from: 160; to: 600; stepSize: 10; suffix: "px"
-                value: Number(root._cfg("contentWidth", 320))
-                onEdited: v => root._setCfg("contentWidth", Math.round(v))
+                value: Number(root._readLayoutCfg("contentWidth", 320))
+                onEdited: v => root._writeLayoutCfg("contentWidth", Math.round(v))
             }
         }
     }
@@ -997,14 +1027,14 @@ Column {
             CompactSliderRow {
                 label: Translation.tr("Width")
                 from: 160; to: 720; stepSize: 10; suffix: "px"
-                value: Number(root._cfg("contentWidth", 280))
-                onEdited: v => root._setCfg("contentWidth", Math.round(v))
+                value: Number(root._readLayoutCfg("contentWidth", 280))
+                onEdited: v => root._writeLayoutCfg("contentWidth", Math.round(v))
             }
             CompactSliderRow {
                 label: Translation.tr("Height")
                 from: 100; to: 720; stepSize: 10; suffix: "px"
-                value: Number(root._cfg("contentHeight", 200))
-                onEdited: v => root._setCfg("contentHeight", Math.round(v))
+                value: Number(root._readLayoutCfg("contentHeight", 200))
+                onEdited: v => root._writeLayoutCfg("contentHeight", Math.round(v))
             }
         }
     }
@@ -1086,8 +1116,8 @@ Column {
             CompactSliderRow {
                 label: Translation.tr("Width")
                 from: 240; to: 700; stepSize: 10; suffix: "px"
-                value: Number(root._cfg("contentWidth", 340))
-                onEdited: v => root._setCfg("contentWidth", Math.round(v))
+                value: Number(root._readLayoutCfg("contentWidth", 340))
+                onEdited: v => root._writeLayoutCfg("contentWidth", Math.round(v))
             }
         }
     }
@@ -1108,14 +1138,14 @@ Column {
             CompactSliderRow {
                 label: Translation.tr("Width")
                 from: 180; to: 600; stepSize: 10; suffix: "px"
-                value: Number(root._cfg("contentWidth", 320))
-                onEdited: v => root._setCfg("contentWidth", Math.round(v))
+                value: Number(root._readLayoutCfg("contentWidth", 320))
+                onEdited: v => root._writeLayoutCfg("contentWidth", Math.round(v))
             }
             CompactSliderRow {
                 label: Translation.tr("Height")
                 from: 60; to: 320; stepSize: 4; suffix: "px"
-                value: Number(root._cfg("contentHeight", 160))
-                onEdited: v => root._setCfg("contentHeight", Math.round(v))
+                value: Number(root._readLayoutCfg("contentHeight", 160))
+                onEdited: v => root._writeLayoutCfg("contentHeight", Math.round(v))
             }
         }
     }
@@ -1175,8 +1205,8 @@ Column {
             CompactSliderRow {
                 label: Translation.tr("Size")
                 from: 80; to: 1200; stepSize: 10; suffix: "px"
-                value: Number(root._cfg("size", 240))
-                onEdited: v => root._setCfg("size", Math.round(v))
+                value: Number(root._readLayoutCfg("size", 240))
+                onEdited: v => root._writeLayoutCfg("size", Math.round(v))
             }
         }
     }
@@ -1329,14 +1359,14 @@ Column {
             CompactSliderRow {
                 label: Translation.tr("Width")
                 from: 260; to: 760; stepSize: 10; suffix: "px"
-                value: Number(root._cfg("contentWidth", 360))
-                onEdited: v => root._setCfg("contentWidth", Math.round(v))
+                value: Number(root._readLayoutCfg("contentWidth", 360))
+                onEdited: v => root._writeLayoutCfg("contentWidth", Math.round(v))
             }
             CompactSliderRow {
                 label: Translation.tr("Height")
                 from: 150; to: 360; stepSize: 10; suffix: "px"
-                value: Number(root._cfg("contentHeight", 196))
-                onEdited: v => root._setCfg("contentHeight", Math.round(v))
+                value: Number(root._readLayoutCfg("contentHeight", 196))
+                onEdited: v => root._writeLayoutCfg("contentHeight", Math.round(v))
             }
         }
     }

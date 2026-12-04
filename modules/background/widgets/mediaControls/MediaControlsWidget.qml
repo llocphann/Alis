@@ -126,7 +126,9 @@ AbstractBackgroundWidget {
         property color colOnLayer0: root.mediaSurfaceInk
         property color colSubtext: root.mediaSurfaceInkMuted
     }
-    property real popupRounding: Appearance.rounding.screenRounding - Appearance.sizes.hyprlandGapsOut + 1
+    property real popupRounding: root._isAbyssFamily
+        ? root.widgetCardRadius
+        : (Appearance.rounding.screenRounding - Appearance.sizes.hyprlandGapsOut + 1)
     resizableAxes: ({ uniform: "widgetScale" })
     resizeMinWidth: 160
     resizeMinHeight: 80
@@ -335,6 +337,7 @@ AbstractBackgroundWidget {
                 StyledRectangularShadow {
                     target: playerLoader
                     radius: root.popupRounding
+                    visible: !root._isAbyssFamily
                 }
 
                 Loader {
@@ -375,8 +378,12 @@ AbstractBackgroundWidget {
                 anchors.centerIn: parent
                 implicitSize: Math.max(24, Math.min(parent.width, parent.height)
                     - Appearance.sizes.elevationMargin)
-                shape: root._idleShapes[root._idleShapeIndex]
-                color: ColorUtils.applyAlpha(root.widgetAccentVisible, 0.20)
+                shape: root._isAbyssFamily
+                    ? MaterialShape.Shape.Circle
+                    : root._idleShapes[root._idleShapeIndex]
+                color: root._isAbyssFamily
+                    ? root.widgetMedallionBg
+                    : ColorUtils.applyAlpha(root.widgetAccentVisible, 0.20)
 
                 animation: NumberAnimation {
                     duration: Appearance.animation.elementMoveEnter.duration

@@ -1879,6 +1879,9 @@ Scope {
                 id: bar
                 outputName: window.outputName
                 liquidController: liquid
+                stageScale: window.editCard.s
+                stageOffsetX: window.editCard.x
+                stageOffsetY: window.editCard.y
                 leftSidebarRecord: leftPanel.progress > 0.001 ? leftPanel.record : null
                 rightSidebarRecord: rightPanel.progress > 0.001 ? rightPanel.record : null
                 popupObstacleRects: window.popupObstacleRects
@@ -3012,16 +3015,87 @@ Scope {
             }
             property bool dockHovered: false
             readonly property bool desktopHasApps: {
-                if (ToplevelManager.activeToplevel?.activated)
-                    return true
                 if (CompositorService.isNiri) {
-                    const activeWs = (NiriService.allWorkspaces ?? []).find(ws => ws.output === window.outputName && ws.is_active)
-                    if (activeWs)
-                        return (activeWs.active_window_id !== null && activeWs.active_window_id !== undefined)
-                            || (NiriService.windows ?? []).some(w => w.workspace_id === activeWs.id)
+                    const spaces = NiriService.allWorkspaces ?? []
+                    if (spaces.length > 0) {
+                        const activeWs = spaces.find(ws => ws && ws.output === window.outputName && ws.is_active)
+                        if (activeWs)
+                            return (activeWs.active_window_id !== null && activeWs.active_window_id !== undefined)
+                                || (NiriService.windows ?? []).some(w => w && w.workspace_id === activeWs.id)
+                    }
+                    if (ToplevelManager.activeToplevel?.activated)
+                        return true
                     return !!NiriService.activeWindow
                 }
+                if (ToplevelManager.activeToplevel?.activated)
+                    return true
                 return (ToplevelManager.toplevels?.values ?? []).length > 0
+            }
+            readonly property int _stageActiveWsId: {
+                if (!CompositorService.isNiri)
+                    return -1
+                const ws = (NiriService.allWorkspaces ?? []).find(w => w && w.output === window.outputName && w.is_active)
+                return ws ? Number(ws.id) : -1
+            }
+            readonly property int _stageActiveWsIdx: {
+                if (!CompositorService.isNiri)
+                    return -1
+                const ws = (NiriService.allWorkspaces ?? []).find(w => w && w.output === window.outputName && w.is_active)
+                return ws ? Number(ws.idx ?? -1) : -1
+            }
+            property int _stageWsTrackedId: -1
+            property int _stageWsTrackedIdx: -1
+            property bool _stageWsPrevHadApps: false
+            property int _stageWsSlideDir: 0
+            property bool _stageWsTransitioning: false
+            property bool _stageWsMaskHold: false
+            Timer {
+                id: stageWsTransitionTimer
+                interval: 520
+                repeat: false
+                onTriggered: {
+                    window._stageWsTransitioning = false
+                    window._stageWsMaskHold = false
+                }
+            }
+            on_StageActiveWsIdChanged: {
+                if (!window.editStageVisible && window.editStageMode.length === 0) {
+                    window._stageWsTrackedId = window._stageActiveWsId
+                    window._stageWsTrackedIdx = window._stageActiveWsIdx
+                    window._stageWsPrevHadApps = window.desktopHasApps
+                    return
+                }
+                if (window._stageWsTrackedId >= 0 && window._stageActiveWsId >= 0 && window._stageActiveWsId !== window._stageWsTrackedId) {
+                    const prevIdx = window._stageWsTrackedIdx
+                    const nextIdx = window._stageActiveWsIdx
+                    window._stageWsSlideDir = (nextIdx >= 0 && prevIdx >= 0 && nextIdx !== prevIdx) ? (nextIdx > prevIdx ? 1 : -1) : 1
+                    window._stageWsTransitioning = true
+                    if (window._stageWsPrevHadApps || window.desktopHasApps)
+                        window._stageWsMaskHold = true
+                    stageWsTransitionTimer.restart()
+                }
+                window._stageWsTrackedId = window._stageActiveWsId
+                window._stageWsTrackedIdx = window._stageActiveWsIdx
+                Qt.callLater(() => {
+                    if (window)
+                        window._stageWsPrevHadApps = window.desktopHasApps
+                })
+            }
+            onDesktopHasAppsChanged: {
+                if (!window._stageWsTransitioning)
+                    window._stageWsPrevHadApps = window.desktopHasApps
+            }
+            onEditStageVisibleChanged: {
+                if (window.editStageVisible) {
+                    window._editStageWarmEvicted = false
+                } else {
+                    stageWsTransitionTimer.stop()
+                    window._stageWsTransitioning = false
+                    window._stageWsMaskHold = false
+                }
+                window._stageWsTrackedId = window._stageActiveWsId
+                window._stageWsTrackedIdx = window._stageActiveWsIdx
+                window._stageWsPrevHadApps = window.desktopHasApps
             }
             // Retain the source/arrival water during a visit and its final dive.
             // This reads semantic placement and the actor's presentation, not
@@ -3794,10 +3868,6 @@ Scope {
             property int _warmupCursor: 0
             property bool _editStageWarmReady: false
             property bool _editStageWarmEvicted: false
-            onEditStageVisibleChanged: {
-                if (editStageVisible)
-                    window._editStageWarmEvicted = false
-            }
             on_KeepPanelsWarmChanged: {
                 if (_keepPanelsWarm) {
                     window._editStageWarmEvicted = false
@@ -4049,7 +4119,13 @@ Scope {
                 id: stageDesktopWallpaperFallback
                 z: -2
                 anchors.fill: parent
-                visible: window.editStageVisible && window.desktopHasApps
+                visible: window.editStageVisible
+                opacity: (window.desktopHasApps || window._stageWsMaskHold) ? 1.0 : 0.0
+                Behavior on opacity {
+                    enabled: Appearance.animationsEnabled && stageDesktopWallpaperFallback.visible
+                        && !window.desktopHasApps && !window._stageWsMaskHold
+                    NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                }
                 readonly property string targetSource: {
                     if (!visible)
                         return "";
@@ -4156,7 +4232,7 @@ Scope {
                 z: -1.5
                 anchors.fill: parent
                 active: (window.editStageMode.length > 0 || window.editStageVisible)
-                    && window.desktopHasApps
+                    && (window.desktopHasApps || window._stageWsTransitioning)
                 sourceComponent: Component {
                     AbyssStageActiveWindows {
                         captureScreen: window.screen
@@ -4165,6 +4241,8 @@ Scope {
                         stageVisible: window.editStageVisible
                         activeSession: window.wallpaperStageEditing
                         allowScreenCapture: window.stageCleanScreenAvailable
+                        wsSlideDir: window._stageWsSlideDir
+                        wsTransitioning: window._stageWsTransitioning
                     }
                 }
             }

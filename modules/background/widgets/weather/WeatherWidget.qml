@@ -333,9 +333,13 @@ AbstractBackgroundWidget {
 
             MaterialShapeWrappedMaterialSymbol {
                 Layout.alignment: Qt.AlignTop
-                shape: MaterialShape.Shape.Sunny
-                color: root.widgetSemanticContainer(root.widgetPrimaryRole)
-                colSymbol: root.widgetSemanticOnContainer(root.widgetPrimaryRole)
+                shape: root._isAbyssFamily ? MaterialShape.Shape.Circle : MaterialShape.Shape.Sunny
+                color: root._isAbyssFamily
+                    ? root.widgetMedallionBg
+                    : root.widgetSemanticContainer(root.widgetPrimaryRole)
+                colSymbol: root._isAbyssFamily
+                    ? root.widgetAccentVisible
+                    : root.widgetSemanticOnContainer(root.widgetPrimaryRole)
                 text: Icons.getWeatherIcon(Weather.data?.wCode, Weather.isNightNow()) ?? "cloud"
                 fill: 1
                 iconSize: Math.round(24 * root.scaleFactor)
@@ -361,8 +365,15 @@ AbstractBackgroundWidget {
                     readonly property bool alternate: index % 2 === 0
                     readonly property string chipRole: metricChip.alternate
                         ? root.widgetSecondaryRole : root.widgetTertiaryRole
-                    readonly property color chipColor: root.widgetSemanticContainer(metricChip.chipRole)
-                    readonly property color chipInk: root.widgetSemanticOnContainer(metricChip.chipRole)
+                    readonly property color chipColor: root._isAbyssFamily
+                        ? root.widgetSubSurface
+                        : root.widgetSemanticContainer(metricChip.chipRole)
+                    readonly property color chipInk: root._isAbyssFamily
+                        ? root.widgetInk
+                        : root.widgetSemanticOnContainer(metricChip.chipRole)
+                    readonly property color chipIconColor: root._isAbyssFamily
+                        ? (metricChip.alternate ? root.widgetAccentVisible : root.widgetAccent2Visible)
+                        : ColorUtils.applyAlpha(metricChip.chipInk, 0.75)
 
                     width: chipRow.implicitWidth + Math.round(16 * root.scaleFactor)
                     height: chipRow.implicitHeight + Math.round(8 * root.scaleFactor)
@@ -379,15 +390,19 @@ AbstractBackgroundWidget {
                             text: metricChip.modelData.icon
                             fill: 1
                             iconSize: Math.round(Appearance.font.pixelSize.smaller * root.scaleFactor)
-                            color: ColorUtils.applyAlpha(metricChip.chipInk, 0.75)
+                            color: metricChip.chipIconColor
                         }
 
                         StyledText {
                             anchors.verticalCenter: parent.verticalCenter
                             text: metricChip.modelData.value
                             color: metricChip.chipInk
-                            font.pixelSize: Math.round(Appearance.font.pixelSize.smaller * root.scaleFactor)
-                            font.weight: Font.Medium
+                            font {
+                                pixelSize: Math.round(Appearance.font.pixelSize.smaller * root.scaleFactor)
+                                family: Appearance.font.family.numbers
+                                weight: Font.Medium
+                                features: ({ "tnum": 1 })
+                            }
                         }
                     }
                 }

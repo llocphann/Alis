@@ -183,7 +183,7 @@ Item {
         }
         root._transAngleRad = root._angleForDirection(cfgDir);
         root._transDurationMs = root._transMode === 6
-            ? Math.max(baseDur, Appearance.calcEffectiveDuration(1650))
+            ? Math.max(baseDur, Appearance.calcEffectiveDuration(1450))
             : baseDur;
     }
 

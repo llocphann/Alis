@@ -57,13 +57,15 @@ AbstractBackgroundWidget {
             Layout.preferredHeight: Math.round(44 * root.scaleFactor)
             Layout.alignment: Qt.AlignVCenter
             radius: width / 2
-            color: ColorUtils.applyAlpha(root.widgetAccent3Visible, 0.14)
+            color: root._isAbyssFamily
+                ? root.widgetMedallionBg
+                : ColorUtils.applyAlpha(root.widgetAccent3Visible, 0.14)
 
             MaterialSymbol {
                 anchors.centerIn: parent
                 text: "avg_pace"
                 iconSize: Math.round(24 * root.scaleFactor)
-                color: root.widgetAccent3Visible
+                color: root._isAbyssFamily ? root.widgetAccentVisible : root.widgetAccent3Visible
             }
         }
 

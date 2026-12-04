@@ -217,25 +217,30 @@ AbstractBackgroundWidget {
 
     RowLayout {
         anchors.fill: parent
-        anchors.margins: Math.round(10 * root.scaleFactor)
-        spacing: Math.round(9 * root.scaleFactor)
+        anchors.margins: Math.round(13 * root.scaleFactor)
+        spacing: Math.round(10 * root.scaleFactor)
 
         MaterialShape {
             Layout.alignment: Qt.AlignVCenter
-            implicitSize: Math.round(32 * root.scaleFactor)
-            shape: MaterialShape.Shape.Cookie4Sided
-            color: ColorUtils.applyAlpha(root.widgetAccent, 0.15)
+            implicitSize: Math.round(36 * root.scaleFactor)
+            shape: root._isAbyssFamily
+                ? MaterialShape.Shape.Circle
+                : MaterialShape.Shape.Cookie4Sided
+            color: root._isAbyssFamily
+                ? root.widgetMedallionBg
+                : ColorUtils.applyAlpha(root.widgetAccent, 0.15)
 
             MaterialSymbol {
                 anchors.centerIn: parent
                 text: "newspaper"
-                iconSize: Math.round(17 * root.scaleFactor)
+                iconSize: Math.round(18 * root.scaleFactor)
                 color: root.widgetAccentVisible
             }
         }
 
         ColumnLayout {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             Layout.fillHeight: true
             spacing: Math.round(2 * root.scaleFactor)
 
@@ -259,9 +264,11 @@ AbstractBackgroundWidget {
                     text: ((root.headlineIndex % Math.max(1, root.articleCount)) + 1)
                         + "/" + root.articleCount
                     color: root.widgetInkSubtle
-                    font.family: Appearance.font.family.numbers
-                    font.pixelSize: Math.round(
-                        Appearance.font.pixelSize.smallest * root.scaleFactor)
+                    font {
+                        family: Appearance.font.family.numbers
+                        pixelSize: Math.round(Appearance.font.pixelSize.smallest * root.scaleFactor)
+                        features: ({ "tnum": 1 })
+                    }
                 }
             }
 
@@ -297,8 +304,12 @@ AbstractBackgroundWidget {
             height: width
             enabled: root.displayedArticle !== null && !GlobalStates.widgetEditMode
             buttonRadius: Appearance.rounding.full
-            colBackground: ColorUtils.applyAlpha(root.widgetAccent, 0.08)
-            colBackgroundHover: ColorUtils.applyAlpha(root.widgetAccent, 0.18)
+            colBackground: root._isAbyssFamily
+                ? root.widgetSubSurface
+                : ColorUtils.applyAlpha(root.widgetAccent, 0.08)
+            colBackgroundHover: root._isAbyssFamily
+                ? root.widgetSubSurfaceStrong
+                : ColorUtils.applyAlpha(root.widgetAccent, 0.18)
             colRipple: ColorUtils.applyAlpha(root.widgetAccent, 0.24)
             opacity: newsHover.hovered ? 1 : 0.58
             downAction: root._openArticle

@@ -234,6 +234,48 @@ Singleton {
             barEdge: "",
             dockEdge: ""
         }
+        if (root.activeFamily === "abyss") {
+            const perim = root._panelEnabled("abyssPerimeter")
+                ? Math.max(0, Math.min(40, Number(Config.options?.abyss?.perimeter?.thickness ?? 16)))
+                : 0
+            for (const edge of ["left", "top", "right", "bottom"])
+                root._applyInset(result, edge, perim)
+
+            const barVertical = Config.options?.bar?.vertical ?? false
+            const barBottom = Config.options?.bar?.bottom ?? false
+            const barEdge = barVertical ? (barBottom ? "right" : "left") : (barBottom ? "bottom" : "top")
+            const barOutputs = Config.options?.bar?.screenList ?? []
+            if (root._panelEnabled("abyssBar")
+                    && root._outputEnabled(barOutputs, outputName)
+                    && (GlobalStates.barOpen ?? true)) {
+                result.barEdge = barEdge
+                root._applyInset(result, barEdge, Math.max(48, Appearance.sizes.barHeight))
+            }
+
+            const dockPos = String(Config.options?.dock?.position ?? "bottom")
+            const dockEdge = ["top", "bottom", "left", "right"].includes(dockPos) ? dockPos : "bottom"
+            const dockOutputs = Config.options?.dock?.screenList ?? []
+            if (root._panelEnabled("abyssDock")
+                    && (Config.options?.dock?.enable ?? true)
+                    && !(Config.options?.dock?.hoverToReveal ?? false)
+                    && root._outputEnabled(dockOutputs, outputName)) {
+                result.dockEdge = dockEdge
+                const dockThick = Math.max(74, Math.min(100, Number(Config.options?.dock?.height ?? 70)))
+                root._applyInset(result, dockEdge, dockThick)
+            }
+            return result
+        }
+        if (root.activeFamily === "waffle") {
+            const barEdge = (Config.options?.waffles?.bar?.bottom ?? true) ? "bottom" : "top"
+            const barOutputs = Config.options?.bar?.screenList ?? []
+            if (root._panelEnabled("waffleBar")
+                    && root._outputEnabled(barOutputs, outputName)
+                    && (GlobalStates.barOpen ?? true)) {
+                result.barEdge = barEdge
+                root._applyInset(result, barEdge, 48)
+            }
+            return result
+        }
         if (root.activeFamily !== "ii")
             return result
 

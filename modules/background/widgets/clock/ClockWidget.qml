@@ -45,10 +45,15 @@ AbstractBackgroundWidget {
             ? androidStackedClockLoader.height : digitalClockLoader.height
     readonly property bool statusShown: root.wallpaperSafetyTriggered
         || (GlobalStates.screenLocked && (Config.options?.lock?.showLockedText ?? false))
+    readonly property int _surfacePad: (root.textClockStyle
+        && (root.backgroundOpacity > 0 || root.borderWidth > 0 || root.effectiveBlur))
+        ? Math.round(12 * root.scaleFactor) : 0
     implicitHeight: root.activeClockHeight
         + (root.statusShown ? contentColumn.spacing + statusText.implicitHeight : 0)
+        + root._surfacePad * 2
     implicitWidth: Math.max(root.activeClockWidth,
         root.statusShown ? statusText.implicitWidth : 0)
+        + root._surfacePad * 2
     // Digital mode resizes via timeScale, cookie via cookie.size — avoids scaleFactor churn
     resizableAxes: root.clockStyle === "cookie" ? ({ uniform: "cookie.size" }) : ({ uniform: "timeScale" })
     resizeMinWidth: root.clockStyle === "cookie" ? 120 : 80
@@ -308,7 +313,6 @@ AbstractBackgroundWidget {
         id: clockSurface
         regionBrightness: root.regionBrightness
         anchors.fill: parent
-        anchors.margins: -Math.round(8 * root.scaleFactor)
         surfaceRadius: root.cornerRadiusOverride >= 0 ? root.cornerRadiusOverride : root.cardRadius
         surfaceOpacity: root.backgroundOpacity
         surfaceBorderWidth: root.borderWidth
@@ -318,8 +322,8 @@ AbstractBackgroundWidget {
         surfaceAccent: root.widgetAccent
         surfaceFill: root.widgetPlateColor
         surfaceUseBlur: root.effectiveBlur
-        screenX: root.x - Math.round(8 * root.scaleFactor)
-        screenY: root.y - Math.round(8 * root.scaleFactor)
+        screenX: root.x
+        screenY: root.y
         screenWidth: root.scaledScreenWidth
         screenHeight: root.scaledScreenHeight
         visible: root.textClockStyle
@@ -329,8 +333,8 @@ AbstractBackgroundWidget {
     Column {
         id: contentColumn
         anchors.centerIn: parent
-        width: root.implicitWidth
-        height: root.implicitHeight
+        width: Math.max(0, root.width - root._surfacePad * 2)
+        height: Math.max(0, root.height - root._surfacePad * 2)
         spacing: Math.round(6 * root.scaleFactor)
 
         FadeLoader {
@@ -397,6 +401,7 @@ AbstractBackgroundWidget {
                     id: timeLabel
                     color: root.digitalTimeColor
                     font.pixelSize: Math.round(90 * Appearance.fontSizeScale * root.timeScale / 100 * root.scaleFactor)
+                    font.features: ({ "tnum": 1 })
                     text: root.timeText
                 }
                 ClockText {

@@ -452,6 +452,7 @@ Item {
                 } else {
                     // Workspace mode with wrap-around
                     const wsCount = root.workspacesShown
+                    const maxSlot = Math.max(wsCount, root.outputWorkspaces.length)
                     const currentWs = root.currentWorkspaceNumber
                     
                     // focusWorkspaceUp/Down act on the focused output, so scrolling
@@ -460,18 +461,18 @@ Item {
                     const step = direction > 0 ? 1 : -1
 
                     if (root.wrapAround) {
-                        if (direction > 0 && currentWs >= wsCount) {
+                        if (direction > 0 && currentWs >= maxSlot) {
                             // At last, go to first
                             root.switchToSlot(1)
                         } else if (direction < 0 && currentWs <= 1) {
                             // At first, go to last
-                            root.switchToSlot(wsCount)
+                            root.switchToSlot(maxSlot)
                         } else {
                             root.switchToSlot(currentWs + step)
                         }
                     } else {
                         const target = currentWs + step
-                        if (target >= 1 && target <= wsCount)
+                        if (target >= 1 && target <= maxSlot)
                             root.switchToSlot(target)
                     }
                 }

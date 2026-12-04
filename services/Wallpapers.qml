@@ -1554,6 +1554,37 @@ Singleton {
     property bool _wallfxResyncQueued: false
     property bool _wallfxBootSynced: false
     property bool _favouritesLoadedOnce: false
+    property var _wallfxResolveCache: ({})
+
+    function cachedWallfxResolve(path: string): var {
+        const clean = FileUtils.trimFileProtocol(String(path ?? ""))
+        if (!clean)
+            return null
+        const entry = root._wallfxResolveCache[clean]
+        if (!entry || Number(entry.favRev ?? -1) !== root.favouritesRevision)
+            return null
+        return entry.info ?? null
+    }
+
+    function cacheWallfxResolve(path: string, info: var): void {
+        const clean = FileUtils.trimFileProtocol(String(path ?? ""))
+        if (!clean || !info || !info.eligible || !info.baked || Boolean(info.upgrading)
+                || (info.mode !== "perfil" && info.mode !== 1 && info.modeId !== 1))
+            return
+        const next = Object.assign({}, root._wallfxResolveCache)
+        next[clean] = { favRev: root.favouritesRevision, info: info }
+        root._wallfxResolveCache = next
+    }
+
+    function clearWallfxResolveCache(): void {
+        if (Object.keys(root._wallfxResolveCache ?? {}).length > 0)
+            root._wallfxResolveCache = ({})
+    }
+
+    onWallfxBakingFavouritesChanged: {
+        if (!root.wallfxBakingFavourites)
+            root.clearWallfxResolveCache()
+    }
 
     function isFavourite(path: string): bool {
         void root.favouritesRevision
@@ -1573,6 +1604,7 @@ Singleton {
         if (currentlyFav) {
             delete nextDb[clean]
             delete nextDb[base]
+            root.clearWallfxResolveCache()
             if (root._wallfxPendingSaveAction !== "sync")
                 root._wallfxPendingSaveAction = "prune"
         } else {
@@ -1698,6 +1730,7 @@ Singleton {
     }
 
     function pruneWallfxFavourites(): void {
+        root.clearWallfxResolveCache()
         if (root.wallfxBakingFavourites) {
             root._wallfxResyncQueued = true
             return
@@ -1716,6 +1749,7 @@ Singleton {
 
     function syncFavouriteWallpapers(): void {
         if (root.wallfxAiInstalling) return
+        root.clearWallfxResolveCache()
         if (root.wallfxBakingFavourites || _wallfxPruneProc.running) {
             root._wallfxResyncQueued = true
             return
@@ -1805,6 +1839,7 @@ Singleton {
         }
         onExited: (exitCode) => {
             root.wallfxBakingFavourites = false
+            root.clearWallfxResolveCache()
             if (exitCode !== 0 && !root._wallfxResyncQueued)
                 root.wallfxStatusMessage = Translation.tr("Failed to sync favourite outlines.")
             if (root._wallfxResyncQueued) {

@@ -273,16 +273,19 @@ Singleton {
         if (!path)
             return false
         Config.setNestedValue(path + ".enable", Boolean(enabled))
-        root.clearEnableOverrides()
+        root.clearEnableOverrides(widgetKey)
         return true
     }
 
-    function clearEnableOverrides(): bool {
+    function clearEnableOverrides(targetWidgetKey = ""): bool {
         const list = root._normalizedRecords()
+        const target = String(targetWidgetKey ?? "")
         let changed = false
         for (let i = 0; i < list.length; ++i) {
             const widgets = list[i].widgets
             for (const widgetKey of Object.keys(widgets)) {
+                if (target.length > 0 && widgetKey !== target)
+                    continue
                 const override = widgets[widgetKey]
                 if (!Object.prototype.hasOwnProperty.call(override, "enable"))
                     continue

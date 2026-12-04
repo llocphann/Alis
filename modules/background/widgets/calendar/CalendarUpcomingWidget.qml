@@ -203,9 +203,9 @@ AbstractBackgroundWidget {
     // ── Content ────────────────────────────────────────────────
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Math.round(12 * root.scaleFactor)
+        anchors.margins: Math.round(13 * root.scaleFactor)
         clip: true
-        spacing: Math.round(4 * root.scaleFactor)
+        spacing: Math.round(6 * root.scaleFactor)
 
         // Header
         RowLayout {
@@ -217,7 +217,7 @@ AbstractBackgroundWidget {
                 text: Translation.tr("Upcoming")
                 color: root.widgetInkMuted
                 font.pixelSize: Math.round(Appearance.font.pixelSize.smaller * root.scaleFactor)
-                font.weight: Font.Medium
+                font.weight: Font.DemiBold
             }
 
             Item { Layout.fillWidth: true }
@@ -233,7 +233,7 @@ AbstractBackgroundWidget {
                 required property var modelData
                 required property int index
                 Layout.fillWidth: true
-                spacing: Math.round(3 * root.scaleFactor)
+                spacing: Math.round(4 * root.scaleFactor)
 
                 StyledText {
                     visible: eventDelegate.modelData?._showDayHeader ?? false
@@ -245,52 +245,70 @@ AbstractBackgroundWidget {
                     }
                 }
 
-                RowLayout {
+                Rectangle {
                     Layout.fillWidth: true
-                    spacing: Math.round(8 * root.scaleFactor)
+                    implicitHeight: eventRow.implicitHeight + (root._isAbyssFamily ? Math.round(12 * root.scaleFactor) : 0)
+                    radius: root._isAbyssFamily ? root.widgetInnerRadius : 0
+                    color: root._isAbyssFamily ? root.widgetSubSurface : "transparent"
 
-                    Rectangle {
-                        Layout.alignment: Qt.AlignTop
-                        Layout.topMargin: Math.round(4 * root.scaleFactor)
-                        width: Math.max(3, Math.round(3 * root.scaleFactor))
-                        height: Math.round(16 * root.scaleFactor)
-                        radius: width / 2
-                        color: eventDelegate.modelData?.color || root.widgetAccentVisible
-                    }
+                    RowLayout {
+                        id: eventRow
+                        anchors {
+                            left: parent.left
+                            right: parent.right
+                            verticalCenter: parent.verticalCenter
+                            leftMargin: root._isAbyssFamily ? Math.round(10 * root.scaleFactor) : 0
+                            rightMargin: root._isAbyssFamily ? Math.round(10 * root.scaleFactor) : 0
+                        }
+                        spacing: Math.round(8 * root.scaleFactor)
 
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 1
-
-                        StyledText {
-                            Layout.fillWidth: true
-                            text: eventDelegate.modelData?.title || Translation.tr("Untitled")
-                            color: root.widgetInk
-                            font.pixelSize: Math.round(Appearance.font.pixelSize.small * root.scaleFactor)
-                            font.weight: Font.Medium
-                            elide: Text.ElideRight
-                            wrapMode: Text.NoWrap
+                        Rectangle {
+                            Layout.alignment: Qt.AlignTop
+                            Layout.topMargin: Math.round(3 * root.scaleFactor)
+                            width: Math.max(3, Math.round(3 * root.scaleFactor))
+                            height: Math.round(16 * root.scaleFactor)
+                            radius: width / 2
+                            color: eventDelegate.modelData?.color || root.widgetAccentVisible
                         }
 
-                        StyledText {
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            visible: text.length > 0
-                            text: root._formatDateTime(eventDelegate.modelData)
-                            color: root.widgetInkMuted
-                            font.pixelSize: Math.round(Appearance.font.pixelSize.smaller * root.scaleFactor)
-                            font.family: Appearance.font.family.numbers
-                            elide: Text.ElideRight
-                            wrapMode: Text.NoWrap
-                        }
+                            Layout.minimumWidth: 0
+                            spacing: 1
 
-                        StyledText {
-                            Layout.fillWidth: true
-                            visible: root.showLocation && (eventDelegate.modelData?.location?.length ?? 0) > 0
-                            text: eventDelegate.modelData?.location ?? ""
-                            color: root.widgetInkSubtle
-                            font.pixelSize: Math.round(Appearance.font.pixelSize.smaller * root.scaleFactor)
-                            elide: Text.ElideRight
-                            wrapMode: Text.NoWrap
+                            StyledText {
+                                Layout.fillWidth: true
+                                text: eventDelegate.modelData?.title || Translation.tr("Untitled")
+                                color: root.widgetInk
+                                font.pixelSize: Math.round(Appearance.font.pixelSize.small * root.scaleFactor)
+                                font.weight: Font.Medium
+                                elide: Text.ElideRight
+                                wrapMode: Text.NoWrap
+                            }
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                visible: text.length > 0
+                                text: root._formatDateTime(eventDelegate.modelData)
+                                color: root.widgetInkMuted
+                                font {
+                                    pixelSize: Math.round(Appearance.font.pixelSize.smaller * root.scaleFactor)
+                                    family: Appearance.font.family.numbers
+                                    features: ({ "tnum": 1 })
+                                }
+                                elide: Text.ElideRight
+                                wrapMode: Text.NoWrap
+                            }
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                visible: root.showLocation && (eventDelegate.modelData?.location?.length ?? 0) > 0
+                                text: eventDelegate.modelData?.location ?? ""
+                                color: root.widgetInkSubtle
+                                font.pixelSize: Math.round(Appearance.font.pixelSize.smaller * root.scaleFactor)
+                                elide: Text.ElideRight
+                                wrapMode: Text.NoWrap
+                            }
                         }
                     }
                 }
@@ -306,18 +324,20 @@ AbstractBackgroundWidget {
                 anchors.centerIn: parent
                 width: Math.min(parent.width,
                     Math.round(190 * root.scaleFactor))
-                spacing: Math.round(7 * root.scaleFactor)
+                spacing: Math.round(8 * root.scaleFactor)
 
                 MaterialShape {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    implicitSize: Math.round(54 * root.scaleFactor)
-                    shape: MaterialShape.Shape.Ghostish
-                    color: ColorUtils.applyAlpha(root.widgetAccent, 0.16)
+                    implicitSize: Math.round(52 * root.scaleFactor)
+                    shape: root._isAbyssFamily ? MaterialShape.Shape.Circle : MaterialShape.Shape.Ghostish
+                    color: root._isAbyssFamily
+                        ? root.widgetMedallionBg
+                        : ColorUtils.applyAlpha(root.widgetAccent, 0.16)
 
                     MaterialSymbol {
                         anchors.centerIn: parent
                         text: "event_available"
-                        iconSize: Math.round(26 * root.scaleFactor)
+                        iconSize: Math.round(25 * root.scaleFactor)
                         color: root.widgetAccentVisible
                     }
                 }

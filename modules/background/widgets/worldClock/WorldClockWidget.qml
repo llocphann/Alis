@@ -95,16 +95,20 @@ AbstractBackgroundWidget {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Math.round(14 * root.scaleFactor)
-        spacing: Math.round(8 * root.scaleFactor)
+        anchors.margins: Math.round((root.height < Math.round(188 * root.scaleFactor) ? 11 : 14) * root.scaleFactor)
+        spacing: Math.round((root.height < Math.round(188 * root.scaleFactor) ? 5 : 8) * root.scaleFactor)
+        clip: true
 
         Rectangle {
             Layout.alignment: Qt.AlignLeft
+            Layout.maximumWidth: parent.width
             visible: Weather.showVisibleCity
-            implicitWidth: localChip.implicitWidth + Math.round(18 * root.scaleFactor)
+            implicitWidth: Math.min(parent.width, localChip.implicitWidth + Math.round(18 * root.scaleFactor))
             implicitHeight: localChip.implicitHeight + Math.round(8 * root.scaleFactor)
             radius: height / 2
-            color: root.widgetSemanticContainer(root.widgetPrimaryRole)
+            color: root._isAbyssFamily
+                ? root.widgetMedallionBg
+                : root.widgetSemanticContainer(root.widgetPrimaryRole)
 
             RowLayout {
                 id: localChip
@@ -115,13 +119,17 @@ AbstractBackgroundWidget {
                     text: "place"
                     fill: 1
                     iconSize: Math.round(Appearance.font.pixelSize.small * root.scaleFactor)
-                    color: root.widgetSemanticOnContainer(root.widgetPrimaryRole)
+                    color: root._isAbyssFamily
+                        ? root.widgetAccentVisible
+                        : root.widgetSemanticOnContainer(root.widgetPrimaryRole)
                 }
 
                 StyledText {
                     text: root.localCity || Translation.tr("Local")
                     elide: Text.ElideRight
-                    color: root.widgetSemanticOnContainer(root.widgetPrimaryRole)
+                    color: root._isAbyssFamily
+                        ? root.widgetInk
+                        : root.widgetSemanticOnContainer(root.widgetPrimaryRole)
                     font.pixelSize: Math.round(Appearance.font.pixelSize.smaller * root.scaleFactor)
                     font.weight: Font.Medium
                 }
@@ -135,7 +143,9 @@ AbstractBackgroundWidget {
             elide: Text.ElideRight
             font {
                 family: Appearance.font.family.numbers
-                pixelSize: Math.round(Appearance.font.pixelSize.huge * root.scaleFactor)
+                pixelSize: Math.round((root.height < Math.round(188 * root.scaleFactor)
+                    ? Appearance.font.pixelSize.huge - 5
+                    : Appearance.font.pixelSize.huge) * root.scaleFactor)
                 weight: Font.DemiBold
                 features: ({ "tnum": 1 })
             }
@@ -166,14 +176,21 @@ AbstractBackgroundWidget {
                     readonly property bool alternate: (index % 2) === (Math.floor(index / 2) % 2)
                     readonly property string cellRole: cityCell.alternate
                         ? root.widgetSecondaryRole : root.widgetTertiaryRole
-                    readonly property color cellColor: root.widgetSemanticContainer(cityCell.cellRole)
-                    readonly property color cellInk: root.widgetSemanticOnContainer(cityCell.cellRole)
-                    readonly property color cellAccent: root.widgetSemanticColor(cityCell.cellRole)
+                    readonly property color cellColor: root._isAbyssFamily
+                        ? (cityCell.alternate ? root.widgetSubSurface : root.widgetSubSurfaceStrong)
+                        : root.widgetSemanticContainer(cityCell.cellRole)
+                    readonly property color cellInk: root._isAbyssFamily
+                        ? root.widgetInk
+                        : root.widgetSemanticOnContainer(cityCell.cellRole)
+                    readonly property color cellAccent: root._isAbyssFamily
+                        ? (cityCell.modelData.isDay ? root.widgetAccent : root.widgetAccent3)
+                        : root.widgetSemanticColor(cityCell.cellRole)
 
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.minimumHeight: Math.round(44 * root.scaleFactor)
-                    radius: root.widgetCardRadius * 0.72
+                    Layout.minimumWidth: 0
+                    Layout.minimumHeight: Math.round(32 * root.scaleFactor)
+                    radius: root._isAbyssFamily ? root.widgetInnerRadius : (root.widgetCardRadius * 0.72)
                     color: cityCell.cellColor
 
                     Behavior on color {
@@ -187,11 +204,12 @@ AbstractBackgroundWidget {
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.margins: Math.round(8 * root.scaleFactor)
+                        anchors.margins: Math.round((cityCell.height < Math.round(42 * root.scaleFactor) ? 5 : 8) * root.scaleFactor)
                         spacing: Math.round(6 * root.scaleFactor)
 
                         ColumnLayout {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             spacing: -Math.round(2 * root.scaleFactor)
 
                             RowLayout {
@@ -231,17 +249,23 @@ AbstractBackgroundWidget {
                             Layout.alignment: Qt.AlignVCenter
                             visible: cityCell.height >= Math.round(46 * root.scaleFactor)
                             implicitSize: Math.round(24 * root.scaleFactor)
-                            shape: cityCell.modelData.isDay
-                                ? MaterialShape.Shape.Sunny
-                                : MaterialShape.Shape.ClamShell
-                            color: ColorUtils.applyAlpha(cityCell.cellAccent, 0.9)
+                            shape: root._isAbyssFamily
+                                ? MaterialShape.Shape.Circle
+                                : (cityCell.modelData.isDay
+                                    ? MaterialShape.Shape.Sunny
+                                    : MaterialShape.Shape.ClamShell)
+                            color: root._isAbyssFamily
+                                ? ColorUtils.applyAlpha(cityCell.cellAccent, root.widgetPlateIsDark ? 0.18 : 0.14)
+                                : ColorUtils.applyAlpha(cityCell.cellAccent, 0.9)
 
                             MaterialSymbol {
                                 anchors.centerIn: parent
                                 text: cityCell.modelData.isDay ? "light_mode" : "dark_mode"
                                 fill: 1
                                 iconSize: Math.round(13 * root.scaleFactor)
-                                color: root.widgetSemanticOnColor(cityCell.cellRole)
+                                color: root._isAbyssFamily
+                                    ? cityCell.cellAccent
+                                    : root.widgetSemanticOnColor(cityCell.cellRole)
                             }
                         }
                     }

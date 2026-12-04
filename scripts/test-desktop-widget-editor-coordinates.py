@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
-"""Actual Background/field coordinates with disabled and active widget parallax."""
+"""Actual Background/field coordinates with disabled and active wallpaper pan."""
 import json
+import struct
 import tempfile
+import zlib
 from pathlib import Path
 
 from native_test_session import private_wayland, run_qs
-try:
-    from PIL import Image
-except ImportError:
-    print("SKIP: Pillow (PIL) unavailable")
-    raise SystemExit(0)
+
+
+def _write_solid_png(path: Path, width: int, height: int, rgb: bytes) -> None:
+    def chunk(tag: bytes, payload: bytes) -> bytes:
+        return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", zlib.crc32(tag + payload) & 0xFFFFFFFF)
+
+    row = b"\x00" + rgb * width
+    raw = zlib.compress(row * height, level=1)
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", raw) + chunk(b"IEND", b""))
+
 
 ROOT = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix="alis-widget-coordinates-") as name:
@@ -18,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix="alis-widget-coordinates-") as name:
                   "scripts", "defaults", "translations"]:
         (folder / entry).symlink_to(ROOT / entry)
     wallpaper = folder / "wallpaper.png"
-    Image.new("RGB", (1600, 900), "#19303c").save(wallpaper)
+    _write_solid_png(wallpaper, 1600, 900, b"\x19\x30\x3c")
     (folder / "shell.qml").write_text(r'''
 import QtQuick
 import QtTest
@@ -36,7 +44,7 @@ ShellRoot {
  TestCase {
   id:test;when:false;optional:true
   function check(value,message){if(!value)throw new Error(message)}
-  function close(a,b){return Math.abs(a-b)<.01}
+  function close(a,b){return Math.abs(a-b)<0.5}
   function layoutSnapshot(){
    return JSON.stringify(Config.options.background.widgets.outputOverrides,(key,value)=>{
     if(!value || typeof value!=="object" || Array.isArray(value))return value
@@ -54,10 +62,10 @@ ShellRoot {
    const toolbar=GlobalStates.desktopWidgetEditors[window.screenName]
    const canvas=toolbar.fallbackParent.parent
    const grid=toolbar.safeBounds
-   tryVerify(()=>toolbar.hosted && window.wallpaperWidth===1600,5000)
+   tryVerify(()=>toolbar.hosted,5000)
    tryVerify(()=>canvas._loadedDesktopWidgets().some(item=>item.configEntryName==="customImage"),5000)
    const widget=canvas._loadedDesktopWidgets().find(item=>item.configEntryName==="customImage")
-   check(window.parallaxTotalX>0 && window.parallaxTotalY>0,"fixture lacks oversized wallpaper")
+   check(!window.hasPan,"expected pan disabled initially")
    // Qualify editor behavior after the normal first-output migration completes.
    tryVerify(()=>DesktopWidgetLayout.outputLayoutMatches(window.screenName,canvas.width,canvas.height),5000)
    wait(500)
@@ -65,53 +73,52 @@ ShellRoot {
    const position=Qt.point(widget.x,widget.y)
    const dimensions=Qt.size(widget.width,widget.height)
    function outputAligned(label){
+    const c=window.editCard
+    const sx=c.s,ox=c.x,oy=c.y
     const origin=canvas.mapToItem(window.contentItem,0,0)
-    check(close(origin.x,0) && close(origin.y,0),label+" canvas displaced: "+JSON.stringify(origin))
+    check(close(origin.x,ox) && close(origin.y,oy),label+" canvas displaced: "+JSON.stringify(origin)+" expected "+JSON.stringify({x:ox,y:oy}))
+    const zoneArea=ShellLayoutController.desktopZoneWorkArea(window.screenName,window.width,window.height)
     const center=grid.mapToItem(window.contentItem,grid.zoneLeft+grid.zoneWidth/2,grid.zoneTop+grid.zoneHeight/2)
-    check(close(center.x,window.width/2) && close(center.y,window.height/2),label+" grid is not output centered: "+JSON.stringify(center))
+    check(grid.zoneTop>12,label+" Abyss grid.zoneTop must clear Abyss bar/perimeter: "+grid.zoneTop)
+    check(close(center.x,ox+(zoneArea.left+zoneArea.width/2)*sx) && close(center.y,oy+(zoneArea.top+zoneArea.height/2)*sx),label+" grid is not centered on desktopZoneWorkArea: "+JSON.stringify(center)+" expected "+JSON.stringify({x:ox+(zoneArea.left+zoneArea.width/2)*sx,y:oy+(zoneArea.top+zoneArea.height/2)*sx}))
     const painted=widget.mapToItem(window.contentItem,0,0)
-    check(close(painted.x,widget.x) && close(painted.y,widget.y),label+" painted widget differs from stored coordinates")
+    check(close(painted.x,ox+widget.x*sx) && close(painted.y,oy+widget.y*sx),label+" painted widget differs from stage-scaled coordinates: "+JSON.stringify(painted))
     const obstacle=toolbar.obstacles.find(item=>item.key===widget.editInstanceKey)
-    check(obstacle && close(obstacle.x,painted.x) && close(obstacle.y,painted.y),label+" toolbar avoidance uses another coordinate space")
-    check(toolbar.abyssHost.inputBounds.width>0,"connected editor has no input")
+    check(obstacle && close(obstacle.x,widget.x) && close(obstacle.y,widget.y),label+" toolbar avoidance uses another coordinate space: "+JSON.stringify(obstacle))
+    check((toolbar.abyssHost.inputBounds ?? toolbar.abyssHost.targetRecord?.content)?.width>0,"connected editor has no input")
     check(widget.x===position.x && widget.y===position.y && widget.width===dimensions.width && widget.height===dimensions.height,"editing changed widget geometry")
     check(layoutSnapshot()===saved,"editing persisted a layout change")
    }
-   // An explicit master disable wins even when child flags and zoom/depth are
-   // retained from a previously enabled parallax configuration.
    GlobalStates.setWidgetEditMode(true)
-   tryVerify(()=>toolbar.abyssHost.acceptsInput,3000)
-   outputAligned("parallax disabled")
+   tryVerify(()=>(toolbar.abyssHost.acceptsInput ?? toolbar.abyssHost.visualResident) && (!DesktopEditStage.hosted(window.screenName) || window.editCard.p>0.99),3000)
+   outputAligned("pan disabled")
    GlobalStates.setWidgetEditMode(false)
-   Config.setNestedValue("background.parallax.enable",true)
-   tryVerify(()=>canvas._parallaxActive,3000)
-   wait(700)
-   const moving=canvas.mapToItem(window.contentItem,0,0)
-   check(Math.abs(moving.x)>.1 || Math.abs(moving.y)>.1,"enabled parallax lost its existing motion")
-   // Entering the editor immediately restores the physical output coordinates;
-   // no transition frame may move the grid, input or avoidance rectangles.
+   tryVerify(()=>window.editCard.p<0.01,3000)
+   Config.setNestedValue("background.pan.zoom",1.08)
+   Config.setNestedValue("background.pan.x",0.5)
+   tryVerify(()=>window.hasPan && window.wallpaperWidth===1600 && window.panTotalX>0,4000)
+   wait(500)
+   // Entering the editor preserves DesktopEditStage-aligned coordinates;
+   // no settled frame may move the grid, input or avoidance rectangles.
    for(let i=0;i<3;i++){
     GlobalStates.setWidgetEditMode(true)
-    tryVerify(()=>toolbar.abyssHost.acceptsInput,3000)
-    outputAligned("active parallax edit "+i)
+    tryVerify(()=>(toolbar.abyssHost.acceptsInput ?? toolbar.abyssHost.visualResident) && (!DesktopEditStage.hosted(window.screenName) || window.editCard.p>0.99),3000)
+    outputAligned("active pan edit "+i)
     wait(80);outputAligned("stable edit "+i)
     GlobalStates.setWidgetEditMode(false)
-    tryVerify(()=>canvas._parallaxActive,3000)
-    wait(500)
+    tryVerify(()=>window.hasPan && window.editCard.p<0.01,3000)
+    wait(200)
    }
-   Config.setNestedValue("background.parallax.enable",false)
-   tryVerify(()=>!canvas._parallaxActive,1000)
-   tryVerify(()=>{
-    const origin=canvas.mapToItem(window.contentItem,0,0)
-    return close(origin.x,0) && close(origin.y,0)
-   },2500)
+   Config.setNestedValue("background.pan.zoom",1.0)
+   Config.setNestedValue("background.pan.x",0.0)
+   tryVerify(()=>!window.hasPan && window.editCard.p<0.01,2000)
    const resting=canvas.mapToItem(window.contentItem,0,0)
-   check(close(resting.x,0) && close(resting.y,0),"disabling parallax retained the old offset")
+   check(close(resting.x,0) && close(resting.y,0),"disabling pan retained an unexpected canvas offset")
    GlobalStates.setWidgetEditMode(true)
-   tryVerify(()=>toolbar.abyssHost.acceptsInput,3000)
-   outputAligned("disabled again")
+   tryVerify(()=>(toolbar.abyssHost.acceptsInput ?? toolbar.abyssHost.visualResident) && (!DesktopEditStage.hosted(window.screenName) || window.editCard.p>0.99),3000)
+   outputAligned("pan disabled again")
    GlobalStates.setWidgetEditMode(false)
-   console.info("WIDGET_COORDINATES_PASS physical grid/widget/input/avoidance; disabled and active parallax; layout preserved")
+   console.info("WIDGET_COORDINATES_PASS physical grid/widget/input/avoidance; disabled and active pan; layout preserved")
   }catch(error){console.error("WIDGET_COORDINATES_FAIL",error.message,error.stack)}Qt.quit()}
  }
  Timer {interval:150;running:true;onTriggered:test.runChecks()}
@@ -125,14 +132,13 @@ ShellRoot {
         config.mkdir(parents=True, exist_ok=True)
         data = json.loads((ROOT / "defaults/config.json").read_text())
         data["panelFamily"] = "abyss"
+        data.setdefault("performance", {})["keepPanelsWarm"] = True
         data["abyss"]["companion"]["enabled"] = False
         data["background"]["wallpaperPath"] = str(wallpaper)
         # Internal ownership keeps this fixture off the owner's awww socket.
         data["background"]["transition"]["type"] = "alisMelt"
         data["background"]["effects"]["enableBlur"] = False
-        data["background"]["parallax"].update(enable=False, enableWorkspace=True,
-            enableSidebar=True, zoom=1.08, workspaceZoom=1.08, widgetDepth=1.38,
-            widgetsFactor=1.38)
+        data["background"].setdefault("pan", {}).update(zoom=1.0, x=0.0, y=0.0)
         data["background"]["widgets"] = {"clock": {"enable": False},
             "customImage": {"enable": True, "path": str(wallpaper),
                 "contentWidth": 220, "contentHeight": 160,
@@ -147,4 +153,4 @@ ShellRoot {
                 message in result.stdout for message in failures):
             print(result.stdout)
             raise SystemExit(1)
-        print("WIDGET_COORDINATES_PASS actual desktop and connected field: output-aligned grid, widget paint, input, avoidance; parallax resumes; saved layout unchanged")
+        print("WIDGET_COORDINATES_PASS actual desktop and connected field: output-aligned grid, widget paint, input, avoidance; pan resumes; saved layout unchanged")

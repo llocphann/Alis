@@ -18,6 +18,9 @@ Item {
     property var draftPlacements: null
     property var draftOptions: null
     property bool editing: false
+    property real stageScale: 1
+    property real stageOffsetX: 0
+    property real stageOffsetY: 0
     property bool edgebarBlocked: false
     property bool deferModules: false
     property bool edgeHoverSessionActive: false
@@ -734,39 +737,39 @@ Item {
                 // physical screen strip. A hidden module gets zero input;
                 // Corner-wrapped modules own strictly their two arm strips so
                 // the inner workspace quadrant remains 100% click-through.
-                x: module.moduleIconHitOnly
-                    ? Math.floor(module.x+(module.width-module.moduleIconHitSize)/2)
-                    : Math.floor(module.x)
-                y: module.moduleIconHitOnly
-                    ? Math.floor(module.y+(module.height-module.moduleIconHitSize)/2)
-                    : Math.floor(module.y)
+                readonly property real _rawX: module.moduleIconHitOnly
+                    ? (module.x + (module.width - module.moduleIconHitSize) / 2)
+                    : module.x
+                readonly property real _rawY: module.moduleIconHitOnly
+                    ? (module.y + (module.height - module.moduleIconHitSize) / 2)
+                    : module.y
+                readonly property real _rawW: module.moduleIconHitOnly ? module.moduleIconHitSize : module.width
+                readonly property real _rawH: module.moduleIconHitOnly ? module.moduleIconHitSize : module.height
+                x: Math.floor(_rawX * root.stageScale + root.stageOffsetX)
+                y: Math.floor(_rawY * root.stageScale + root.stageOffsetY)
                 width: !module.cornerWrap && module.inputRegionActive
                         && (!module.unifiedEdgeLauncher || module.showIcon)
-                    ? Math.max(0,module.moduleIconHitOnly
-                        ? Math.ceil(module.x+(module.width+module.moduleIconHitSize)/2)-x
-                        : Math.ceil(module.x+module.width)-x) : 0
+                    ? Math.max(0, Math.ceil((_rawX + _rawW) * root.stageScale + root.stageOffsetX) - x) : 0
                 height: !module.cornerWrap && module.inputRegionActive
                         && (!module.unifiedEdgeLauncher || module.showIcon)
-                    ? Math.max(0,module.moduleIconHitOnly
-                        ? Math.ceil(module.y+(module.height+module.moduleIconHitSize)/2)-y
-                        : Math.ceil(module.y+module.height)-y) : 0
+                    ? Math.max(0, Math.ceil((_rawY + _rawH) * root.stageScale + root.stageOffsetY) - y) : 0
                 Region {
                     readonly property var hr: module.geometry?.wrapHorizontalRect ?? null
-                    x: hr ? Math.floor(hr.x) : 0
-                    y: hr ? Math.floor(hr.y) : 0
+                    x: hr ? Math.floor(hr.x * root.stageScale + root.stageOffsetX) : 0
+                    y: hr ? Math.floor(hr.y * root.stageScale + root.stageOffsetY) : 0
                     width: module.cornerWrap && module.inputRegionActive && hr
-                        ? Math.max(0, Math.ceil(hr.x + hr.width) - Math.floor(hr.x)) : 0
+                        ? Math.max(0, Math.ceil((hr.x + hr.width) * root.stageScale + root.stageOffsetX) - x) : 0
                     height: module.cornerWrap && module.inputRegionActive && hr
-                        ? Math.max(0, Math.ceil(hr.y + hr.height) - Math.floor(hr.y)) : 0
+                        ? Math.max(0, Math.ceil((hr.y + hr.height) * root.stageScale + root.stageOffsetY) - y) : 0
                 }
                 Region {
                     readonly property var vr: module.geometry?.wrapVerticalRect ?? null
-                    x: vr ? Math.floor(vr.x) : 0
-                    y: vr ? Math.floor(vr.y) : 0
+                    x: vr ? Math.floor(vr.x * root.stageScale + root.stageOffsetX) : 0
+                    y: vr ? Math.floor(vr.y * root.stageScale + root.stageOffsetY) : 0
                     width: module.cornerWrap && module.inputRegionActive && vr
-                        ? Math.max(0, Math.ceil(vr.x + vr.width) - Math.floor(vr.x)) : 0
+                        ? Math.max(0, Math.ceil((vr.x + vr.width) * root.stageScale + root.stageOffsetX) - x) : 0
                     height: module.cornerWrap && module.inputRegionActive && vr
-                        ? Math.max(0, Math.ceil(vr.y + vr.height) - Math.floor(vr.y)) : 0
+                        ? Math.max(0, Math.ceil((vr.y + vr.height) * root.stageScale + root.stageOffsetY) - y) : 0
                 }
             }
             // Quickshell Region documents cases where geometry does not

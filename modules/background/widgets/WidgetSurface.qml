@@ -87,7 +87,8 @@ Rectangle {
     readonly property color _plate: root._plateIsDark ? root._plateDark : root._plateLight
     readonly property color _resolvedFillBase: root.colorMode === "auto" ? root.surfaceFill : root._plate
     readonly property color _islandTonalBase: root.colorMode === "auto"
-        ? ColorUtils.tonalStep(Appearance.colors.colLayer1Base, 0.022, 1.04)
+        ? ColorUtils.tonalStep(Appearance.colors.colLayer1Base,
+            Appearance.colors.colLayer1Base.hslLightness > 0.86 ? -0.022 : 0.022, 1.04)
         : root._plate
     readonly property color _flatFill: ColorUtils.applyAlpha(root._resolvedFillBase, root._plateAlpha)
     readonly property color _cookieFillBase: root._resolvedFillBase
@@ -321,7 +322,7 @@ Rectangle {
         elevated: true
     }
 
-    // Subtle specular top hairline on frosted glass cards
+    // Subtle specular top hairline on frosted glass cards and solid Abyss plates
     Rectangle {
         z: 4
         anchors {
@@ -333,8 +334,14 @@ Rectangle {
             rightMargin: Math.min(root.width * 0.25, Math.max(8, root.radius * 0.65))
         }
         height: 1
-        visible: root._glass && !root._island && !root._angel && (root._backgroundVisible || root.surfaceBorderOpacity > 0.02)
-        color: ColorUtils.applyAlpha(root._plateIsDark ? Qt.rgba(1, 1, 1, 1) : Qt.rgba(0, 0, 0, 1), 0.14)
+        readonly property bool _isAbyssPlate: root._backgroundVisible
+            && ((Config.options?.panelFamily ?? "ii") === "abyss")
+        visible: !root._angel && (
+            (root._glass && !root._island && (root._backgroundVisible || root.surfaceBorderOpacity > 0.02))
+            || _isAbyssPlate)
+        color: ColorUtils.applyAlpha(
+            root._plateIsDark ? Qt.rgba(1, 1, 1, 1) : Qt.rgba(0, 0, 0, 1),
+            (root._glass && !root._island) ? 0.14 : (root._plateIsDark ? 0.065 : 0.045))
     }
 
     // Inset glow — angel only

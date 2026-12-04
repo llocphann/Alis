@@ -720,10 +720,20 @@ Scope {
                 const list = CustomWidgets.widgets;
                 for (let i = 0; i < list.length; i++) {
                     const cw = list[i];
-                    if (!Config.getNestedValue("background.widgets.custom." + cw.id + ".enable", false)) continue;
-                    const strat = Config.getNestedValue("background.widgets.custom." + cw.id + ".placementStrategy", "free");
-                    if (zones.indexOf(strat) >= 0)
-                        occ[strat].push({ name: cw.name || cw.id, icon: cw.icon || "widgets", locked: Boolean(Config.getNestedValue("background.widgets.custom." + cw.id + ".locked", false)) });
+                    const cwKey = "custom." + cw.id;
+                    const enabled = DesktopWidgetLayout.enabled(
+                        bgRoot.screenName, cwKey,
+                        Config.getNestedValue("background.widgets." + cwKey + ".enable", false));
+                    if (!enabled) continue;
+                    const strat = String(DesktopWidgetLayout.value(
+                        bgRoot.screenName, cwKey, "placementStrategy",
+                        Config.getNestedValue("background.widgets." + cwKey + ".placementStrategy", "free")));
+                    if (zones.indexOf(strat) >= 0) {
+                        const isLocked = Boolean(DesktopWidgetLayout.value(
+                            bgRoot.screenName, cwKey, "locked",
+                            Config.getNestedValue("background.widgets." + cwKey + ".locked", false)));
+                        occ[strat].push({ name: cw.name || cw.id, icon: cw.icon || "widgets", locked: isLocked });
+                    }
                 }
             }
             return occ;
@@ -1635,6 +1645,7 @@ Scope {
                 ]
                 visible: !GlobalStates.shellLayoutEditMode
                     && DesktopWidgetLayout.outputAllowed(modelData?.name ?? "")
+                clip: bgRoot.editCard.p > 0.001
                 enabled: visible && !GlobalStates.screenLocked  // Disable all widget input during lock
                 opacity: 1
                 anchors {
@@ -1911,6 +1922,10 @@ Scope {
                 function initializeOutputWidgetLayout(): void {
                     if (!Config.ready || !widgetCanvas.visible)
                         return
+                    if (GlobalStates.widgetEditMode) {
+                        outputLayoutTimer.restart()
+                        return
+                    }
                     const outputName = String(bgRoot.screen?.name ?? "")
                     const outputWidth = Math.round(widgetCanvas.width)
                     const outputHeight = Math.round(widgetCanvas.height)
@@ -1919,6 +1934,10 @@ Scope {
 
                     const widgets = widgetCanvas._loadedDesktopWidgets()
                         .filter(item => item.width > 0 && item.height > 0)
+                    if (widgets.some(item => item.isDragging || item._isResizing || item.containsPress)) {
+                        outputLayoutTimer.restart()
+                        return
+                    }
                     if (widgets.length === 0) {
                         if (widgetCanvas._outputLayoutAttempts < 8) {
                             widgetCanvas._outputLayoutAttempts++
@@ -1946,6 +1965,10 @@ Scope {
 
                     const work = bgRoot.desktopItemsWorkArea
                     const ordered = widgets.slice().sort((a, b) => {
+                        const aNonFree = String(a.placementStrategy ?? "free") !== "free" ? 0 : 1
+                        const bNonFree = String(b.placementStrategy ?? "free") !== "free" ? 0 : 1
+                        if (aNonFree !== bNonFree)
+                            return aNonFree - bNonFree
                         const aLocal = DesktopWidgetLayout.hasValue(
                             outputName, a.configEntryName, "x") ? 1 : 0
                         const bLocal = DesktopWidgetLayout.hasValue(
@@ -1965,6 +1988,15 @@ Scope {
 
                     for (const item of ordered) {
                         const strategy = String(item.placementStrategy ?? "free")
+                        if (strategy !== "free") {
+                            placed.push({
+                                x: Math.round(Number(item.x) || 0),
+                                y: Math.round(Number(item.y) || 0),
+                                width: item.width,
+                                height: item.height
+                            })
+                            continue
+                        }
                         const maxX = Math.max(left, right - item.width)
                         const maxY = Math.max(top, bottom - item.height)
                         const desiredX = Math.max(left, Math.min(maxX, Number(item.x) || 0))
@@ -1973,8 +2005,7 @@ Scope {
                             outputName, item.configEntryName, "x")
                         const localY = DesktopWidgetLayout.hasValue(
                             outputName, item.configEntryName, "y")
-                        const needsLocal = strategy === "free"
-                            && (geometryChanged || !localX || !localY)
+                        const needsLocal = geometryChanged || !localX || !localY
                         let position = { x: Math.round(desiredX), y: Math.round(desiredY) }
                         const collides = !widgetCanvas._positionIsFree(
                             position.x, position.y, item.width, item.height, placed, 14)
@@ -2014,6 +2045,14 @@ Scope {
                 }
 
                 Component.onCompleted: outputLayoutTimer.restart()
+
+                Connections {
+                    target: GlobalStates
+                    function onWidgetEditModeChanged(): void {
+                        if (!GlobalStates.widgetEditMode)
+                            outputLayoutTimer.restart()
+                    }
+                }
 
                 Connections {
                     target: Config
@@ -2544,8 +2583,8 @@ Scope {
                     containmentMask: GlobalStates.widgetEditMode ? _dwHitMask : null
                     Item {
                         id: _dwHitMask
-                        x: parent?.item?.editInputX ?? -8
-                        y: parent?.item?.editInputY ?? -8
+                        x: (parent?.item?.x ?? 0) + (parent?.item?.editInputX ?? -8)
+                        y: (parent?.item?.y ?? 0) + (parent?.item?.editInputY ?? -8)
                         width: parent?.item?.editInputWidth ?? ((parent?.width ?? 0) + 16)
                         height: parent?.item?.editInputHeight ?? ((parent?.height ?? 0) + 16)
                     }
@@ -2585,6 +2624,12 @@ Scope {
                         property: "wallpaperSourceItem"
                         value: wallpaperContainer
                         when: dwLoader.item !== null && dwLoader.item.wallpaperSourceItem !== undefined
+                    }
+                    Binding {
+                        target: dwLoader.item
+                        property: "outputWallpaperPath"
+                        value: bgRoot.wallpaperIsVideo ? bgRoot.wallpaperThumbnailPath : bgRoot.wallpaperPathRaw
+                        when: dwLoader.item !== null && dwLoader.item.outputWallpaperPath !== undefined
                     }
                     Binding {
                         target: dwLoader.item
@@ -2757,7 +2802,13 @@ Scope {
                         id: customWidgetLoader
                         z: item?.desktopStackZ ?? 0
                         containmentMask: GlobalStates.widgetEditMode ? _customHitMask : null
-                        Item { id: _customHitMask; x: parent?.item?.editInputX ?? -8; y: parent?.item?.editInputY ?? -8; width: parent?.item?.editInputWidth ?? ((parent?.width ?? 0) + 16); height: parent?.item?.editInputHeight ?? ((parent?.height ?? 0) + 16) }
+                        Item {
+                            id: _customHitMask
+                            x: (parent?.item?.x ?? 0) + (parent?.item?.editInputX ?? -8)
+                            y: (parent?.item?.y ?? 0) + (parent?.item?.editInputY ?? -8)
+                            width: parent?.item?.editInputWidth ?? ((parent?.width ?? 0) + 16)
+                            height: parent?.item?.editInputHeight ?? ((parent?.height ?? 0) + 16)
+                        }
                         required property var modelData
                         required property int index
 
@@ -2810,6 +2861,12 @@ Scope {
                             property: "wallpaperSourceItem"
                             value: wallpaperContainer
                             when: customWidgetLoader.item !== null && customWidgetLoader.item.wallpaperSourceItem !== undefined
+                        }
+                        Binding {
+                            target: customWidgetLoader.item
+                            property: "outputWallpaperPath"
+                            value: bgRoot.wallpaperIsVideo ? bgRoot.wallpaperThumbnailPath : bgRoot.wallpaperPathRaw
+                            when: customWidgetLoader.item !== null && customWidgetLoader.item.outputWallpaperPath !== undefined
                         }
                         Binding {
                             target: customWidgetLoader.item

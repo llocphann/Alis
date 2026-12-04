@@ -51,7 +51,7 @@ POOL = 8
 FIELD_MAX = 1280
 SD_RANGE = 16.0
 WIDE = 48.0
-PERFIL_SCHEMA_VERSION = 4
+PERFIL_SCHEMA_VERSION = 5
 SUBJECT_MASK_LRU_MAX = 16
 STATIC_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
 
@@ -647,14 +647,18 @@ def _stage_c_cleanup_and_score(
     best_score, best_cid, best_area = scored[0]
     keep = np.zeros(n, dtype=bool)
     keep[best_cid] = True
+    kept_count = 1
     total_area = best_area
     max_total_area = int(0.84 * w * h)
-    min_sec_ratio = 0.35 if preserve_thin else 0.55
-    min_sec_area = int((0.0035 if preserve_thin else 0.012) * w * h)
+    min_sec_ratio = 0.18 if preserve_thin else 0.28
+    min_sec_area = int((0.0028 if preserve_thin else 0.006) * w * h)
     for sc, cid, area in scored[1:]:
-        if sc >= best_score * min_sec_ratio and area >= min_sec_area and (total_area + area) <= max_total_area:
+        if kept_count >= 3:
+            break
+        if sc >= best_score * min_sec_ratio and sc >= 0.10 and area >= min_sec_area and (total_area + area) <= max_total_area:
             keep[cid] = True
             total_area += area
+            kept_count += 1
 
     clean_bin = keep[lab].astype(np.uint8)
     cover = float(clean_bin.mean())
@@ -691,8 +695,8 @@ def _hysteresis_from_prob(prob):
     else:
         t_mid = 0.50
     t_mid = max(0.32, min(0.68, t_mid))
-    t_hi = max(0.58, min(0.84, t_mid + 0.14))
-    t_lo = max(0.24, min(0.46, t_mid - 0.16))
+    t_hi = max(0.50, min(0.82, t_mid + 0.12))
+    t_lo = max(0.20, min(0.44, t_mid - 0.20))
 
     strong = (prob >= t_hi).astype(np.uint8)
     weak = (prob >= t_lo).astype(np.uint8)
@@ -763,6 +767,22 @@ def _stage_a_ai_refine(im_rgb, raw_prob, edge_map):
                 candidate = gc_res
 
     preserve_thin = unsure < 0.08
+    # Hysteresis extension: recover delicate antlers, rings, and twigs down to prob>=0.22
+    # strictly along pixels connected to a confident core seed (area capped <= 1.38x).
+    core_seeds = ((candidate > 0) & (raw_prob >= 0.50)).astype(np.uint8)
+    if core_seeds.any():
+        cand_area = int((candidate > 0).sum())
+        soft_fg = (raw_prob >= 0.22).astype(np.uint8)
+        n_ext, lab_ext = cv2.connectedComponents(soft_fg, connectivity=8)
+        keep_ext = np.zeros(n_ext, dtype=bool)
+        for cid in np.unique(lab_ext[core_seeds > 0]):
+            if cid > 0:
+                keep_ext[cid] = True
+        ext_mask = keep_ext[lab_ext].astype(np.uint8)
+        if ext_mask.any() and int(ext_mask.sum()) <= max(cand_area + 600, int(cand_area * 1.38)):
+            candidate = np.maximum(candidate, ext_mask)
+            preserve_thin = True
+
     clean_bin, soft_alpha, cover, score = _stage_c_cleanup_and_score(
         candidate, im_rgb, edge_map, prob_hint=raw_prob, preserve_thin=preserve_thin
     )
@@ -1045,8 +1065,8 @@ def _stage_b_cv_fallback(im_rgb, edge_map, try_horizon: bool = True):
     return cb2, sa2, cov2, float(min(1.0, sc2)), "cv_saliency"
 
 
-def _stage_v4_segment(im_rgb, raw_prob, edge_map):
-    """v4 smart segmentation: pure AI primary subjects + cloud-vetoed DP skyline horizon + bimodal CV."""
+def _stage_v5_segment(im_rgb, raw_prob, edge_map):
+    """v5 smart segmentation: hysteresis AI subjects + tiny-scrap veto + horizon focal union."""
     import cv2
     import numpy as np
 
@@ -1065,8 +1085,25 @@ def _stage_v4_segment(im_rgb, raw_prob, edge_map):
             im_rgb, raw_prob, edge_map
         )
 
+    def _horizon_with_focal_hero():
+        if raw_prob is None:
+            return h_bin, h_alpha, h_cov, ai_unsure, h_score, True, "cv_horizon"
+        # Union compact high-confidence foreground objects (e.g., lone glowing tree or parked car)
+        # sitting near/above a strong skyline horizon without fusing sky scraps.
+        seed_bin = (raw_prob >= 0.55).astype(np.uint8)
+        if not seed_bin.any():
+            return h_bin, h_alpha, h_cov, ai_unsure, h_score, True, "cv_horizon"
+        fb_bin, fb_alpha, fb_cov, fb_sc = _stage_c_cleanup_and_score(
+            seed_bin, im_rgb, edge_map, prob_hint=raw_prob, reject_top_sky=True, preserve_thin=True
+        )
+        if fb_bin.any() and 0.004 <= fb_cov <= 0.14 and fb_sc >= 0.25:
+            comb = np.maximum(h_bin, fb_bin).astype(np.uint8)
+            comb_a = np.maximum(h_alpha, fb_alpha).astype(np.float32)
+            return comb, comb_a, float(comb.mean()), ai_unsure, max(h_score, fb_sc), True, "cv_horizon"
+        return h_bin, h_alpha, h_cov, ai_unsure, h_score, True, "cv_horizon"
+
     if ai_ok:
-        # Reject isolated sky moons or tiny side-corner scraps when a strong skyline horizon exists,
+        # Reject isolated sky moons, corner scraps, or weak tiny patches when a strong skyline horizon exists,
         # while NEVER blindly fusing a pure focal subject (car, plant, deer, tower) with background terrain.
         n_c, _, stats_c, cents_c = cv2.connectedComponentsWithStats(ai_bin, connectivity=8)
         if n_c > 1:
@@ -1082,16 +1119,21 @@ def _stage_v4_segment(im_rgb, raw_prob, edge_map):
             touches_side = (bx <= 2) or ((bx + bw) >= w - 3)
             is_sky_moon = (not touches_bot) and (not touches_top) and (cy < 0.34) and (ai_cov < 0.03) and (bh < 0.25 * h)
             is_side_scrap = touches_side and (ai_cov < 0.055) and (cx < 0.18 or cx > 0.82) and (bh < 0.35 * h)
-            if (is_sky_moon or is_side_scrap) and h_bin is not None and h_score >= 0.45:
-                return h_bin, h_alpha, h_cov, ai_unsure, h_score, True, "cv_horizon"
-            if is_sky_moon and h_bin is None:
+            is_weak_tiny_scrap = (
+                (ai_cov < 0.045 and ai_score < 0.35)
+                or (touches_top and (not touches_bot) and ai_cov < 0.06 and ai_score < 0.42)
+                or (ai_cov < 0.012 and ai_score < 0.55)
+            )
+            if (is_sky_moon or is_side_scrap or is_weak_tiny_scrap) and h_bin is not None and h_score >= 0.42:
+                return _horizon_with_focal_hero()
+            if (is_sky_moon or (ai_cov < 0.012 and ai_score < 0.25)) and h_bin is None:
                 ai_ok = False
 
     if ai_ok:
         return ai_bin, ai_alpha, ai_cov, ai_unsure, ai_score, True, "ai"
 
     if dp_res is not None:
-        return h_bin, h_alpha, h_cov, ai_unsure, h_score, True, "cv_horizon"
+        return _horizon_with_focal_hero()
 
     # Stage B bimodal saliency fallback (DP already evaluated above)
     fb = _stage_b_cv_fallback(im_rgb, edge_map, try_horizon=False)
@@ -1102,7 +1144,8 @@ def _stage_v4_segment(im_rgb, raw_prob, edge_map):
     return np.zeros((h, w), np.uint8), np.zeros((h, w), np.float32), 0.0, ai_unsure, 0.0, False, "none"
 
 
-_stage_v3_segment = _stage_v4_segment
+_stage_v4_segment = _stage_v5_segment
+_stage_v3_segment = _stage_v5_segment
 
 
 def _compute_contour_ink_colors(im_rgb, edge_mask) -> tuple[str, str]:
@@ -1165,8 +1208,8 @@ def _compute_contour_ink_colors(im_rgb, edge_mask) -> tuple[str, str]:
     return ink_hex, ember_hex
 
 
-def _resample_and_smooth_contour(pts, step: float = 1.5, sigma: float = 2.0):
-    """Uniform arc-length resample + periodic circular Gaussian smooth for a closed contour."""
+def _resample_and_smooth_contour(pts, step: float = 0.6, sigma: float = 1.15):
+    """Sub-pixel uniform arc-length resample + periodic circular Gaussian smooth for a closed contour."""
     import numpy as np
 
     pts = np.asarray(pts, dtype=np.float32)
@@ -1180,7 +1223,7 @@ def _resample_and_smooth_contour(pts, step: float = 1.5, sigma: float = 2.0):
 
     s_cum = np.concatenate([[0.0], np.cumsum(seg)])
     pts_closed = np.vstack([pts, pts[:1]])
-    n_samples = max(48, min(4096, int(round(total_len / max(0.75, step)))))
+    n_samples = max(48, min(8192, int(round(total_len / max(0.5, step)))))
     target_s = np.linspace(0.0, total_len, n_samples, endpoint=False)
     rx = np.interp(target_s, s_cum, pts_closed[:, 0])
     ry = np.interp(target_s, s_cum, pts_closed[:, 1])
@@ -1215,7 +1258,7 @@ def _rasterize_smooth_contours(b_u8, w: int, h: int):
         min_area = (0.0025 if is_hole else 0.0010) * w * h
         if len(c) < 36 or abs(cv2.contourArea(c)) < min_area:
             continue
-        sm = _resample_and_smooth_contour(c[:, 0, :], step=1.5, sigma=2.0)
+        sm = _resample_and_smooth_contour(c[:, 0, :], step=0.6, sigma=1.15)
         xs = np.clip(np.round(sm[:, 0]).astype(np.int32), 0, w - 1)
         ys = np.clip(np.round(sm[:, 1]).astype(np.int32), 0, h - 1)
         on_border = (xs <= 1) | (xs >= w - 2) | (ys <= 1) | (ys >= h - 2)
@@ -1227,7 +1270,11 @@ def _rasterize_smooth_contours(b_u8, w: int, h: int):
             L = float(s[-1] + seg[-1])
             if L < 16.0:
                 continue
-            top_idx = int(np.argmin(sm[:, 1]))
+            vis_mask = (sm[:, 0] >= 0.10 * w) & (sm[:, 0] <= 0.90 * w)
+            if int(vis_mask.sum()) >= max(8, len(sm) // 4):
+                top_idx = int(np.argmin(np.where(vis_mask, sm[:, 1], 1e9)))
+            else:
+                top_idx = int(np.argmin(sm[:, 1]))
             s = (s - s[top_idx]) % L
             p = np.minimum(s, L - s) / max(L / 2.0, 1e-4)
             p_clamped = np.maximum(0.005, np.minimum(1.0, p)).astype(np.float32)
@@ -1273,7 +1320,11 @@ def _rasterize_smooth_contours(b_u8, w: int, h: int):
             L_int = float(s_cum[-1])
             if L_int < 16.0:
                 continue
-            peak_idx = int(np.argmin(seg_pts[:, 1]))
+            vis_mask = (seg_pts[:, 0] >= 0.10 * w) & (seg_pts[:, 0] <= 0.90 * w)
+            if int(vis_mask.sum()) >= max(8, len(seg_pts) // 4):
+                peak_idx = int(np.argmin(np.where(vis_mask, seg_pts[:, 1], 1e9)))
+            else:
+                peak_idx = int(np.argmin(seg_pts[:, 1]))
             max_arm = max(float(s_cum[peak_idx]), L_int - float(s_cum[peak_idx]), 1e-4)
             p = np.abs(s_cum - float(s_cum[peak_idx])) / max_arm
             p_clamped = np.maximum(0.005, np.minimum(1.0, p)).astype(np.float32)
@@ -1376,8 +1427,13 @@ def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False, batch_mode: boo
                 _write_json_atomic(meta_path, meta)
                 return None
 
-            # Smooth binary silhouette slightly so SDF matches resampled smooth contours cleanly
-            b_smooth = (cv2.GaussianBlur(b.astype(np.float32), (0, 0), 1.0) >= 0.5).astype(np.uint8)
+            # Sub-pixel anti-aliased silhouette + SDF (zero integer staircase)
+            alpha_cont = cv2.GaussianBlur(
+                np.clip(0.65 * b.astype(np.float32) + 0.35 * soft_alpha, 0.0, 1.0),
+                (0, 0),
+                0.85,
+            )
+            b_smooth = (alpha_cont >= 0.5).astype(np.uint8)
             if not b_smooth.any():
                 b_smooth = b
 
@@ -1386,6 +1442,8 @@ def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False, batch_mode: boo
             din = cv2.distanceTransform(b_pad, cv2.DIST_L2, 5)[pad:-pad, pad:-pad]
             dout = cv2.distanceTransform(1 - b_pad, cv2.DIST_L2, 5)[pad:-pad, pad:-pad]
             sd = dout - din
+            near_iso = np.abs(sd) <= 1.5
+            sd = np.where(near_iso, sd + (0.5 - alpha_cont), sd)
             inner = np.clip(din / max(float(np.percentile(din[b_smooth > 0], 99)), 1.0), 0, 1)
 
             rng = np.random.default_rng(int(key[:8], 16))
@@ -1427,12 +1485,32 @@ def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False, batch_mode: boo
                 v = table[labels[near]]
                 line[near] = np.where(v < 0, 0, np.clip(v * 255, 1, 255)).astype(np.uint8)
 
-            rgb = np.zeros((h, w, 3), np.uint8)
-            rgb[..., 0] = np.clip(dout / WIDE * 255, 0, 255)
-            rgb[..., 1] = np.clip(inner * 255, 0, 255)
-            rgb[..., 2] = np.clip((sd + SD_RANGE) / (2 * SD_RANGE) * 255, 0, 255)
+            # Pack interior LAB structural sketch ridges into fieldTex.r strictly inside eroded silhouette
+            core_in = cv2.erode(b_smooth, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)), iterations=1) > 0
+            sketch_map = np.zeros((h, w), np.float32)
+            if int(core_in.sum()) >= 64:
+                lab_in = cv2.cvtColor(im_np, cv2.COLOR_RGB2LAB).astype(np.float32)
+                gx_in = cv2.Scharr(lab_in, cv2.CV_32F, 1, 0)
+                gy_in = cv2.Scharr(lab_in, cv2.CV_32F, 0, 1)
+                gmag = np.linalg.norm(np.sqrt(gx_in * gx_in + gy_in * gy_in), axis=2)
+                core_vals = gmag[core_in]
+                lo = float(np.percentile(core_vals, 74.0))
+                hi = max(lo + 40.0, float(np.percentile(core_vals, 98.5)))
+                norm_g = np.clip((gmag - lo) / max(1e-4, hi - lo), 0.0, 1.0)
+                norm_g = np.power(norm_g, 0.78)
+                norm_g = cv2.GaussianBlur(norm_g * core_in.astype(np.float32), (0, 0), 0.45)
+                sketch_map = np.where(core_in, np.clip(norm_g, 0.0, 1.0), 0.0)
 
-            smooth = cv2.GaussianBlur(order.astype(np.float32), (0, 0), 4.0)
+            rgb = np.zeros((h, w, 3), np.uint8)
+            rgb[..., 0] = np.clip(sketch_map * 255.0 + 0.5, 0, 255)
+            rgb[..., 1] = np.clip(inner * 255.0 + 0.5, 0, 255)
+            rgb[..., 2] = np.clip((sd + SD_RANGE) / (2 * SD_RANGE) * 255.0 + 0.5, 0, 255)
+
+            # Normalized convolution strictly on outside mask prevents 0.0 bleed into background
+            out_f = outside.astype(np.float32)
+            blur_num = cv2.GaussianBlur(order.astype(np.float32) * out_f, (0, 0), 4.0)
+            blur_den = cv2.GaussianBlur(out_f, (0, 0), 4.0)
+            smooth = np.where(outside, blur_num / np.maximum(blur_den, 1e-4), 0.0)
             q = np.clip(smooth * 65535.0 + 0.5, 0, 65535).astype(np.uint16)
             linea = np.zeros((h, w, 3), np.uint8)
             linea[..., 0] = line

@@ -201,7 +201,7 @@ AbstractBackgroundWidget {
         color: "transparent"
         radius: root.cornerRadiusOverride >= 0
             ? root.cornerRadiusOverride : root.cardRadius
-        border.width: textEdit.activeFocus ? 2 : 0
+        border.width: textEdit.activeFocus ? 1.5 : 0
         border.color: ColorUtils.applyAlpha(root.widgetAccentVisible, 0.72)
 
         Behavior on border.width {
@@ -224,7 +224,7 @@ AbstractBackgroundWidget {
     Flickable {
         id: editorFlick
         anchors.fill: parent
-        anchors.margins: Math.round(13 * root.scaleFactor)
+        anchors.margins: Math.round(14 * root.scaleFactor)
         clip: true
         contentWidth: width
         contentHeight: Math.max(height, textEdit.contentHeight)
@@ -340,8 +340,10 @@ AbstractBackgroundWidget {
         height: width
         visible: textEdit.activeFocus && !GlobalStates.widgetEditMode
         buttonRadius: Appearance.rounding.full
-        colBackground: ColorUtils.applyAlpha(root.widgetAccent, 0.12)
-        colBackgroundHover: ColorUtils.applyAlpha(root.widgetAccent, 0.22)
+        colBackground: root._isAbyssFamily
+            ? root.widgetMedallionBg
+            : ColorUtils.applyAlpha(root.widgetAccent, 0.12)
+        colBackgroundHover: ColorUtils.applyAlpha(root.widgetAccent, 0.24)
         colRipple: ColorUtils.applyAlpha(root.widgetAccent, 0.28)
         downAction: root._finishEditing
 

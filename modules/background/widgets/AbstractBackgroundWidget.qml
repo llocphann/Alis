@@ -87,6 +87,10 @@ AbstractWidget {
     // Disable base class x/y behaviors — we define our own with _autoPosition gating
     animateXPos: false
     animateYPos: false
+    dragMinX: root._safeLeft
+    dragMaxX: Math.max(root._safeLeft, root._safeRight - root.width)
+    dragMinY: root._safeTop
+    dragMaxY: Math.max(root._safeTop, root._safeBottom - root.height)
 
     // ── Per-widget lock (prevent accidental drag/resize) ──
     readonly property bool locked: Boolean(root._readConfigKey("locked") ?? false)
@@ -150,12 +154,28 @@ AbstractWidget {
             root.placementStrategy = next;
     }
 
+    function _syncFreePositionIfIdle(): void {
+        if (!Config.ready || root.placementStrategy !== "free")
+            return;
+        if (root.isDragging || root.containsPress || root._isResizing || root._releaseGuard)
+            return;
+        const tx = root.targetX;
+        const ty = root.targetY;
+        if (Math.round(root.x) !== Math.round(tx))
+            root.x = tx;
+        if (Math.round(root.y) !== Math.round(ty))
+            root.y = ty;
+    }
+
     Connections {
         target: Config
         function onRevisionChanged(): void {
             root._syncPlacementStrategy();
+            root._syncFreePositionIfIdle();
         }
     }
+    onTargetXChanged: Qt.callLater(root._syncFreePositionIfIdle)
+    onTargetYChanged: Qt.callLater(root._syncFreePositionIfIdle)
     on_IsResizingChanged: root._syncPlacementStrategy()
 
     // ── Snap zones ────────────────────────────────────────────
@@ -287,11 +307,10 @@ AbstractWidget {
             Math.min(Number(value) || 0, maxY)))
     }
 
-    // Target position — zones read stored config, free clamps to screen
+    // Target position — zones evaluate live from zoneWorkArea without disk writes; free clamps to screen
     property real targetX: {
         if (root._isZonePlacement) {
-            const rawX = Number(root._readConfigKey("x") ?? 0);
-            return _snapToPixel(Number.isFinite(rawX) ? rawX : 0);
+            return root._clampX(root._getZonePosition(root.placementStrategy).x);
         }
         if (root.placementStrategy === "free") {
             const rawX = Number(root._readConfigKey("x") ?? 0);
@@ -302,8 +321,7 @@ AbstractWidget {
     }
     property real targetY: {
         if (root._isZonePlacement) {
-            const rawY = Number(root._readConfigKey("y") ?? 0);
-            return _snapToPixel(Number.isFinite(rawY) ? rawY : 0);
+            return root._clampY(root._getZonePosition(root.placementStrategy).y);
         }
         if (root.placementStrategy === "free") {
             const rawY = Number(root._readConfigKey("y") ?? 0);
@@ -981,9 +999,9 @@ AbstractWidget {
                 }
                 root._resizePreviewValues = preview
                 if (rh.resizeLeft)
-                    root.x = root._clampX(newX)
+                    root.x = root._clampX(rh._startX + (rh._startWidth - root.width))
                 if (rh.resizeTop)
-                    root.y = root._clampY(newY)
+                    root.y = root._clampY(rh._startY + (rh._startHeight - root.height))
             }
 
             onReleased: {
@@ -991,10 +1009,20 @@ AbstractWidget {
                 const preview = root._resizePreviewValues
                 for (const key in preview)
                     updates[key] = preview[key]
-                if (rh.resizeLeft)
-                    updates.x = Math.round(root.x)
-                if (rh.resizeTop)
-                    updates.y = Math.round(root.y)
+                const clampedW = root.width
+                const clampedH = root.height
+                if (rh.resizeLeft) {
+                    const ax = Math.round(root._clampX(rh._startX + (rh._startWidth - clampedW)))
+                    root.x = ax
+                    updates.x = ax
+                }
+                if (rh.resizeTop) {
+                    const ay = Math.round(root._clampY(rh._startY + (rh._startHeight - clampedH)))
+                    root.y = ay
+                    updates.y = ay
+                }
+                root._releaseGuard = true
+                _releaseGuardTimer.restart()
                 if (Object.keys(updates).length > 0)
                     root._setOutputValues(updates)
                 root._resizePreviewValues = ({})
@@ -1407,8 +1435,8 @@ AbstractWidget {
             z: 200
             visible: GlobalStates.widgetEditMode
             opacity: root.editSelected ? 1 : widgetEditHover.hovered ? 0.84 : 0.56
-            x: Math.round((root.width - width) / 2)
-            y: root._editControlsBelow ? -height - 6 : root.height + 6
+            x: Math.max(root._safeLeft - root.x, Math.min(root._safeRight - root.x - width, Math.round((root.width - width) / 2)))
+            y: Math.max(root._safeTop - root.y, Math.min(root._safeBottom - root.y - height, root._editControlsBelow ? -height - 6 : root.height + 6))
             spacing: 4
 
             Behavior on opacity {
@@ -1965,6 +1993,7 @@ AbstractWidget {
                     : Appearance.angelEverywhere ? Appearance.angel.colGlassCard
                     : Appearance.alisEverywhere ? Appearance.alis.colLayer1
                     : Appearance.auroraEverywhere ? Appearance.aurora.colSubSurface
+                    : (Config.options?.panelFamily ?? "ii") === "abyss" ? c.colLayer1Base
                     : c.colLayer1,
                 onContainer: Appearance.zzzEverywhere ? Appearance.zzz.onBg
                     : Appearance.cookieEverywhere ? Appearance.cookie.onColor
@@ -2007,6 +2036,19 @@ AbstractWidget {
     readonly property color widgetInk: root.widgetHasSurface ? root.widgetSurfaceInk : root.colText
     readonly property color widgetInkMuted: ColorUtils.applyAlpha(root.widgetInk, 0.66)
     readonly property color widgetInkSubtle: ColorUtils.applyAlpha(root.widgetInk, 0.58)
+    readonly property bool _isAbyssFamily: (Config.options?.panelFamily ?? "ii") === "abyss"
+    readonly property real widgetTonalDir: root.widgetPlateColor.hslLightness > 0.86 ? -1.0 : 1.0
+    readonly property color widgetSubSurface: ColorUtils.applyAlpha(
+        ColorUtils.tonalStep(root.widgetPlateColor, root.widgetTonalDir * 0.028, 1.04),
+        root.widgetHasSurface ? 0.84 : 0.40)
+    readonly property color widgetSubSurfaceStrong: ColorUtils.applyAlpha(
+        ColorUtils.tonalStep(root.widgetPlateColor, root.widgetTonalDir * 0.052, 1.06),
+        root.widgetHasSurface ? 0.90 : 0.54)
+    readonly property color widgetMedallionBg: ColorUtils.applyAlpha(
+        root.widgetAccent, root.widgetPlateIsDark ? 0.16 : 0.13)
+    readonly property real widgetInnerRadius: Appearance.concentricRadius(
+        root.cornerRadiusOverride >= 0 ? root.cornerRadiusOverride : root.widgetCardRadius,
+        Math.round(12 * root.scaleFactor))
     readonly property real widgetCardRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius
         : Appearance.cookieEverywhere ? Appearance.cookie.roundLarge
         : Appearance.angelEverywhere ? Appearance.angel.roundingNormal
@@ -2067,11 +2109,17 @@ AbstractWidget {
         return c;
     }
 
+    property string outputWallpaperPath: ""
     property bool wallpaperIsVideo: {
-        const p = (Config.options?.background?.wallpaperPath ?? "").toLowerCase();
+        const raw = root.outputWallpaperPath.length > 0 ? root.outputWallpaperPath : (Config.options?.background?.wallpaperPath ?? "");
+        const p = raw.toLowerCase();
         return p.endsWith(".mp4") || p.endsWith(".webm") || p.endsWith(".mkv") || p.endsWith(".avi") || p.endsWith(".mov");
     }
-    property string wallpaperPath: wallpaperIsVideo ? (Config.options?.background?.thumbnailPath ?? "") : (Config.options?.background?.wallpaperPath ?? "")
+    property string wallpaperPath: {
+        if (root.outputWallpaperPath.length > 0)
+            return root.outputWallpaperPath;
+        return wallpaperIsVideo ? (Config.options?.background?.thumbnailPath ?? "") : (Config.options?.background?.wallpaperPath ?? "");
+    }
 
     onWallpaperPathChanged: {
         root.regionBrightness = -1
@@ -2131,7 +2179,11 @@ AbstractWidget {
     Timer {
         id: _zoneResnapDebounce
         interval: 100; repeat: false
-        onTriggered: root.snapToZone(root.placementStrategy)
+        onTriggered: {
+            if (!Config.ready || root.containsPress || root._isResizing || !root._isZonePlacement)
+                return;
+            // Zone targetX/targetY evaluate live via Binding when root._autoPosition is true.
+        }
     }
     Timer {
         id: _geometryPlacementDebounce
@@ -2139,9 +2191,9 @@ AbstractWidget {
         onTriggered: {
             if (!Config.ready || root.containsPress || root._isResizing)
                 return;
-            if (root._isZonePlacement)
-                root.snapToZone(root.placementStrategy);
-            else if (root._isAutoPlacement)
+            if (root._isZonePlacement) {
+                // Zone Binding already tracks targetX/targetY live when _autoPosition holds.
+            } else if (root._isAutoPlacement)
                 root.refreshPlacementIfNeeded();
             else if (root.placementStrategy === "free") {
                 // Re-clamp rendered position against the full desktop canvas.

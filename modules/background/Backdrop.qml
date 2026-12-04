@@ -179,6 +179,7 @@ Variants {
                 id: wallpaper
                 anchors.fill: parent
                 anchors.margins: parent.mediaMargin
+                wallfxAllowed: false
                 fillMode: backdropWindow.imageFillMode
                 source: backdropWindow.effectiveWallpaperPath && !backdropWindow.wallpaperIsGif && !backdropWindow.wallpaperIsVideo
                     ? (backdropWindow.effectiveWallpaperPath.startsWith("file://")

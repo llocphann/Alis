@@ -112,10 +112,12 @@ AbstractBackgroundWidget {
 
     editPopoverContent: Component {
         GridLayout {
-            implicitWidth: 520
-            columns: 2
+            implicitWidth: root.scaledScreenWidth > 0
+                ? Math.min(520, Math.max(320, Math.round(root.scaledScreenWidth * 0.42)))
+                : 480
+            columns: implicitWidth < 400 ? 1 : 2
             columnSpacing: 10
-            rowSpacing: 0
+            rowSpacing: columns === 1 ? 8 : 0
 
             ColumnLayout {
                 Layout.fillWidth: true

@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Wayland
 import qs.services
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import "AbyssStageWindowLayout.js" as StageWindowLayout
 
@@ -20,12 +21,19 @@ Item {
     property bool stageVisible: false
     property bool activeSession: false
     property bool allowScreenCapture: true
+    property int wsSlideDir: 0
+    property bool wsTransitioning: false
     property int capturedWorkspaceId: -1
     property bool captureReady: false
     property bool captureFailed: false
     property var capturedFrame: null
     property bool _captureInFlight: false
     property bool _captureArmed: false
+    property var _latchedWindowItems: []
+    property int _lastSlideWsId: -1
+    property int _lastSlideWsIdx: -1
+    property real _tilesOffsetY: 0
+    property real _tilesOpacity: 1
 
     readonly property int activeWorkspaceId: {
         if (!CompositorService.isNiri)
@@ -95,6 +103,110 @@ Item {
             root.height,
             root.edgeInsets
         )
+    }
+    readonly property var _effectiveWindowItems: root.windowItems.length > 0
+        ? root.windowItems
+        : (root.wsTransitioning && root._latchedWindowItems.length > 0 ? root._latchedWindowItems : [])
+
+    onWindowItemsChanged: {
+        if (root.windowItems.length > 0) {
+            root._latchedWindowItems = root.windowItems
+            previewRequestTimer.restart()
+        }
+    }
+
+    onActiveWorkspaceIdChanged: {
+        const ws = CompositorService.isNiri
+            ? (NiriService.allWorkspaces ?? []).find(w => w && w.output === root.outputName && w.is_active)
+            : null
+        const nextIdx = ws ? Number(ws.idx ?? -1) : -1
+        if (!root.stageVisible || root._lastSlideWsId < 0) {
+            root._lastSlideWsId = root.activeWorkspaceId
+            root._lastSlideWsIdx = nextIdx
+            return
+        }
+        if (root.activeWorkspaceId === root._lastSlideWsId)
+            return
+        let dir = root.wsSlideDir
+        if (dir === 0 && nextIdx >= 0 && root._lastSlideWsIdx >= 0 && nextIdx !== root._lastSlideWsIdx)
+            dir = nextIdx > root._lastSlideWsIdx ? 1 : -1
+        if (dir === 0)
+            dir = 1
+        root._lastSlideWsId = root.activeWorkspaceId
+        root._lastSlideWsIdx = nextIdx
+        if (!Appearance.animationsEnabled)
+            return
+        const dist = Math.min(120, Math.round(Math.max(root.height, 400) * 0.12))
+        if (root.windowItems.length > 0) {
+            tilesExitAnim.stop()
+            tilesSlideAnim.stop()
+            root._tilesOffsetY = dir * dist
+            root._tilesOpacity = 0.08
+            tilesInYAnim.from = dir * dist
+            tilesSlideAnim.restart()
+        } else if (root._latchedWindowItems.length > 0) {
+            tilesSlideAnim.stop()
+            tilesExitAnim.stop()
+            tilesExitYAnim.to = -dir * dist
+            tilesExitAnim.restart()
+        }
+    }
+
+    ParallelAnimation {
+        id: tilesSlideAnim
+        NumberAnimation {
+            id: tilesInYAnim
+            target: root
+            property: "_tilesOffsetY"
+            to: 0
+            duration: 240
+            easing.type: Easing.OutCubic
+        }
+        NumberAnimation {
+            target: root
+            property: "_tilesOpacity"
+            to: 1.0
+            duration: 210
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    ParallelAnimation {
+        id: tilesExitAnim
+        NumberAnimation {
+            id: tilesExitYAnim
+            target: root
+            property: "_tilesOffsetY"
+            to: -80
+            duration: 210
+            easing.type: Easing.InCubic
+        }
+        NumberAnimation {
+            target: root
+            property: "_tilesOpacity"
+            to: 0.0
+            duration: 190
+            easing.type: Easing.InCubic
+        }
+    }
+
+    Timer {
+        id: previewRequestTimer
+        interval: 260
+        repeat: false
+        onTriggered: {
+            if (!root.stageVisible || root.useLiveCapture || root.windowItems.length === 0)
+                return
+            const cache = WindowPreviewService.previewCache ?? ({})
+            const missing = []
+            for (let i = 0; i < root.windowItems.length; ++i) {
+                const wid = root.windowItems[i]?.id
+                if (wid !== undefined && wid !== null && !cache[wid])
+                    missing.push(wid)
+            }
+            if (missing.length > 0)
+                WindowPreviewService.captureForTaskView(missing)
+        }
     }
 
     readonly property var hyprlandToplevels: {
@@ -193,11 +305,15 @@ Item {
 
     Item {
         id: tilesLayer
-        anchors.fill: parent
+        x: 0
+        y: root._tilesOffsetY
+        width: parent.width
+        height: parent.height
+        opacity: root._tilesOpacity
         visible: root.stageVisible && (root.captureReady || root.captureFailed || !root.allowScreenCapture)
 
         Repeater {
-            model: root.windowItems
+            model: root._effectiveWindowItems
 
             delegate: Item {
                 id: winDelegate
@@ -315,26 +431,33 @@ Item {
                         anchors.fill: parent
                         visible: !winImg._everReady
                         radius: 12
-                        color: Qt.alpha(Appearance.colors.colLayer1Base, 0.94)
-                        border.width: 1
-                        border.color: Qt.alpha(Appearance.colors.colOutlineVariant, 0.4)
+                        color: Qt.alpha(ColorUtils.tonalStep(Appearance.colors.colLayer1Base, Appearance.colors.colLayer1Base.hslLightness > 0.86 ? -0.025 : 0.025, 1.04), 0.96)
+                        border.width: 0
 
                         Column {
                             anchors.centerIn: parent
                             width: Math.min(parent.width - 32, 320)
                             spacing: 10
 
-                            Image {
+                            Rectangle {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                width: 48
-                                height: 48
-                                asynchronous: true
-                                sourceSize: Qt.size(64, 64)
-                                fillMode: Image.PreserveAspectFit
-                                source: AppSearch.getIconSource(AppSearch.resolveWindowIdentity({
-                                    app_id: winDelegate.modelData.appId,
-                                    title: winDelegate.modelData.title
-                                }))
+                                width: 64
+                                height: 64
+                                radius: 32
+                                color: Qt.alpha(Appearance.colors.colPrimary, 0.14)
+
+                                Image {
+                                    anchors.centerIn: parent
+                                    width: 40
+                                    height: 40
+                                    asynchronous: true
+                                    sourceSize: Qt.size(64, 64)
+                                    fillMode: Image.PreserveAspectFit
+                                    source: AppSearch.getIconSource(AppSearch.resolveWindowIdentity({
+                                        app_id: winDelegate.modelData.appId,
+                                        title: winDelegate.modelData.title
+                                    }))
+                                }
                             }
 
                             StyledText {
@@ -343,6 +466,7 @@ Item {
                                 elide: Text.ElideRight
                                 text: winDelegate.modelData.title || winDelegate.modelData.appId
                                 font.pixelSize: Appearance.font.pixelSize.small
+                                font.weight: Font.Medium
                                 color: Appearance.colors.colOnLayer1
                             }
                         }

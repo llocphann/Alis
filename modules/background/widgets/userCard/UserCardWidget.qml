@@ -207,7 +207,9 @@ AbstractBackgroundWidget {
                 weatherChip.implicitWidth + Math.round(18 * root.scaleFactor))
             implicitHeight: weatherChip.implicitHeight + Math.round(9 * root.scaleFactor)
             radius: height / 2
-            color: root.widgetSemanticContainer(root.widgetTertiaryRole)
+            color: root._isAbyssFamily
+                ? root.widgetSubSurface
+                : root.widgetSemanticContainer(root.widgetTertiaryRole)
 
             RowLayout {
                 id: weatherChip
@@ -220,14 +222,18 @@ AbstractBackgroundWidget {
                     text: root.weatherLine.icon
                     fill: 1
                     iconSize: Math.round(Appearance.font.pixelSize.normal * root.scaleFactor)
-                    color: root.widgetSemanticOnContainer(root.widgetTertiaryRole)
+                    color: root._isAbyssFamily
+                        ? root.widgetAccent3Visible
+                        : root.widgetSemanticOnContainer(root.widgetTertiaryRole)
                 }
 
                 StyledText {
                     Layout.fillWidth: true
                     text: root.weatherLine.text
                     elide: Text.ElideRight
-                    color: root.widgetSemanticOnContainer(root.widgetTertiaryRole)
+                    color: root._isAbyssFamily
+                        ? root.widgetInk
+                        : root.widgetSemanticOnContainer(root.widgetTertiaryRole)
                     font.pixelSize: Math.round(Appearance.font.pixelSize.smaller * root.scaleFactor)
                     font.weight: Font.Medium
                 }
@@ -244,33 +250,43 @@ AbstractBackgroundWidget {
 
             RippleButton {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 implicitHeight: Math.round(38 * root.scaleFactor)
                 buttonRadius: height / 2
-                colBackground: root.widgetSemanticContainer(root.widgetPrimaryRole)
-                colBackgroundHover: ColorUtils.mix(root.widgetSemanticContainer(root.widgetPrimaryRole),
-                    root.widgetSemanticOnContainer(root.widgetPrimaryRole), 0.90)
-                colRipple: ColorUtils.mix(root.widgetSemanticContainer(root.widgetPrimaryRole),
-                    root.widgetSemanticOnContainer(root.widgetPrimaryRole), 0.80)
+                readonly property color _lockBg: root._isAbyssFamily
+                    ? root.widgetSubSurfaceStrong
+                    : root.widgetSemanticContainer(root.widgetPrimaryRole)
+                readonly property color _lockInk: root._isAbyssFamily
+                    ? root.widgetInk
+                    : root.widgetSemanticOnContainer(root.widgetPrimaryRole)
+                colBackground: _lockBg
+                colBackgroundHover: ColorUtils.mix(_lockBg, _lockInk, 0.90)
+                colRipple: ColorUtils.mix(_lockBg, _lockInk, 0.80)
                 onClicked: root.lockScreen()
-                contentItem: RowLayout {
-                    spacing: Math.round(6 * root.scaleFactor)
-                    Item {
-                        Layout.fillWidth: true
-                    }
-                    MaterialSymbol {
-                        text: "lock"
-                        fill: 1
-                        iconSize: Math.round(17 * root.scaleFactor)
-                        color: root.widgetSemanticOnContainer(root.widgetPrimaryRole)
-                    }
-                    StyledText {
-                        text: Translation.tr("Lock")
-                        color: root.widgetSemanticOnContainer(root.widgetPrimaryRole)
-                        font.pixelSize: Math.round(Appearance.font.pixelSize.smaller * root.scaleFactor)
-                        font.weight: Font.Medium
-                    }
-                    Item {
-                        Layout.fillWidth: true
+                contentItem: Item {
+                    anchors.centerIn: parent
+                    implicitWidth: lockRow.implicitWidth
+                    implicitHeight: lockRow.implicitHeight
+                    Row {
+                        id: lockRow
+                        anchors.centerIn: parent
+                        spacing: Math.round(6 * root.scaleFactor)
+                        MaterialSymbol {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "lock"
+                            fill: 1
+                            iconSize: Math.round(17 * root.scaleFactor)
+                            color: root._isAbyssFamily ? root.widgetAccentVisible
+                                : root.widgetSemanticOnContainer(root.widgetPrimaryRole)
+                        }
+                        StyledText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Translation.tr("Lock")
+                            color: root._isAbyssFamily ? root.widgetInk
+                                : root.widgetSemanticOnContainer(root.widgetPrimaryRole)
+                            font.pixelSize: Math.round(Appearance.font.pixelSize.smaller * root.scaleFactor)
+                            font.weight: Font.Medium
+                        }
                     }
                 }
             }
@@ -279,18 +295,23 @@ AbstractBackgroundWidget {
                 implicitWidth: Math.round(38 * root.scaleFactor)
                 implicitHeight: Math.round(38 * root.scaleFactor)
                 buttonRadius: height / 2
-                colBackground: root.widgetSemanticContainer(root.widgetSecondaryRole)
-                colBackgroundHover: ColorUtils.mix(root.widgetSemanticContainer(root.widgetSecondaryRole),
-                    root.widgetSemanticOnContainer(root.widgetSecondaryRole), 0.90)
-                colRipple: ColorUtils.mix(root.widgetSemanticContainer(root.widgetSecondaryRole),
-                    root.widgetSemanticOnContainer(root.widgetSecondaryRole), 0.80)
+                readonly property color _settingsBg: root._isAbyssFamily
+                    ? root.widgetSubSurface
+                    : root.widgetSemanticContainer(root.widgetSecondaryRole)
+                readonly property color _settingsInk: root._isAbyssFamily
+                    ? root.widgetInkMuted
+                    : root.widgetSemanticOnContainer(root.widgetSecondaryRole)
+                colBackground: _settingsBg
+                colBackgroundHover: ColorUtils.mix(_settingsBg, _settingsInk, 0.90)
+                colRipple: ColorUtils.mix(_settingsBg, _settingsInk, 0.80)
                 onClicked: GlobalStates.settingsOverlayOpen = true
                 contentItem: MaterialSymbol {
                     anchors.centerIn: parent
                     text: "settings"
                     fill: 1
                     iconSize: Math.round(17 * root.scaleFactor)
-                    color: root.widgetSemanticOnContainer(root.widgetSecondaryRole)
+                    color: root._isAbyssFamily ? root.widgetInkMuted
+                        : root.widgetSemanticOnContainer(root.widgetSecondaryRole)
                 }
                 StyledToolTip {
                     text: Translation.tr("Settings")
@@ -301,18 +322,23 @@ AbstractBackgroundWidget {
                 implicitWidth: Math.round(38 * root.scaleFactor)
                 implicitHeight: Math.round(38 * root.scaleFactor)
                 buttonRadius: height / 2
-                colBackground: root.widgetSemanticContainer(root.widgetSignalRole)
-                colBackgroundHover: ColorUtils.mix(root.widgetSemanticContainer(root.widgetSignalRole),
-                    root.widgetSemanticOnContainer(root.widgetSignalRole), 0.90)
-                colRipple: ColorUtils.mix(root.widgetSemanticContainer(root.widgetSignalRole),
-                    root.widgetSemanticOnContainer(root.widgetSignalRole), 0.80)
+                readonly property color _powerBg: root._isAbyssFamily
+                    ? ColorUtils.applyAlpha(root.widgetSignal, root.widgetPlateIsDark ? 0.16 : 0.13)
+                    : root.widgetSemanticContainer(root.widgetSignalRole)
+                readonly property color _powerInk: root._isAbyssFamily
+                    ? root.widgetSignal
+                    : root.widgetSemanticOnContainer(root.widgetSignalRole)
+                colBackground: _powerBg
+                colBackgroundHover: ColorUtils.mix(_powerBg, _powerInk, 0.90)
+                colRipple: ColorUtils.mix(_powerBg, _powerInk, 0.80)
                 onClicked: GlobalStates.sessionOpen = true
                 contentItem: MaterialSymbol {
                     anchors.centerIn: parent
                     text: "power_settings_new"
                     fill: 1
                     iconSize: Math.round(17 * root.scaleFactor)
-                    color: root.widgetSemanticOnContainer(root.widgetSignalRole)
+                    color: root._isAbyssFamily ? root.widgetSignal
+                        : root.widgetSemanticOnContainer(root.widgetSignalRole)
                 }
                 StyledToolTip {
                     text: Translation.tr("Power")

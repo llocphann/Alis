@@ -361,6 +361,21 @@ Singleton {
     property int parkedOn: -1
     property string parkedOutput: ""
 
+    Connections {
+        target: NiriService
+        enabled: CompositorService.isNiri && root.parkedOn >= 0
+        function onAllWorkspacesChanged(): void {
+            if (root.parkedOn < 0 || root.parkedOutput.length === 0)
+                return;
+            const active = (NiriService.allWorkspaces ?? []).find(ws => ws?.is_active && ws?.output === root.parkedOutput);
+            if (active && active.id !== root.parkedFrom && active.id !== root.parkedOn) {
+                root.parkedFrom = -1;
+                root.parkedOn = -1;
+                root.parkedOutput = "";
+            }
+        }
+    }
+
     function park(output: string): void {
         if (!root.stageEnabled || !root.parkEmptyWorkspace || !output || !CompositorService.isNiri || root.parkedFrom >= 0)
             return;
@@ -373,9 +388,32 @@ Singleton {
             || windows.some(win => win?.workspace_id === active.id);
         if (!hasApps)
             return;
+        const dynamicCount = Boolean(Config.options?.bar?.workspaces?.dynamicCount ?? false);
+        const shown = Math.max(1, Number(Config.options?.bar?.workspaces?.shown ?? 5));
+        const activeIdx = Number(active.idx ?? 0);
         const empty = spaces
-            .filter(ws => ws.id !== active.id && !windows.some(win => win?.workspace_id === ws.id))
-            .sort((a, b) => (b.idx ?? 0) - (a.idx ?? 0))[0];
+            .filter(ws => ws.id !== active.id
+                && (ws.active_window_id === null || ws.active_window_id === undefined)
+                && !windows.some(win => win?.workspace_id === ws.id))
+            .sort((a, b) => {
+                const aIdx = Number(a.idx ?? 0);
+                const bIdx = Number(b.idx ?? 0);
+                const aInStrip = (dynamicCount || aIdx <= shown) ? 0 : 1;
+                const bInStrip = (dynamicCount || bIdx <= shown) ? 0 : 1;
+                if (aInStrip !== bInStrip)
+                    return aInStrip - bInStrip;
+                const aNamed = a.name ? 0 : 1;
+                const bNamed = b.name ? 0 : 1;
+                if (aNamed !== bNamed)
+                    return aNamed - bNamed;
+                const aDist = Math.abs(aIdx - activeIdx);
+                const bDist = Math.abs(bIdx - activeIdx);
+                if (aDist !== bDist)
+                    return aDist - bDist;
+                if ((aIdx > activeIdx) !== (bIdx > activeIdx))
+                    return aIdx > activeIdx ? -1 : 1;
+                return aIdx - bIdx;
+            })[0];
         if (!empty || empty.id === undefined)
             return;
         root.parkedFrom = active.id;

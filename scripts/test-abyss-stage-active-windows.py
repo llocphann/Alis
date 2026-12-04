@@ -62,8 +62,18 @@ def test_source_contracts() -> None:
     assert "function onCaptureReadyChanged()" in perimeter
     assert 'const waitStageCapture = window.editStageMode.length > 0' in perimeter
     assert 'if (window.editStageMode === "widgets")' in perimeter and 'DesktopEditStage.park(window.outputName)' in perimeter
-    assert "visible: window.editStageVisible && window.desktopHasApps" in perimeter
+    assert "visible: window.editStageVisible\n" in perimeter
+    assert "opacity: (window.desktopHasApps || window._stageWsMaskHold) ? 1.0 : 0.0" in perimeter
     assert "AbyssStageActiveWindows 1.0 AbyssStageActiveWindows.qml" in qmldir
+
+    edit_stage = (ROOT / "services/DesktopEditStage.qml").read_text(encoding="utf-8")
+    niri_service = (ROOT / "services/NiriService.qml").read_text(encoding="utf-8")
+    abyss_bar = (ROOT / "modules/abyss/bar/AbyssBar.qml").read_text(encoding="utf-8")
+    workspaces = (ROOT / "modules/bar/Workspaces.qml").read_text(encoding="utf-8")
+    assert "aInStrip" in edit_stage and "Math.abs(aIdx - activeIdx)" in edit_stage, "DesktopEditStage.park must prefer nearest empty workspace in strip"
+    assert "ws.active_window_id === undefined" in niri_service, "NiriService must preserve explicit null active_window_id"
+    assert "property real stageScale: 1" in abyss_bar and "root.stageScale" in abyss_bar, "AbyssBar must scale inputRegions with stageScale"
+    assert "Math.max(wsCount, root.outputWorkspaces.length)" in workspaces, "Workspaces scroll must step +/-1 across overflow workspaces"
 
     for tok in (
         "ScreencopyView",
@@ -282,6 +292,7 @@ def test_qml_runtime() -> None:
             "pragma Singleton\nimport QtQuick\nQtObject {\n"
             "  property var previewCache: ({})\n"
             "  function getPreviewUrl(id) { return previewCache[id]?.path ?? '' }\n"
+            "  function captureForTaskView(ids) {}\n"
             "}\n",
             encoding="utf-8",
         )
@@ -298,6 +309,13 @@ def test_qml_runtime() -> None:
         common_dir = folder / "modules/common"
         widgets_dir = common_dir / "widgets"
         widgets_dir.mkdir(parents=True)
+        func_dir = common_dir / "functions"
+        func_dir.mkdir(parents=True)
+        (func_dir / "qmldir").write_text("module qs.modules.common.functions\nsingleton ColorUtils 1.0 ColorUtils.qml\n", encoding="utf-8")
+        (func_dir / "ColorUtils.qml").write_text(
+            "pragma Singleton\nimport QtQuick\nQtObject { function tonalStep(c, s, m) { return c } }\n",
+            encoding="utf-8",
+        )
         (common_dir / "qmldir").write_text(
             "module qs.modules.common\nsingleton Appearance 1.0 Appearance.qml\nsingleton Config 1.0 Config.qml\n",
             encoding="utf-8",

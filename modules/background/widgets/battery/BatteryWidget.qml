@@ -31,8 +31,8 @@ AbstractBackgroundWidget {
     visibleWhenLocked: true
     needsColText: true
     resizableAxes: ({ uniform: "widgetScale" })
-    resizeMinWidth: 40
-    resizeMinHeight: 40
+    resizeMinWidth: 112
+    resizeMinHeight: 72
 
     editPopoverContent: Component {
         ColumnLayout {
@@ -87,7 +87,9 @@ AbstractBackgroundWidget {
     readonly property string _batteryRole: Battery.isLow ? root.widgetSignalRole
         : Battery.isCharging ? root.widgetTertiaryRole : root.widgetPrimaryRole
     readonly property color accentColor: root.widgetSemanticColor(root._batteryRole)
-    readonly property color trackColor: root.widgetSemanticContainer(root._batteryRole)
+    readonly property color trackColor: root._isAbyssFamily
+        ? root.widgetSubSurface
+        : root.widgetSemanticContainer(root._batteryRole)
 
     // ── Text helpers ─────────────────────────────────────────
     readonly property string percentText: Math.round(Battery.percentage * 100) + "%"
@@ -128,7 +130,9 @@ AbstractBackgroundWidget {
     // ── Ring mode ─────────────────────────────────────────────
     Item {
         anchors.fill: parent
-        anchors.margins: Appearance.angelEverywhere || Appearance.alisEverywhere ? 4 : 0
+        anchors.margins: root._isAbyssFamily
+            ? Math.round(12 * root.scaleFactor)
+            : (Appearance.angelEverywhere || Appearance.alisEverywhere ? 4 : 0)
         visible: root.displayMode === "ring"
 
         Column {
@@ -143,16 +147,30 @@ AbstractBackgroundWidget {
                 colPrimary: root.accentColor
                 colSecondary: root.trackColor
 
-                // Percentage text centered in ring
-                StyledText {
+                // Percentage + optional charging bolt centered in ring
+                Row {
                     anchors.centerIn: parent
-                    text: root.percentText
-                    color: root.widgetInk
-                    font {
-                        pixelSize: Math.round(Appearance.font.pixelSize.normal * root.scaleFactor)
-                        family: Appearance.font.family.numbers
-                        weight: Font.DemiBold
-                        features: ({ "tnum": 1 })
+                    spacing: Math.round(2 * root.scaleFactor)
+
+                    MaterialSymbol {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: Battery.isCharging
+                        text: "bolt"
+                        fill: 1
+                        iconSize: Math.round(Appearance.font.pixelSize.small * root.scaleFactor)
+                        color: root.accentColor
+                    }
+
+                    StyledText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.percentText
+                        color: root.widgetInk
+                        font {
+                            pixelSize: Math.round(Appearance.font.pixelSize.normal * root.scaleFactor)
+                            family: Appearance.font.family.numbers
+                            weight: Font.DemiBold
+                            features: ({ "tnum": 1 })
+                        }
                     }
                 }
             }
@@ -174,7 +192,9 @@ AbstractBackgroundWidget {
     // ── Bars mode (VU meter style) ────────────────────────────
     Item {
         anchors.fill: parent
-        anchors.margins: Appearance.angelEverywhere || Appearance.alisEverywhere ? 4 : 0
+        anchors.margins: root._isAbyssFamily
+            ? Math.round(12 * root.scaleFactor)
+            : (Appearance.angelEverywhere || Appearance.alisEverywhere ? 4 : 0)
         visible: root.displayMode === "bars"
 
         Row {
@@ -232,19 +252,34 @@ AbstractBackgroundWidget {
             id: _barsLabel
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
-            spacing: Math.round(6 * root.scaleFactor)
+            spacing: Math.round(5 * root.scaleFactor)
+
+            MaterialSymbol {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: Battery.isCharging
+                text: "bolt"
+                fill: 1
+                iconSize: Math.round(Appearance.font.pixelSize.small * root.scaleFactor)
+                color: root.accentColor
+            }
 
             StyledText {
+                anchors.verticalCenter: parent.verticalCenter
                 text: root.percentText
                 color: root.widgetInk
-                font { pixelSize: Math.round(Appearance.font.pixelSize.small * root.scaleFactor); family: Appearance.font.family.numbers; weight: Font.DemiBold }
+                font {
+                    pixelSize: Math.round(Appearance.font.pixelSize.small * root.scaleFactor)
+                    family: Appearance.font.family.numbers
+                    weight: Font.DemiBold
+                    features: ({ "tnum": 1 })
+                }
             }
             StyledText {
+                anchors.verticalCenter: parent.verticalCenter
                 text: root.timeLabel
                 color: root.widgetInkMuted
                 visible: root.timeLabel !== ""
                 font { pixelSize: Math.round(Appearance.font.pixelSize.smaller * root.scaleFactor); family: Appearance.font.family.main }
-                anchors.baseline: parent.children[0].baseline
             }
         }
     }
@@ -252,7 +287,9 @@ AbstractBackgroundWidget {
     // ── Pill mode (minimal horizontal bar) ────────────────────
     Item {
         anchors.fill: parent
-        anchors.margins: Appearance.angelEverywhere || Appearance.alisEverywhere ? 8 : 4
+        anchors.margins: root._isAbyssFamily
+            ? Math.round(12 * root.scaleFactor)
+            : (Appearance.angelEverywhere || Appearance.alisEverywhere ? 8 : 4)
         visible: root.displayMode === "pill"
 
         // Percentage + time above pill
@@ -261,19 +298,34 @@ AbstractBackgroundWidget {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: _pillTrack.top
             anchors.bottomMargin: Math.round(4 * root.scaleFactor)
-            spacing: Math.round(6 * root.scaleFactor)
+            spacing: Math.round(5 * root.scaleFactor)
+
+            MaterialSymbol {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: Battery.isCharging
+                text: "bolt"
+                fill: 1
+                iconSize: Math.round(Appearance.font.pixelSize.normal * root.scaleFactor)
+                color: root.accentColor
+            }
 
             StyledText {
+                anchors.verticalCenter: parent.verticalCenter
                 text: root.percentText
                 color: root.widgetInk
-                font { pixelSize: Math.round(Appearance.font.pixelSize.normal * root.scaleFactor); family: Appearance.font.family.numbers; weight: Font.DemiBold }
+                font {
+                    pixelSize: Math.round(Appearance.font.pixelSize.normal * root.scaleFactor)
+                    family: Appearance.font.family.numbers
+                    weight: Font.DemiBold
+                    features: ({ "tnum": 1 })
+                }
             }
             StyledText {
+                anchors.verticalCenter: parent.verticalCenter
                 text: root.timeLabel
                 color: root.widgetInkMuted
                 visible: root.timeLabel !== ""
                 font { pixelSize: Math.round(Appearance.font.pixelSize.smaller * root.scaleFactor); family: Appearance.font.family.main }
-                anchors.baseline: parent.children[0].baseline
             }
         }
 

@@ -16,6 +16,10 @@ Item {
     property alias animateYPos: yBehavior.enabled
     property bool draggable: true
     property real dragThreshold: 6
+    property real dragMinX: -100000
+    property real dragMaxX: 100000
+    property real dragMinY: -100000
+    property real dragMaxY: 100000
     readonly property bool containsPress: _dragArea.pressed
     readonly property bool isDragging: _dragArea.drag.active
 
@@ -37,6 +41,10 @@ Item {
             // sticky notes / future interactive widgets become un-typeable.
             enabled: root.draggable
             drag.target: root.draggable ? root : undefined
+            drag.minimumX: root.dragMinX
+            drag.maximumX: Math.max(root.dragMinX, root.dragMaxX)
+            drag.minimumY: root.dragMinY
+            drag.maximumY: Math.max(root.dragMinY, root.dragMaxY)
             drag.threshold: root.dragThreshold
             cursorShape: (root.draggable && pressed) ? Qt.ClosedHandCursor : root.draggable ? Qt.OpenHandCursor : Qt.ArrowCursor
             onPressed: root.pressed()

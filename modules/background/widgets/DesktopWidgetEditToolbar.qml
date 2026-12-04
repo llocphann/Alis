@@ -75,22 +75,22 @@ Item {
     readonly property int dynamicOpacityValue: Number(Config.getNestedValue("background.widgets.dynamicOpacity", 0))
 
     readonly property var builtinWidgets: [
-        { key: "clock", icon: "schedule", label: Translation.tr("Clock"), defaultOn: true, accent: "#7aa2f7", tags: "time analog digital date" },
-        { key: "weather", icon: "cloud", label: Translation.tr("Weather"), defaultOn: false, accent: "#64b5f6", tags: "forecast temperature sky rain" },
-        { key: "mediaControls", icon: "album", label: Translation.tr("Media"), defaultOn: false, accent: "#b39ddb", tags: "music player audio now playing spotify" },
-        { key: "systemMonitor", icon: "monitor_heart", label: Translation.tr("System Monitor"), defaultOn: false, accent: "#4dd0e1", tags: "cpu ram gpu vitals resources" },
-        { key: "calendarUpcoming", icon: "event", label: Translation.tr("Upcoming Events"), defaultOn: false, accent: "#ef5350", tags: "calendar agenda schedule month" },
-        { key: "notes", icon: "sticky_note_2", label: Translation.tr("Notes"), defaultOn: false, accent: "#ffca28", tags: "memo sticky todo text" },
-        { key: "battery", icon: "battery_full", label: Translation.tr("Battery"), defaultOn: false, accent: "#66bb6a", tags: "power charge laptop energy" },
-        { key: "visualizer", icon: "graphic_eq", label: Translation.tr("Visualizer"), defaultOn: false, accent: "#ab47bc", tags: "spectrum cava equalizer sound wave" },
-        { key: "newsTicker", icon: "newspaper", label: Translation.tr("News Ticker"), defaultOn: false, accent: "#ffa726", tags: "rss headlines feed articles" },
-        { key: "worldClock", icon: "public", label: Translation.tr("World Clock"), defaultOn: false, accent: "#29b6f6", tags: "timezone global cities utc" },
-        { key: "uptime", icon: "avg_pace", label: Translation.tr("System Uptime"), defaultOn: false, accent: "#26a69a", tags: "boot session duration timer" },
-        { key: "userCard", icon: "account_circle", label: Translation.tr("User Card"), defaultOn: false, accent: "#7e57c2", tags: "profile avatar host whoami" },
-        { key: "customImage", icon: "add_photo_alternate", label: Translation.tr("Custom Image"), defaultOn: false, accent: "#ec407a", tags: "picture photo sticker frame" },
-        { key: "imageConverter", icon: "transform", label: Translation.tr("Image Converter"), defaultOn: false, accent: "#5c6bc0", tags: "png jpg webp format convert" },
-        { key: "japaneseTypography", icon: "translate", label: Translation.tr("Japanese Typography"), defaultOn: false, accent: "#ff7043", tags: "kana kanji vertical quote" },
-        { key: "github", icon: "deployed_code", label: Translation.tr("GitHub"), defaultOn: false, accent: "#43a047", tags: "github commits heatmap streak code activity" }
+        { key: "clock", icon: "schedule", label: Translation.tr("Clock"), defaultOn: true, accent: Appearance.colors.colPrimary, tags: "time analog digital date" },
+        { key: "weather", icon: "cloud", label: Translation.tr("Weather"), defaultOn: false, accent: Appearance.colors.colSecondary, tags: "forecast temperature sky rain" },
+        { key: "mediaControls", icon: "album", label: Translation.tr("Media"), defaultOn: false, accent: Appearance.colors.colTertiary, tags: "music player audio now playing spotify" },
+        { key: "systemMonitor", icon: "monitor_heart", label: Translation.tr("System Monitor"), defaultOn: false, accent: CF.ColorUtils.mix(Appearance.colors.colPrimary, Appearance.colors.colTertiary, 0.45), tags: "cpu ram gpu vitals resources" },
+        { key: "calendarUpcoming", icon: "event", label: Translation.tr("Upcoming Events"), defaultOn: false, accent: CF.ColorUtils.mix(Appearance.colors.colTertiary, Appearance.m3colors.m3error, 0.55), tags: "calendar agenda schedule month" },
+        { key: "notes", icon: "sticky_note_2", label: Translation.tr("Notes"), defaultOn: false, accent: CF.ColorUtils.mix(Appearance.colors.colTertiary, Appearance.colors.colSecondary, 0.55), tags: "memo sticky todo text" },
+        { key: "battery", icon: "battery_full", label: Translation.tr("Battery"), defaultOn: false, accent: Appearance.colors.colSecondary, tags: "power charge laptop energy" },
+        { key: "visualizer", icon: "graphic_eq", label: Translation.tr("Visualizer"), defaultOn: false, accent: Appearance.colors.colPrimary, tags: "spectrum cava equalizer sound wave" },
+        { key: "newsTicker", icon: "newspaper", label: Translation.tr("News Ticker"), defaultOn: false, accent: Appearance.colors.colTertiary, tags: "rss headlines feed articles" },
+        { key: "worldClock", icon: "public", label: Translation.tr("World Clock"), defaultOn: false, accent: Appearance.colors.colPrimary, tags: "timezone global cities utc" },
+        { key: "uptime", icon: "avg_pace", label: Translation.tr("System Uptime"), defaultOn: false, accent: CF.ColorUtils.mix(Appearance.colors.colPrimary, Appearance.colors.colSecondary, 0.50), tags: "boot session duration timer" },
+        { key: "userCard", icon: "account_circle", label: Translation.tr("User Card"), defaultOn: false, accent: Appearance.colors.colSecondary, tags: "profile avatar host whoami" },
+        { key: "customImage", icon: "add_photo_alternate", label: Translation.tr("Custom Image"), defaultOn: false, accent: Appearance.colors.colTertiary, tags: "picture photo sticker frame" },
+        { key: "imageConverter", icon: "transform", label: Translation.tr("Image Converter"), defaultOn: false, accent: CF.ColorUtils.mix(Appearance.colors.colPrimary, Appearance.colors.colSecondary, 0.35), tags: "png jpg webp format convert" },
+        { key: "japaneseTypography", icon: "translate", label: Translation.tr("Japanese Typography"), defaultOn: false, accent: CF.ColorUtils.mix(Appearance.colors.colTertiary, Appearance.m3colors.m3error, 0.40), tags: "kana kanji vertical quote" },
+        { key: "github", icon: "deployed_code", label: Translation.tr("GitHub"), defaultOn: false, accent: Appearance.colors.colPrimary, tags: "github commits heatmap streak code activity" }
     ]
 
     function isWidgetEnabled(layoutKey: string, defaultOn: bool): bool {
@@ -467,9 +467,7 @@ Item {
         id: weatherPreviewComp
         Rectangle {
             radius: 8
-            color: Qt.alpha("#64b5f6", 0.12)
-            border.width: 1
-            border.color: Qt.alpha("#64b5f6", 0.22)
+            color: Qt.alpha(Appearance.colors.colSecondary, 0.12)
 
             Row {
                 anchors.top: parent.top
@@ -490,7 +488,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: "partly_cloudy_day"
                     iconSize: 13
-                    color: "#90caf9"
+                    color: Appearance.colors.colSecondary
                 }
             }
 
@@ -500,6 +498,10 @@ Item {
                 anchors.bottom: parent.bottom
                 anchors.margins: 6
                 height: 20
+                readonly property color lineCol: Appearance.colors.colTertiary
+                readonly property color dotCol: Appearance.colors.colSecondary
+                onLineColChanged: if (available) requestPaint()
+                onDotColChanged: if (available) requestPaint()
                 onPaint: {
                     if (width <= 0 || height <= 0)
                         return;
@@ -507,14 +509,14 @@ Item {
                     if (!ctx)
                         return;
                     ctx.clearRect(0, 0, width, height);
-                    ctx.strokeStyle = "#f4b942";
+                    ctx.strokeStyle = lineCol;
                     ctx.lineWidth = 1.6;
                     ctx.beginPath();
                     ctx.moveTo(2, height * 0.72);
                     ctx.bezierCurveTo(width * 0.32, height * 0.18, width * 0.64, height * 0.24, width - 6, height * 0.58);
                     ctx.stroke();
 
-                    ctx.fillStyle = "#64b5f6";
+                    ctx.fillStyle = dotCol;
                     ctx.beginPath();
                     ctx.arc(width * 0.72, height * 0.42, 2.4, 0, Math.PI * 2);
                     ctx.fill();
@@ -529,9 +531,7 @@ Item {
         id: mediaPreviewComp
         Rectangle {
             radius: 8
-            color: Qt.alpha("#b39ddb", 0.12)
-            border.width: 1
-            border.color: Qt.alpha("#b39ddb", 0.22)
+            color: Qt.alpha(Appearance.colors.colTertiary, 0.12)
 
             Row {
                 id: mediaInnerRow
@@ -545,16 +545,13 @@ Item {
                 Rectangle {
                     width: 34
                     height: 34
-                    radius: 7
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: Qt.alpha("#7e57c2", 0.65) }
-                        GradientStop { position: 1.0; color: Qt.alpha("#283593", 0.75) }
-                    }
+                    radius: 8
+                    color: Qt.alpha(Appearance.colors.colTertiary, 0.22)
                     MaterialSymbol {
                         anchors.centerIn: parent
                         text: "music_note"
                         iconSize: 16
-                        color: "#ede7f6"
+                        color: Appearance.colors.colTertiary
                     }
                 }
 
@@ -596,9 +593,7 @@ Item {
         id: monitorPreviewComp
         Rectangle {
             radius: 8
-            color: Qt.alpha("#4dd0e1", 0.10)
-            border.width: 1
-            border.color: Qt.alpha("#4dd0e1", 0.22)
+            color: Qt.alpha(Appearance.colors.colPrimary, 0.10)
 
             StyledText {
                 anchors.top: parent.top
@@ -624,7 +619,7 @@ Item {
                     height: 3.5
                     radius: 1.7
                     color: Qt.alpha(Appearance.colors.colOnLayer1, 0.16)
-                    Rectangle { width: 18; height: parent.height; radius: 1.7; color: "#4dd0e1" }
+                    Rectangle { width: 18; height: parent.height; radius: 1.7; color: Appearance.colors.colSecondary }
                 }
                 Rectangle {
                     width: 28
@@ -642,6 +637,9 @@ Item {
                 anchors.bottomMargin: 5
                 width: 58
                 height: 22
+                readonly property color strokeCol: Appearance.colors.colPrimary
+                readonly property color fillCol: Qt.alpha(Appearance.colors.colPrimary, 0.22)
+                onStrokeColChanged: if (available) requestPaint()
                 onPaint: {
                     if (width <= 0 || height <= 0)
                         return;
@@ -657,7 +655,7 @@ Item {
                     ctx.lineTo(width, height * 0.76);
                     ctx.lineTo(width, height);
                     ctx.closePath();
-                    ctx.fillStyle = "rgba(77, 208, 225, 0.22)";
+                    ctx.fillStyle = fillCol;
                     ctx.fill();
 
                     ctx.beginPath();
@@ -665,7 +663,7 @@ Item {
                     ctx.lineTo(width * 0.35, height * 0.52);
                     ctx.lineTo(width * 0.68, height * 0.28);
                     ctx.lineTo(width, height * 0.76);
-                    ctx.strokeStyle = "#4dd0e1";
+                    ctx.strokeStyle = strokeCol;
                     ctx.lineWidth = 1.5;
                     ctx.stroke();
                 }
@@ -678,9 +676,7 @@ Item {
         id: calendarPreviewComp
         Rectangle {
             radius: 8
-            color: Qt.alpha("#ef5350", 0.10)
-            border.width: 1
-            border.color: Qt.alpha("#ef5350", 0.22)
+            color: Qt.alpha(Appearance.colors.colPrimary, 0.10)
 
             Row {
                 anchors.verticalCenter: parent.verticalCenter
@@ -695,7 +691,7 @@ Item {
                         width: 14
                         height: 3.5
                         radius: 1.7
-                        color: "#ef5350"
+                        color: Appearance.m3colors.m3error
                     }
                     StyledText {
                         text: "30"
@@ -735,14 +731,14 @@ Item {
                 width: 34
                 height: 38
                 radius: 7
-                color: "#f2be38"
+                color: Appearance.colors.colTertiaryContainer
 
                 Column {
                     anchors.centerIn: parent
                     spacing: 4.5
-                    Rectangle { width: 20; height: 2.6; radius: 1.3; color: "#2b2108" }
-                    Rectangle { width: 20; height: 2.6; radius: 1.3; color: "#2b2108" }
-                    Rectangle { width: 13; height: 2.6; radius: 1.3; color: "#2b2108" }
+                    Rectangle { width: 20; height: 2.6; radius: 1.3; color: Appearance.colors.colOnTertiaryContainer }
+                    Rectangle { width: 20; height: 2.6; radius: 1.3; color: Appearance.colors.colOnTertiaryContainer }
+                    Rectangle { width: 13; height: 2.6; radius: 1.3; color: Qt.alpha(Appearance.colors.colOnTertiaryContainer, 0.68) }
                 }
             }
         }
@@ -760,16 +756,16 @@ Item {
                     width: 8
                     height: 3
                     radius: 1.5
-                    color: Qt.alpha("#66bb6a", 0.72)
+                    color: Qt.alpha(Appearance.colors.colSecondary, 0.72)
                 }
 
                 Rectangle {
                     width: 22
                     height: 34
                     radius: 5
-                    color: Qt.alpha("#66bb6a", 0.22)
+                    color: Qt.alpha(Appearance.colors.colSecondary, 0.20)
                     border.width: 1.5
-                    border.color: "#66bb6a"
+                    border.color: Appearance.colors.colSecondary
 
                     Rectangle {
                         anchors.left: parent.left
@@ -778,7 +774,7 @@ Item {
                         anchors.margins: 3
                         height: 22
                         radius: 3
-                        color: "#57c95d"
+                        color: Appearance.colors.colSecondary
                     }
                 }
             }
@@ -805,7 +801,7 @@ Item {
                         radius: 2.25
                         color: index % 2 === 0
                             ? Appearance.colors.colPrimary
-                            : Qt.alpha("#ab47bc", 0.88)
+                            : Qt.alpha(Appearance.colors.colTertiary, 0.88)
                     }
                 }
             }
@@ -816,9 +812,7 @@ Item {
         id: newsPreviewComp
         Rectangle {
             radius: 8
-            color: Qt.alpha("#ffa726", 0.10)
-            border.width: 1
-            border.color: Qt.alpha("#ffa726", 0.22)
+            color: Qt.alpha(Appearance.colors.colTertiary, 0.10)
 
             Column {
                 anchors.verticalCenter: parent.verticalCenter
@@ -832,13 +826,13 @@ Item {
                     width: 26
                     height: 11
                     radius: 5.5
-                    color: Qt.alpha("#ffa726", 0.28)
+                    color: Qt.alpha(Appearance.colors.colTertiary, 0.24)
                     StyledText {
                         anchors.centerIn: parent
                         text: "RSS"
                         font.pixelSize: 7
                         font.weight: Font.Bold
-                        color: "#ffb74d"
+                        color: Appearance.colors.colTertiary
                     }
                 }
                 Rectangle { width: parent.width; height: 4; radius: 2; color: Qt.alpha(Appearance.colors.colOnLayer1, 0.65) }
@@ -869,7 +863,7 @@ Item {
                         width: Math.max(0, wcCol.width)
                         height: 18
                         radius: 6
-                        color: Qt.alpha("#29b6f6", modelData.bright ? 0.18 : 0.08)
+                        color: Qt.alpha(Appearance.colors.colPrimary, modelData.bright ? 0.18 : 0.08)
                         Row {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.left: parent.left
@@ -879,7 +873,7 @@ Item {
                                 text: modelData.city
                                 font.pixelSize: 8
                                 font.weight: Font.DemiBold
-                                color: "#4fc3f7"
+                                color: Appearance.colors.colPrimary
                             }
                             StyledText {
                                 text: modelData.time
@@ -908,7 +902,7 @@ Item {
                     font.pixelSize: 12
                     font.family: Appearance.font.family.numbers
                     font.weight: Font.DemiBold
-                    color: "#4db6ac"
+                    color: Appearance.colors.colSecondary
                 }
 
                 Row {
@@ -921,7 +915,7 @@ Item {
                             width: 6
                             height: 6
                             radius: 2
-                            color: index < 6 ? "#26a69a" : Qt.alpha("#26a69a", 0.25)
+                            color: index < 6 ? Appearance.colors.colPrimary : Qt.alpha(Appearance.colors.colPrimary, 0.24)
                         }
                     }
                 }
@@ -942,14 +936,12 @@ Item {
                     width: 30
                     height: 30
                     radius: 15
-                    color: Qt.alpha("#7e57c2", 0.28)
-                    border.width: 1
-                    border.color: Qt.alpha("#9575cd", 0.5)
+                    color: Qt.alpha(Appearance.colors.colSecondary, 0.24)
                     MaterialSymbol {
                         anchors.centerIn: parent
                         text: "person"
                         iconSize: 17
-                        color: "#b39ddb"
+                        color: Appearance.colors.colSecondary
                     }
                     Rectangle {
                         anchors.right: parent.right
@@ -957,7 +949,7 @@ Item {
                         width: 8
                         height: 8
                         radius: 4
-                        color: "#66bb6a"
+                        color: Appearance.colors.colPrimary
                         border.width: 1.5
                         border.color: Appearance.colors.colLayer2
                     }
@@ -967,7 +959,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 4
                     Rectangle { width: 38; height: 4.5; radius: 2.25; color: Qt.alpha(Appearance.colors.colOnLayer1, 0.7) }
-                    Rectangle { width: 26; height: 3.5; radius: 1.75; color: Qt.alpha("#9575cd", 0.65) }
+                    Rectangle { width: 26; height: 3.5; radius: 1.75; color: Qt.alpha(Appearance.colors.colSecondary, 0.65) }
                 }
             }
         }
@@ -981,9 +973,7 @@ Item {
                 width: 58
                 height: 40
                 radius: 7
-                color: Qt.alpha("#ec407a", 0.14)
-                border.width: 1
-                border.color: Qt.alpha("#ec407a", 0.36)
+                color: Qt.alpha(Appearance.colors.colTertiary, 0.14)
                 clip: true
 
                 Rectangle {
@@ -992,7 +982,7 @@ Item {
                     width: 8
                     height: 8
                     radius: 4
-                    color: "#ffca28"
+                    color: Appearance.colors.colSecondary
                 }
 
                 Rectangle {
@@ -1002,7 +992,7 @@ Item {
                     height: 28
                     radius: 4
                     rotation: 45
-                    color: Qt.alpha("#ec407a", 0.45)
+                    color: Qt.alpha(Appearance.colors.colTertiary, 0.42)
                 }
 
                 Rectangle {
@@ -1012,7 +1002,7 @@ Item {
                     height: 32
                     radius: 4
                     rotation: 45
-                    color: Qt.alpha("#ab47bc", 0.55)
+                    color: Qt.alpha(Appearance.colors.colPrimary, 0.48)
                 }
             }
         }
@@ -1029,15 +1019,13 @@ Item {
                     width: 28
                     height: 24
                     radius: 5
-                    color: Qt.alpha("#5c6bc0", 0.24)
-                    border.width: 1
-                    border.color: Qt.alpha("#5c6bc0", 0.45)
+                    color: Qt.alpha(Appearance.colors.colSecondary, 0.22)
                     StyledText {
                         anchors.centerIn: parent
                         text: "PNG"
                         font.pixelSize: 8
                         font.weight: Font.Bold
-                        color: "#9fa8da"
+                        color: Appearance.colors.colSecondary
                     }
                 }
 
@@ -1052,9 +1040,7 @@ Item {
                     width: 32
                     height: 24
                     radius: 5
-                    color: Qt.alpha(Appearance.colors.colPrimary, 0.24)
-                    border.width: 1
-                    border.color: Qt.alpha(Appearance.colors.colPrimary, 0.52)
+                    color: Qt.alpha(Appearance.colors.colPrimary, 0.22)
                     StyledText {
                         anchors.centerIn: parent
                         text: "WEBP"
@@ -1078,14 +1064,12 @@ Item {
                     width: 28
                     height: 34
                     radius: 6
-                    color: Qt.alpha("#ff7043", 0.20)
-                    border.width: 1
-                    border.color: Qt.alpha("#ff7043", 0.42)
+                    color: Qt.alpha(Appearance.colors.colTertiary, 0.20)
                     MaterialSymbol {
                         anchors.centerIn: parent
                         text: "translate"
                         iconSize: 16
-                        color: "#ff8a65"
+                        color: Appearance.colors.colTertiary
                     }
                 }
 
@@ -1094,7 +1078,7 @@ Item {
                     spacing: 3.5
                     Rectangle { width: 2.5; height: 28; radius: 1.25; color: Qt.alpha(Appearance.colors.colOnLayer1, 0.65) }
                     Rectangle { width: 2.5; height: 20; radius: 1.25; color: Qt.alpha(Appearance.colors.colSubtext, 0.45) }
-                    Rectangle { width: 2.5; height: 24; radius: 1.25; color: "#ff7043" }
+                    Rectangle { width: 2.5; height: 24; radius: 1.25; color: Appearance.colors.colPrimary }
                 }
             }
         }
@@ -1116,7 +1100,7 @@ Item {
                         height: 11
                         source: "github-symbolic.svg"
                         colorize: true
-                        color: "#66bb6a"
+                        color: Appearance.colors.colPrimary
                     }
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
@@ -1142,7 +1126,7 @@ Item {
                             radius: 1.5
                             color: modelData === 0
                                 ? Qt.alpha(Appearance.colors.colOnLayer1, 0.14)
-                                : Qt.alpha("#43a047", 0.28 + 0.18 * modelData)
+                                : Qt.alpha(Appearance.colors.colPrimary, 0.28 + 0.18 * modelData)
                         }
                     }
                 }
