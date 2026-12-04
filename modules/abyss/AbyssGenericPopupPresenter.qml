@@ -68,6 +68,17 @@ Item {
 
     signal closeRequested(string kind)
 
+    function followsSourceModule(kind): bool {
+        const k = String(kind ?? "")
+        return k === "dockAppMenu"
+            || k === "wifi" || k === "bluetooth" || k === "utilities"
+            || k === "clock" || k === "calendar" || k === "resources"
+            || k === "battery" || k === "media" || k === "weather"
+            || k === "workspaces" || k === "tray" || k === "audio"
+            || k === "launcher" || k === "timer" || k === "shellUpdate"
+            || k === "taskbar" || k === "notesTimers" || k === "notificationActivity"
+    }
+
     function beginReveal(): void {
         if (!root.resident || root.activeKind.length === 0
                 || root.desiredKind !== root.activeKind)
@@ -94,7 +105,7 @@ Item {
         root._evictedClosePending = false
         body.resetPresentationOwner()
         root.activeKind = String(kind)
-        root.activePosition = root.activeKind === "dockAppMenu"
+        root.activePosition = root.followsSourceModule(root.activeKind)
             ? ({})
             : Object.assign({},
                 Presentation.resolve(root.positions,root.activeKind,root.outputName))
@@ -154,8 +165,14 @@ Item {
         }
 
         if (desired === root.activeKind) {
-            if (desired === "dockAppMenu" && root.activeFallbackEdge === root.requestedFallbackEdge)
-                root.activeAlongCenter = Number(root.requestedAlongCenter ?? 0)
+            if (root.followsSourceModule(desired)) {
+                if (root.activeFallbackEdge === root.requestedFallbackEdge)
+                    root.activeAlongCenter = Number(root.requestedAlongCenter ?? 0)
+                else {
+                    root.finishRetract()
+                    return
+                }
+            }
             root.beginReveal()
             return
         }
@@ -166,10 +183,18 @@ Item {
     }
 
     onDesiredKindChanged: syncRequest()
-    onRequestedFallbackEdgeChanged:
-        if (!resident) activeFallbackEdge=requestedFallbackEdge
+    onRequestedFallbackEdgeChanged: {
+        if (!resident) {
+            activeFallbackEdge = requestedFallbackEdge
+        } else if (desiredKind === activeKind && activeKind.length > 0
+                && followsSourceModule(activeKind)
+                && activeFallbackEdge !== requestedFallbackEdge) {
+            finishRetract()
+        }
+    }
     onRequestedAlongCenterChanged: {
-        if (!resident || (activeKind === "dockAppMenu" && desiredKind === "dockAppMenu"
+        if (!resident || (activeKind.length > 0 && desiredKind === activeKind
+                && followsSourceModule(activeKind)
                 && activeFallbackEdge === requestedFallbackEdge))
             activeAlongCenter = requestedAlongCenter
     }

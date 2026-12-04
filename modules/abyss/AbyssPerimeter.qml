@@ -844,15 +844,27 @@ Scope {
                 }
             }
             function presentation(kind) { return Presentation.resolve(Config.options?.abyss?.positions,kind,outputName) }
-            function popupSourceModule(kind,edge,along) {
-                const moduleKind=kind==="utilities" ? "utilButtons"
-                    : ["wifi","bluetooth"].includes(kind) ? "tray" : ""
+            function popupModuleKind(kind): string {
+                const k = String(kind ?? "")
+                if (k === "utilities") return "utilButtons"
+                if (k === "wifi" || k === "bluetooth" || k === "tray") return "tray"
+                if (k === "launcher") return "distroIcon"
+                if (k === "calendar") return "clock"
+                if (["clock","resources","battery","media","weather","workspaces","timer","shellUpdate","taskbar","notesTimers","notificationActivity"].includes(k))
+                    return k
+                return ""
+            }
+            function popupSourceModule(kind,edge,along,allowAnyEdge = false) {
+                const moduleKind=popupModuleKind(kind)
                 if (!moduleKind || !bar.visible) return null
                 let fallback = null
                 let bestDist = Infinity
+                let anyEdgeFallback = null
                 for (const id of bar.moduleIds) {
                     const module=bar.itemForId(id),g=module?.geometry
                     if (module?.kind!==moduleKind || !module.visible || !g) continue
+                    if (!anyEdgeFallback && (module.inputRegion || module.cornerWrap))
+                        anyEdgeFallback = module
                     const edgeMatches = g.edge===edge
                         || (module.cornerWrap===true && (g.wrapCorner ?? "").toLowerCase().includes(edge))
                     if (!edgeMatches) continue
@@ -864,7 +876,7 @@ Scope {
                         fallback = module
                     }
                 }
-                return fallback
+                return fallback ?? (allowAnyEdge ? anyEdgeFallback : null)
             }
             function popupSourceRect(kind,edge,along): rect {
                 const m=popupSourceModule(kind,edge,along)
@@ -1944,8 +1956,13 @@ Scope {
                     companionExtension.yieldToUser()
                     const same = GlobalStates.abyssPopupKind === kind
                         && GlobalStates.abyssPopupTargetOutput === window.outputName
-                    if (same)
+                    if (same) {
+                        if (GlobalStates.abyssPopupEdge !== edge)
+                            GlobalStates.abyssPopupEdge = edge
+                        if (Math.abs(Number(GlobalStates.abyssPopupAlong ?? 0) - Number(along ?? 0)) > 0.5)
+                            GlobalStates.abyssPopupAlong = along
                         return
+                    }
                     // Explicit/clicked generic popups outrank transient hover sweeps (A2 #3).
                     if (GlobalStates.abyssPopupKind.length > 0 && !GlobalStates.abyssPopupTransient
                             && GlobalStates.abyssPopupTargetOutput === window.outputName)
@@ -2159,7 +2176,7 @@ Scope {
                 }
                 const rec = (bar.layoutRecords ?? []).find(r => r && r.kind === moduleKind)
                 if (rec) {
-                    const e = window.positionEdge(moduleKind, String(rec.edge ?? root.barEdge ?? "top"))
+                    const e = String(rec.edge ?? root.barEdge ?? "top")
                     const horiz = Geometry.horizontal(e)
                     const recH = Geometry.horizontal(String(rec.edge ?? e))
                     const cx = rec.content ? Number(rec.content.x ?? 0) + Number(rec.content.width ?? 0) * 0.5
@@ -2665,9 +2682,22 @@ Scope {
                     && requestedKind.length > 0
                     && GlobalStates.resolveOutputName(
                         GlobalStates.abyssPopupTargetOutput,[]) === window.outputName
+                readonly property var requestedSourceModule:
+                    requestedKind.length > 0 && requestedKind !== "dockAppMenu"
+                        ? window.popupSourceModule(
+                            requestedKind,
+                            GlobalStates.abyssPopupEdge || root.barEdge,
+                            GlobalStates.abyssPopupAlong,
+                            true)
+                        : null
                 requestedFallbackEdge:
-                    GlobalStates.abyssPopupEdge || root.barEdge
-                requestedAlongCenter: GlobalStates.abyssPopupAlong
+                    requestedSourceModule?.geometry?.edge
+                        || GlobalStates.abyssPopupEdge || root.barEdge
+                requestedAlongCenter:
+                    requestedSourceModule?.geometry
+                        ? (Number(requestedSourceModule.geometry.along ?? 0)
+                            + Number(requestedSourceModule.geometry.span ?? 0) * 0.5)
+                        : GlobalStates.abyssPopupAlong
                 hoverKind: window.transientPopupHoverKind
                 connectionSourceRect: window.popupSourceRect(
                     activeKind,activeFallbackEdge,activeAlongCenter)
@@ -2720,6 +2750,8 @@ Scope {
                     includeEdgeConnection: true
                     readonly property bool followEdgebarCornerAnchor:
                         Boolean(hostedPopup?._liquidAnchor?.edgebarCornerAnchor)
+                    readonly property bool followModuleAnchor:
+                        !followEdgebarCornerAnchor && Boolean(hostedPopup?._liquidAnchor)
                     floatingPopup: !followEdgebarCornerAnchor
                         && Boolean(hostedPopup?._liquidAnchor?.detached)
                     stackPolicy: "pyramid"
@@ -2741,7 +2773,7 @@ Scope {
                                     window?.presentation("notificationCenter") ?? ({}),edge,along,span,
                                     window?.width ?? 0,window?.height ?? 0)
                                 : ""
-                    joinedEdge: followEdgebarCornerAnchor
+                    joinedEdge: (followEdgebarCornerAnchor || followModuleAnchor)
                         ? (hostedPopup?._liquidAnchor?.popupJoinedEdge ?? "")
                         : (configuredJoinedEdge.length > 0
                             ? configuredJoinedEdge
@@ -2752,8 +2784,10 @@ Scope {
                     anchors.fill: parent
                     edge: followEdgebarCornerAnchor
                         ? (hostedPopup?._attachmentEdge ?? root?.barEdge ?? "bottom")
-                        : (window?.positionEdge(presentationKind,
-                            hostedPopup?._attachmentEdge ?? root?.barEdge ?? "top") ?? "top")
+                        : followModuleAnchor
+                            ? (hostedPopup?._attachmentEdge ?? root?.barEdge ?? "top")
+                            : (window?.positionEdge(presentationKind,
+                                hostedPopup?._attachmentEdge ?? root?.barEdge ?? "top") ?? "top")
                     outputName: window.outputName
                     preserveAspect: presentationKind === "workspaces"
                     readonly property bool isEdgebarRole:
@@ -2907,7 +2941,7 @@ Scope {
                         const fallbackAlong = (Geometry.horizontal(edge)
                             ? anchorBounds.x+anchorBounds.width/2
                             : anchorBounds.y+anchorBounds.height/2)-span/2
-                        return followEdgebarCornerAnchor
+                        return (followEdgebarCornerAnchor || followModuleAnchor)
                             ? fallbackAlong
                             : (window?.positionAlong(presentationKind,edge,span,fallbackAlong) ?? 0)
                     }

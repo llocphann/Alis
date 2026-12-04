@@ -1132,7 +1132,17 @@ ColumnLayout {
             ContentSubsectionLabel {
                 text: "Edge placement"
             }
-            AbyssPositionSettings { compactActions: true; compactVertical: width < 480 }
+            AbyssPositionSettings {
+                compactActions: true
+                compactVertical: width < 480
+                kind: "osd"
+                allowedKinds: [
+                    "osd", "volume", "brightness", "mic", "mediaOsd", "keyboardLayout", "voiceSearch", "polkit",
+                    "settings", "dashboard", "nexus", "overview", "clipboard", "controls",
+                    "leftPanel", "rightPanel", "quickNotes", "notificationCenter", "notifications",
+                    "session", "cheatsheet", "update", "dialog"
+                ]
+            }
 
             SettingsDivider {}
 
