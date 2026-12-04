@@ -496,7 +496,7 @@ def test_wallfx_v2_and_subject_mask() -> None:
         assert len(metas) == 1, f"Expected 1 perfil meta, got {metas}"
         meta = json.loads(metas[0].read_text())
         key = metas[0].stem
-        assert int(meta.get("v", 0)) == 3, f"Expected schema v3, got {meta}"
+        assert int(meta.get("v", 0)) == 4, f"Expected schema v4, got {meta}"
         assert meta.get("ok") is True and meta.get("source") == "ai", f"Unexpected Stage A meta: {meta}"
         assert re.match(r"^#[0-9a-fA-F]{6}$", str(meta.get("inkHex", ""))), f"Missing inkHex in v3 meta: {meta}"
         assert re.match(r"^#[0-9a-fA-F]{6}$", str(meta.get("emberHex", ""))), f"Missing emberHex in v3 meta: {meta}"
@@ -734,10 +734,71 @@ def test_wallfx_v2_and_subject_mask() -> None:
         assert "0.72" not in bg_src, "Background must not dim subjectCutoutLayer to 0.72 in Edit Mode"
         assert "editModeScrim.opacity" in bg_src and "editModeScrim.color" in bg_src, "subjectSourceComposite missing Edit Mode scrim parity"
         assert "!GlobalStates.widgetEditMode" in bg_src, "blurRequestedByWorkspace must gate off during widgetEditMode"
-        assert "maskThresholdMin: 0.0" in bg_src and "maskSpreadAtMin: 1.0" in bg_src, "subjectCutoutLayer must use linear soft matting"
+        cutout_block = bg_src.split("id: subjectCutoutLayer", 1)[1].split("id: widgetEditChromeOverlay", 1)[0]
+        assert "maskThresholdMin: 0.5" in cutout_block and "maskSpreadAtMin: 1.0" in cutout_block, "subjectCutoutLayer must use smoothstep maskThresholdMin: 0.5 / maskSpreadAtMin: 1.0"
+        assert "maskThresholdMin: 0.0" not in cutout_block, "subjectCutoutLayer must NOT use maskThresholdMin: 0.0 (occludes entire sky)"
         assert '"subjectMaskPending"' in bg_src and "property bool subjectMaskPending: false" in abw_src
         assert "Detecting wallpaper subject cutout..." in abw_src and "Detecting wallpaper subject cutout..." in dws_src
         assert "subjectMaskPending: root.subjectMaskPending" in wmp_src
+
+        # 2g. v4 pure-AI hero (no blind horizon fusion), cloud-top veto, and side-corner scrap vs tall structure
+        v4_venv = Path.home() / ".local/share/alis/wallfx-venv/venv/bin/python"
+        if v4_venv.is_file():
+            v4_probe = r"""
+import sys, numpy as np
+sys.path.insert(0, """ + json.dumps(str(WALLFX_HELPER.parent)) + r""")
+import wallfx_helper as w
+
+h, w_px = 180, 320
+edge_map_fn = w._compute_edge_strength
+
+# 1. Pure centered hero on a landscape horizon MUST keep source == "ai" (never glue full lower terrain)
+im1 = np.zeros((h, w_px, 3), np.uint8)
+im1[:95, :] = (25, 35, 65)      # sky
+im1[95:, :] = (55, 75, 45)      # darker green horizon terrain
+yy, xx = np.ogrid[:h, :w_px]
+hero_mask = (((xx - 160) / 30.0) ** 2 + ((yy - 110) / 44.0) ** 2) <= 1.0
+im1[hero_mask] = (230, 120, 70) # elliptical focal hero straddling horizon
+prob1 = np.where(hero_mask, 0.96, 0.0).astype(np.float32)
+_, _, cov1, _, _, ok1, src1 = w._stage_v4_segment(im1, prob1, edge_map_fn(im1))
+assert ok1 and src1 == "ai" and cov1 < 0.25, f"Expected pure AI hero without horizon fusion, got src={src1} cov={cov1:.3f}"
+
+# 2. Bright glowing cloud over dark bottom terrain MUST veto cloud top and find lower treeline
+im2 = np.zeros((h, w_px, 3), np.uint8)
+im2[:45, :] = (18, 18, 42)      # dark night zenith
+im2[45:, :] = (70, 210, 230)    # glowing turquoise cloud deck
+ridge2 = 125 + (10 * np.sin(xx / 28.0)).astype(int)
+im2[(yy >= ridge2)[..., None].repeat(3, axis=2)] = 0
+im2[yy >= ridge2] = (16, 18, 28) # dark foreground treeline silhouette
+res2 = w._dp_horizon_candidate(im2, edge_map_fn(im2))
+assert res2 is not None, "Expected DP horizon to detect lower dark terrain"
+cb2, _, cov2, _ = res2
+assert cov2 < 0.45 and int(cb2[80, 160]) == 0 and int(cb2[150, 160]) == 1, (
+    f"DP horizon mistook bright cloud deck for foreground! cov={cov2:.3f}, y80={cb2[80,160]}, y150={cb2[150,160]}"
+)
+
+# 3. Tiny stubby side-corner scrap yields to strong horizon; tall vertical foreground stays AI
+im3 = np.zeros((h, w_px, 3), np.uint8)
+im3[:, :] = (200, 140, 95)      # warm sunset sky
+ridge3 = 88 + (12 * np.sin(xx / 34.0)).astype(int)
+im3[yy >= ridge3] = (32, 36, 44) # dark mountain range
+scrap_mask = (((xx - 308) / 14.0) ** 2 + ((yy - 172) / 12.0) ** 2) <= 1.0
+im3[scrap_mask] = (240, 220, 160)
+prob3 = np.where(scrap_mask, 0.95, 0.0).astype(np.float32)
+_, _, cov3, _, _, ok3, src3 = w._stage_v4_segment(im3, prob3, edge_map_fn(im3))
+assert ok3 and src3 == "cv_horizon" and cov3 > 0.35, f"Tiny corner scrap should yield to horizon, got src={src3} cov={cov3:.3f}"
+
+im4 = im3.copy()
+im4[scrap_mask] = (32, 36, 44)
+tower_mask = (((xx - 48) / 22.0) ** 2 + ((yy - 95) / 76.0) ** 2) <= 1.0  # tall structure (bh >= 0.35*h)
+im4[tower_mask] = (15, 22, 32)
+prob4 = np.where(tower_mask, 0.96, 0.0).astype(np.float32)
+_, _, _, _, _, ok4, src4 = w._stage_v4_segment(im4, prob4, edge_map_fn(im4))
+assert ok4 and src4 == "ai", f"Tall articulated left structure should remain AI, got src={src4}"
+print("V4_SEG_PROBES_PASS")
+"""
+            rv4 = subprocess.run([str(v4_venv), "-c", v4_probe], capture_output=True, text=True, timeout=20)
+            assert rv4.returncode == 0 and "V4_SEG_PROBES_PASS" in rv4.stdout, f"v4 segmentation probe failed:\n{rv4.stdout}\n{rv4.stderr}"
 
     print("WALLFX_V3_AND_SUBJECT_MASK_PASS stageA+horizonFusion+notch+maxP+editWysiwyg+lru16+pruneIsolation")
 
@@ -1150,7 +1211,7 @@ ShellRoot {
                     source: fgSrc
                     maskEnabled: true
                     maskSource: fgMask
-                    maskThresholdMin: 0.0
+                    maskThresholdMin: 0.5
                     maskSpreadAtMin: 1.0
                 }
             }
@@ -1564,19 +1625,38 @@ ShellRoot {
             f"Subject cutout failed to occlude behindSubject widget at ({sx},{sy}): rgb=({ov_r},{ov_g},{ov_b})"
         )
 
+        # Verify pure sky (40,40) is NOT occluded by the subject cutout gold fill
+        sky_off = (40 * dw + 40) * 4
+        sky_r, sky_g, sky_b = drgba[sky_off], drgba[sky_off + 1], drgba[sky_off + 2]
+        assert not (sky_r > 180 and sky_g > 120 and sky_b < 110), (
+            f"Subject cutout leaked opaque gold onto sky at (40,40): rgb=({sky_r},{sky_g},{sky_b})"
+        )
+
+        # Verify exposed left side of behindGithub (wx+24, wy+30) outside the subject oval is NOT occluded by gold
+        ex_x, ex_y = wx + 24, wy + 30
+        ex_off = (ex_y * dw + ex_x) * 4
+        exp_r, exp_g, exp_b = drgba[ex_off], drgba[ex_off + 1], drgba[ex_off + 2]
+        assert not (exp_r > 190 and exp_g > 130 and exp_b < 110), (
+            f"Subject cutout occluded exposed left side of behindSubject widget at ({ex_x},{ex_y}): rgb=({exp_r},{exp_g},{exp_b})"
+        )
+
         # Verify selection outline / resize handle at top-left corner of behindGithub (wx, wy) is crisp & opaque
         bg_x = max(4, wx - 40)
         bg_y = max(4, wy - 30)
         bg_off = (bg_y * dw + bg_x) * 4
-        bg_lum = 0.299 * drgba[bg_off] + 0.587 * drgba[bg_off + 1] + 0.114 * drgba[bg_off + 2]
+        bg_r, bg_g, bg_b = drgba[bg_off], drgba[bg_off + 1], drgba[bg_off + 2]
+        bg_lum = 0.299 * bg_r + 0.587 * bg_g + 0.114 * bg_b
         max_handle_diff = 0.0
+        max_rgb_diff = 0.0
         for yy in range(max(0, wy - 10), min(dh, wy + 10)):
             for xx in range(max(0, wx - 10), min(dw, wx + 10)):
                 o = (yy * dw + xx) * 4
-                lum = 0.299 * drgba[o] + 0.587 * drgba[o + 1] + 0.114 * drgba[o + 2]
+                r, g, b = drgba[o], drgba[o + 1], drgba[o + 2]
+                lum = 0.299 * r + 0.587 * g + 0.114 * b
                 max_handle_diff = max(max_handle_diff, abs(lum - bg_lum))
-        assert max_handle_diff > 45.0, (
-            f"Edit chrome handle at ({wx},{wy}) looks faded/dimmed (max_lum_diff={max_handle_diff:.1f})"
+                max_rgb_diff = max(max_rgb_diff, math.sqrt((r - bg_r) ** 2 + (g - bg_g) ** 2 + (b - bg_b) ** 2))
+        assert max_handle_diff > 25.0 and max_rgb_diff > 50.0, (
+            f"Edit chrome handle at ({wx},{wy}) looks faded/dimmed (max_lum_diff={max_handle_diff:.1f}, max_rgb_diff={max_rgb_diff:.1f})"
         )
 
     print("QUICKSHELL_RUNTIME_AND_VISUALS_PASS migration+blur+github+editChromeDecoupled+behindSubject+toolbar")

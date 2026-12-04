@@ -1100,7 +1100,7 @@ Scope {
                 target: stageActiveWindowsLoader.item ?? null
                 ignoreUnknownSignals: true
                 function onCaptureReadyChanged(): void {
-                    if (window.editStageMode === "wallpaper"
+                    if (window.editStageMode.length > 0
                             && (stageActiveWindowsLoader.item?.captureReady ?? false)
                             && !window._stageAnimArmed) {
                         stageAnimArmTimer.stop()
@@ -1108,7 +1108,7 @@ Scope {
                     }
                 }
                 function onCaptureFailedChanged(): void {
-                    if (window.editStageMode === "wallpaper"
+                    if (window.editStageMode.length > 0
                             && (stageActiveWindowsLoader.item?.captureFailed ?? false)
                             && !window._stageAnimArmed) {
                         stageAnimArmTimer.stop()
@@ -1213,8 +1213,11 @@ Scope {
                     if (window.rawStageRightDockHeight > 120)
                         window.latchedStageRightDockHeight = Math.round(window.rawStageRightDockHeight)
                     if (freshEntry && AbyssStyle.motionEnabled) {
-                        const waitStageCapture = window.editStageMode === "wallpaper"
+                        const willParkWidgets = window.editStageMode === "widgets" && DesktopEditStage.parkEmptyWorkspace
+                        const waitStageCapture = window.editStageMode.length > 0
+                            && !willParkWidgets
                             && window.desktopHasApps
+                            && window.stageCleanScreenAvailable
                             && !(stageActiveWindowsLoader.item?.captureReady ?? false)
                             && !(stageActiveWindowsLoader.item?.captureFailed ?? false)
                         window._stageAnimArmed = false
@@ -1228,7 +1231,7 @@ Scope {
                     stageAnimArmTimer.stop()
                     window._stageAnimArmed = false
                 }
-                if (window.editStageMode === "widgets" || window.editStageMode === "abyss")
+                if (window.editStageMode === "widgets")
                     DesktopEditStage.park(window.outputName)
                 else if (DesktopEditStage.parkedOutput === window.outputName)
                     DesktopEditStage.unpark()
@@ -1250,6 +1253,21 @@ Scope {
                 || window.editStageMode === "dashboard"
                 || window.editStageMode === "settings"
                 || (window.editStageMode === "wallpaper" && window.desktopHasApps)
+                || (window.editStageMode === "widgets" && window.desktopHasApps)
+            readonly property bool stageCleanScreenAvailable: !window.editStageVisible
+                && window.editStageProgress <= 0.0001
+                && !dashboardBody.visualResident
+                && !aux.visualResident
+                && !settings.visualResident
+                && !leftPanel.visualResident
+                && !rightPanel.visualResident
+                && !nexusBody.visualResident
+                && !filesBody.visualResident
+                && !controls.visualResident
+                && !wallpaperBody.visualResident
+                && !popup.visualResident
+                && !utility.visualResident
+                && !dialogBody.visualResident
             readonly property bool stageHostActive: window.visible && window.presented && Config.ready && DesktopEditStage.stageEnabled
             onStageHostActiveChanged: DesktopEditStage.setHost(window.outputName, window.stageHostActive)
             onOutputNameChanged: {
@@ -4031,7 +4049,7 @@ Scope {
                 id: stageDesktopWallpaperFallback
                 z: -2
                 anchors.fill: parent
-                visible: window.editStageVisible && !window.widgetStageEditing && window.desktopHasApps
+                visible: window.editStageVisible && window.desktopHasApps
                 readonly property string targetSource: {
                     if (!visible)
                         return "";
@@ -4137,8 +4155,7 @@ Scope {
                 objectName: "stageActiveWindowsLoader"
                 z: -1.5
                 anchors.fill: parent
-                active: (window.wallpaperStageEditing
-                        || (window.editStageVisible && window.displayEditStageMode === "wallpaper"))
+                active: (window.editStageMode.length > 0 || window.editStageVisible)
                     && window.desktopHasApps
                 sourceComponent: Component {
                     AbyssStageActiveWindows {
@@ -4147,6 +4164,7 @@ Scope {
                         edgeInsets: window.nativeInsets
                         stageVisible: window.editStageVisible
                         activeSession: window.wallpaperStageEditing
+                        allowScreenCapture: window.stageCleanScreenAvailable
                     }
                 }
             }

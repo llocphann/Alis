@@ -176,26 +176,35 @@ vec3 outline(vec2 uv, float t) {
     vec3 st = oldAt(uv);
     st = mix(st, vec3(luma(st)), 0.25 * back) * (1.0 - 0.2 * back);
 
-    // Smooth continuous UV fill & outward shockwave (no chunky CELL quantization)
-    float Ti = escena((t - 0.32) / 0.32) * 1.04 - 0.02;
-    float inReveal = 1.0 - smoothstep(Ti - 0.016, Ti + 0.016, f.g);
+    // Act 2 (0.30..0.56): Cohesive subject materialization FIRST while background stays dimmed
+    float Ti = escena((t - 0.30) / 0.26) * 1.08 - 0.04;
+    float inReveal = 1.0 - smoothstep(Ti - 0.06, Ti + 0.06, f.g);
     vec3 cIn = mix(st, newAt(uv, zCh), inReveal);
 
-    float To = escena((t - 0.45) / 0.50) * 1.04 - 0.02;
-    float outReveal = 1.0 - smoothstep(To - 0.014, To + 0.014, surface(uvBg));
+    // Act 3 (0.54..0.98): Outward organic shockwave reveals background with subtle ember leading edge
+    float To = escena((t - 0.54) / 0.44) * 1.06 - 0.03;
+    float sOut = surface(uvBg);
+    float outReveal = 1.0 - smoothstep(To - 0.018, To + 0.018, sOut);
     vec3 cOut = mix(st, newAt(uv, zBg), outReveal);
     vec3 c = mix(cOut, cIn, inside);
 
-    float drawP = escena((t - 0.02) / 0.33);
+    float eAlpha = max(0.0001, ubuf.wallfxEmber.a);
+    vec3 emberRgb = ubuf.wallfxEmber.rgb / eAlpha;
+    float waveEnv = smoothstep(0.02, 0.14, To) * (1.0 - smoothstep(0.86, 1.02, To));
+    float waveRim = exp(-abs(sOut - To) / 0.014) * waveEnv * 0.22 * ubuf.wallfxGlow * (1.0 - inside);
+    c += emberRgb * waveRim;
+
+    // Act 1 (0.02..0.34): Crisp silhouette sketch + comet pen-tip head, fading smoothly into Act 3
+    float drawP = escena((t - 0.02) / 0.32);
     float lp = lineParamSmooth(uvCh);
-    float fade = 1.0 - escena((t - 0.45) / 0.25);
+    float fade = 1.0 - escena((t - 0.56) / 0.24);
     float iAlpha = max(0.0001, ubuf.wallfxInk.a);
     vec3 inkRgb = ubuf.wallfxInk.rgb / iAlpha;
 
     if (lp > 0.002 && fade > 0.001 && drawP > 0.001) {
         float revealFront = 1.0 - smoothstep(drawP - 0.018, drawP + 0.004, lp);
         if (revealFront > 0.001) {
-            float halfW = ubuf.wallfxLineW * 0.5;
+            float halfW = max(ubuf.wallfxLineW * 0.55, 1.15);
             float dist = abs(sdPx);
             float core = 1.0 - smoothstep(halfW - fwSd * 0.65, halfW + fwSd * 0.65, dist);
             float haloBand = 1.0 - smoothstep(halfW + 0.4, halfW + 2.2 + fwSd * 0.6, dist);

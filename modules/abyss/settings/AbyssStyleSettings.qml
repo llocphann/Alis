@@ -792,7 +792,7 @@ ColumnLayout {
                     autoToggle: false
                     checked: Config.options?.abyss?.editStage?.parkEmptyWorkspace ?? true
                     onToggledByUser: checked => Config.setNestedValue("abyss.editStage.parkEmptyWorkspace", checked)
-                    StyledToolTip { text: Translation.tr("Temporarily switch to an empty workspace while editing desktop widgets or edges") }
+                    StyledToolTip { text: Translation.tr("Temporarily switch to an empty workspace while editing desktop widgets") }
                 }
             }
 

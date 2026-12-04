@@ -19,11 +19,24 @@ Item {
     property var edgeInsets: ({ left: 0, top: 0, right: 0, bottom: 0 })
     property bool stageVisible: false
     property bool activeSession: false
+    property bool allowScreenCapture: true
+    property int capturedWorkspaceId: -1
     property bool captureReady: false
     property bool captureFailed: false
     property var capturedFrame: null
     property bool _captureInFlight: false
     property bool _captureArmed: false
+
+    readonly property int activeWorkspaceId: {
+        if (!CompositorService.isNiri)
+            return -1
+        const activeWs = (NiriService.allWorkspaces ?? []).find(ws => ws && ws.output === root.outputName && ws.is_active)
+        return activeWs ? Number(activeWs.id) : -1
+    }
+    readonly property bool useLiveCapture: root.captureReady
+        && root.capturedWorkspaceId >= 0
+        && root.capturedWorkspaceId === root.activeWorkspaceId
+        && frozenScreenImage.status === Image.Ready
 
     clip: true
 
@@ -118,18 +131,35 @@ Item {
 
     Timer {
         id: captureTimeoutTimer
-        interval: root.captureScreen !== null ? 220 : 32
+        interval: root.captureScreen !== null ? 160 : 32
         repeat: false
-        running: !root.captureReady && !root.captureFailed
+        running: root.allowScreenCapture && !root.captureReady && !root.captureFailed
         onTriggered: {
             if (!root.captureReady)
                 root.captureFailed = true
         }
     }
 
+    onStageVisibleChanged: {
+        if (root.stageVisible && !root.captureReady && !root._captureInFlight) {
+            root._captureArmed = false
+            root.captureFailed = true
+        }
+    }
+
     Component.onCompleted: {
         root._captureBaselinePalette()
+        if (!root.allowScreenCapture || root.stageVisible || root.captureScreen === null) {
+            root.captureFailed = true
+            return
+        }
+        root.capturedWorkspaceId = root.activeWorkspaceId
         Qt.callLater(() => {
+            if (!root.allowScreenCapture || root.stageVisible || root.captureFailed || root.captureReady) {
+                if (!root.captureReady)
+                    root.captureFailed = true
+                return
+            }
             root._captureArmed = true
             if (screenCopy.hasContent)
                 root._completeOneFrameCapture()
@@ -139,7 +169,8 @@ Item {
     ScreencopyView {
         id: screenCopy
         anchors.fill: parent
-        captureSource: (root._captureArmed && !root.captureReady && !root.captureFailed) ? root.captureScreen : null
+        captureSource: (root._captureArmed && root.allowScreenCapture && !root.stageVisible && !root.captureReady && !root.captureFailed)
+            ? root.captureScreen : null
         live: false
         paintCursor: false
         visible: captureSource !== null
@@ -163,7 +194,7 @@ Item {
     Item {
         id: tilesLayer
         anchors.fill: parent
-        visible: root.stageVisible && (root.captureReady || root.captureFailed)
+        visible: root.stageVisible && (root.captureReady || root.captureFailed || !root.allowScreenCapture)
 
         Repeater {
             model: root.windowItems
@@ -197,6 +228,7 @@ Item {
                     anchors.margins: -3
                     z: -1
                     radius: 15
+                    visible: !(fallbackVisual.visible && winImg._everReady && fallbackVisual.imgGeom.fillMode === "pad")
                     color: Qt.rgba(0, 0, 0, 0.24)
                     border.width: 1
                     border.color: Qt.rgba(0, 0, 0, 0.16)
@@ -205,7 +237,7 @@ Item {
                 ShaderEffect {
                     id: windowShader
                     anchors.fill: parent
-                    visible: root.captureReady && frozenScreenImage.status === Image.Ready
+                    visible: root.useLiveCapture
                     property var screenTex: frozenScreenImage
                     property vector4d uvRect: Qt.vector4d(
                         winDelegate.uv.u0,
@@ -258,11 +290,11 @@ Item {
                     fragmentShader: Qt.resolvedUrl("AbyssStageWindowTheme.frag.qsb")
                 }
 
-                // Offline / screencopy-denied fallback only (never triggers live Niri clipboard capture)
+                // Offline / screencopy-denied / cross-workspace fallback (never captures shrunk stage or foreign overlays)
                 Item {
                     id: fallbackVisual
                     anchors.fill: parent
-                    visible: !root.captureReady && root.captureFailed
+                    visible: !root.useLiveCapture && (root.captureReady || root.captureFailed || !root.allowScreenCapture)
 
                     readonly property string previewUrl: {
                         if (!fallbackVisual.visible)

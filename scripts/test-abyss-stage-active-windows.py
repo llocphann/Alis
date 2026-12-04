@@ -48,15 +48,21 @@ def test_source_contracts() -> None:
     assert '|| (window.editStageMode === "wallpaper" && window.desktopHasApps)' in perimeter, (
         "wallpaper stage with active apps must capture desktop interior at scaled coords"
     )
+    assert '|| (window.editStageMode === "widgets" && window.desktopHasApps)' in perimeter, (
+        "widgets stage with active apps must capture desktop interior at scaled coords"
+    )
+    assert "readonly property bool stageCleanScreenAvailable:" in perimeter
     assert "id: stageActiveWindowsLoader" in perimeter
     assert "sourceComponent: Component {" in perimeter
     assert "AbyssStageActiveWindows {" in perimeter
     assert "captureScreen: window.screen" in perimeter
     assert "stageVisible: window.editStageVisible" in perimeter
+    assert "allowScreenCapture: window.stageCleanScreenAvailable" in perimeter
     assert "target: stageActiveWindowsLoader.item ?? null" in perimeter
     assert "function onCaptureReadyChanged()" in perimeter
-    assert "const waitStageCapture = window.editStageMode === \"wallpaper\"" in perimeter
-    assert "visible: window.editStageVisible && !window.widgetStageEditing && window.desktopHasApps" in perimeter
+    assert 'const waitStageCapture = window.editStageMode.length > 0' in perimeter
+    assert 'if (window.editStageMode === "widgets")' in perimeter and 'DesktopEditStage.park(window.outputName)' in perimeter
+    assert "visible: window.editStageVisible && window.desktopHasApps" in perimeter
     assert "AbyssStageActiveWindows 1.0 AbyssStageActiveWindows.qml" in qmldir
 
     for tok in (
@@ -65,6 +71,9 @@ def test_source_contracts() -> None:
         "frozenScreenImage",
         "fallbackShader",
         "captureTimeoutTimer",
+        "allowScreenCapture",
+        "capturedWorkspaceId",
+        "useLiveCapture",
         "AbyssStageWindowTheme.frag.qsb",
         "StageWindowLayout.isAppAutoThemed",
         "StageWindowLayout.subRectUv",
@@ -404,6 +413,43 @@ ShellRoot {
                     "scaled window y must follow Desktop Stage scale, got " + scaledTopLeft.y)
                 root.check(Math.abs((scaledBotRight.x - scaledTopLeft.x) - 920 * 0.83) < 1.5,
                     "scaled window width must equal 920*0.83, got " + (scaledBotRight.x - scaledTopLeft.x))
+
+                // 1. Disallow screen capture when stage already shrunk or an overlay is visible -> never arms ScreencopyView
+                item.allowScreenCapture = false
+                root.check(item.useLiveCapture === false, "allowScreenCapture=false must keep useLiveCapture disabled")
+                item.allowScreenCapture = true
+
+                // 2. Simulated clean capture + workspace switch: stale live screenshot must turn off when switching workspace
+                item.captureFailed = false
+                item.captureReady = true
+                item.capturedWorkspaceId = 2
+                root.check(item.activeWorkspaceId === 2, "expected activeWorkspaceId=2 on initial workspace")
+                NiriService.allWorkspaces = [
+                    { id: 2, idx: 2, output: "eDP-1", is_active: false, is_focused: false, active_window_id: null },
+                    { id: 5, idx: 5, output: "eDP-1", is_active: true, is_focused: true, active_window_id: null }
+                ]
+                NiriService.windows = [
+                    {
+                        id: 9, app_id: "kitty", title: "Workspace 5", workspace_id: 5,
+                        is_focused: true, is_floating: false,
+                        layout: { pos_in_scrolling_layout: [1, 1], tile_size: [1400, 900], window_size: [1400, 900] }
+                    }
+                ]
+                tryVerify(() => item.activeWorkspaceId === 5 && item.windowItems.length === 1, 1500)
+                root.check(item.useLiveCapture === false, "cross-workspace switch must disable stale captured frame immediately")
+                const ws5Tiles = Array.from(tiles.children).filter(c => c && c.width === 1400 && c.height === 900)
+                root.check(ws5Tiles.length === 1, "cross-workspace window tile must follow NiriService.windows at scaled stage coords")
+                NiriService.allWorkspaces = [
+                    { id: 2, idx: 2, output: "eDP-1", is_active: true, is_focused: true, active_window_id: null },
+                    { id: 5, idx: 5, output: "eDP-1", is_active: false, is_focused: false, active_window_id: null }
+                ]
+                tryVerify(() => item.activeWorkspaceId === 2, 1500)
+
+                // 3. Edit Abyss / Edit Dashboard / Edit Widgets set activeSession=false -> keep true colors (themePreviewMix=0)
+                item.activeSession = false
+                root.check(item.themePreviewMix === 0.0, "non-wallpaper Edit Stage modes must keep themePreviewMix=0")
+                item.activeSession = true
+                root.check(item.themePreviewMix === 1.0, "wallpaper Edit Stage mode must enable themePreviewMix=1")
                 console.info("STAGE_ACTIVE_WINDOWS_RUNTIME_PASS", "checks=" + root.checks)
             } catch (err) {
                 console.error("STAGE_ACTIVE_WINDOWS_RUNTIME_FAIL", err.message, err.stack)

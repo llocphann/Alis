@@ -1749,7 +1749,7 @@ Scope {
                                 source: subjectSourceComposite
                                 maskEnabled: true
                                 maskSource: subjectMaskImg
-                                maskThresholdMin: 0.0
+                                maskThresholdMin: 0.5
                                 maskSpreadAtMin: 1.0
                                 visible: cutoutRoot._ready
                             }
