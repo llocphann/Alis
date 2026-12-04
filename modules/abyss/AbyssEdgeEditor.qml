@@ -1254,6 +1254,16 @@ Item {
         draft = result.placements
         queueHistory()
     }
+    function applyEditorGap(nextGap: real): void {
+        const rounded = Math.round(nextGap)
+        if (Math.abs(rounded - root.gap) < 0.001)
+            return
+        const options = Object.assign({}, draftOptions, {extents: moduleLayer.measuredExtents, editing: true})
+        const reflowed = Placement.reflowGapClusters(draft, root.gap, rounded, width, height, options, Appearance.fontSizeScale)
+        if (Array.isArray(reflowed) && reflowed.length > 0)
+            draft = reflowed
+        root.gap = rounded
+    }
     function moduleGlyph(kind): string {
         switch (kind) {
         case "distroIcon": return "apps"
@@ -3195,7 +3205,7 @@ Item {
                                         to: 32
                                         stepSize: 1
                                         value: root.gap
-                                        onMoved: root.gap = value
+                                        onMoved: root.applyEditorGap(value)
                                     }
                                 }
 
@@ -4601,7 +4611,7 @@ Item {
                             
                             objectName:!root.useHorizontalDock ? "abyssEdgeGapSlider" : ""
                             unit:"px";from:0;to:32;stepSize:1;value:root.gap
-                            onMoved:root.gap=value
+                            onMoved:root.applyEditorGap(value)
                             
                             }
                             }

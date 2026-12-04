@@ -33,6 +33,11 @@ Item {
     property rect connectionSourceRect: Qt.rect(0,0,0,0)
     // Supplied only by the exact visible module which opened this popup.
     property string sourceJoinedEdge: ""
+    property bool sourceDetached: false
+    onSourceDetachedChanged: {
+        if (root.resident && root.desiredKind === root.activeKind && root.offsetScale > 0.98)
+            root.latchedFloatingPopup = root.sourceDetached
+    }
     property bool sourceModuleHovered: false
     property bool companionVisitActive: false
     property bool peerHovered: false
@@ -41,6 +46,7 @@ Item {
     property var activePosition: ({})
     property string activeFallbackEdge: "top"
     property real activeAlongCenter: 0
+    property bool latchedFloatingPopup: false
     property bool resident: false
     property bool _evictedClosePending: false
     property real offsetScale: 1
@@ -94,6 +100,7 @@ Item {
                 Presentation.resolve(root.positions,root.activeKind,root.outputName))
         root.activeFallbackEdge = root.requestedFallbackEdge
         root.activeAlongCenter = Number(root.requestedAlongCenter ?? 0)
+        root.latchedFloatingPopup = root.sourceDetached
         root.offsetScale = 1
         root.resident = true
         root.beginReveal()
@@ -105,6 +112,7 @@ Item {
             return
         const previousKind = root.activeKind
         root.resident = false
+        root.latchedFloatingPopup = false
         root.activeKind = ""
         root.activePosition = ({})
         root.offsetScale = 1
@@ -211,6 +219,7 @@ Item {
         anchors.fill: parent
         identity: "popup"
         includeEdgeConnection: true
+        floatingPopup: root.latchedFloatingPopup
         connectionSourceRect: root.connectionSourceRect
         controller: root.controller
         outputName: root.outputName

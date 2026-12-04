@@ -24,6 +24,8 @@ Column {
     required property bool supportsAppearance
     required property bool defaultOn
     required property string configPrefix
+    property bool subjectMaskPending: false
+    property bool subjectMaskAvailable: true
 
     width: parent ? parent.width : 200
     spacing: 6
@@ -386,9 +388,13 @@ Column {
     }
 
     StyledText {
-        visible: root._behindSubject && root._wallpaperIsAnimated
+        visible: root._behindSubject && (root._wallpaperIsAnimated || root.subjectMaskPending || !root.subjectMaskAvailable)
         width: parent.width
-        text: Translation.tr("Depth cutout requires a static image wallpaper.")
+        text: root._wallpaperIsAnimated
+            ? Translation.tr("Depth cutout requires a static image wallpaper.")
+            : (root.subjectMaskPending
+                ? Translation.tr("Detecting wallpaper subject cutout...")
+                : Translation.tr("No subject cutout detected for this wallpaper."))
         color: ColorUtils.applyAlpha(Appearance.colors.colOnLayer1, 0.56)
         font.pixelSize: Appearance.font.pixelSize.smallest
         wrapMode: Text.WordWrap

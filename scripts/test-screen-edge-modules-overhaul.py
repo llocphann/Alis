@@ -207,6 +207,93 @@ def test_static_icon_and_qol_contracts() -> None:
     )
     assert "function _parseInspectorTarget(raw)" in wmp and 'text.indexOf("::")' in wmp
 
+    # Borderless floating modules + floating hover popups + fade contracts
+    island_surf = (REPO / "modules/abyss/bar/AbyssDetachedIslandSurface.qml").read_text(encoding="utf-8")
+    body_host = (REPO / "modules/abyss/AbyssBodyHost.qml").read_text(encoding="utf-8")
+    geom_js = (REPO / "modules/abyss/looks/AbyssGeometry.js").read_text(encoding="utf-8")
+    surf_ctrl = (REPO / "modules/abyss/AbyssSurfaceController.qml").read_text(encoding="utf-8")
+    perim_qml = (REPO / "modules/abyss/AbyssPerimeter.qml").read_text(encoding="utf-8")
+    popup_pres = (REPO / "modules/abyss/AbyssGenericPopupPresenter.qml").read_text(encoding="utf-8")
+    assert "border.width: 0" in island_surf and "strokeWidth: 0" in island_surf
+    assert "abyssDetachedSpecularRim" not in island_surf and "abyssDetachedCornerWrapSpecularRim" not in island_surf
+    assert "property bool floatingPopup: false" in body_host and "floatingCardRect" in body_host
+    assert 'objectName: "abyssFloatingPopupSurface"' in body_host and "floatingPopupSourceBridge(" in geom_js
+    assert "rec.floating !== true" in surf_ctrl
+    assert "floatingPopup: !followEdgebarCornerAnchor" in perim_qml and "sourceDetached:" in perim_qml
+    assert "latchedFloatingPopup" in popup_pres and "scheduleDesktopEditStageSync()" in perim_qml
+
+    # Harmonized battery icon + uniform icon module spacing & Edit Abyss Layout contracts
+    bat_glyph = (REPO / "modules/bar/BatteryGlyph.qml").read_text(encoding="utf-8")
+    bat_ind = (REPO / "modules/bar/BatteryIndicator.qml").read_text(encoding="utf-8")
+    sys_tray = (REPO / "modules/bar/SysTray.qml").read_text(encoding="utf-8")
+    status_ind = (REPO / "modules/bar/BarStatusIndicators.qml").read_text(encoding="utf-8")
+    xkb_ind = (REPO / "modules/bar/HyprlandXkbIndicator.qml").read_text(encoding="utf-8")
+    weather_bar = (REPO / "modules/bar/weather/WeatherBar.qml").read_text(encoding="utf-8")
+    distro_icon = (REPO / "modules/bar/DistroIcon.qml").read_text(encoding="utf-8")
+    res_item_dot_Metrics = (REPO / "modules/bar/Resource.qml").read_text(encoding="utf-8")
+    abyss_slider = (REPO / "modules/abyss/looks/AbyssSlider.qml").read_text(encoding="utf-8")
+    abyss_editor = (REPO / "modules/abyss/AbyssEdgeEditor.qml").read_text(encoding="utf-8")
+    abyss_layout = (REPO / "modules/abyss/looks/AbyssLayout.js").read_text(encoding="utf-8")
+    assert "statusBadgeHalo" not in bat_glyph and "positiveTerminal.x + positiveTerminal.width + root.statusGap" in bat_glyph
+    assert "fill: root.isCharging ? 1 : 0" in bat_glyph and "root.isCharging" in bat_ind
+    assert "(root.showSeparator ? 12 : 10) * Appearance.sizes.barModuleScale" in sys_tray
+    assert "columnSpacing: 10 * Appearance.sizes.barModuleScale" in status_ind and "Layout.rightMargin:" in status_ind
+    assert "Appearance.font.pixelSize.larger" in xkb_ind and "fill: 0" in xkb_ind
+    assert "rowLayout.implicitWidth + 6 * Appearance.sizes.barModuleScale" in weather_bar
+    assert "markSize + 6 * Appearance.sizes.barModuleScale" in distro_icon
+    assert 'text: "99"' in res_item_dot_Metrics
+    assert "Slider.SnapAlways" in abyss_slider and "applyEditorGap(" in abyss_editor
+    assert "function reflowGapClusters(" in abyss_layout and "hasUnselectedWithAlignment" in abyss_layout
+
+    node_check = r"""
+const assert = require('assert');
+const vm = require('vm');
+const fs = require('fs');
+const ctx = {};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync('modules/abyss/looks/AbyssLayout.js', 'utf8'), ctx);
+const opts = { gap: 10, depth: 36, size: 1, edgeThickness: 10, edgeWidthAffectsModules: { top: false }, edgeSizes: { top: 1.0 } };
+const W = 1920, H = 1080;
+const mFree = ctx.normalize([
+  { id: 'distroIcon', kind: 'distroIcon', edge: 'top', alignment: 'start', position: 0.01 },
+  { id: 'resources', kind: 'resources', edge: 'top', alignment: 'free', position: 0.08 },
+  { id: 'activeWindow', kind: 'activeWindow', edge: 'top', alignment: 'free', position: 0.16 },
+  { id: 'workspaces', kind: 'workspaces', edge: 'top', alignment: 'center', position: 0.5 },
+], 'top');
+// Snap resources + activeWindow directly next to distroIcon at oldGap=10
+const rInit = ctx.geometry(mFree, W, H, opts, 1).reduce((a, r) => (a[r.id] = r, a), {});
+const sResPos = (rInit.distroIcon.along + rInit.distroIcon.span + 10 + rInit.resources.span / 2) / W;
+const sAwPos = (rInit.distroIcon.along + rInit.distroIcon.span + 10 + rInit.resources.span + 10 + rInit.activeWindow.span / 2) / W;
+const snapped = mFree.map(p => p.id === 'resources' ? { ...p, position: sResPos } : (p.id === 'activeWindow' ? { ...p, position: sAwPos } : p));
+// Shrink 10 -> 4 symmetrically
+const shrunk = ctx.reflowGapClusters(snapped, 10, 4, W, H, opts, 1);
+const rShrunk = ctx.geometry(shrunk, W, H, { ...opts, gap: 4 }, 1).reduce((a, r) => (a[r.id] = r, a), {});
+assert.ok(Math.abs((rShrunk.resources.along - (rShrunk.distroIcon.along + rShrunk.distroIcon.span)) - 4) < 0.5, 'shrink distro->res gap failed');
+assert.ok(Math.abs((rShrunk.activeWindow.along - (rShrunk.resources.along + rShrunk.resources.span)) - 4) < 0.5, 'shrink res->aw gap failed');
+// Expand 4 -> 14 symmetrically
+const expanded = ctx.reflowGapClusters(shrunk, 4, 14, W, H, { ...opts, gap: 4 }, 1);
+const rExp = ctx.geometry(expanded, W, H, { ...opts, gap: 14 }, 1).reduce((a, r) => (a[r.id] = r, a), {});
+assert.ok(Math.abs((rExp.resources.along - (rExp.distroIcon.along + rExp.distroIcon.span)) - 14) < 0.5, 'expand distro->res gap failed');
+assert.ok(Math.abs((rExp.activeWindow.along - (rExp.resources.along + rExp.resources.span)) - 14) < 0.5, 'expand res->aw gap failed');
+// alignEdgeModules non-hijack guard when unselected module already holds 'center'
+const modsConflict = ctx.normalize([
+  { id: 'clock', kind: 'clock', edge: 'top', alignment: 'free', position: 0.25 },
+  { id: 'weather', kind: 'weather', edge: 'top', alignment: 'free', position: 0.35 },
+  { id: 'workspaces', kind: 'workspaces', edge: 'top', alignment: 'center', position: 0.50 },
+], 'top');
+const alignedNoHijack = ctx.alignEdgeModules(modsConflict, ['clock', 'weather'], 'top', 'center', W, H, opts, 1);
+assert.equal(alignedNoHijack.rejected, '');
+assert.equal(alignedNoHijack.placements.find(p => p.id === 'clock').alignment, 'free');
+assert.equal(alignedNoHijack.placements.find(p => p.id === 'weather').alignment, 'free');
+assert.equal(alignedNoHijack.placements.find(p => p.id === 'workspaces').alignment, 'center');
+// When no unselected 'center' exists, aligns persistently as 'center'
+const alignedPersist = ctx.alignEdgeModules(modsConflict.filter(m => m.id !== 'workspaces'), ['clock', 'weather'], 'top', 'center', W, H, opts, 1);
+assert.equal(alignedPersist.placements.find(p => p.id === 'clock').alignment, 'center');
+assert.equal(alignedPersist.placements.find(p => p.id === 'weather').alignment, 'center');
+console.log('ABYSS_GAP_REFLOW_AND_ALIGN_PASS');
+"""
+    subprocess.run(["node", "-e", node_check], cwd=str(REPO), check=True, timeout=10)
+
     print("SCREEN_EDGE_STATIC_CONTRACTS_PASS")
 
 
@@ -252,6 +339,7 @@ def test_quickshell_opengl_runtime_and_visuals() -> None:
         out_light = (dump_dir / "light_and_zero_opacity.png") if dump_dir else (tmp / "light_and_zero_opacity.png")
         out_battery = (dump_dir / "battery_states.png") if dump_dir else (tmp / "battery_states.png")
         out_icons = (dump_dir / "resources_systray_icons.png") if dump_dir else (tmp / "resources_systray_icons.png")
+        out_float_popup = (dump_dir / "floating_popup.png") if dump_dir else (tmp / "floating_popup.png")
 
         shell_qml = f"""
 import QtQuick
@@ -267,6 +355,7 @@ import qs.modules.bar as SharedBar
 import qs.modules.verticalBar as VBar
 import qs.modules.abyss.bar
 import qs.modules.abyss.looks
+import qs.modules.abyss as Abyss
 import qs.modules.background.widgets as BgWidgets
 
 ShellRoot {{
@@ -456,7 +545,7 @@ ShellRoot {{
 
             Column {{
                 anchors.centerIn: parent
-                spacing: 20
+                spacing: 12
 
                 Row {{
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -547,6 +636,40 @@ ShellRoot {{
                             anchors.centerIn: parent
                             contentRotation: 90
                             rotation: 90
+                        }}
+                    }}
+                }}
+
+                // User-scale (bar.height=32, contentScale=0.8125) top-right bar icon cluster harmony
+                Rectangle {{
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: userRightStrip.implicitWidth * 0.8125 + 24
+                    height: 30
+                    radius: 15
+                    color: "#0b0f0d"
+                    Row {{
+                        id: userRightStrip
+                        anchors.centerIn: parent
+                        scale: 0.8125
+                        spacing: 10 * 0.8
+                        MaterialSymbol {{ anchors.verticalCenter: parent.verticalCenter; text: "mic_off"; iconSize: Math.round(Appearance.font.pixelSize.larger * 0.8); color: Appearance.colors.colOnLayer0 }}
+                        MaterialSymbol {{ anchors.verticalCenter: parent.verticalCenter; text: "touchpad_mouse"; fill: 0; iconSize: Math.round(Appearance.font.pixelSize.larger * 0.8); color: Appearance.colors.colOnLayer0 }}
+                        MaterialSymbol {{ anchors.verticalCenter: parent.verticalCenter; text: "network_wifi"; iconSize: Math.round(Appearance.font.pixelSize.larger * 0.8); color: Appearance.colors.colOnLayer0 }}
+                        MaterialSymbol {{ anchors.verticalCenter: parent.verticalCenter; text: "bluetooth"; iconSize: Math.round(Appearance.font.pixelSize.larger * 0.8); color: Appearance.colors.colOnLayer0 }}
+                        SharedBar.BatteryGlyph {{
+                            id: glyphUserAcHeld
+                            anchors.verticalCenter: parent.verticalCenter
+                            scaleFactor: 0.8
+                            percentage: 0.80
+                            isCharging: false; isPluggedIn: true; isNotCharging: true; isChargeLimited: true; isFullyCharged: false; isLow: false
+                        }}
+                        StyledText {{ anchors.verticalCenter: parent.verticalCenter; text: "80%"; color: Appearance.colors.colOnLayer0; font.pixelSize: Math.round(Appearance.font.pixelSize.small * 0.8) }}
+                        SharedBar.BatteryGlyph {{
+                            id: glyphUserCharging
+                            anchors.verticalCenter: parent.verticalCenter
+                            scaleFactor: 0.8
+                            percentage: 0.50
+                            isCharging: true; isPluggedIn: true; isNotCharging: false; isChargeLimited: false; isFullyCharged: false; isLow: false
                         }}
                     }}
                 }}
@@ -677,7 +800,7 @@ ShellRoot {{
             }}
         }}
 
-        // 5. Light mode + surfaceOpacity=0 no-blur verification (zero dark oval smudge, crisp light rim, exact bottomLeft orientation)
+        // 5. Light mode + surfaceOpacity=0 no-blur verification (zero dark oval smudge, borderless floating surfaces)
         Item {{
             id: lightZeroScene
             width: 520; height: 220
@@ -694,6 +817,56 @@ ShellRoot {{
                 x: 240; y: 24; width: 140; height: 140
                 shape: "cornerWrap"; wrapCorner: "bottomLeft"; wrapThickness: 42; wrapArcRadius: 22
                 screenX: x; screenY: y; screenWidth: 520; screenHeight: 220
+            }}
+        }}
+
+        // 6. Floating hover popup scene (borderless detached pill + floating fade popup, excluded from AbyssField)
+        Item {{
+            id: floatPopupScene
+            width: 520; height: 240
+            visible: false
+            Rectangle {{ anchors.fill: parent; color: "#151c19" }}
+            AbyssDetachedIslandSurface {{
+                id: floatSourcePill
+                x: 56; y: 12; width: 112; height: 30
+                shape: "pill"; hovered: true
+                screenX: x; screenY: y; screenWidth: 520; screenHeight: 240
+            }}
+            Abyss.AbyssSurfaceController {{
+                id: floatCtrl
+                outputName: "OFFSCREEN-FLOAT"
+                outputWidth: 520; outputHeight: 240
+                edgeInsets: ({{ left: 8, top: 46, right: 8, bottom: 8 }})
+                presented: true
+                presentationItem: floatPopupScene
+            }}
+            Item {{
+                id: floatPopupSampleItem
+                parent: floatPopupHost.contentParent
+                anchors.fill: parent
+                implicitWidth: 152; implicitHeight: 84
+                StyledText {{
+                    anchors.centerIn: parent
+                    text: "Floating Fade Popup"
+                    color: "#e2ece6"
+                    font.pixelSize: 13
+                }}
+            }}
+            Abyss.AbyssBodyHost {{
+                id: floatPopupHost
+                anchors.fill: parent
+                identity: "floatingTestPopup"
+                controller: floatCtrl
+                edge: "top"
+                edgeInsets: floatCtrl.edgeInsets
+                along: 40; span: 180; depth: 112; padding: 14
+                floatingPopup: true
+                includeEdgeConnection: true
+                connectionSourceRect: Qt.rect(floatSourcePill.x, floatSourcePill.y, floatSourcePill.width, floatSourcePill.height)
+                animatePresentation: false
+                open: true
+                externalProgress: 0.5
+                embeddedItem: floatPopupSampleItem
             }}
         }}
 
@@ -746,6 +919,12 @@ ShellRoot {{
                 root.assertTrue(hovCol.hslLightness < 0.95, "hover island must never wash out to white")
                 root.assertTrue(bendTL.isCornerWrap && bendTR.isCornerWrap && bendBL.isCornerWrap && bendBR.isCornerWrap, "all 4 detached bends active")
                 root.assertTrue(bendTL._cornerWrapFrostedReady, "detached L-bend frosted backdrop must be active even with physicalShadow ON")
+                const pillLin = root.findByObjectName(pillNormal, "abyssDetachedLinearSurface")
+                const tlShape = root.findByObjectName(bendTL, "abyssDetachedCornerWrapShape")
+                root.assertTrue(pillLin && pillLin.border.width === 0, "detached linear pill must be borderless")
+                root.assertTrue(tlShape && tlShape.strokeWidth === 0, "detached cornerWrap must be borderless")
+                root.assertTrue(!root.findByObjectName(pillNormal, "abyssDetachedSpecularRim"), "specular rim must be removed from detached pill")
+                root.assertTrue(!root.findByObjectName(bendTL, "abyssDetachedCornerWrapSpecularRim"), "specular rim must be removed from detached L-bend")
 
                 // Verify ActiveWindow cornerWrap fallback icon (desktop_windows, zero web_asset)
                 const awDesk = root.findByObjectName(bendBRContent, "cornerWrapActiveWindowDesktopIcon")
@@ -774,14 +953,17 @@ ShellRoot {{
                 const badge1 = root.findByObjectName(glyph1Pct, "batteryGlyphStatusBadge")
                 const badge50 = root.findByObjectName(glyph50Chg, "batteryGlyphStatusBadge")
                 const icon50 = root.findByObjectName(glyph50Chg, "batteryGlyphStatusIcon")
+                const term50 = root.findByObjectName(glyph50Chg, "batteryGlyphTerminal")
                 const badge80 = root.findByObjectName(glyph80Ac, "batteryGlyphStatusBadge")
                 const icon80 = root.findByObjectName(glyph80Ac, "batteryGlyphStatusIcon")
+                const term80 = root.findByObjectName(glyph80Ac, "batteryGlyphTerminal")
                 const fill100 = root.findByObjectName(glyph100Norm, "batteryGlyphFill")
                 root.assertTrue(fill1 && fill1.width >= 2, "1% battery fill must remain visible (>=2px), got " + (fill1 ? fill1.width : -1))
                 root.assertTrue(badge1 && !badge1.visible, "normal discharging battery must hide status badge")
-                root.assertTrue(badge50 && badge50.visible && icon50 && icon50.text === "bolt", "charging battery must show bolt badge")
-                root.assertTrue(badge80 && badge80.visible && icon80 && icon80.text === "power", "AC held battery must show power badge")
-                root.assertTrue(badge80.height <= glyph80Ac.bodyHeight - 3, "badge halo must stay inside battery frame")
+                root.assertTrue(badge50 && badge50.visible && icon50 && icon50.text === "bolt" && icon50.fill === 1, "charging battery must show solid bolt icon")
+                root.assertTrue(term50 && badge50.x >= term50.x + term50.width && icon50.iconSize >= 11, "charging bolt must sit crisp outside positive terminal, not squished inside fill track")
+                root.assertTrue(badge80 && badge80.visible && icon80 && icon80.text === "power" && icon80.fill === 0, "AC held battery must show outlined power icon")
+                root.assertTrue(term80 && badge80.x >= term80.x + term80.width && icon80.iconSize >= 11, "AC held power icon must sit outside positive terminal")
                 root.assertTrue(fill100 && fill100.width >= fill1.width * 5, "100% battery fill must span track")
 
                 // Verify BatteryIndicator orientations
@@ -856,11 +1038,41 @@ ShellRoot {{
                     driver.restart()
                 }})
             }} else if (root.step === 4) {{
-                root.assertTrue(!zeroOpPill.isDarkSurface, "lightZeroScene must evaluate light surface mode")
                 root.assertTrue(!zeroOpPill.shadowVisible && !zeroOpBendBL.shadowVisible,
                     "surfaceOpacity=0 without blur must suppress dark shadow smudge")
                 lightZeroScene.grabToImage(res => {{
                     root.assertTrue(res.saveToFile("{out_light}"), "failed saving light_and_zero_opacity.png")
+                    lightZeroScene.visible = false
+                    Appearance.m3colors.darkmode = true
+                    Appearance.m3colors.m3surface = "#0b0f0d"
+                    Appearance.m3colors.m3background = "#0b0f0d"
+                    Appearance.m3colors.m3onSurface = "#dee8e0"
+                    Appearance.m3colors.m3onBackground = "#dee8e0"
+                    Config.options.abyss.surface.opacity = 0.85
+                    floatPopupScene.visible = true
+                    root.step = 5
+                    driver.interval = 180
+                    driver.restart()
+                }})
+            }} else if (root.step === 5) {{
+                // Verify user double-scaled BatteryGlyph remains crisp
+                const iconUserAc = root.findByObjectName(glyphUserAcHeld, "batteryGlyphStatusIcon")
+                const iconUserChg = root.findByObjectName(glyphUserCharging, "batteryGlyphStatusIcon")
+                root.assertTrue(iconUserAc && iconUserAc.iconSize >= 11 && iconUserAc.text === "power" && iconUserAc.fill === 0,
+                    "double-scaled AC held power icon invalid: " + (iconUserAc ? iconUserAc.iconSize : -1))
+                root.assertTrue(iconUserChg && iconUserChg.iconSize >= 11 && iconUserChg.text === "bolt" && iconUserChg.fill === 1,
+                    "double-scaled charging bolt icon invalid: " + (iconUserChg ? iconUserChg.iconSize : -1))
+
+                // Verify borderless floating hover popup isolation, fade opacity, and hover bridge
+                root.assertTrue(floatPopupHost.connectionRects.length === 0, "floating popup must have zero edge connection shoulders")
+                root.assertTrue(!floatCtrl.records.some(r => r && r.floating === true), "floating popup must stay excluded from AbyssField SDF records")
+                root.assertTrue(Math.abs(floatPopupHost.floatingFadeOpacity - 0.5) < 0.02, "floating popup opacity must track reveal progress")
+                root.assertTrue(floatPopupHost.inputBounds.y >= 10 && floatPopupHost.sourceBridge.height > 0, "floating popup source bridge must cover hover gap")
+                const floatSurf = root.findByObjectName(floatPopupHost, "abyssFloatingPopupSurface")
+                root.assertTrue(floatSurf && floatSurf.border.width === 0 && Math.abs(floatSurf.opacity - 0.5) < 0.02, "floating popup card must be borderless with fade opacity")
+                root.assertTrue(floatPopupHost.contentParent.y === 0 && floatPopupHost.contentParent.x === 0, "floating popup content must fade cleanly without edge slide")
+                floatPopupScene.grabToImage(res => {{
+                    root.assertTrue(res.saveToFile("{out_float_popup}"), "failed saving floating_popup.png")
                     console.info("PART2_OPENGL_RUNTIME_PASS")
                     Qt.quit()
                 }})

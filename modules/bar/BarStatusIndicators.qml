@@ -43,7 +43,7 @@ Item {
         id: indicators
         anchors.centerIn: parent
         columns: root.vertical ? 1 : -1
-        columnSpacing: 8 * Appearance.sizes.barModuleScale
+        columnSpacing: 10 * Appearance.sizes.barModuleScale
         rowSpacing: 6 * Appearance.sizes.barModuleScale
 
         Revealer {
@@ -75,6 +75,11 @@ Item {
         Revealer {
             vertical: root.vertical
             reveal: Notifications.silent || Notifications.unread > 0
+            Layout.rightMargin: (!root.vertical
+                && !Notifications.silent
+                && Notifications.unread > 0
+                && (Config.options?.bar?.indicators?.notifications?.showUnreadCount ?? false))
+                ? 2 * Appearance.sizes.barModuleScale : 0
             NotificationUnreadCount {
                 rotation: -root.contentRotation
                 indicatorColor: root.contentColor

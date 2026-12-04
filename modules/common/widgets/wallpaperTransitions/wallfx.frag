@@ -89,8 +89,9 @@ float lineParamAt(vec2 texel) {
     return texture(lineTex, (texel + 0.5) / lSize).r;
 }
 
-// 4-tap masked bilinear sample for lineTex.r while keeping wallfxLineImg.smooth == false
+// 4-tap coherent masked bilinear sample for lineTex.r while keeping wallfxLineImg.smooth == false
 // (required so G/B 16-bit surface scalar in s16() stays bit-exact).
+// Rejecting taps across Voronoi medial-seam parameter discontinuities prevents phantom contour dots.
 float lineParamSmooth(vec2 tuv) {
     vec2 lSize = max(vec2(ubuf.lw, ubuf.lh), vec2(1.0));
     vec2 p = tuv * lSize - 0.5;
@@ -104,6 +105,18 @@ float lineParamSmooth(vec2 tuv) {
     float w10 = f.x * (1.0 - f.y) * step(0.002, r10);
     float w01 = (1.0 - f.x) * f.y * step(0.002, r01);
     float w11 = f.x * f.y * step(0.002, r11);
+    float maxW = 0.0;
+    float rRef = 0.0;
+    if (w00 > maxW) { maxW = w00; rRef = r00; }
+    if (w10 > maxW) { maxW = w10; rRef = r10; }
+    if (w01 > maxW) { maxW = w01; rRef = r01; }
+    if (w11 > maxW) { maxW = w11; rRef = r11; }
+    if (maxW <= 0.0)
+        return 0.0;
+    w00 *= step(abs(r00 - rRef), 0.10);
+    w10 *= step(abs(r10 - rRef), 0.10);
+    w01 *= step(abs(r01 - rRef), 0.10);
+    w11 *= step(abs(r11 - rRef), 0.10);
     float wSum = w00 + w10 + w01 + w11;
     if (wSum <= 0.0001)
         return 0.0;

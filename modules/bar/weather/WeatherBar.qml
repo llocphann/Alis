@@ -28,7 +28,7 @@ MouseArea {
     implicitWidth: root.vertical ? 34 * Appearance.sizes.barModuleScale
         : (root.verticalContent
             ? Math.max(38, verticalContentLayout.implicitHeight + 12 * Appearance.sizes.barModuleScale)
-            : rowLayout.implicitWidth + 20 * Appearance.sizes.barModuleScale)
+            : rowLayout.implicitWidth + 6 * Appearance.sizes.barModuleScale)
     implicitHeight: root.vertical ? 34 * Appearance.sizes.barModuleScale : Appearance.sizes.barHeight
 
     hoverEnabled: true

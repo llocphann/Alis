@@ -27,7 +27,7 @@ Loader {
                 opacity: KeyboardIndicators.capsLockVisible ? 1 : 0
                 visible: opacity > 0
                 text: KeyboardIndicators.capsMaterialIcon
-                iconSize: Math.round(Appearance.font.pixelSize.large * Appearance.sizes.barModuleScale)
+                iconSize: Math.round(Appearance.font.pixelSize.larger * Appearance.sizes.barModuleScale)
                 fill: 1
                 color: root.color
                 Behavior on opacity {
@@ -40,8 +40,8 @@ Loader {
                 opacity: KeyboardIndicators.touchpadVisible ? 1 : 0
                 visible: opacity > 0
                 text: KeyboardIndicators.touchpadMaterialIcon
-                iconSize: Math.round(Appearance.font.pixelSize.large * Appearance.sizes.barModuleScale)
-                fill: 1
+                iconSize: Math.round(Appearance.font.pixelSize.larger * Appearance.sizes.barModuleScale)
+                fill: 0
                 color: root.color
 
                 Behavior on opacity {
@@ -58,7 +58,7 @@ Loader {
                 opacity: KeyboardIndicators.numLockVisible ? 1 : 0
                 visible: opacity > 0
                 text: KeyboardIndicators.numMaterialIcon
-                iconSize: Math.round(Appearance.font.pixelSize.large * Appearance.sizes.barModuleScale)
+                iconSize: Math.round(Appearance.font.pixelSize.larger * Appearance.sizes.barModuleScale)
                 fill: 1
                 color: root.color
                 Behavior on opacity {
@@ -92,7 +92,7 @@ Loader {
                 visible: opacity > 0
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: KeyboardIndicators.capsMaterialIcon
-                iconSize: Math.round(Appearance.font.pixelSize.large * Appearance.sizes.barModuleScale)
+                iconSize: Math.round(Appearance.font.pixelSize.larger * Appearance.sizes.barModuleScale)
                 fill: 1
                 color: root.color
                 Behavior on opacity {
@@ -106,8 +106,8 @@ Loader {
                 visible: opacity > 0
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: KeyboardIndicators.touchpadMaterialIcon
-                iconSize: Math.round(Appearance.font.pixelSize.large * Appearance.sizes.barModuleScale)
-                fill: 1
+                iconSize: Math.round(Appearance.font.pixelSize.larger * Appearance.sizes.barModuleScale)
+                fill: 0
                 color: root.color
 
                 Behavior on opacity {
@@ -125,7 +125,7 @@ Loader {
                 visible: opacity > 0
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: KeyboardIndicators.numMaterialIcon
-                iconSize: Math.round(Appearance.font.pixelSize.large * Appearance.sizes.barModuleScale)
+                iconSize: Math.round(Appearance.font.pixelSize.larger * Appearance.sizes.barModuleScale)
                 fill: 1
                 color: root.color
                 Behavior on opacity {

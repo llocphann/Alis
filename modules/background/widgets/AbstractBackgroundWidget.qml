@@ -49,6 +49,7 @@ AbstractWidget {
     property Item wallpaperSourceItem: null
     property bool wallpaperSourceReady: false
     property bool subjectMaskAvailable: false
+    property bool subjectMaskPending: false
     property bool subjectMaskUnsupportedMedia: false
     readonly property bool behindSubject: Boolean(root._readConfigKey("behindSubject") ?? false)
     readonly property string editInstanceKey: root.outputName + "::" + root.configEntryName
@@ -1156,11 +1157,13 @@ AbstractWidget {
                     StyledToolTip {
                         text: root.subjectMaskUnsupportedMedia
                             ? Translation.tr("Behind subject (static image wallpapers only)")
-                            : (root.behindSubject && !root.subjectMaskAvailable
-                                ? Translation.tr("Behind subject active — no subject cutout detected for this wallpaper")
-                                : (root.behindSubject
-                                    ? Translation.tr("Behind wallpaper subject — click to bring in front")
-                                    : Translation.tr("Place behind wallpaper subject")))
+                            : (root.behindSubject && root.subjectMaskPending
+                                ? Translation.tr("Detecting wallpaper subject cutout...")
+                                : (root.behindSubject && !root.subjectMaskAvailable
+                                    ? Translation.tr("Behind subject active — no subject cutout detected for this wallpaper")
+                                    : (root.behindSubject
+                                        ? Translation.tr("Behind wallpaper subject — click to bring in front")
+                                        : Translation.tr("Place behind wallpaper subject"))))
                     }
                 }
 

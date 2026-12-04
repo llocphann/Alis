@@ -153,6 +153,8 @@ Item {
     property vector4d _wallfxMapCrop: Qt.vector4d(0, 0, 1, 1)
     property color _wallfxEmber: "#ffaa66"
     property color _wallfxInk: "#f4f4f8"
+    property string _wallfxResolvedInkHex: ""
+    property string _wallfxResolvedEmberHex: ""
 
     function _normalizeBezier(raw): list<real> {
         if (!raw || raw.length !== 4)
@@ -260,6 +262,8 @@ Item {
         root._wallfxResolvePending = false
         root._wallfxResolvedEligible = false
         root._wallfxTargetSource = ""
+        root._wallfxResolvedInkHex = ""
+        root._wallfxResolvedEmberHex = ""
         if (wallfxResolveProc.running)
             wallfxResolveProc.running = false
         if (clearMaps) {
@@ -269,29 +273,37 @@ Item {
     }
 
     function _updateWallfxColorsAndCrop(incomingImg): void {
-        const candidates = [
-            Appearance.colors.colPrimary,
-            Appearance.colors.colSecondary,
-            Appearance.colors.colTertiary,
-            Appearance.m3colors.m3primary,
-            Appearance.m3colors.m3tertiary
-        ]
-        let best = candidates[0]
-        let bestScore = -1
-        for (let i = 0; i < candidates.length; i++) {
-            const c = candidates[i]
-            if (!c) continue
-            const score = Math.max(0, c.hsvSaturation) * (0.55 + 0.45 * Math.max(0, c.hsvValue))
-            if (score > bestScore) {
-                bestScore = score
-                best = c
+        const hexRe = /^#[0-9a-fA-F]{6}$/
+        const hasInk = hexRe.test(root._wallfxResolvedInkHex)
+        const hasEmber = hexRe.test(root._wallfxResolvedEmberHex)
+        if (hasInk && hasEmber) {
+            root._wallfxInk = Qt.color(root._wallfxResolvedInkHex)
+            root._wallfxEmber = Qt.color(root._wallfxResolvedEmberHex)
+        } else {
+            const candidates = [
+                Appearance.colors.colPrimary,
+                Appearance.colors.colSecondary,
+                Appearance.colors.colTertiary,
+                Appearance.m3colors.m3primary,
+                Appearance.m3colors.m3tertiary
+            ]
+            let best = candidates[0]
+            let bestScore = -1
+            for (let i = 0; i < candidates.length; i++) {
+                const c = candidates[i]
+                if (!c) continue
+                const score = Math.max(0, c.hsvSaturation) * (0.55 + 0.45 * Math.max(0, c.hsvValue))
+                if (score > bestScore) {
+                    bestScore = score
+                    best = c
+                }
             }
+            const h = (best && best.hsvHue >= 0) ? best.hsvHue : 0.08
+            const s = Math.max(0.45, best ? Math.max(0, best.hsvSaturation) : 0.65)
+            const v = Math.max(0.78, best ? Math.max(0, best.hsvValue) : 0.88)
+            root._wallfxEmber = hasEmber ? Qt.color(root._wallfxResolvedEmberHex) : Qt.hsva(h, s, v, 1.0)
+            root._wallfxInk = hasInk ? Qt.color(root._wallfxResolvedInkHex) : Qt.hsva(h, Math.min(0.18, s * 0.25), 0.96, 1.0)
         }
-        const h = (best && best.hsvHue >= 0) ? best.hsvHue : 0.08
-        const s = Math.max(0.45, best ? Math.max(0, best.hsvSaturation) : 0.65)
-        const v = Math.max(0.78, best ? Math.max(0, best.hsvValue) : 0.88)
-        root._wallfxEmber = Qt.hsva(h, s, v, 1.0)
-        root._wallfxInk = Qt.hsva(h, Math.min(0.18, s * 0.25), 0.96, 1.0)
 
         const iw = Math.max(1, Number(incomingImg?.implicitWidth) || root.width || 1920)
         const ih = Math.max(1, Number(incomingImg?.implicitHeight) || root.height || 1080)
@@ -1402,6 +1414,8 @@ Item {
                         root._wallfxGlow = Number(info.glow ?? 1.0)
                         root._wallfxLineW = Number(info.lineW ?? 2.2)
                         root._wallfxSdRange = Number(info.sdRange ?? 16.0)
+                        root._wallfxResolvedInkHex = String(info.inkHex ?? "")
+                        root._wallfxResolvedEmberHex = String(info.emberHex ?? "")
                         root._wallfxResolvedEligible = true
                         const fUrl = String(info.field).startsWith("file://") ? String(info.field) : ("file://" + String(info.field))
                         const lUrl = String(info.line).startsWith("file://") ? String(info.line) : ("file://" + String(info.line))

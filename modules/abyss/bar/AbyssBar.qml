@@ -883,8 +883,10 @@ Item {
             Behavior on y { enabled:module.animatePlacement && (module.motionHeight===module.height || module.kind==="cava"); NumberAnimation { id:yMotion;duration:root.draggedIds.length > 0 ? 75 : Math.min(140,Appearance.animation.elementMove.duration);easing.type:root.draggedIds.length > 0 ? Easing.OutQuad : Easing.OutCubic } }
             readonly property bool placementAnimating: xMotion.running || yMotion.running
             onPlacementAnimatingChanged: root._adjustModuleMotion(placementAnimating ? 1 : -1)
-            x: (geometry?.content.x ?? 0) + cavaShiftX
-            y: module.kind === "cava" && module.vertical && cavaAdjusted ? cavaAdjusted.along : (geometry?.content.y ?? 0)
+            x: ((module.cavaProtrusion < 0.01 && !root.widthMorphActive) ? Math.round(geometry?.content.x ?? 0) : (geometry?.content.x ?? 0)) + cavaShiftX
+            y: module.kind === "cava" && module.vertical && cavaAdjusted
+                ? cavaAdjusted.along
+                : (!root.widthMorphActive ? Math.round(geometry?.content.y ?? 0) : (geometry?.content.y ?? 0))
             width: geometry?.content.width ?? 0
             height: module.kind === "cava" && module.vertical && cavaAdjusted ? cavaAdjusted.span : (geometry?.content.height ?? 0)
             onInteraction: strength => { if (geometry) root.interaction(geometry.edge,geometry.along+geometry.span/2,geometry.span,strength*geometry.influence) }

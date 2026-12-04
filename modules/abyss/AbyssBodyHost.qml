@@ -27,19 +27,23 @@ Item {
     readonly property var hostWindow: QsWindow.window ?? Window.window
     // Presentation-only semantic metadata for vacancy borrowing.
     property string vacancyRole: ""
-    property bool vacancyExpandHorizontal: root.vacancyRole.length > 0
-    property bool vacancyExpandVertical: root.vacancyRole.length > 0
+    property bool vacancyExpandHorizontal: root.vacancyRole.length > 0 && !root.floatingPopup
+    property bool vacancyExpandVertical: root.vacancyRole.length > 0 && !root.floatingPopup
     property bool vacancyHovered: root.vacancyRole.length > 0
         && vacancyBodyHover.hovered
     property int vacancyHoverOrder: 0
     property Item embeddedItem: null
     property bool includeEdgeConnection: false
+    property bool floatingPopup: false
     property rect connectionSourceRect: Qt.rect(0,0,0,0)
     property bool animatePresentation: true
     // Notification Center already supplies a monotonic revealProgress from
     // StyledPopup. Suppress this host's second availability tween for that
     // explicitly opted-in surface, without changing loading/readiness gates.
     property bool singleExternalReveal: false
+    readonly property bool effectiveSingleExternalReveal:
+        root.singleExternalReveal || (root.floatingPopup && root.externalProgress >= 0)
+    readonly property real floatingFadeOpacity: Math.max(0, Math.min(1, root.progress))
     // Transient notifications do not need the generic spring/settle tail:
     // one monotonic pass has fewer animation frames and avoids the visible
     // change of direction at the end of a small notification banner.
@@ -273,7 +277,8 @@ Item {
         root.pyramidAnchor
         && (root.effectivePlacement?.inward ?? 0) > 0.5
     readonly property bool pyramidMotionEnabled:
-        ((root.stackPolicy === "pyramid" && root.externalProgress >= 0)
+        !root.floatingPopup
+        && ((root.stackPolicy === "pyramid" && root.externalProgress >= 0)
             || root._sidebarStackedInward
             || root.pyramidClosing
             || root.pyramidReopening)
@@ -415,10 +420,12 @@ Item {
                         root.pyramidFullRecord,null),
                 root.pyramidFullRecord,root.progress)
             : Geometry.placedPanel(width,height,_stableEdgeInsets,edge,requestedAlong,span,
-                depth,progress,padding,
+                depth,root.floatingPopup ? 1 : progress,padding,
                 visualPlacement ? null : (!controller ? obstacles : null),
                 largeSurface,visualPlacement)
     readonly property var effectiveJoinedEdges: {
+        if (root.floatingPopup)
+            return []
         const out = joinedEdge.length > 0 ? [joinedEdge] : []
         if (root.visualPlacement?.vacancyBorrowed !== true)
             return out
@@ -458,9 +465,28 @@ Item {
                 applied.push(String(next.joinedEdge))
             rec = next
         }
-        if (applied.length > 0)
-            rec = Object.assign({}, rec, { joinedEdge: applied[0], joinedEdges: applied })
+        if (applied.length > 0 || root.floatingPopup) {
+            const extra = {}
+            if (applied.length > 0) {
+                extra.joinedEdge = applied[0]
+                extra.joinedEdges = applied
+            }
+            if (root.floatingPopup)
+                extra.floating = true
+            rec = Object.assign({}, rec, extra)
+        }
         return rec
+    }
+    readonly property rect floatingCardRect: {
+        const c = (!root.placementVisible ? root.targetRecord?.content : root.record?.content) ?? null
+        if (!c || c.width <= 0 || c.height <= 0)
+            return Qt.rect(0, 0, 0, 0)
+        const pad = Math.max(0, root.padding)
+        const x0 = Geometry.clamp(c.x - pad, 0, root.width)
+        const y0 = Geometry.clamp(c.y - pad, 0, root.height)
+        const x1 = Geometry.clamp(c.x + c.width + pad, x0, root.width)
+        const y1 = Geometry.clamp(c.y + c.height + pad, y0, root.height)
+        return Qt.rect(x0, y0, x1 - x0, y1 - y0)
     }
     // A requested join can be rejected when the popup is too far away.
     // Input follows only the weld actually present in the painted record.
@@ -498,6 +524,8 @@ Item {
     readonly property var connectionInsets: root.controller?.edgeInsets ?? root._stableEdgeInsets
     readonly property rect inputBounds: {
         if (!root.acceptsInput || !(root.ready || root.loadingPresentationActive)) return Qt.rect(0,0,0,0)
+        if (root.floatingPopup)
+            return root.floatingCardRect
         const c=(root.largeSurface && !root.includeEdgeConnection && root.semanticOpen)
             ? root.targetRecord.content
             : root.record.content
@@ -513,8 +541,10 @@ Item {
     readonly property rect sourceBridge: {
         if (!root.includeEdgeConnection || !root.acceptsInput || !(root.ready || root.loadingPresentationActive))
             return Qt.rect(0,0,0,0)
-        const r=Geometry.popupSourceBridge(root.connectionSourceRect,root.inputBounds,
-            root.width,root.height,root.connectionInsets,root.edge)
+        const r = root.floatingPopup
+            ? Geometry.floatingPopupSourceBridge(root.connectionSourceRect,root.inputBounds,root.width,root.height,root.edge)
+            : Geometry.popupSourceBridge(root.connectionSourceRect,root.inputBounds,
+                root.width,root.height,root.connectionInsets,root.edge)
         return Qt.rect(r.x,r.y,r.width,r.height)
     }
     readonly property rect hoverBounds: {
@@ -525,7 +555,7 @@ Item {
             Math.max(body.y+body.height,bridge.y+bridge.height)-y)
     }
     readonly property var connectionRects: {
-        if (!root.includeEdgeConnection
+        if (root.floatingPopup || !root.includeEdgeConnection
                 || root.inputBounds.width <= 0 || root.inputBounds.height <= 0) return []
         const joined=root.appliedJoinedEdge.length > 0
         const shape=joined ? root.record : root.rawPresentationRecord
@@ -652,6 +682,8 @@ Item {
         mass: root.mass
     }
     function react(opening): void {
+        if (root.floatingPopup)
+            return
         if (controller) controller.impulse(edge,along+span/2,span,(opening ? 0.85 : -0.65)*waveInfluence,mass,opening ? "open" : "close")
     }
     function markOpened(forceNewOrder = false): void {
@@ -963,28 +995,28 @@ Item {
     Behavior on availabilityProgress {
         id: availabilityMotion
         enabled: root.animatePresentation && AbyssStyle.motionEnabled
-            && !root.singleExternalReveal
+            && !root.effectiveSingleExternalReveal
         SequentialAnimation {
             NumberAnimation {
                 to: availabilityMotion.targetValue > 0
                     ? availabilityMotion.targetValue
-                        + (root.monotonicNotificationReveal ? 0 : AbyssStyle.motionOvershoot)
+                        + ((root.monotonicNotificationReveal || root.floatingPopup) ? 0 : AbyssStyle.motionOvershoot)
                     : 0
-                duration: root.monotonicNotificationReveal
+                duration: (root.monotonicNotificationReveal || root.floatingPopup)
                     ? AbyssStyle.motionNormal
                     : Math.round(AbyssStyle.motionNormal
                         *(1+Math.min(0.5,Math.sqrt(root.mass)*0.1)))
                 // An accelerating InCubic retract has maximum velocity at its
                 // last pixel and then stops abruptly. Only short notification
-                // banners get a zero-velocity exit; every other body keeps
+                // banners and floating popups get a zero-velocity exit; every other body keeps
                 // its existing easing and duration.
-                easing.type: root.monotonicNotificationReveal && availabilityMotion.targetValue <= 0
+                easing.type: (root.monotonicNotificationReveal || root.floatingPopup) && availabilityMotion.targetValue <= 0
                     ? Easing.InOutSine
                     : (availabilityMotion.targetValue > 0 ? Easing.OutCubic : Easing.InCubic)
             }
             NumberAnimation {
                 to: availabilityMotion.targetValue
-                duration: !root.monotonicNotificationReveal
+                duration: !(root.monotonicNotificationReveal || root.floatingPopup)
                     && availabilityMotion.targetValue > 0 && AbyssStyle.motionOvershoot > 0
                     ? Math.round(AbyssStyle.motionSettle
                         *(1+Math.min(0.5,Math.sqrt(root.mass)*0.1))) : 0
@@ -1029,6 +1061,51 @@ Item {
             }
         }
     }
+    // Grounded borderless floating card & sibling shadow for popups anchored to detached modules.
+    // Positioned explicitly from floatingCardRect so fade-out never jumps when inputFrame collapses.
+    StyledRectangularShadow {
+        id: floatingCardShadow
+        objectName: "abyssFloatingPopupShadow"
+        parent: root.includeEdgeConnection ? inputFrame : root
+        z: -2
+        target: floatingCardBg
+        radius: floatingCardBg.radius
+        visible: root.floatingPopup
+            && root.floatingFadeOpacity > 0.001
+            && root.floatingCardRect.width > 0 && root.floatingCardRect.height > 0
+            && !Appearance.gameModeMinimal
+            && Appearance.effectsEnabled
+            && AbyssStyle.quality !== "performance"
+            && (Config.options?.appearance?.screenEdge?.physicalShadow?.enabled ?? true)
+        blur: Math.max(4, Math.min(20, Math.round((Config.options?.appearance?.screenEdge?.physicalShadow?.size ?? 15) * 0.75)))
+        spread: 0
+        offset: Qt.vector2d(0, 2)
+        color: Qt.alpha(
+            Appearance.m3colors.m3shadow,
+            Math.max(0.18, Math.min(0.65, Number(Config.options?.appearance?.screenEdge?.physicalShadow?.opacity ?? 0.70) * 0.65))
+                * root.floatingFadeOpacity
+        )
+    }
+
+    Rectangle {
+        id: floatingCardBg
+        objectName: "abyssFloatingPopupSurface"
+        parent: root.includeEdgeConnection ? inputFrame : root
+        z: -1
+        x: root.floatingCardRect.x - (root.includeEdgeConnection ? inputFrame.x : 0)
+        y: root.floatingCardRect.y - (root.includeEdgeConnection ? inputFrame.y : 0)
+        width: root.floatingCardRect.width
+        height: root.floatingCardRect.height
+        radius: Math.max(12, Math.min(24, AbyssStyle.perimeterRadius))
+        color: AbyssStyle.surface
+        border.width: 0
+        border.color: "transparent"
+        visible: root.floatingPopup
+            && root.floatingFadeOpacity > 0.001
+            && width > 0 && height > 0
+        opacity: root.floatingFadeOpacity
+    }
+
     Item {
         id: contentFrame
         // The body/bridge hover plane must be an ancestor of interactive
@@ -1054,8 +1131,17 @@ Item {
         // Transient notifications slide under the Edge clip without the
         // separate end-loaded fade (previously ~70ms at default settings).
         readonly property bool blockedByModal: Boolean(root.controller?.modalBodyActive) && root.placementIntent !== "modal"
-        opacity: root.pyramidPresentationActive || root.monotonicNotificationReveal || root.largeSurface
-            ? 1 : Math.min(1,root.progress*1.5)
+        opacity: root.floatingPopup
+            ? root.floatingFadeOpacity
+            : (root.pyramidPresentationActive || root.monotonicNotificationReveal || root.largeSurface
+                ? 1 : Math.min(1,root.progress*1.5))
+        layer.enabled: root.floatingPopup
+            && !root.loadingPresentationActive
+            && root.ready
+            && (Quickshell.env("QT_QUICK_BACKEND") !== "software")
+            && GraphicsInfo.api !== GraphicsInfo.Software
+            && root.floatingFadeOpacity > 0.001 && root.floatingFadeOpacity < 0.999
+        layer.smooth: true
         enabled: root.acceptsInput && !contentFrame.blockedByModal
 
         // Actual rendered-body hover; source anchors/physical edges never grant
@@ -1073,10 +1159,10 @@ Item {
                 root.pyramidFullRecord?.content ?? root.targetRecord.content
             // Slide content rigidly like a solid drawer instead of a
             // stationary curtain-clip slice when left/top frames retract.
-            x: root.edge === "left"
-                ? (contentFrame.width - contentCanvas.width) : 0
-            y: root.edge === "top"
-                ? (contentFrame.height - contentCanvas.height) : 0
+            x: root.floatingPopup ? 0
+                : (root.edge === "left" ? (contentFrame.width - contentCanvas.width) : 0)
+            y: root.floatingPopup ? 0
+                : (root.edge === "top" ? (contentFrame.height - contentCanvas.height) : 0)
             // Reparented dialogs use this canvas directly instead of the
             // Loader. Both paths must keep their final dimensions behind the
             // reveal clip; otherwise the dialog form reflows on every frame.

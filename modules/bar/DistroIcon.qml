@@ -17,7 +17,7 @@ Item {
     readonly property real markSize:
         19.5 * Appearance.sizes.barModuleScale
 
-    implicitWidth: markSize + 10 * Appearance.sizes.barModuleScale
+    implicitWidth: markSize + 6 * Appearance.sizes.barModuleScale
     implicitHeight: markSize + 10 * Appearance.sizes.barModuleScale
 
     Item {

@@ -848,16 +848,36 @@ Scope {
                 const moduleKind=kind==="utilities" ? "utilButtons"
                     : ["wifi","bluetooth"].includes(kind) ? "tray" : ""
                 if (!moduleKind || !bar.visible) return null
+                let fallback = null
+                let bestDist = Infinity
                 for (const id of bar.moduleIds) {
-                    const module=bar.itemForId(id),g=module?.geometry,r=module?.inputRegion
-                    if (module?.kind===moduleKind && module.visible && r && g?.edge===edge
-                            && Math.abs(g.along+g.span/2-along)<.5)
+                    const module=bar.itemForId(id),g=module?.geometry
+                    if (module?.kind!==moduleKind || !module.visible || !g) continue
+                    const edgeMatches = g.edge===edge
+                        || (module.cornerWrap===true && (g.wrapCorner ?? "").toLowerCase().includes(edge))
+                    if (!edgeMatches) continue
+                    if (Math.abs(g.along+g.span/2-along)<.5 && (module.inputRegion || module.cornerWrap))
                         return module
+                    const d = Math.abs(g.along+g.span/2-along)
+                    if (d < bestDist && (module.inputRegion || module.cornerWrap)) {
+                        bestDist = d
+                        fallback = module
+                    }
                 }
-                return null
+                return fallback
             }
             function popupSourceRect(kind,edge,along): rect {
-                const r=popupSourceModule(kind,edge,along)?.inputRegion
+                const m=popupSourceModule(kind,edge,along)
+                if (!m) return Qt.rect(0,0,0,0)
+                if (m.cornerWrap === true) {
+                    const arm = Geometry.horizontal(edge)
+                        ? m.geometry?.wrapHorizontalRect
+                        : m.geometry?.wrapVerticalRect
+                    if (arm && arm.width > 0 && arm.height > 0)
+                        return Qt.rect(arm.x, arm.y, arm.width, arm.height)
+                    return Qt.rect(m.x, m.y, m.width, m.height)
+                }
+                const r=m.inputRegion
                 return r ? Qt.rect(r.x,r.y,r.width,r.height) : Qt.rect(0,0,0,0)
             }
             function positionEdge(kind,fallback) { return Presentation.edge(presentation(kind),fallback) }
@@ -1018,7 +1038,7 @@ Scope {
                 if ((window.editStageMode === "abyss" || window.editStageMode === "dashboard") && window.rawStageLeftDockWidth > 160) {
                     window.latchedStageLeftDockWidth = Math.round(window.rawStageLeftDockWidth)
                     if (window.editStageProgress > 0.0001 && !window._coalescingStageSync)
-                        window.syncDesktopEditStage()
+                        window.scheduleDesktopEditStageSync()
                 }
             }
             onRawStageLeftDockHeightChanged: {
@@ -1029,7 +1049,7 @@ Scope {
                 if ((window.editStageMode === "abyss" || window.editStageMode === "dashboard" || window.widgetManagerRightOpen) && window.rawStageRightDockWidth > 160) {
                     window.latchedStageRightDockWidth = Math.round(window.rawStageRightDockWidth)
                     if (window.editStageProgress > 0.0001 && !window._coalescingStageSync)
-                        window.syncDesktopEditStage()
+                        window.scheduleDesktopEditStageSync()
                 }
             }
             onRawStageRightDockHeightChanged: {
@@ -1107,58 +1127,73 @@ Scope {
                 NumberAnimation { duration: AbyssStyle.motionNormal; easing.type: Easing.OutCubic }
             }
             property bool _coalescingStageSync: false
+            property bool _stageSyncQueued: false
+            function scheduleDesktopEditStageSync(): void {
+                if (window._stageSyncQueued)
+                    return
+                window._stageSyncQueued = true
+                Qt.callLater(() => {
+                    window._stageSyncQueued = false
+                    window.syncDesktopEditStage()
+                })
+            }
             function syncDesktopEditStage(): void {
                 if (window._coalescingStageSync)
                     return
-                if (window.editStageProgress <= 0.0001 && window.editStageMode.length === 0) {
-                    DesktopEditStage.clearStage(window.outputName)
-                    window.retainedEditStageMode = ""
-                    return
-                }
-                if (window.editStageMode.length > 0) {
-                    if (window.rawStageDockWidth > 200)
-                        window.latchedStageDockWidth = Math.round(window.rawStageDockWidth)
-                    if (window.rawStageDockHeight > 40)
-                        window.latchedStageDockHeight = Math.round(window.rawStageDockHeight)
-                    if (window.editStageMode === "abyss" || window.editStageMode === "dashboard") {
-                        if (window.rawStageLeftDockWidth > 160)
-                            window.latchedStageLeftDockWidth = Math.round(window.rawStageLeftDockWidth)
-                        if (window.rawStageLeftDockHeight > 120)
-                            window.latchedStageLeftDockHeight = Math.round(window.rawStageLeftDockHeight)
-                        if (window.rawStageRightDockWidth > 160)
-                            window.latchedStageRightDockWidth = Math.round(window.rawStageRightDockWidth)
-                        if (window.rawStageRightDockHeight > 120)
-                            window.latchedStageRightDockHeight = Math.round(window.rawStageRightDockHeight)
-                    } else if (window.widgetManagerRightOpen) {
-                        if (window.rawStageRightDockWidth > 160)
-                            window.latchedStageRightDockWidth = Math.round(window.rawStageRightDockWidth)
-                        if (window.rawStageRightDockHeight > 120)
-                            window.latchedStageRightDockHeight = Math.round(window.rawStageRightDockHeight)
+                window._coalescingStageSync = true
+                try {
+                    if (window.editStageProgress <= 0.0001 && window.editStageMode.length === 0) {
+                        DesktopEditStage.clearStage(window.outputName)
+                        window.retainedEditStageMode = ""
+                        return
                     }
+                    if (window.editStageMode.length > 0) {
+                        if (window.rawStageDockWidth > 200)
+                            window.latchedStageDockWidth = Math.round(window.rawStageDockWidth)
+                        if (window.rawStageDockHeight > 40)
+                            window.latchedStageDockHeight = Math.round(window.rawStageDockHeight)
+                        if (window.editStageMode === "abyss" || window.editStageMode === "dashboard") {
+                            if (window.rawStageLeftDockWidth > 160)
+                                window.latchedStageLeftDockWidth = Math.round(window.rawStageLeftDockWidth)
+                            if (window.rawStageLeftDockHeight > 120)
+                                window.latchedStageLeftDockHeight = Math.round(window.rawStageLeftDockHeight)
+                            if (window.rawStageRightDockWidth > 160)
+                                window.latchedStageRightDockWidth = Math.round(window.rawStageRightDockWidth)
+                            if (window.rawStageRightDockHeight > 120)
+                                window.latchedStageRightDockHeight = Math.round(window.rawStageRightDockHeight)
+                        } else if (window.widgetManagerRightOpen) {
+                            if (window.rawStageRightDockWidth > 160)
+                                window.latchedStageRightDockWidth = Math.round(window.rawStageRightDockWidth)
+                            if (window.rawStageRightDockHeight > 120)
+                                window.latchedStageRightDockHeight = Math.round(window.rawStageRightDockHeight)
+                        }
+                    }
+                    const mode = window.displayEditStageMode
+                    const hasLeft = mode === "abyss"
+                        || (mode === "dashboard" && window.rawStageLeftDockWidth > 160)
+                    const hasRight = mode === "abyss"
+                        || (mode === "dashboard" && window.rawStageRightDockWidth > 160)
+                        || (mode === "widgets" && (window.widgetManagerRightOpen || window.stageRightOpenProgress > 0.001))
+                    const leftProg = hasLeft ? window.editStageProgress : 0
+                    const rightProg = (mode === "abyss" || (mode === "dashboard" && hasRight))
+                        ? window.editStageProgress
+                        : (hasRight ? Math.min(window.editStageProgress, window.stageRightOpenProgress) : 0)
+                    DesktopEditStage.setStage(
+                        window.outputName,
+                        mode,
+                        window.editStageProgress,
+                        window.animatedStageDockWidth,
+                        window.animatedStageDockHeight,
+                        hasLeft ? window.animatedStageLeftDockWidth : 0,
+                        hasLeft ? window.animatedStageLeftDockHeight : 0,
+                        hasRight ? window.animatedStageRightDockWidth : 0,
+                        hasRight ? window.animatedStageRightDockHeight : 0,
+                        leftProg,
+                        rightProg
+                    )
+                } finally {
+                    window._coalescingStageSync = false
                 }
-                const mode = window.displayEditStageMode
-                const hasLeft = mode === "abyss"
-                    || (mode === "dashboard" && window.rawStageLeftDockWidth > 160)
-                const hasRight = mode === "abyss"
-                    || (mode === "dashboard" && window.rawStageRightDockWidth > 160)
-                    || (mode === "widgets" && (window.widgetManagerRightOpen || window.stageRightOpenProgress > 0.001))
-                const leftProg = hasLeft ? window.editStageProgress : 0
-                const rightProg = (mode === "abyss" || (mode === "dashboard" && hasRight))
-                    ? window.editStageProgress
-                    : (hasRight ? Math.min(window.editStageProgress, window.stageRightOpenProgress) : 0)
-                DesktopEditStage.setStage(
-                    window.outputName,
-                    mode,
-                    window.editStageProgress,
-                    window.animatedStageDockWidth,
-                    window.animatedStageDockHeight,
-                    hasLeft ? window.animatedStageLeftDockWidth : 0,
-                    hasLeft ? window.animatedStageLeftDockHeight : 0,
-                    hasRight ? window.animatedStageRightDockWidth : 0,
-                    hasRight ? window.animatedStageRightDockHeight : 0,
-                    leftProg,
-                    rightProg
-                )
             }
             onEditStageModeChanged: {
                 window._coalescingStageSync = true
@@ -1200,15 +1235,15 @@ Scope {
                 window._coalescingStageSync = false
                 window.syncDesktopEditStage()
             }
-            onWidgetManagerRightOpenChanged: window.syncDesktopEditStage()
+            onWidgetManagerRightOpenChanged: window.scheduleDesktopEditStageSync()
             onEditStageProgressChanged: window.syncDesktopEditStage()
-            onStageRightOpenProgressChanged: if (window.editStageProgress > 0.0001) window.syncDesktopEditStage()
-            onAnimatedStageDockWidthChanged: if (window.editStageProgress > 0.0001) window.syncDesktopEditStage()
-            onAnimatedStageDockHeightChanged: if (window.editStageProgress > 0.0001) window.syncDesktopEditStage()
-            onAnimatedStageLeftDockWidthChanged: if (window.editStageProgress > 0.0001) window.syncDesktopEditStage()
-            onAnimatedStageLeftDockHeightChanged: if (window.editStageProgress > 0.0001) window.syncDesktopEditStage()
-            onAnimatedStageRightDockWidthChanged: if (window.editStageProgress > 0.0001) window.syncDesktopEditStage()
-            onAnimatedStageRightDockHeightChanged: if (window.editStageProgress > 0.0001) window.syncDesktopEditStage()
+            onStageRightOpenProgressChanged: if (window.editStageProgress > 0.0001) window.scheduleDesktopEditStageSync()
+            onAnimatedStageDockWidthChanged: if (window.editStageProgress > 0.0001) window.scheduleDesktopEditStageSync()
+            onAnimatedStageDockHeightChanged: if (window.editStageProgress > 0.0001) window.scheduleDesktopEditStageSync()
+            onAnimatedStageLeftDockWidthChanged: if (window.editStageProgress > 0.0001) window.scheduleDesktopEditStageSync()
+            onAnimatedStageLeftDockHeightChanged: if (window.editStageProgress > 0.0001) window.scheduleDesktopEditStageSync()
+            onAnimatedStageRightDockWidthChanged: if (window.editStageProgress > 0.0001) window.scheduleDesktopEditStageSync()
+            onAnimatedStageRightDockHeightChanged: if (window.editStageProgress > 0.0001) window.scheduleDesktopEditStageSync()
             readonly property var editCard: DesktopEditStage.cardFor(window.outputName, window.width, window.height)
             readonly property bool editStageVisible: window.editCard.p > 0.001
             readonly property bool stageCapturesDesktop: window.editStageMode === "abyss"
@@ -2617,6 +2652,10 @@ Scope {
                     activeKind,activeFallbackEdge,activeAlongCenter)
                 sourceJoinedEdge: window.popupSourceModule(
                     activeKind,activeFallbackEdge,activeAlongCenter)?.popupJoinedEdge ?? ""
+                sourceDetached: Boolean(window.popupSourceModule(
+                    activeKind.length > 0 ? activeKind : requestedKind,
+                    activeKind.length > 0 ? activeFallbackEdge : requestedFallbackEdge,
+                    activeKind.length > 0 ? activeAlongCenter : requestedAlongCenter)?.detached)
                 sourceModuleHovered: Boolean(window.popupSourceModule(
                     activeKind,activeFallbackEdge,activeAlongCenter)?.hovered)
                 companionVisitActive: companionExtension.utilitiesVisitActive
@@ -2658,11 +2697,13 @@ Scope {
                     identity: "styledPopup" + index
                     stableContentSize: true
                     includeEdgeConnection: true
+                    readonly property bool followEdgebarCornerAnchor:
+                        Boolean(hostedPopup?._liquidAnchor?.edgebarCornerAnchor)
+                    floatingPopup: !followEdgebarCornerAnchor
+                        && Boolean(hostedPopup?._liquidAnchor?.detached)
                     stackPolicy: "pyramid"
                     semanticOpenOverride:
                         hostedPopup?.liquidSemanticVisible ?? false
-                    readonly property bool followEdgebarCornerAnchor:
-                        Boolean(hostedPopup?._liquidAnchor?.edgebarCornerAnchor)
                     readonly property var configuredPresentation:
                         window?.presentation(presentationKind) ?? ({})
                     readonly property string configuredJoinedEdge:

@@ -496,8 +496,10 @@ def test_wallfx_v2_and_subject_mask() -> None:
         assert len(metas) == 1, f"Expected 1 perfil meta, got {metas}"
         meta = json.loads(metas[0].read_text())
         key = metas[0].stem
-        assert int(meta.get("v", 0)) == 2, f"Expected schema v2, got {meta}"
+        assert int(meta.get("v", 0)) == 3, f"Expected schema v3, got {meta}"
         assert meta.get("ok") is True and meta.get("source") == "ai", f"Unexpected Stage A meta: {meta}"
+        assert re.match(r"^#[0-9a-fA-F]{6}$", str(meta.get("inkHex", ""))), f"Missing inkHex in v3 meta: {meta}"
+        assert re.match(r"^#[0-9a-fA-F]{6}$", str(meta.get("emberHex", ""))), f"Missing emberHex in v3 meta: {meta}"
         assert float(meta.get("score", 0)) > 0.3, f"Expected strong focal subject score: {meta}"
         assert (perfil_dir / f"{key}-mascara.png").is_file(), "Raw AI mascara must be preserved"
         subject_png = perfil_dir / f"{key}-subject.png"
@@ -673,7 +675,71 @@ def test_wallfx_v2_and_subject_mask() -> None:
         )
         assert len(list(perfil_dir.glob("*.json"))) == 0, "Non-favourite perfil should have been pruned"
 
-    print("WALLFX_V2_AND_SUBJECT_MASK_PASS stageA+stageB+v1compat+lru16+pruneIsolation")
+        # 2f. v3 horizon+corner fusion, bottom-border notch fill, interior polyline maxP >= 0.95 & Edit-Mode WYSIWYG contracts
+        hole_check = subprocess.run(
+            [
+                py,
+                "-c",
+                (
+                    f"import sys, numpy as np; sys.path.insert(0, {json.dumps(str(WALLFX_HELPER.parent))}); "
+                    "import wallfx_helper as w; "
+                    "m = np.zeros((100, 140), np.uint8); m[40:, :] = 1; m[75:, 60:80] = 0; "
+                    "filled = w._fill_small_holes(m, fill_bottom_notches=True); "
+                    "assert int(filled[85, 70]) == 1 and int(filled[10, 70]) == 0"
+                ),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        assert hole_check.returncode == 0, hole_check.stderr
+
+        mtn_fav = tmp / "mtn-fav.json"
+        mtn_fav.write_text(json.dumps({str(mountain): True}), encoding="utf-8")
+        rmtn_bake = subprocess.run(
+            [py, str(WALLFX_HELPER), "bake", str(mountain), "--force"],
+            env=env_mock,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert rmtn_bake.returncode == 0, rmtn_bake.stderr
+        mtn_bake_out = json.loads(rmtn_bake.stdout.strip().splitlines()[-1])
+        assert mtn_bake_out.get("ok") is True and len(mtn_bake_out.get("paths", [])) == 2
+        lw_p, lh_p, lrgba_p = read_png_rgba(Path(mtn_bake_out["paths"][1]))
+        lmax = max(lrgba_p[i] for i in range(0, len(lrgba_p), 4)) / 255.0
+        assert lmax >= 0.95, f"Horizon interior polyline maxP dropped below 0.95 ({lmax:.3f})"
+
+        r_mtn_res = subprocess.run(
+            [py, str(WALLFX_HELPER), "resolve", str(mountain), "--favourites-file", str(mtn_fav)],
+            env=base_env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        assert r_mtn_res.returncode == 0
+        mtn_r = json.loads(r_mtn_res.stdout.strip().splitlines()[-1])
+        assert re.match(r"^#[0-9a-fA-F]{6}$", str(mtn_r.get("inkHex", ""))), f"Missing inkHex in resolve: {mtn_r}"
+        assert re.match(r"^#[0-9a-fA-F]{6}$", str(mtn_r.get("emberHex", ""))), f"Missing emberHex in resolve: {mtn_r}"
+
+        frag_src = (REPO / "modules/common/widgets/wallpaperTransitions/wallfx.frag").read_text(encoding="utf-8")
+        assert "step(abs(r00 - rRef), 0.10)" in frag_src, "wallfx.frag missing Voronoi seam discontinuity guard"
+
+        bg_src = (REPO / "modules/background/Background.qml").read_text(encoding="utf-8")
+        abw_src = (REPO / "modules/background/widgets/AbstractBackgroundWidget.qml").read_text(encoding="utf-8")
+        wmp_src = (REPO / "modules/background/widgets/WidgetManagerPanel.qml").read_text(encoding="utf-8")
+        dws_src = (REPO / "modules/background/widgets/DesktopWidgetSettingsBody.qml").read_text(encoding="utf-8")
+        assert "(bgRoot.hasBehindSubjectWidget || GlobalStates.widgetEditMode)" in bg_src, "Background missing Edit Mode mask pre-warm"
+        assert "GlobalStates.widgetEditMode ? 1.0 : Math.max(0, 1 - bgRoot.blurProgress)" in bg_src, "Background cutout must stay 1.0 WYSIWYG in Edit Mode"
+        assert "0.72" not in bg_src, "Background must not dim subjectCutoutLayer to 0.72 in Edit Mode"
+        assert "editModeScrim.opacity" in bg_src and "editModeScrim.color" in bg_src, "subjectSourceComposite missing Edit Mode scrim parity"
+        assert "!GlobalStates.widgetEditMode" in bg_src, "blurRequestedByWorkspace must gate off during widgetEditMode"
+        assert "maskThresholdMin: 0.0" in bg_src and "maskSpreadAtMin: 1.0" in bg_src, "subjectCutoutLayer must use linear soft matting"
+        assert '"subjectMaskPending"' in bg_src and "property bool subjectMaskPending: false" in abw_src
+        assert "Detecting wallpaper subject cutout..." in abw_src and "Detecting wallpaper subject cutout..." in dws_src
+        assert "subjectMaskPending: root.subjectMaskPending" in wmp_src
+
+    print("WALLFX_V3_AND_SUBJECT_MASK_PASS stageA+horizonFusion+notch+maxP+editWysiwyg+lru16+pruneIsolation")
 
 
 # ---------------------------------------------------------------------------
@@ -1084,8 +1150,8 @@ ShellRoot {
                     source: fgSrc
                     maskEnabled: true
                     maskSource: fgMask
-                    maskThresholdMin: 0.02
-                    maskSpreadAtMin: 0.06
+                    maskThresholdMin: 0.0
+                    maskSpreadAtMin: 1.0
                 }
             }
 

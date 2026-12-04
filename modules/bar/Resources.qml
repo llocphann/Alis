@@ -32,8 +32,8 @@ MouseArea {
         spacing: 0
         layoutDirection: root.contentRotation < 0 ? Qt.RightToLeft : Qt.LeftToRight
         anchors.fill: parent
-        anchors.leftMargin: 4 * Appearance.sizes.barModuleScale
-        anchors.rightMargin: 4 * Appearance.sizes.barModuleScale
+        anchors.leftMargin: 3 * Appearance.sizes.barModuleScale
+        anchors.rightMargin: 3 * Appearance.sizes.barModuleScale
 
         Resource {
             iconName: "storage"

@@ -2597,10 +2597,11 @@ Item {
                                 ? "local_fire_department"
                                 : "battery_std"
                 iconSize: 14 * Appearance.fontSizeScale * root.contentScale
+                fill: batWrap.acHeld ? 0 : 1
                 color: Battery.isCharging
                     ? Appearance.colors.colPrimary
                     : batWrap.acHeld
-                        ? Appearance.colors.colSecondary
+                        ? Appearance.colors.colOnLayer1
                         : PowerProfiles.profile === PowerProfile.Performance
                             ? Appearance.colors.colTertiary
                             : PowerProfiles.profile === PowerProfile.PowerSaver

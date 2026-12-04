@@ -11,9 +11,9 @@ import qs.modules.common.functions
 import qs.modules.abyss.looks
 
 // Floating detached island surface (adapted from iNiR iRiS floating islands).
-// Supports circle icons, linear pills, and detached curved L-bend corner islands
-// with stepped tonal fill, optional frosted 0.25x wallpaper backdrop, crisp 1px
-// glass rim + top specular catchlight, and contour-hugging shadow.
+// Supports borderless circle icons, linear pills, and detached curved L-bend corner
+// islands with stepped tonal fill, optional frosted 0.25x wallpaper backdrop, and
+// contour-hugging shadow.
 Item {
     id: root
     objectName: "abyssDetachedPillSurface"
@@ -34,7 +34,6 @@ Item {
     readonly property bool isCornerWrap: root.shape === "cornerWrap"
     readonly property real pillRadius: Math.min(width, height) * 0.5
     readonly property real radius: root.pillRadius
-    readonly property bool isDarkSurface: ColorUtils.relativeLuminance(AbyssStyle.surfaceDeep) < 0.38
     readonly property bool hardwareEffectsReady: GraphicsInfo.api !== GraphicsInfo.Software
         && GraphicsInfo.api !== GraphicsInfo.Null
 
@@ -45,30 +44,6 @@ Item {
         1.04
     )
     readonly property color resolvedFillColor: root.hovered ? root.hoverSurfaceColor : root.baseSurfaceColor
-
-    readonly property color rimTint: root.isDarkSurface
-        ? ColorUtils.mix(Appearance.colors.colOnLayer0, AbyssStyle.specular, 0.35)
-        : ColorUtils.mix(Appearance.colors.colOnLayer0, Appearance.colors.colOutline, 0.55)
-    readonly property real rimAlpha: root.hovered
-        ? (root.isDarkSurface ? 0.24 : 0.26)
-        : (root.isDarkSurface ? 0.16 : 0.19)
-    readonly property color rimBorderColor: ColorUtils.applyAlpha(root.rimTint, root.rimAlpha)
-
-    readonly property bool wantsSpecularHighlight: root.active
-        && root.visible
-        && root.width > 4 && root.height > 4
-        && AbyssStyle.highlightStrength > 0
-        && AbyssStyle.quality !== "performance"
-        && !Appearance.gameModeMinimal
-    readonly property real specularAlpha: Math.min(
-        root.isDarkSurface ? 0.45 : 0.58,
-        Math.max(0.10, AbyssStyle.highlightStrength * (root.isDarkSurface ? 0.42 : 0.48))
-            + (root.hovered ? 0.08 : 0)
-    )
-    readonly property color specularRimColor: ColorUtils.applyAlpha(
-        root.isDarkSurface ? AbyssStyle.specular : Qt.rgba(1, 1, 1, 1),
-        root.specularAlpha
-    )
 
     readonly property string wallpaperUrl: root.wallpaperUrlOverride.length > 0
         ? root.wallpaperUrlOverride
@@ -284,63 +259,12 @@ Item {
         visible: !root.isCornerWrap
         radius: root.pillRadius
         color: root.resolvedFillColor
-        border.width: 1
-        border.color: root.rimBorderColor
+        border.width: 0
+        border.color: "transparent"
 
         Behavior on color {
             enabled: AbyssStyle.motionEnabled
             ColorAnimation { duration: AbyssStyle.motionFast }
-        }
-        Behavior on border.color {
-            enabled: AbyssStyle.motionEnabled
-            ColorAnimation { duration: AbyssStyle.motionFast }
-        }
-    }
-
-    // Curved top specular catchlight (IrisGlassEdge style, pure vector stroke)
-    Shape {
-        id: linearSpecularRim
-        objectName: "abyssDetachedSpecularRim"
-        anchors.fill: parent
-        visible: !root.isCornerWrap && root.wantsSpecularHighlight
-        antialiasing: true
-        preferredRendererType: Shape.CurveRenderer
-
-        readonly property real r: Math.max(2, root.pillRadius - 1)
-        readonly property real shoulderAngle: 0.66 // ~38 deg from horizontal shoulder
-        readonly property real shoulderDx: r * Math.cos(shoulderAngle)
-        readonly property real shoulderDy: r * Math.sin(shoulderAngle)
-        readonly property real leftCx: 1 + r
-        readonly property real rightCx: Math.max(leftCx, width - 1 - r)
-        readonly property real topCy: 1 + r
-
-        ShapePath {
-            fillColor: "transparent"
-            strokeWidth: 1
-            strokeColor: root.specularRimColor
-            capStyle: ShapePath.RoundCap
-            joinStyle: ShapePath.RoundJoin
-
-            startX: linearSpecularRim.leftCx - linearSpecularRim.shoulderDx
-            startY: linearSpecularRim.topCy - linearSpecularRim.shoulderDy
-            PathArc {
-                x: linearSpecularRim.leftCx
-                y: 1
-                radiusX: linearSpecularRim.r
-                radiusY: linearSpecularRim.r
-                direction: PathArc.Clockwise
-            }
-            PathLine {
-                x: linearSpecularRim.rightCx
-                y: 1
-            }
-            PathArc {
-                x: linearSpecularRim.rightCx + linearSpecularRim.shoulderDx
-                y: linearSpecularRim.topCy - linearSpecularRim.shoulderDy
-                radiusX: linearSpecularRim.r
-                radiusY: linearSpecularRim.r
-                direction: PathArc.Clockwise
-            }
         }
     }
 
@@ -445,136 +369,12 @@ Item {
             layer.enabled: root._useCornerWrapShadowEffect && !root._cornerWrapFrostedReady
             layer.smooth: true
             fillColor: root.resolvedFillColor
-            strokeWidth: 1
-            strokeColor: root.rimBorderColor
+            strokeWidth: 0
+            strokeColor: "transparent"
 
             Behavior on fillColor {
                 enabled: AbyssStyle.motionEnabled
                 ColorAnimation { duration: AbyssStyle.motionFast }
-            }
-            Behavior on strokeColor {
-                enabled: AbyssStyle.motionEnabled
-                ColorAnimation { duration: AbyssStyle.motionFast }
-            }
-        }
-
-        // Top-edge specular catchlight following the exact upper shoulders of the L-island
-        Shape {
-            id: cornerWrapSpecularRim
-            objectName: "abyssDetachedCornerWrapSpecularRim"
-            anchors.fill: parent
-            visible: root.isCornerWrap && root.wantsSpecularHighlight
-            antialiasing: true
-            preferredRendererType: Shape.CurveRenderer
-
-            readonly property real pad: 1
-            readonly property real w: Math.max(8, width)
-            readonly property real h: Math.max(8, height)
-            readonly property real armT: Math.max(6, root._armT)
-            readonly property real outerR: Math.max(3, Math.min(root._outerR - 0.5, (armT - pad * 2) * 0.49))
-            readonly property real tipR: Math.max(2.5, Math.min(root._tipR - 0.5, (armT - pad * 2) * 0.49))
-            readonly property real shoulderAngle: 0.66
-            readonly property real outerDx: outerR * Math.cos(shoulderAngle)
-            readonly property real outerDy: outerR * Math.sin(shoulderAngle)
-            readonly property real tipDx: tipR * Math.cos(shoulderAngle)
-            readonly property real tipDy: tipR * Math.sin(shoulderAngle)
-            readonly property real topLeftCx: pad + outerR
-            readonly property real topRightCx: Math.max(topLeftCx, w - pad - tipR)
-            readonly property real vLeftCx: pad + tipR
-            readonly property real vRightCx: Math.max(vLeftCx, armT - pad - tipR)
-            readonly property real shelfY: h - armT + pad
-            readonly property real shelfEndX: Math.max(armT, w - pad - tipR)
-            readonly property real shelfStartX: Math.min(shelfEndX, armT + root._innerR)
-            readonly property bool hasBottomShelf: (w - pad - tipR) > (armT + root._innerR + 1)
-
-            transform: Scale {
-                origin.x: cornerWrapSpecularRim.width * 0.5
-                origin.y: cornerWrapSpecularRim.height * 0.5
-                xScale: root._mirrorX ? -1 : 1
-                yScale: 1
-            }
-
-            // Top corners: smooth catchlight across outer elbow shoulder -> top arm -> tip shoulder.
-            ShapePath {
-                fillColor: "transparent"
-                strokeWidth: !root._mirrorY ? 1 : 0
-                strokeColor: !root._mirrorY ? root.specularRimColor : "transparent"
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-
-                startX: cornerWrapSpecularRim.topLeftCx - cornerWrapSpecularRim.outerDx
-                startY: cornerWrapSpecularRim.pad + cornerWrapSpecularRim.outerR - cornerWrapSpecularRim.outerDy
-                PathArc {
-                    x: cornerWrapSpecularRim.topLeftCx
-                    y: cornerWrapSpecularRim.pad
-                    radiusX: cornerWrapSpecularRim.outerR
-                    radiusY: cornerWrapSpecularRim.outerR
-                    direction: PathArc.Clockwise
-                }
-                PathLine {
-                    x: cornerWrapSpecularRim.topRightCx
-                    y: cornerWrapSpecularRim.pad
-                }
-                PathArc {
-                    x: cornerWrapSpecularRim.topRightCx + cornerWrapSpecularRim.tipDx
-                    y: cornerWrapSpecularRim.pad + cornerWrapSpecularRim.tipR - cornerWrapSpecularRim.tipDy
-                    radiusX: cornerWrapSpecularRim.tipR
-                    radiusY: cornerWrapSpecularRim.tipR
-                    direction: PathArc.Clockwise
-                }
-            }
-
-            // Bottom corners: exact capsule-shoulder catchlight on vertical arm top cap.
-            ShapePath {
-                fillColor: "transparent"
-                strokeWidth: root._mirrorY ? 1 : 0
-                strokeColor: root._mirrorY ? root.specularRimColor : "transparent"
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-
-                startX: cornerWrapSpecularRim.vLeftCx - cornerWrapSpecularRim.tipDx
-                startY: cornerWrapSpecularRim.pad + cornerWrapSpecularRim.tipR - cornerWrapSpecularRim.tipDy
-                PathArc {
-                    x: cornerWrapSpecularRim.vLeftCx
-                    y: cornerWrapSpecularRim.pad
-                    radiusX: cornerWrapSpecularRim.tipR
-                    radiusY: cornerWrapSpecularRim.tipR
-                    direction: PathArc.Clockwise
-                }
-                PathLine {
-                    x: cornerWrapSpecularRim.vRightCx
-                    y: cornerWrapSpecularRim.pad
-                }
-                PathArc {
-                    x: cornerWrapSpecularRim.vRightCx + cornerWrapSpecularRim.tipDx
-                    y: cornerWrapSpecularRim.pad + cornerWrapSpecularRim.tipR - cornerWrapSpecularRim.tipDy
-                    radiusX: cornerWrapSpecularRim.tipR
-                    radiusY: cornerWrapSpecularRim.tipR
-                    direction: PathArc.Clockwise
-                }
-            }
-
-            // Bottom corners: upper horizontal shelf + right tip shoulder (only when span > 1px).
-            ShapePath {
-                fillColor: "transparent"
-                strokeWidth: (root._mirrorY && cornerWrapSpecularRim.hasBottomShelf) ? 1 : 0
-                strokeColor: (root._mirrorY && cornerWrapSpecularRim.hasBottomShelf) ? root.specularRimColor : "transparent"
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-
-                startX: cornerWrapSpecularRim.shelfStartX
-                startY: cornerWrapSpecularRim.shelfY
-                PathLine {
-                    x: cornerWrapSpecularRim.shelfEndX
-                    y: cornerWrapSpecularRim.shelfY
-                }
-                PathArc {
-                    x: cornerWrapSpecularRim.shelfEndX + cornerWrapSpecularRim.tipDx
-                    y: cornerWrapSpecularRim.shelfY + cornerWrapSpecularRim.tipR - cornerWrapSpecularRim.tipDy
-                    radiusX: cornerWrapSpecularRim.tipR
-                    radiusY: cornerWrapSpecularRim.tipR
-                    direction: PathArc.Clockwise
-                }
             }
         }
     }

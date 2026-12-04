@@ -17,8 +17,8 @@ Item {
     property real scaleFactor: Appearance.sizes.barModuleScale
     property bool showStatusBadge: true
     property color normalColor: Appearance.colors.colOnLayer0
-    property color chargingColor: Appearance.colors.colPrimary
-    property color acHeldColor: Appearance.colors.colSecondary
+    property color chargingColor: Appearance.colors.colOnLayer0
+    property color acHeldColor: Appearance.colors.colOnLayer0
     property color lowColor: Appearance.colors.colError
 
     readonly property real clampedPercentage: Number.isFinite(root.percentage)
@@ -32,20 +32,22 @@ Item {
             : root.acHeld
                 ? root.acHeldColor
                 : root.normalColor
-    readonly property color frameColor: (root.isCharging || root.acHeld || (root.isLow && !root.acHeld))
-        ? Qt.alpha(root.semanticColor, 0.88)
-        : Qt.alpha(root.normalColor, 0.72)
+    readonly property color frameColor: (root.isLow && !root.isCharging && !root.acHeld)
+        ? root.lowColor
+        : Qt.alpha(root.semanticColor, 0.92)
 
-    readonly property real bodyWidth: Math.max(16, Math.round(23 * root.scaleFactor))
-    readonly property real bodyHeight: Math.max(11, Math.round(13 * root.scaleFactor))
-    readonly property real strokeWidth: Math.max(1.25, Math.round(1.5 * root.scaleFactor * 2) / 2)
+    readonly property real bodyWidth: Math.max(18, Math.round(22 * root.scaleFactor))
+    readonly property real bodyHeight: Math.max(12, Math.round(14 * root.scaleFactor))
+    readonly property real strokeWidth: Math.max(1.5, Math.round(1.6 * root.scaleFactor * 2) / 2)
     readonly property real terminalGap: Math.max(1, Math.round(1 * root.scaleFactor))
     readonly property real terminalWidth: Math.max(2, Math.round(2 * root.scaleFactor))
     readonly property real terminalHeight: Math.max(4, Math.round(5 * root.scaleFactor))
     readonly property real innerMargin: Math.max(2, Math.round((root.strokeWidth + 0.75) * 2) / 2)
+    readonly property real statusGap: Math.max(2, Math.round(2.5 * root.scaleFactor))
 
     implicitWidth: root.bodyWidth + root.terminalGap + root.terminalWidth
-    implicitHeight: root.bodyHeight
+        + (statusBadge.visible ? (root.statusGap + statusBadge.width) : 0)
+    implicitHeight: Math.max(root.bodyHeight, statusBadge.visible ? statusBadge.height : 0)
 
     Rectangle {
         id: batteryBody
@@ -55,7 +57,7 @@ Item {
         width: root.bodyWidth
         height: root.bodyHeight
         radius: Math.max(2.5, Math.round(3.5 * root.scaleFactor * 2) / 2)
-        color: Qt.alpha(root.semanticColor, 0.12)
+        color: "transparent"
         border.width: root.strokeWidth
         border.color: root.frameColor
 
@@ -95,36 +97,13 @@ Item {
                 }
             }
         }
-
-        Rectangle {
-            id: statusBadgeHalo
-            objectName: "batteryGlyphStatusBadge"
-            anchors.centerIn: parent
-            visible: root.showStatusBadge && (root.isCharging || root.acHeld)
-            height: Math.max(7, Math.min(root.bodyHeight - 3, Math.round(root.bodyHeight * 0.76)))
-            width: Math.max(height, Math.round(root.bodyHeight * (root.isCharging ? 0.76 : 0.88)))
-            radius: Math.min(width, height) * 0.5
-            color: Qt.alpha(Appearance.colors.colLayer0Base, 0.90)
-
-            MaterialSymbol {
-                id: statusBadgeIcon
-                objectName: "batteryGlyphStatusIcon"
-                anchors.centerIn: parent
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                fill: 1
-                text: root.isCharging ? "bolt" : "power"
-                iconSize: Math.max(7, Math.min(statusBadgeHalo.height - 1, Math.round(root.bodyHeight * 0.68)))
-                color: ColorUtils.ensureReadable(root.semanticColor, Appearance.colors.colLayer0Base, 4.5)
-            }
-        }
     }
 
     Rectangle {
         id: positiveTerminal
         objectName: "batteryGlyphTerminal"
         x: batteryBody.x + batteryBody.width + root.terminalGap
-        y: Math.round(batteryBody.y + (batteryBody.height - height) * 0.5)
+        y: Math.round((root.height - height) * 0.5)
         width: root.terminalWidth
         height: root.terminalHeight
         radius: Math.max(1, width * 0.5)
@@ -133,6 +112,28 @@ Item {
         Behavior on color {
             enabled: Appearance.animationsEnabled
             ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
+        }
+    }
+
+    Item {
+        id: statusBadge
+        objectName: "batteryGlyphStatusBadge"
+        visible: root.showStatusBadge && (root.isCharging || root.acHeld)
+        x: positiveTerminal.x + positiveTerminal.width + root.statusGap
+        y: Math.round((root.height - height) * 0.5)
+        width: visible ? statusBadgeIcon.implicitWidth : 0
+        height: visible ? statusBadgeIcon.implicitHeight : 0
+
+        MaterialSymbol {
+            id: statusBadgeIcon
+            objectName: "batteryGlyphStatusIcon"
+            anchors.centerIn: parent
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            fill: root.isCharging ? 1 : 0
+            text: root.isCharging ? "bolt" : "power"
+            iconSize: Math.max(11, Math.round(Appearance.font.pixelSize.normal * root.scaleFactor))
+            color: root.isCharging ? Appearance.colors.colPrimary : root.normalColor
         }
     }
 }

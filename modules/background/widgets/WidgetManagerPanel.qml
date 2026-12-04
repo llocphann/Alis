@@ -16,6 +16,8 @@ Item {
     property real canvasWidth: 800
     property real canvasHeight: 600
     property bool embeddedSurface: false
+    property bool subjectMaskPending: false
+    property bool subjectMaskAvailable: true
     required property string outputName
     signal closeRequested()
     signal focusWidgetRequested(string layoutKey)
@@ -1391,6 +1393,8 @@ Item {
                         supportsAppearance: card._supportsAppearance
                         defaultOn: card.defaultEnabled
                         configPrefix: card._cfgPrefix
+                        subjectMaskPending: root.subjectMaskPending
+                        subjectMaskAvailable: root.subjectMaskAvailable
                     }
                 }
             }

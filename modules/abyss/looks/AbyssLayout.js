@@ -1824,7 +1824,9 @@ function packGeometry(placements, width, height, options, fontScale, bounds) {
         // requested position. Resolve collisions once across the entire edge.
         var targets = list.map(function(p,index) { return p.position*length-sizes[index]*scale/2; });
         ["start","center","end"].forEach(function(alignment) {
-            var indices = list.map(function(p,i) { return p.alignment===alignment ? i : -1; }).filter(function(i) { return i>=0; });
+            var indices = list.map(function(p,i) { return p.alignment===alignment ? i : -1; })
+                .filter(function(i) { return i>=0; })
+                .sort(function(a,b) { return list[a].position - list[b].position || a - b; });
             var groupSpan = indices.reduce(function(sum,i) { return sum+sizes[i]*scale; },0)+Math.max(0,indices.length-1)*gap;
             var start = alignment==="start" ? low : alignment==="end" ? high-groupSpan : (length-groupSpan)/2;
             indices.forEach(function(i) { targets[i]=start;start+=sizes[i]*scale+gap; });
@@ -2162,17 +2164,26 @@ function alignEdgeModules(placements, targetIds, fallbackEdge, mode, width, heig
     var high = items[0].edgeEnd;
     var gap = bounded(options?.gap, 8, 0, 32);
     var totalSpan = items.reduce(function(sum, r) { return sum + r.span; }, 0);
+    var selectedSet = {};
+    candidatePool.forEach(function(p) { selectedSet[p.id] = true; });
+    var hasUnselectedWithAlignment = function(alignName) {
+        return placements.some(function(p) {
+            return p && p.enabled !== false && p.edge === activeEdge
+                && !selectedSet[p.id] && p.alignment === alignName;
+        });
+    };
     var updates = {};
 
     if (mode === "center") {
         if (items.length === 1) {
             updates[items[0].id] = { position: 0.5, alignment: "center" };
         } else {
+            var canPersistCenter = !hasUnselectedWithAlignment("center");
             var groupWidth = totalSpan + gap * (items.length - 1);
             var start = Math.max(low, Math.min(high - groupWidth, (low + high - groupWidth) / 2));
             var cursor = start;
             items.forEach(function(r) {
-                updates[r.id] = { position: (cursor + r.span / 2) / length, alignment: "free" };
+                updates[r.id] = { position: (cursor + r.span / 2) / length, alignment: canPersistCenter ? "center" : "free" };
                 cursor += r.span + gap;
             });
         }
@@ -2189,16 +2200,18 @@ function alignEdgeModules(placements, targetIds, fallbackEdge, mode, width, heig
             });
         }
     } else if (mode === "packStart") {
+        var canPersistStart = items.length === 1 || !hasUnselectedWithAlignment("start");
         var sCursor = low;
         items.forEach(function(r) {
-            updates[r.id] = { position: (sCursor + r.span / 2) / length, alignment: items.length === 1 ? "start" : "free" };
+            updates[r.id] = { position: (sCursor + r.span / 2) / length, alignment: canPersistStart ? "start" : "free" };
             sCursor += r.span + gap;
         });
     } else if (mode === "packEnd") {
+        var canPersistEnd = items.length === 1 || !hasUnselectedWithAlignment("end");
         var eCursor = high;
         for (var k = items.length - 1; k >= 0; k--) {
             var r = items[k];
-            updates[r.id] = { position: (eCursor - r.span / 2) / length, alignment: items.length === 1 ? "end" : "free" };
+            updates[r.id] = { position: (eCursor - r.span / 2) / length, alignment: canPersistEnd ? "end" : "free" };
             eCursor -= (r.span + gap);
         }
     } else if (mode === "mirror") {
@@ -2226,6 +2239,110 @@ function alignEdgeModules(placements, targetIds, fallbackEdge, mode, width, heig
     if (failures.length)
         return deny(failures[0]);
     return { placements: proposed, rejected: "" };
+}
+// Expand or contract adjacent "free" module clusters when the user adjusts the
+// editor Gap slider so snapped clusters stay uniformly spaced instead of only
+// pushing apart on overlap or stranding free members at stale positions.
+function reflowGapClusters(placements, oldGap, newGap, width, height, options, fontScale) {
+    var oGap = bounded(oldGap, 8, 0, 32);
+    var nGap = bounded(newGap, 8, 0, 32);
+    if (!Array.isArray(placements) || placements.length === 0 || Math.abs(nGap - oGap) < 0.001 || width <= 0 || height <= 0)
+        return placements;
+
+    var oldOpts = Object.assign({}, options, { gap: oGap });
+    var newOpts = Object.assign({}, options, { gap: nGap });
+    var records = geometry(placements, width, height, oldOpts, fontScale);
+    if (!records || records.length === 0)
+        return placements;
+
+    var placementById = {};
+    placements.forEach(function(p) {
+        if (p && p.id) placementById[p.id] = p;
+    });
+
+    var current = placements.slice();
+    ["top", "right", "bottom", "left"].forEach(function(edge) {
+        var edgeRecs = records.filter(function(r) {
+            var p = placementById[r.id];
+            return r && r.edge === edge && r.span > 0 && r.cornerWrap !== true && p && p.enabled !== false;
+        }).sort(function(a, b) {
+            return a.along - b.along || a.id.localeCompare(b.id);
+        });
+        if (edgeRecs.length < 2)
+            return;
+
+        var clusters = [];
+        var curCluster = [edgeRecs[0]];
+        for (var i = 1; i < edgeRecs.length; i++) {
+            var prev = curCluster[curCluster.length - 1];
+            var next = edgeRecs[i];
+            var pairGap = next.along - (prev.along + prev.span);
+            if (Math.abs(pairGap - oGap) <= 1.75) {
+                curCluster.push(next);
+            } else {
+                clusters.push(curCluster);
+                curCluster = [next];
+            }
+        }
+        clusters.push(curCluster);
+
+        var horizontal = edge === "top" || edge === "bottom";
+        var length = horizontal ? width : height;
+        if (length <= 0)
+            return;
+
+        var edgeUpdates = {};
+        clusters.forEach(function(cluster) {
+            if (cluster.length < 2)
+                return;
+            var hasFree = cluster.some(function(r) { return placementById[r.id]?.alignment === "free"; });
+            var hasLocked = cluster.some(function(r) { return placementById[r.id]?.locked === true; });
+            if (!hasFree || hasLocked)
+                return;
+
+            var low = cluster[0].edgeStart;
+            var high = cluster[0].edgeEnd;
+            var sumSpan = cluster.reduce(function(s, r) { return s + r.span; }, 0);
+            var newTotalWidth = sumSpan + nGap * (cluster.length - 1);
+            if (newTotalWidth > (high - low) + 0.5)
+                return;
+
+            var firstAlign = placementById[cluster[0].id]?.alignment;
+            var lastAlign = placementById[cluster[cluster.length - 1].id]?.alignment;
+            var start;
+            if (firstAlign === "start" || (Math.abs(cluster[0].along - low) <= 1.75 && lastAlign !== "end")) {
+                start = low;
+            } else if (lastAlign === "end" || Math.abs((cluster[cluster.length - 1].along + cluster[cluster.length - 1].span) - high) <= 1.75) {
+                start = high - newTotalWidth;
+            } else {
+                var oldCenter = (cluster[0].along + cluster[cluster.length - 1].along + cluster[cluster.length - 1].span) * 0.5;
+                start = Math.max(low, Math.min(high - newTotalWidth, oldCenter - newTotalWidth * 0.5));
+            }
+
+            var cursor = start;
+            cluster.forEach(function(r) {
+                var p = placementById[r.id];
+                if (p && p.alignment === "free" && !p.locked) {
+                    edgeUpdates[r.id] = {
+                        position: bounded((cursor + r.span * 0.5) / length, 0.5, 0, 1)
+                    };
+                }
+                cursor += r.span + nGap;
+            });
+        });
+
+        if (Object.keys(edgeUpdates).length === 0)
+            return;
+
+        var proposed = normalize(current.map(function(p) {
+            return edgeUpdates[p.id] ? Object.assign({}, p, edgeUpdates[p.id]) : p;
+        }), "top");
+        var edgeFailures = conflicts(geometry(proposed, width, height, newOpts, fontScale))
+            .filter(function(msg) { return typeof msg === "string" && msg.length > 0; });
+        if (edgeFailures.length === 0)
+            current = proposed;
+    });
+    return current;
 }
 function edgebarAnchorPlacement(options, outputName, kind, width, height, cornerSize) {
     var fallbackEdge = "bottom";

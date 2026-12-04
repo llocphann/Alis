@@ -10,6 +10,7 @@ Slider {
     property bool editorCompact:false
     property real displayScale:unit === "%" ? 100 : 1
     stepSize:unit === "%" ? .01 : 1
+    snapMode: stepSize > 0 ? Slider.SnapAlways : Slider.NoSnap
     readonly property string valueText:Math.round(value*displayScale)+" "+unit
     readonly property color sliderInk: Appearance.m3colors.darkmode
         ? AbyssStyle.textColor : "#000000"

@@ -69,12 +69,12 @@ Item {
 
         Item {
             Layout.alignment: Qt.AlignVCenter
-            implicitWidth: fullPercentageTextMetrics.width
+            implicitWidth: Math.max(twoDigitMetrics.width, percentageText.implicitWidth)
             implicitHeight: percentageText.implicitHeight
 
             TextMetrics {
-                id: fullPercentageTextMetrics
-                text: "100"
+                id: twoDigitMetrics
+                text: "99"
                 font.pixelSize: root.valuePixelSize
                 font.weight: root.verticalContent ? Font.Medium : Font.Normal
             }

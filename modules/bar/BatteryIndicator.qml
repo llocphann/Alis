@@ -24,9 +24,7 @@ MouseArea {
     readonly property real moduleScale: Appearance.sizes.barModuleScale
     readonly property color textColor: (root.isLow && !root.isCharging && !root.acHeld)
         ? Appearance.colors.colError
-        : root.isCharging
-            ? Appearance.colors.colPrimary
-            : Appearance.colors.colOnLayer0
+        : Appearance.colors.colOnLayer0
 
     implicitWidth: root.rotatedVertical
         ? (batteryContent.implicitHeight + Math.round(6 * root.moduleScale))

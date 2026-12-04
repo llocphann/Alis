@@ -11,6 +11,7 @@ Ported and adapted from diegoMalagrida/pocket-dots (`~/.local/bin/wallfx`):
 """
 from __future__ import annotations
 
+import colorsys
 import hashlib
 import heapq
 import json
@@ -50,7 +51,7 @@ POOL = 8
 FIELD_MAX = 1280
 SD_RANGE = 16.0
 WIDE = 48.0
-PERFIL_SCHEMA_VERSION = 2
+PERFIL_SCHEMA_VERSION = 3
 SUBJECT_MASK_LRU_MAX = 16
 STATIC_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
 
@@ -318,10 +319,21 @@ def ensure_spread_pool(count: int = 3) -> list[tuple[str, str]]:
 # ───────────────────────────── outline (`perfil`) baking ─────────────────────────────
 
 _rembg_session = None
+_rembg_session_mode = None
 
 
-def _cutout_mask(im):
-    global _rembg_session
+def _available_openvino_device_ids() -> list[str]:
+    try:
+        import onnxruntime.capi._pybind_state as ort_ps
+        if hasattr(ort_ps, "get_available_openvino_device_ids"):
+            return [str(x) for x in (ort_ps.get_available_openvino_device_ids() or ())]
+    except Exception:
+        pass
+    return []
+
+
+def _cutout_mask(im, batch_mode: bool = False):
+    global _rembg_session, _rembg_session_mode
     mock_mask = os.environ.get("ALIS_WALLFX_MOCK_MASK", "")
     if mock_mask and os.path.isfile(mock_mask):
         from PIL import Image
@@ -330,7 +342,12 @@ def _cutout_mask(im):
     os.environ.setdefault("U2NET_HOME", os.path.join(VENV_DIR, "models"))
     from rembg import new_session, remove
 
-    if _rembg_session is None:
+    ov_ids = _available_openvino_device_ids()
+    has_ov_gpu = any(d.upper().startswith("GPU") for d in ov_ids)
+    has_ov_cpu = any(d.upper().startswith("CPU") for d in ov_ids)
+    target_mode = "ov_gpu" if has_ov_gpu else ("ov_cpu" if (batch_mode and has_ov_cpu) else "cpu")
+
+    if _rembg_session is None or _rembg_session_mode != target_mode:
         ov_cache = os.path.join(CACHE_DIR, "ov")
         os.makedirs(ov_cache, exist_ok=True)
         sess_opts = None
@@ -343,21 +360,32 @@ def _cutout_mask(im):
         except Exception:
             sess_opts = None
         session_kwargs = {"sess_opts": sess_opts} if sess_opts is not None else {}
+        if target_mode == "ov_gpu":
+            providers = [
+                ("OpenVINOExecutionProvider", {"device_type": "GPU", "cache_dir": ov_cache}),
+                "CPUExecutionProvider",
+            ]
+        elif target_mode == "ov_cpu":
+            providers = [
+                ("OpenVINOExecutionProvider", {"device_type": "CPU", "cache_dir": ov_cache}),
+                "CPUExecutionProvider",
+            ]
+        else:
+            providers = ["CPUExecutionProvider"]
         try:
             _rembg_session = new_session(
                 "birefnet-general-lite",
-                providers=[
-                    ("OpenVINOExecutionProvider", {"device_type": "GPU", "cache_dir": ov_cache}),
-                    "CPUExecutionProvider",
-                ],
+                providers=providers,
                 **session_kwargs,
             )
+            _rembg_session_mode = target_mode
         except Exception:
             _rembg_session = new_session(
                 "birefnet-general-lite",
                 providers=["CPUExecutionProvider"],
                 **session_kwargs,
             )
+            _rembg_session_mode = "cpu"
     return remove(im, session=_rembg_session, only_mask=True)
 
 
@@ -439,8 +467,13 @@ def _compute_edge_strength(im_rgb):
     return np.clip(mag / denom, 0.0, 1.0)
 
 
-def _fill_small_holes(mask_u8, max_hole_ratio: float = 0.025):
-    """Fill interior background holes smaller than max_hole_ratio of image area."""
+def _fill_small_holes(
+    mask_u8,
+    max_hole_ratio: float = 0.025,
+    fill_bottom_notches: bool = True,
+    max_bottom_notch_ratio: float = 0.08,
+):
+    """Fill interior holes and enclosed bottom-border foreground notches."""
     import cv2
     import numpy as np
 
@@ -449,18 +482,30 @@ def _fill_small_holes(mask_u8, max_hole_ratio: float = 0.025):
     n, lab, stats, _ = cv2.connectedComponentsWithStats(inv, connectivity=4)
     if n <= 1:
         return (mask_u8 > 0).astype(np.uint8)
-    border_labels = set()
-    border_labels.update(np.unique(lab[0, :]).tolist())
-    border_labels.update(np.unique(lab[-1, :]).tolist())
-    border_labels.update(np.unique(lab[:, 0]).tolist())
-    border_labels.update(np.unique(lab[:, -1]).tolist())
+    top_labels = set(np.unique(lab[0, :]).tolist())
+    bot_labels = set(np.unique(lab[-1, :]).tolist())
+    left_labels = set(np.unique(lab[:, 0]).tolist())
+    right_labels = set(np.unique(lab[:, -1]).tolist())
+    border_labels = top_labels | bot_labels | left_labels | right_labels
     max_area = int(max_hole_ratio * w * h)
+    max_bot_area = int(max_bottom_notch_ratio * w * h)
     out = (mask_u8 > 0).astype(np.uint8).copy()
     for cid in range(1, n):
-        if cid in border_labels:
+        area = int(stats[cid, cv2.CC_STAT_AREA])
+        if cid not in border_labels:
+            if area <= max_area:
+                out[lab == cid] = 1
             continue
-        if int(stats[cid, cv2.CC_STAT_AREA]) <= max_area:
-            out[lab == cid] = 1
+        if (
+            fill_bottom_notches
+            and cid in bot_labels
+            and cid not in top_labels
+            and cid not in left_labels
+            and cid not in right_labels
+        ):
+            by = int(stats[cid, cv2.CC_STAT_TOP])
+            if by >= int(0.30 * h) and area <= max_bot_area:
+                out[lab == cid] = 1
     return out
 
 
@@ -479,14 +524,14 @@ def _score_component(
     import numpy as np
 
     cover = area / float(max(1, w * h))
-    if cover < 0.004 or cover > 0.88:
+    if cover < 0.0028 or cover > 0.88:
         return 0.0
 
-    # Area curve: strongly prefers 6%..52%, softly penalizes tiny moons (<1.5%) and huge fills (>75%)
+    # Area curve: strongly prefers 6%..52%, keeps small crisp heroes readable while penalizing speckles
     if cover < 0.015:
-        area_score = 0.18 * (cover / 0.015)
+        area_score = 0.24 * (cover / 0.015)
     elif cover < 0.06:
-        area_score = 0.18 + 0.82 * ((cover - 0.015) / 0.045)
+        area_score = 0.24 + 0.76 * ((cover - 0.015) / 0.045)
     elif cover <= 0.52:
         area_score = 1.0
     elif cover <= 0.78:
@@ -557,7 +602,7 @@ def _stage_c_cleanup_and_score(raw_bin, im_rgb, edge_map, prob_hint=None, reject
     ell_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
     b = cv2.morphologyEx(b, cv2.MORPH_CLOSE, ell_close)
     b = cv2.morphologyEx(b, cv2.MORPH_OPEN, ell_open)
-    b = _fill_small_holes(b, max_hole_ratio=0.025)
+    b = _fill_small_holes(b, max_hole_ratio=0.025, fill_bottom_notches=True, max_bottom_notch_ratio=0.08)
 
     n, lab, stats, centroids = cv2.connectedComponentsWithStats(b, connectivity=8)
     if n <= 1:
@@ -590,7 +635,7 @@ def _stage_c_cleanup_and_score(raw_bin, im_rgb, edge_map, prob_hint=None, reject
     keep = np.zeros(n, dtype=bool)
     keep[best_cid] = True
     total_area = best_area
-    max_total_area = int(0.78 * w * h)
+    max_total_area = int(0.84 * w * h)
     for sc, cid, area in scored[1:]:
         if sc >= best_score * 0.55 and area >= int(0.012 * w * h) and (total_area + area) <= max_total_area:
             keep[cid] = True
@@ -599,9 +644,9 @@ def _stage_c_cleanup_and_score(raw_bin, im_rgb, edge_map, prob_hint=None, reject
     clean_bin = keep[lab].astype(np.uint8)
     cover = float(clean_bin.mean())
 
-    # Edge-aware guided filter inside a narrow border band so interior is 100% solid and edges stay crisp
+    # Edge-aware guided filter inside border band so interior is 100% solid and hair/foliage transitions smoothly
     base_alpha = clean_bin.astype(np.float32)
-    band_r = max(2, min(5, int(round(min(w, h) * 0.004))))
+    band_r = max(5, min(10, int(round(min(w, h) / 70.0))))
     band_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (band_r * 2 + 1, band_r * 2 + 1))
     dilated = cv2.dilate(clean_bin, band_k, iterations=1)
     eroded = cv2.erode(clean_bin, band_k, iterations=1)
@@ -649,8 +694,8 @@ def _hysteresis_from_prob(prob):
     return out if out.any() else (prob >= 0.5).astype(np.uint8)
 
 
-def _run_grabcut_scaled(im_rgb, gc_mask_full, max_side: int = 512, iters: int = 2):
-    """Run GrabCut at bounded working resolution and upscale binary result."""
+def _run_grabcut_scaled(im_rgb, gc_mask_full, max_side: int = 640, iters: int = 2):
+    """Run GrabCut at bounded working resolution and linearly upscale binary result."""
     import cv2
     import numpy as np
 
@@ -673,7 +718,8 @@ def _run_grabcut_scaled(im_rgb, gc_mask_full, max_side: int = 512, iters: int = 
         return None
     res_s = np.where((m_s == cv2.GC_FGD) | (m_s == cv2.GC_PR_FGD), 1, 0).astype(np.uint8)
     if scale < 1.0:
-        return cv2.resize(res_s, (w, h), interpolation=cv2.INTER_NEAREST)
+        up = cv2.resize(res_s.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR)
+        return (up >= 0.5).astype(np.uint8)
     return res_s
 
 
@@ -690,28 +736,182 @@ def _stage_a_ai_refine(im_rgb, raw_prob, edge_map):
         gc_mask[raw_prob < 0.08] = cv2.GC_BGD
         gc_mask[raw_prob >= 0.48] = cv2.GC_PR_FGD
         gc_mask[raw_prob >= 0.88] = cv2.GC_FGD
-        gc_res = _run_grabcut_scaled(im_rgb, gc_mask, max_side=512, iters=2)
+        gc_res = _run_grabcut_scaled(im_rgb, gc_mask, max_side=640, iters=2)
         if gc_res is not None:
             inter = float(((gc_res > 0) & (hyst > 0)).sum())
             union = float(((gc_res > 0) | (hyst > 0)).sum())
             iou = inter / max(1.0, union)
             gc_cov = float(gc_res.mean())
-            if iou >= 0.35 and 0.008 <= gc_cov <= 0.82:
+            if iou >= 0.35 and 0.003 <= gc_cov <= 0.82:
                 candidate = gc_res
 
     clean_bin, soft_alpha, cover, score = _stage_c_cleanup_and_score(candidate, im_rgb, edge_map, prob_hint=raw_prob)
-    ok = 0.008 <= cover <= 0.78 and score >= 0.18 and unsure <= 0.22
-    return clean_bin, soft_alpha, cover, unsure, score, ok
+    prob_peak = float(np.percentile(raw_prob[clean_bin > 0], 95)) if clean_bin.any() else 0.0
+    small_hero_ok = 0.003 <= cover < 0.008 and prob_peak >= 0.80 and score >= 0.08 and unsure <= 0.14
+    ok = ((0.008 <= cover <= 0.78 and score >= 0.18 and unsure <= 0.22) or small_hero_ok)
+    return clean_bin, soft_alpha, cover, unsure, score, ok, prob_peak
+
+
+def _dp_horizon_candidate(im_rgb, edge_map):
+    """Fast O(W*H) DP skyline/horizon seam detector using multi-band LAB contrast + edges."""
+    import cv2
+    import numpy as np
+
+    h, w = im_rgb.shape[:2]
+    if float(im_rgb.std()) < 10.0 or float(np.percentile(edge_map, 99.5)) < 0.30:
+        return None
+
+    sw = min(240, max(48, w))
+    sh = max(36, int(round(h * (sw / float(w)))))
+    im_dp = cv2.resize(im_rgb, (sw, sh), interpolation=cv2.INTER_AREA)
+    edge_dp = cv2.resize(edge_map, (sw, sh), interpolation=cv2.INTER_AREA)
+    lab = cv2.cvtColor(im_dp, cv2.COLOR_RGB2LAB).astype(np.float32)
+
+    gy = np.linalg.norm(cv2.Scharr(lab, cv2.CV_32F, 0, 1), axis=2)
+    gy_hi = max(float(np.percentile(gy, 98.5)), 180.0)
+    gy_n = np.clip(gy / gy_hi, 0.0, 1.0)
+    edge_s = cv2.GaussianBlur(edge_dp, (0, 0), 0.7)
+
+    # Prefix sums along y for fast O(1) upper vs lower LAB band separation (immune to dark zenith skies)
+    lab_pad = np.vstack([np.zeros((1, sw, 3), np.float32), np.cumsum(lab, axis=0)])
+    rows = np.arange(sh, dtype=np.int32)
+
+    def _band_delta(radius: int):
+        y_up = np.maximum(0, rows - radius)
+        y_dn = np.minimum(sh, rows + radius)
+        up_cnt = np.maximum(1, rows - y_up)[:, None, None]
+        dn_cnt = np.maximum(1, y_dn - rows)[:, None, None]
+        up_mean = (lab_pad[rows] - lab_pad[y_up]) / up_cnt
+        dn_mean = (lab_pad[y_dn] - lab_pad[rows]) / dn_cnt
+        return np.linalg.norm(dn_mean - up_mean, axis=2)
+
+    b1 = max(5, sh // 12)
+    b2 = max(14, sh // 4)
+    local_delta = _band_delta(b1)
+    reg_delta = _band_delta(b2)
+
+    edge_pad = np.vstack([np.zeros((1, sw), np.float32), np.cumsum(edge_dp, axis=0)])
+    up_edge_mean = edge_pad[rows] / np.maximum(1, rows)[:, None]
+
+    y_min = max(4, int(round(0.06 * sh)))
+    y_max = min(sh - 5, int(round(0.90 * sh)))
+    if y_max - y_min < 8:
+        return None
+
+    # Seam affinity in candidate rows
+    band_contrast = np.clip((0.65 * local_delta + 0.35 * reg_delta) / 62.0, 0.0, 1.4)
+    affinity = 0.42 * edge_s + 0.28 * gy_n + 0.30 * band_contrast - 0.24 * up_edge_mean
+    # Slight prior against hugging extreme top/bottom borders when no seam exists there
+    rel_y = (np.arange(y_min, y_max + 1, dtype=np.float32) / float(sh))[:, None]
+    border_reg = 0.04 * np.square(np.maximum(0.0, 0.14 - rel_y) / 0.14) + 0.04 * np.square(np.maximum(0.0, rel_y - 0.84) / 0.16)
+    cost = (-affinity[y_min : y_max + 1, :] + border_reg).astype(np.float32)
+
+    # DP across x = 0..sw-1 with bounded slope |dy| <= 2
+    H_dp = y_max - y_min + 1
+    dp = np.empty((H_dp, sw), dtype=np.float32)
+    back = np.zeros((H_dp, sw), dtype=np.int8)
+    dp[:, 0] = cost[:, 0]
+    shifts = (-2, -1, 0, 1, 2)
+    step_pens = (0.065, 0.025, 0.0, 0.025, 0.065)
+    for x in range(1, sw):
+        prev = dp[:, x - 1]
+        best_prev = prev.copy()
+        best_dy = np.zeros(H_dp, dtype=np.int8)
+        for dy, pen in zip(shifts, step_pens):
+            if dy == 0:
+                continue
+            cand = np.full(H_dp, 1e9, dtype=np.float32)
+            if dy < 0:
+                k = -dy
+                cand[: H_dp - k] = prev[k:] + pen
+            else:
+                k = dy
+                cand[k:] = prev[: H_dp - k] + pen
+            better = cand < best_prev
+            best_prev = np.where(better, cand, best_prev)
+            best_dy = np.where(better, dy, best_dy)
+        dp[:, x] = cost[:, x] + best_prev
+        back[:, x] = best_dy
+
+    y_rel = np.empty(sw, dtype=np.int32)
+    cur = int(np.argmin(dp[:, sw - 1]))
+    y_rel[sw - 1] = cur
+    for x in range(sw - 1, 0, -1):
+        cur = cur - int(back[cur, x])
+        cur = max(0, min(H_dp - 1, cur))
+        y_rel[x - 1] = cur
+    y_path = y_rel + y_min
+
+    # Validate seam: genuine cross-seam edge + LAB jump + coherent sky vs terrain (reject textures/gradients)
+    cols = np.arange(sw, dtype=np.int32)
+    seam_edges = np.maximum(
+        edge_dp[np.maximum(0, y_path - 1), cols],
+        np.maximum(edge_dp[y_path, cols], edge_dp[np.minimum(sh - 1, y_path + 1), cols]),
+    )
+    seam_edge_mean = float(np.mean(seam_edges))
+    seam_edge_med = float(np.median(seam_edges))
+    seam_deltas = local_delta[y_path, cols]
+    seam_delta_med = float(np.median(seam_deltas))
+    if seam_edge_mean < 0.19 or seam_delta_med < 12.0:
+        return None
+
+    # Compare region directly above vs below the seam (sky vs terrain coherence)
+    yy_dp = np.arange(sh, dtype=np.int32)[:, None]
+    y_grid = y_path[None, :]
+    upper_band = (yy_dp >= np.maximum(0, y_grid - b2)) & (yy_dp < np.maximum(1, y_grid - 2))
+    lower_band = (yy_dp >= np.minimum(sh - 1, y_grid + 2)) & (yy_dp < np.minimum(sh, y_grid + b2))
+    sky_all = yy_dp < np.maximum(1, y_grid - 3)
+    terr_all = yy_dp >= np.minimum(sh - 1, y_grid + 3)
+    if not upper_band.any() or not lower_band.any() or not sky_all.any():
+        return None
+
+    up_px = lab[upper_band]
+    dn_px = lab[lower_band]
+    between = float(np.linalg.norm(np.median(up_px, axis=0) - np.median(dn_px, axis=0)))
+    within_sky = float(np.mean(np.std(lab[sky_all], axis=0)))
+    sky_edge_p75 = float(np.percentile(edge_dp[sky_all], 75))
+    fisher = between / max(10.0, within_sky)
+    # Reject full-frame chaotic textures (water waves, dense foliage without sky)
+    if between < 12.5 or fisher < 0.85:
+        return None
+    if sky_edge_p75 >= seam_edge_med * 0.82 and fisher < 1.35:
+        return None
+
+    # Smooth path slightly and build crisp full-res terrain mask below horizon curve
+    y_smooth = cv2.GaussianBlur(y_path.astype(np.float32).reshape(1, -1), (0, 0), 1.4).ravel()
+    x_dp = np.linspace(0.0, float(w - 1), sw, dtype=np.float32)
+    x_full = np.arange(w, dtype=np.float32)
+    y_full = np.interp(x_full, x_dp, y_smooth) * (float(h) / float(sh))
+    yy_full = np.arange(h, dtype=np.float32)[:, None]
+    hor_bin = (yy_full >= y_full[None, :]).astype(np.uint8)
+
+    cover_dp = float(hor_bin.mean())
+    if not (0.12 <= cover_dp <= 0.90):
+        return None
+
+    clean_bin, soft_alpha, cover, comp_score = _stage_c_cleanup_and_score(hor_bin, im_rgb, edge_map, reject_top_sky=True)
+    if not clean_bin.any() or not (0.12 <= cover <= 0.88):
+        return None
+    seam_bonus = min(1.0, seam_edge_mean * 1.4) * 0.25 + min(1.0, fisher / 3.0) * 0.25
+    h_score = float(min(1.0, 0.50 * comp_score + seam_bonus))
+    if h_score < 0.36:
+        return None
+    return clean_bin, soft_alpha, cover, h_score
 
 
 def _stage_b_cv_fallback(im_rgb, edge_map):
-    """Stage B: Horizon/skyline + CIELAB border-saliency + Scharr + GrabCut fallback (zero extra models)."""
+    """Stage B: DP skyline horizon or bimodal CIELAB saliency + GrabCut fallback (zero extra models)."""
     import cv2
     import numpy as np
 
     h, w = im_rgb.shape[:2]
     if float(im_rgb.std()) < 10.0 or float(np.percentile(edge_map, 99.5)) < 0.35:
         return None
+
+    dp_res = _dp_horizon_candidate(im_rgb, edge_map)
+    if dp_res is not None:
+        cb_h, sa_h, cov_h, sc_h = dp_res
+        return cb_h, sa_h, cov_h, sc_h, "cv_horizon"
 
     scale = min(1.0, 480.0 / float(max(w, h)))
     sw = max(48, int(round(w * scale)))
@@ -720,33 +920,7 @@ def _stage_b_cv_fallback(im_rgb, edge_map):
     lab_s = cv2.cvtColor(im_s, cv2.COLOR_RGB2LAB).astype(np.float32)
     edge_s = cv2.resize(edge_map, (sw, sh), interpolation=cv2.INTER_AREA)
 
-    candidates: list[tuple[float, str, np.ndarray, np.ndarray, float]] = []
-
-    # B1: Landscape horizon / skyline foreground (mountains, buildings, silhouettes under sky)
-    top_h = max(6, int(sh * 0.12))
-    bot_y = int(sh * 0.65)
-    top_strip = lab_s[:top_h, :, :]
-    sky_med = np.median(top_strip.reshape(-1, 3), axis=0)
-    sky_std = float(np.std(top_strip[..., 0]) * 0.6 + np.std(top_strip[..., 1]) * 0.2 + np.std(top_strip[..., 2]) * 0.2)
-    sky_dist = np.linalg.norm(lab_s - sky_med[None, None, :], axis=2)
-    bot_dist_med = float(np.median(sky_dist[bot_y:, :]))
-    if sky_std < 28.0 and bot_dist_med > 15.0:
-        yy = np.linspace(0.0, 1.0, sh, dtype=np.float32)[:, None]
-        d_norm = np.clip(sky_dist / max(float(np.percentile(sky_dist, 92)), 18.0), 0.0, 1.0)
-        fg_score = d_norm * (0.55 + 0.45 * yy) + 0.15 * cv2.GaussianBlur(edge_s, (0, 0), 3.0)
-        gc_mask = np.full((sh, sw), cv2.GC_PR_BGD, dtype=np.uint8)
-        gc_mask[: max(4, int(sh * 0.08)), :] = cv2.GC_BGD
-        gc_mask[fg_score < 0.24] = cv2.GC_BGD
-        gc_mask[fg_score >= 0.48] = cv2.GC_PR_FGD
-        gc_mask[(fg_score >= 0.72) & (yy >= 0.35)] = cv2.GC_FGD
-        gc_res = _run_grabcut_scaled(im_s, gc_mask, max_side=480, iters=2)
-        if gc_res is not None:
-            full_bin = cv2.resize(gc_res, (w, h), interpolation=cv2.INTER_NEAREST)
-            cb, sa, cov, sc = _stage_c_cleanup_and_score(full_bin, im_rgb, edge_map, reject_top_sky=True)
-            if 0.03 <= cov <= 0.76 and sc >= 0.36:
-                candidates.append((sc + 0.06, "cv_horizon", cb, sa, cov))
-
-    # B2: CIELAB border-contrast saliency + Scharr edge density + GrabCut
+    # Bimodal LAB border-contrast saliency + edge density + center prior
     border_px = np.concatenate(
         [
             lab_s[: max(4, sh // 14), :, :].reshape(-1, 3),
@@ -776,17 +950,193 @@ def _stage_b_cv_fallback(im_rgb, edge_map):
     gc_mask2[comb >= p58] = cv2.GC_PR_FGD
     gc_mask2[comb >= p82] = cv2.GC_FGD
     gc_res2 = _run_grabcut_scaled(im_s, gc_mask2, max_side=480, iters=2)
-    if gc_res2 is not None:
-        full_bin2 = cv2.resize(gc_res2, (w, h), interpolation=cv2.INTER_NEAREST)
-        cb2, sa2, cov2, sc2 = _stage_c_cleanup_and_score(full_bin2, im_rgb, edge_map, reject_top_sky=True)
-        if 0.015 <= cov2 <= 0.74 and sc2 >= 0.42:
-            candidates.append((sc2, "cv_saliency", cb2, sa2, cov2))
-
-    if not candidates:
+    if gc_res2 is None:
         return None
-    candidates.sort(key=lambda item: item[0], reverse=True)
-    score, source, clean_bin, soft_alpha, cover = candidates[0]
-    return clean_bin, soft_alpha, cover, float(min(1.0, score)), source
+    full_bin2 = cv2.resize(gc_res2, (w, h), interpolation=cv2.INTER_NEAREST)
+    cb2, sa2, cov2, sc2 = _stage_c_cleanup_and_score(full_bin2, im_rgb, edge_map, reject_top_sky=True)
+    if not (0.015 <= cov2 <= 0.74 and sc2 >= 0.42):
+        return None
+
+    # Bimodal & anti-sky-inversion validation (reject water ripples / uniform textures & inverted sky)
+    lab_full = cv2.cvtColor(im_rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+    fg_bool = cb2 > 0
+    bg_bool = ~fg_bool
+    if not fg_bool.any() or not bg_bool.any():
+        return None
+    fg_px = lab_full[fg_bool]
+    bg_px = lab_full[bg_bool]
+    between = float(np.linalg.norm(np.median(fg_px, axis=0) - np.median(bg_px, axis=0)))
+    within = float(0.5 * (np.mean(np.std(fg_px, axis=0)) + np.mean(np.std(bg_px, axis=0))))
+    fisher = between / max(10.0, within)
+    if fisher < 1.10 or between < 14.0:
+        return None
+
+    # Reject if "foreground" sits at the top border without reaching bottom while brighter than background
+    top_fg = int(cb2[:3, :].sum())
+    bot_fg = int(cb2[-3:, :].sum())
+    if top_fg > 0 and bot_fg == 0 and float(np.median(fg_px[:, 0])) > float(np.median(bg_px[:, 0])) + 8.0:
+        return None
+
+    return cb2, sa2, cov2, float(min(1.0, sc2)), "cv_saliency"
+
+
+def _stage_v3_segment(im_rgb, raw_prob, edge_map):
+    """v3 smart segmentation: DP horizon + Grounded AI fusion + crisp small heroes + bimodal CV."""
+    import cv2
+    import numpy as np
+
+    h, w = im_rgb.shape[:2]
+    dp_res = _dp_horizon_candidate(im_rgb, edge_map)
+    h_bin, _, h_cov, h_score = dp_res if dp_res is not None else (None, None, 0.0, 0.0)
+
+    ai_ok = False
+    ai_bin = np.zeros((h, w), np.uint8)
+    ai_alpha = np.zeros((h, w), np.float32)
+    ai_cov = 0.0
+    ai_unsure = 0.0
+    ai_score = 0.0
+    prob_peak = 0.0
+    if raw_prob is not None:
+        ai_bin, ai_alpha, ai_cov, ai_unsure, ai_score, ai_ok, prob_peak = _stage_a_ai_refine(
+            im_rgb, raw_prob, edge_map
+        )
+
+    if ai_ok:
+        # Preserve small crisp isolated hero silhouettes (e.g. centered animal/character on patterned ground)
+        # whenever there is no dominant full-frame skyline/horizon competing above them.
+        n_ai_c, lab_ai_c, stats_ai_c, cent_ai_c = cv2.connectedComponentsWithStats(ai_bin, connectivity=8)
+        ai_touches_bottom = False
+        largest_cy = 0.5
+        largest_area = -1
+        for cid in range(1, n_ai_c):
+            area = int(stats_ai_c[cid, cv2.CC_STAT_AREA])
+            if area < max(24, int(0.002 * w * h)):
+                continue
+            by = int(stats_ai_c[cid, cv2.CC_STAT_TOP])
+            bh = int(stats_ai_c[cid, cv2.CC_STAT_HEIGHT])
+            if (by + bh) >= h - 3:
+                ai_touches_bottom = True
+            if area > largest_area:
+                largest_area = area
+                largest_cy = float(cent_ai_c[cid][1]) / float(max(1, h))
+
+        is_isolated_crisp_hero = (
+            not ai_touches_bottom
+            and 0.0028 <= ai_cov <= 0.22
+            and prob_peak >= 0.88
+            and ai_unsure <= 0.12
+            and (h_bin is None or h_score < 0.68 or (largest_cy >= 0.36 and h_score < 0.72))
+        )
+        if is_isolated_crisp_hero:
+            return ai_bin, ai_alpha, ai_cov, ai_unsure, ai_score, True, "ai"
+
+        if h_bin is not None and h_score >= 0.48:
+            # Separate grounded AI components (bottom-touching or horizon-anchored) from floating sky blobs
+            n_ai, lab_ai, stats_ai, centroids_ai = n_ai_c, lab_ai_c, stats_ai_c, cent_ai_c
+            grounded = np.zeros((h, w), np.uint8)
+            for cid in range(1, n_ai):
+                area = int(stats_ai[cid, cv2.CC_STAT_AREA])
+                if area < max(24, int(0.002 * w * h)):
+                    continue
+                comp = lab_ai == cid
+                by = int(stats_ai[cid, cv2.CC_STAT_TOP])
+                bh = int(stats_ai[cid, cv2.CC_STAT_HEIGHT])
+                cy = float(centroids_ai[cid][1]) / float(max(1, h))
+                touches_bottom = (by + bh) >= h - 3
+                hor_overlap = float((comp & (h_bin > 0)).sum()) / float(max(1, area))
+                if touches_bottom or hor_overlap >= 0.25:
+                    if not touches_bottom and prob_peak >= 0.88 and area / float(w * h) <= 0.08 and cy >= 0.36 and h_score < 0.72:
+                        continue
+                    grounded[comp] = 1
+                elif cy < 0.45:
+                    # Floating upper-sky object (moon/sun/cloud badge) - do not treat as primary landscape foreground
+                    continue
+
+            grounded_cov = float(grounded.mean())
+            if not grounded.any():
+                # AI only grabbed a floating sky moon/sun above a clean horizon -> use DP horizon
+                cb_h, sa_h, cov_h, _ = dp_res
+                return cb_h, sa_h, cov_h, ai_unsure, h_score, True, "cv_horizon"
+
+            covered_horizon = float(((grounded > 0) & (h_bin > 0)).sum()) / float(max(1, int((h_bin > 0).sum())))
+            if covered_horizon < 0.55 and grounded_cov < max(0.32, h_cov * 0.72):
+                # Partial bottom object (e.g. corner brick building) + landscape horizon -> fuse Horizon | Grounded-AI
+                fused_raw = np.where((h_bin > 0) | (grounded > 0), 1, 0).astype(np.uint8)
+                cb_f, sa_f, cov_f, sc_f = _stage_c_cleanup_and_score(
+                    fused_raw, im_rgb, edge_map, prob_hint=raw_prob, reject_top_sky=False
+                )
+                if cb_f.any() and 0.03 <= cov_f <= 0.86:
+                    return cb_f, sa_f, cov_f, ai_unsure, max(sc_f, h_score), True, "fusion"
+
+        return ai_bin, ai_alpha, ai_cov, ai_unsure, ai_score, True, "ai"
+
+    # Stage B fallback (DP horizon or bimodal saliency)
+    fb = _stage_b_cv_fallback(im_rgb, edge_map)
+    if fb is not None:
+        cb_b, sa_b, cov_b, sc_b, src_b = fb
+        return cb_b, sa_b, cov_b, ai_unsure, sc_b, True, src_b
+
+    return np.zeros((h, w), np.uint8), np.zeros((h, w), np.float32), 0.0, ai_unsure, 0.0, False, "none"
+
+
+def _compute_contour_ink_colors(im_rgb, edge_mask) -> tuple[str, str]:
+    """Compute incoming contour-contrasting ink & accent ember hex colors from the wallpaper."""
+    import cv2
+    import numpy as np
+
+    if edge_mask is not None and edge_mask.any():
+        k = np.ones((7, 7), np.uint8)
+        band = cv2.dilate((edge_mask > 0).astype(np.uint8), k, iterations=1) > 0
+        px = im_rgb[band]
+    else:
+        px = im_rgb.reshape(-1, 3)
+
+    if len(px) == 0:
+        px = im_rgb.reshape(-1, 3)
+
+    mean_rgb = np.mean(px.astype(np.float32), axis=0) / 255.0
+    r_m, g_m, b_m = float(mean_rgb[0]), float(mean_rgb[1]), float(mean_rgb[2])
+    luma = 0.2126 * r_m + 0.7152 * g_m + 0.0722 * b_m
+
+    # Extract dominant chromatic hue around contour (or whole image if contour is pure grayscale)
+    px_f = px.astype(np.float32) / 255.0
+    maxc = px_f.max(axis=1)
+    minc = px_f.min(axis=1)
+    sat = np.where(maxc > 1e-4, (maxc - minc) / np.maximum(maxc, 1e-4), 0.0)
+    vivid = px_f[sat > 0.20]
+    if len(vivid) >= 16:
+        dom = np.median(vivid, axis=0)
+    else:
+        all_f = im_rgb.reshape(-1, 3).astype(np.float32) / 255.0
+        a_max = all_f.max(axis=1)
+        a_min = all_f.min(axis=1)
+        a_sat = np.where(a_max > 1e-4, (a_max - a_min) / np.maximum(a_max, 1e-4), 0.0)
+        a_viv = all_f[a_sat > 0.22]
+        dom = np.median(a_viv, axis=0) if len(a_viv) >= 16 else mean_rgb
+
+    h_dom, s_dom, _ = colorsys.rgb_to_hsv(float(dom[0]), float(dom[1]), float(dom[2]))
+    hue = h_dom if s_dom > 0.08 else 0.08
+
+    # High-contrast luminance polarity against incoming contour neighborhood
+    ink_val = 0.95 if luma < 0.56 else 0.14
+    ink_sat = 0.16 if luma < 0.56 else 0.28
+    ir, ig, ib = colorsys.hsv_to_rgb(hue, ink_sat, ink_val)
+
+    ember_val = 0.94 if luma < 0.70 else 0.68
+    ember_sat = max(0.58, min(0.88, s_dom * 1.15 if s_dom > 0.12 else 0.72))
+    er, eg, eb = colorsys.hsv_to_rgb(hue, ember_sat, ember_val)
+
+    ink_hex = "#{:02x}{:02x}{:02x}".format(
+        max(0, min(255, int(round(ir * 255)))),
+        max(0, min(255, int(round(ig * 255)))),
+        max(0, min(255, int(round(ib * 255)))),
+    )
+    ember_hex = "#{:02x}{:02x}{:02x}".format(
+        max(0, min(255, int(round(er * 255)))),
+        max(0, min(255, int(round(eg * 255)))),
+        max(0, min(255, int(round(eb * 255)))),
+    )
+    return ink_hex, ember_hex
 
 
 def _resample_and_smooth_contour(pts, step: float = 1.5, sigma: float = 2.0):
@@ -824,7 +1174,7 @@ def _resample_and_smooth_contour(pts, step: float = 1.5, sigma: float = 2.0):
 
 
 def _rasterize_smooth_contours(b_u8, w: int, h: int):
-    """Stage D: RETR_CCOMP resampled smooth contours -> edge mask + dual-pen top-down parameter map."""
+    """Stage D: RETR_CCOMP resampled smooth contours -> interior-only open-polyline parameter map."""
     import cv2
     import numpy as np
 
@@ -840,34 +1190,80 @@ def _rasterize_smooth_contours(b_u8, w: int, h: int):
         if len(c) < 36 or abs(cv2.contourArea(c)) < min_area:
             continue
         sm = _resample_and_smooth_contour(c[:, 0, :], step=1.5, sigma=2.0)
-        diffs = np.diff(sm, axis=0, append=sm[:1])
-        seg = np.sqrt((diffs * diffs).sum(axis=1))
-        s = np.concatenate([[0.0], np.cumsum(seg)[:-1]])
-        L = float(s[-1] + seg[-1])
-        if L < 16.0:
-            continue
-        top_idx = int(np.argmin(sm[:, 1]))
-        s = (s - s[top_idx]) % L
-        p = np.minimum(s, L - s) / max(L / 2.0, 1e-4)
-
         xs = np.clip(np.round(sm[:, 0]).astype(np.int32), 0, w - 1)
         ys = np.clip(np.round(sm[:, 1]).astype(np.int32), 0, h - 1)
         on_border = (xs <= 1) | (xs >= w - 2) | (ys <= 1) | (ys >= h - 2)
-        p_masked = np.where(on_border, -1.0, p).astype(np.float32)
 
-        # Fill consecutive points and their 1-step midpoints so the contour is strictly watertight
-        nxt_x = np.roll(xs, -1)
-        nxt_y = np.roll(ys, -1)
-        mid_x = (xs + nxt_x) >> 1
-        mid_y = (ys + nxt_y) >> 1
-        edge[ys, xs] = 1
-        param_at[ys, xs] = p_masked
-        edge[mid_y, mid_x] = 1
-        param_at[mid_y, mid_x] = p_masked
+        if not on_border.any():
+            diffs = np.diff(sm, axis=0, append=sm[:1])
+            seg = np.sqrt((diffs * diffs).sum(axis=1))
+            s = np.concatenate([[0.0], np.cumsum(seg)[:-1]])
+            L = float(s[-1] + seg[-1])
+            if L < 16.0:
+                continue
+            top_idx = int(np.argmin(sm[:, 1]))
+            s = (s - s[top_idx]) % L
+            p = np.minimum(s, L - s) / max(L / 2.0, 1e-4)
+            p_clamped = np.maximum(0.005, np.minimum(1.0, p)).astype(np.float32)
+
+            nxt_x = np.roll(xs, -1)
+            nxt_y = np.roll(ys, -1)
+            mid_x = (xs + nxt_x) >> 1
+            mid_y = (ys + nxt_y) >> 1
+            edge[ys, xs] = 1
+            param_at[ys, xs] = p_clamped
+            edge[mid_y, mid_x] = 1
+            param_at[mid_y, mid_x] = p_clamped
+            continue
+
+        # Split closed contours touching viewport edges into open interior polylines so
+        # edge-length normalization stays 0..1 across the visible contour (zero dead border zone).
+        first_border = int(np.flatnonzero(on_border)[0])
+        if first_border > 0:
+            sm = np.roll(sm, -first_border, axis=0)
+            xs = np.roll(xs, -first_border)
+            ys = np.roll(ys, -first_border)
+            on_border = np.roll(on_border, -first_border)
+
+        interior = ~on_border
+        n_pts = len(sm)
+        i = 0
+        while i < n_pts:
+            if not interior[i]:
+                i += 1
+                continue
+            j = i
+            while j < n_pts and interior[j]:
+                j += 1
+            seg_pts = sm[i:j]
+            seg_x = xs[i:j]
+            seg_y = ys[i:j]
+            i = j
+            if len(seg_pts) < 8:
+                continue
+            diffs = np.diff(seg_pts, axis=0)
+            steps = np.sqrt((diffs * diffs).sum(axis=1))
+            s_cum = np.concatenate([[0.0], np.cumsum(steps)])
+            L_int = float(s_cum[-1])
+            if L_int < 16.0:
+                continue
+            peak_idx = int(np.argmin(seg_pts[:, 1]))
+            max_arm = max(float(s_cum[peak_idx]), L_int - float(s_cum[peak_idx]), 1e-4)
+            p = np.abs(s_cum - float(s_cum[peak_idx])) / max_arm
+            p_clamped = np.maximum(0.005, np.minimum(1.0, p)).astype(np.float32)
+
+            edge[seg_y, seg_x] = 1
+            param_at[seg_y, seg_x] = p_clamped
+            if len(seg_pts) >= 2:
+                mid_x = (seg_x[:-1] + seg_x[1:]) >> 1
+                mid_y = (seg_y[:-1] + seg_y[1:]) >> 1
+                mid_p = 0.5 * (p_clamped[:-1] + p_clamped[1:])
+                edge[mid_y, mid_x] = 1
+                param_at[mid_y, mid_x] = mid_p
     return edge, param_at
 
 
-def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False) -> tuple[str, str] | None:
+def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False, batch_mode: bool = False) -> tuple[str, str] | None:
     if not os.path.isfile(img_path) or not img_path.lower().endswith(STATIC_EXTS):
         return None
 
@@ -919,7 +1315,7 @@ def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False) -> tuple[str, s
             except Exception:
                 mask_img = None
         if mask_img is None:
-            mask_img = _cutout_mask(im).convert("L")
+            mask_img = _cutout_mask(im, batch_mode=batch_mode).convert("L")
             tmp_m = f"{mask_path}.{os.getpid()}.tmp.png"
             mask_img.save(tmp_m, format="PNG")
             os.replace(tmp_m, mask_path)
@@ -937,16 +1333,7 @@ def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False) -> tuple[str, s
             h, w = raw_prob.shape
             edge_map = _compute_edge_strength(im_np)
 
-            # Stage A: Adaptive hysteresis + GrabCut refinement + Stage C cleanup/scoring
-            b, soft_alpha, cover, unsure, score, ok = _stage_a_ai_refine(im_np, raw_prob, edge_map)
-            source = "ai"
-
-            # Stage B: Smart CV fallback (landscape horizon/skyline or Lab saliency) if Stage A fails
-            if not ok:
-                fb = _stage_b_cv_fallback(im_np, edge_map)
-                if fb is not None:
-                    b, soft_alpha, cover, score, source = fb
-                    ok = True
+            b, soft_alpha, cover, unsure, score, ok, source = _stage_v3_segment(im_np, raw_prob, edge_map)
 
             meta = {
                 "v": PERFIL_SCHEMA_VERSION,
@@ -968,8 +1355,10 @@ def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False) -> tuple[str, s
             if not b_smooth.any():
                 b_smooth = b
 
-            din = cv2.distanceTransform(b_smooth, cv2.DIST_L2, 5)
-            dout = cv2.distanceTransform(1 - b_smooth, cv2.DIST_L2, 5)
+            pad = int(SD_RANGE) + 4
+            b_pad = cv2.copyMakeBorder(b_smooth, pad, pad, pad, pad, cv2.BORDER_REPLICATE)
+            din = cv2.distanceTransform(b_pad, cv2.DIST_L2, 5)[pad:-pad, pad:-pad]
+            dout = cv2.distanceTransform(1 - b_pad, cv2.DIST_L2, 5)[pad:-pad, pad:-pad]
             sd = dout - din
             inner = np.clip(din / max(float(np.percentile(din[b_smooth > 0], 99)), 1.0), 0, 1)
 
@@ -997,8 +1386,11 @@ def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False) -> tuple[str, s
                 r[np.argsort(vals, kind="stable")] = np.arange(vals.size)
                 order[outside] = r / max(vals.size - 1, 1)
 
-            # Stage D: Resampled smooth RETR_CCOMP contours
+            # Stage D: Resampled smooth RETR_CCOMP interior open-polyline contours
             edge, param_at = _rasterize_smooth_contours(b_smooth, w, h)
+            ink_hex, ember_hex = _compute_contour_ink_colors(im_np, edge)
+            meta["inkHex"] = ink_hex
+            meta["emberHex"] = ember_hex
 
             line = np.zeros((h, w), np.uint8)
             if edge.any():
@@ -1096,7 +1488,7 @@ def _prune_subject_masks_lru(sm_dir: str, max_entries: int = SUBJECT_MASK_LRU_MA
     entries.sort(key=lambda item: item[0], reverse=True)
     removed = 0
     for _, key in entries[max_entries:]:
-        for ext in (".png", ".json", ".lock"):
+        for ext in (".png", "-mascara.png", ".json", ".lock"):
             try:
                 os.unlink(os.path.join(sm_dir, f"{key}{ext}"))
             except FileNotFoundError:
@@ -1114,14 +1506,14 @@ def subject_mask_for_wallpaper(img_path: str, force: bool = False) -> dict:
         return {"ok": False, "reason": "unsupported"}
 
     key = _key_for_image(clean)
-    # 1. Reuse favourite perfil subject mask immediately if already baked
+    # 1. Reuse favourite perfil subject mask immediately if already baked on current schema
     perfil_dir = os.path.join(CACHE_DIR, "perfil")
     perfil_meta_path = os.path.join(perfil_dir, f"{key}.json")
     perfil_subject_path = os.path.join(perfil_dir, f"{key}-subject.png")
     if not force and os.path.isfile(perfil_subject_path) and os.path.isfile(perfil_meta_path):
         try:
             pmeta = json.loads(Path(perfil_meta_path).read_text(encoding="utf-8"))
-            if pmeta.get("ok"):
+            if pmeta.get("ok") and int(pmeta.get("v", 1)) >= PERFIL_SCHEMA_VERSION:
                 return {
                     "ok": True,
                     "mask": perfil_subject_path,
@@ -1136,6 +1528,7 @@ def subject_mask_for_wallpaper(img_path: str, force: bool = False) -> dict:
     sm_dir = os.path.join(CACHE_DIR, "subject-masks")
     os.makedirs(sm_dir, exist_ok=True)
     sm_mask_path = os.path.join(sm_dir, f"{key}.png")
+    sm_mascara_path = os.path.join(sm_dir, f"{key}-mascara.png")
     sm_meta_path = os.path.join(sm_dir, f"{key}.json")
     if not force and os.path.isfile(sm_meta_path):
         try:
@@ -1146,6 +1539,8 @@ def subject_mask_for_wallpaper(img_path: str, force: bool = False) -> dict:
                     os.utime(sm_meta_path, (now, now))
                     if os.path.isfile(sm_mask_path):
                         os.utime(sm_mask_path, (now, now))
+                    if os.path.isfile(sm_mascara_path):
+                        os.utime(sm_mascara_path, (now, now))
                 except OSError:
                     pass
                 if smeta.get("ok") and os.path.isfile(sm_mask_path):
@@ -1191,17 +1586,24 @@ def subject_mask_for_wallpaper(img_path: str, force: bool = False) -> dict:
         im = Image.open(clean).convert("RGB")
         im.thumbnail((FIELD_MAX, FIELD_MAX))
 
-        # Reuse cached v1/v2 raw AI probability map from perfil/{key}-mascara.png when present
+        # Reuse cached raw AI probability map from perfil or subject-masks when present
         perfil_mascara_path = os.path.join(perfil_dir, f"{key}-mascara.png")
         raw_prob_img = None
-        if os.path.isfile(perfil_mascara_path) and not (force and os.environ.get("ALIS_WALLFX_FORCE_REMASK") == "1"):
-            try:
-                raw_prob_img = Image.open(perfil_mascara_path).convert("L")
-            except Exception:
-                raw_prob_img = None
+        force_remask = force and os.environ.get("ALIS_WALLFX_FORCE_REMASK") == "1"
+        if not force_remask:
+            for cand_m in (perfil_mascara_path, sm_mascara_path):
+                if os.path.isfile(cand_m):
+                    try:
+                        raw_prob_img = Image.open(cand_m).convert("L")
+                        break
+                    except Exception:
+                        raw_prob_img = None
         if raw_prob_img is None and _ai_available():
             try:
-                raw_prob_img = _cutout_mask(im).convert("L")
+                raw_prob_img = _cutout_mask(im, batch_mode=False).convert("L")
+                tmp_sm = f"{sm_mascara_path}.{os.getpid()}.tmp.png"
+                raw_prob_img.save(tmp_sm, format="PNG")
+                os.replace(tmp_sm, sm_mascara_path)
             except Exception:
                 raw_prob_img = None
 
@@ -1215,23 +1617,8 @@ def subject_mask_for_wallpaper(img_path: str, force: bool = False) -> dict:
 
             im_np = np.asarray(im, dtype=np.uint8)
             edge_map = _compute_edge_strength(im_np)
-            ok = False
-            soft_alpha = None
-            cover = 0.0
-            score = 0.0
-            source = "none"
-
-            if raw_prob_img is not None:
-                raw_prob = np.asarray(raw_prob_img.resize(im.size), dtype=np.float32) / 255.0
-                _, soft_alpha, cover, _, score, ok = _stage_a_ai_refine(im_np, raw_prob, edge_map)
-                if ok:
-                    source = "ai"
-
-            if not ok:
-                fb = _stage_b_cv_fallback(im_np, edge_map)
-                if fb is not None:
-                    _, soft_alpha, cover, score, source = fb
-                    ok = True
+            raw_prob = np.asarray(raw_prob_img.resize(im.size), dtype=np.float32) / 255.0 if raw_prob_img is not None else None
+            _, soft_alpha, cover, _, score, ok, source = _stage_v3_segment(im_np, raw_prob, edge_map)
 
             if ok and soft_alpha is not None:
                 _save_subject_mask_rgba_np(sm_mask_path, np.clip(soft_alpha * 255.0 + 0.5, 0, 255).astype(np.uint8))
@@ -1337,6 +1724,8 @@ def resolve_for_wallpaper(img_path: str, fav_override: bool | None = None, fav_f
             "glow": 1.0,
             "lineW": 2.2,
             "sdRange": SD_RANGE,
+            "inkHex": str(meta.get("inkHex", "")),
+            "emberHex": str(meta.get("emberHex", "")),
             "baked": True,
             "upgrading": upgrading,
         }
@@ -1556,8 +1945,11 @@ def sync_favourites(fav_file: str | None = None, wallpapers_root: str | None = N
         pass
     ensure_spread_pool(3)
     baked_now = 0
+    perfil_dir = os.path.join(CACHE_DIR, "perfil")
+    need_ai = sum(1 for p in missing if not os.path.isfile(os.path.join(perfil_dir, f"{_key_for_image(p)}-mascara.png")))
+    use_batch_ov = need_ai >= 2
     for path in missing:
-        res = _bake_perfil_pure_or_cv2(path, force=True)
+        res = _bake_perfil_pure_or_cv2(path, force=True, batch_mode=use_batch_ov)
         if res:
             ready_count += 1
             baked_now += 1

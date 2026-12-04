@@ -129,7 +129,7 @@ Item {
         columns: root.vertical ? 1 : -1
         anchors.fill: parent
         rowSpacing: 8 * Appearance.sizes.barModuleScale
-        columnSpacing: 15 * Appearance.sizes.barModuleScale
+        columnSpacing: (root.showSeparator ? 12 : 10) * Appearance.sizes.barModuleScale
 
         RippleButton {
             id: trayOverflowButton

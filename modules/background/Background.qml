@@ -562,7 +562,7 @@ Scope {
             const raw = String(bgRoot.wallpaperPathRaw ?? "")
             return raw.startsWith("file://") ? raw.slice(7) : raw
         }
-        readonly property bool _subjectMaskEligible: bgRoot.hasBehindSubjectWidget
+        readonly property bool _subjectMaskEligible: (bgRoot.hasBehindSubjectWidget || GlobalStates.widgetEditMode)
             && !bgRoot.backdropActive
             && !bgRoot.wallpaperIsVideo
             && !bgRoot.wallpaperIsGif
@@ -939,7 +939,7 @@ Scope {
 
         readonly property bool blurRequestedByWorkspace: {
             const effects = bgRoot.effectsOptions;
-            return Boolean(effects?.enableBlur && (effects?.blurRadius ?? 0) > 0 && bgRoot.focusPresenceProgress > 0);
+            return Boolean(effects?.enableBlur && (effects?.blurRadius ?? 0) > 0 && bgRoot.focusPresenceProgress > 0 && !GlobalStates.widgetEditMode);
         }
 
         property real blurProgress: {
@@ -1657,7 +1657,8 @@ Scope {
                     anchors.fill: parent
                     z: 500
                     enabled: false
-                    active: bgRoot._subjectMaskEligible
+                    active: bgRoot.hasBehindSubjectWidget
+                        && bgRoot._subjectMaskEligible
                         && bgRoot.subjectMaskReady
                         && bgRoot.subjectMaskPath.length > 0
                         && !GlobalStates.screenLocked
@@ -1683,8 +1684,7 @@ Scope {
                             && !wallpaper.transitionBusy
 
                         opacity: !cutoutRoot._ready ? 0
-                            : Math.max(0, 1 - bgRoot.blurProgress)
-                                * (GlobalStates.widgetEditMode && bgRoot.selectedWidgetBehindSubject ? 0.72 : 1.0)
+                            : (GlobalStates.widgetEditMode ? 1.0 : Math.max(0, 1 - bgRoot.blurProgress))
                         Behavior on opacity {
                             enabled: Appearance.animationsEnabled
                             NumberAnimation {
@@ -1722,6 +1722,13 @@ Scope {
                                     visible: dimOverlay.color.a > 0.001
                                     color: dimOverlay.color
                                 }
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    visible: editModeScrim.opacity > 0.001
+                                    opacity: editModeScrim.opacity
+                                    color: editModeScrim.color
+                                }
                             }
 
                             Image {
@@ -1742,8 +1749,8 @@ Scope {
                                 source: subjectSourceComposite
                                 maskEnabled: true
                                 maskSource: subjectMaskImg
-                                maskThresholdMin: 0.02
-                                maskSpreadAtMin: 0.06
+                                maskThresholdMin: 0.0
+                                maskSpreadAtMin: 1.0
                                 visible: cutoutRoot._ready
                             }
                         }
@@ -2076,6 +2083,7 @@ Scope {
 
                 // ── Edit Mode Scrim ──────────────────────────────
                 Rectangle {
+                    id: editModeScrim
                     anchors.fill: parent
                     z: -2
                     visible: opacity > 0
@@ -2481,8 +2489,13 @@ Scope {
                         onExternallyDockedChanged: _syncManagerSource()
 
                         onLoaded: {
-                            if (widgetManagerPanel.item)
+                            if (widgetManagerPanel.item) {
                                 widgetManagerPanel.item.embeddedSurface = Qt.binding(() => widgetManagerPanel.externallyDocked)
+                                if (widgetManagerPanel.item.subjectMaskPending !== undefined)
+                                    widgetManagerPanel.item.subjectMaskPending = Qt.binding(() => bgRoot.subjectMaskPending)
+                                if (widgetManagerPanel.item.subjectMaskAvailable !== undefined)
+                                    widgetManagerPanel.item.subjectMaskAvailable = Qt.binding(() => bgRoot.subjectMaskReady)
+                            }
                             restoreGeometry()
                         }
 
@@ -2584,6 +2597,12 @@ Scope {
                         property: "subjectMaskAvailable"
                         value: bgRoot.subjectMaskReady
                         when: dwLoader.item !== null && dwLoader.item.subjectMaskAvailable !== undefined
+                    }
+                    Binding {
+                        target: dwLoader.item
+                        property: "subjectMaskPending"
+                        value: bgRoot.subjectMaskPending
+                        when: dwLoader.item !== null && dwLoader.item.subjectMaskPending !== undefined
                     }
                     Binding {
                         target: dwLoader.item
@@ -2803,6 +2822,12 @@ Scope {
                             property: "subjectMaskAvailable"
                             value: bgRoot.subjectMaskReady
                             when: customWidgetLoader.item !== null && customWidgetLoader.item.subjectMaskAvailable !== undefined
+                        }
+                        Binding {
+                            target: customWidgetLoader.item
+                            property: "subjectMaskPending"
+                            value: bgRoot.subjectMaskPending
+                            when: customWidgetLoader.item !== null && customWidgetLoader.item.subjectMaskPending !== undefined
                         }
                         Binding {
                             target: customWidgetLoader.item
