@@ -324,14 +324,15 @@ function _expandEventToWindow(event, source, winStartDt, winEndExclDt, futureSch
         var base = _validDate(slot.startDate || slot.dateTime || event.startDate || event.dateTime);
         if (!base) continue;
         var baseEnd = _validDate(slot.endDate || event.endDate);
+        var slotAllDay = slot.allDay !== undefined ? slot.allDay === true : event.allDay === true;
         var durationMs = baseEnd && baseEnd > base ? baseEnd.getTime() - base.getTime() : 3600000;
-        var allDaySpan = event.allDay && baseEnd && baseEnd > base
+        var allDaySpan = slotAllDay && baseEnd && baseEnd > base
             ? Math.max(1, _civilIndex(baseEnd) - _civilIndex(base)) : 1;
         var repeatingGroup = Array.isArray(event.repeatTemplate)
             && event.repeatTemplate.length > 0
             && (event.recurrence || "none") !== "none";
         var activeGroup = repeatingGroup && slotIndex >= Number(event.repeatCycleStart || 0);
-        var recurring = source === "local" && (event.recurrence || "none") !== "none";
+        var recurring = source === "local" && (event.recurrence || "none") !== "none" && slot.singleOccurrence !== true;
         var anchor = (recurring && _validDate(slot.plannerSeriesStartDate)) || base;
         var anchorEnd = (recurring && _validDate(slot.plannerSeriesEndDate)) || baseEnd;
         var seriesDuration = anchorEnd && anchorEnd > anchor ? anchorEnd.getTime() - anchor.getTime() : durationMs;
@@ -342,7 +343,7 @@ function _expandEventToWindow(event, source, winStartDt, winEndExclDt, futureSch
             notified: (repeatingGroup && !activeGroup) || (slot.notified === true && !activeGroup)
         });
 
-        var genDates = _expandStarts(occSource, winStartDt, winEndExclDt, source, event.allDay ? allDaySpan * 86400000 : seriesDuration);
+        var genDates = _expandStarts(occSource, winStartDt, winEndExclDt, source, slotAllDay ? allDaySpan * 86400000 : seriesDuration);
         var overrides = recurring && Array.isArray(event.plannerOverrides)
             ? event.plannerOverrides.filter(function(ov) {
                 return ov.occurrenceIndex === slotIndex
@@ -362,16 +363,17 @@ function _expandEventToWindow(event, source, winStartDt, winEndExclDt, futureSch
             var actS = correction && _validDate(correction.startDate);
             var actE = correction && _validDate(correction.endDate);
             if (!actS || !actE || actE <= actS) correction = null;
-            var start = correction ? actS : (event.allDay ? _midnight(saved ? base : occDt) : (saved ? base : occDt));
-            var finish = correction ? actE : (event.allDay ? _addDaysDate(start, allDaySpan) : new Date(start.getTime() + (saved ? durationMs : seriesDuration)));
+            var start = correction ? actS : (slotAllDay ? _midnight(saved ? base : occDt) : (saved ? base : occDt));
+            var finish = correction ? actE : (slotAllDay ? _addDaysDate(start, allDaySpan) : new Date(start.getTime() + (saved ? durationMs : seriesDuration)));
             if (start >= winEndExclDt || finish <= winStartDt) return;
-            var rIso = _rangeToIsoSpan(start, finish, event.allDay === true && !correction);
+            var rIso = _rangeToIsoSpan(start, finish, slotAllDay && !correction);
             if (!rIso) return;
             out.push({
                 startDt: start,
                 endDt: finish,
                 startIso: rIso.startIso,
                 endIso: rIso.endIso,
+                allDay: slotAllDay,
                 occurrenceIndex: slotIndex,
                 virtual: !saved,
                 isMovedOverride: !!correction
@@ -488,7 +490,7 @@ function projectYearBoard(events, anchorDate, mode, todayIso, searchQuery, optio
                     source: source,
                     occurrenceIndex: occ.occurrenceIndex,
                     virtual: occ.virtual,
-                    timeLabel: ev.allDay ? "All day" : _formatTime(occ.startDt)
+                    timeLabel: (occ.allDay !== undefined ? occ.allDay : ev.allDay) ? "All day" : _formatTime(occ.startDt)
                 });
                 if (!matchesSearch(span, searchQuery)) continue;
 

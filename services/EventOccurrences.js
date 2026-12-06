@@ -57,6 +57,26 @@ function store(event, slots) {
         notified:first.notified,reminderNotified:first.reminderNotified
     });
 }
+function findByTitle(events, title, options) {
+    var targetKey = nameKey(title);
+    if (!targetKey || !Array.isArray(events)) return [];
+    var excludeId = options && options.excludeId !== undefined ? options.excludeId : undefined;
+    var filterAllDay = options && options.allDay !== undefined ? (options.allDay === true) : null;
+    var matches = [];
+    for (var i = 0; i < events.length; i++) {
+        var ev = events[i];
+        if (!ev || typeof ev !== "object" || Array.isArray(ev)) continue;
+        if (excludeId !== undefined && ev.id === excludeId) continue;
+        if (ev.todoLink && ev.todoLink.state === "detached") continue;
+        if (nameKey(ev.title) !== targetKey) continue;
+        if (filterAllDay !== null && (ev.allDay === true) !== filterAllDay) continue;
+        matches.push(ev);
+    }
+    matches.sort(function(a, b) {
+        return Number(b.id || 0) - Number(a.id || 0);
+    });
+    return matches;
+}
 function compatible(a,b) {
     return nameKey(a.title)!=="" && nameKey(a.title)===nameKey(b.title)
         && String(a.description || "").trim()===String(b.description || "").trim()
@@ -76,6 +96,71 @@ function append(existing, incoming) {
     if (slots.some(function(s) {return s.startDate===slot.startDate && s.endDate===slot.endDate;}))
         return {event:existing,duplicate:true};
     return {event:store(existing,slots.concat([slot])),duplicate:false};
+}
+function appendRanges(existing, incomingRanges, repeatPolicy) {
+    if (!existing || typeof existing !== "object" || !Array.isArray(incomingRanges) || !incomingRanges.length)
+        return null;
+    var currentSlots = entries(existing);
+    if (!currentSlots.length) return null;
+    var seen = new Set(currentSlots.map(function(s) {
+        var isAllDay = s.allDay !== undefined ? s.allDay === true : existing.allDay === true;
+        return s.startDate + "|" + s.endDate + "|" + String(isAllDay);
+    }));
+    var toAdd = [];
+    for (var i = 0; i < incomingRanges.length; i++) {
+        var r = incomingRanges[i];
+        var sDt = valid(r?.startDate), eDt = valid(r?.endDate);
+        if (!sDt || !eDt || eDt <= sDt) return null;
+        var slot = entry(sDt, eDt, false, false);
+        if (!slot) return null;
+        if (r && r.allDay !== undefined && (r.allDay === true) !== (existing.allDay === true))
+            slot.allDay = r.allDay === true;
+        var slotIsAllDay = slot.allDay !== undefined ? slot.allDay === true : existing.allDay === true;
+        var spanKey = slot.startDate + "|" + slot.endDate + "|" + String(slotIsAllDay);
+        if (seen.has(spanKey)) continue;
+        seen.add(spanKey);
+        toAdd.push(slot);
+    }
+    if (!toAdd.length) return { event: existing, duplicate: true, addedCount: 0 };
+    if (currentSlots.length + toAdd.length > 512) return null;
+
+    var recMode = existing.recurrence || "none";
+    if (recMode === "none") {
+        var storedNone = store(existing, currentSlots.concat(toAdd));
+        if (Array.isArray(existing.selectedTemplate) && existing.selectedTemplate.length > 0) {
+            storedNone.selectedTemplate = existing.selectedTemplate.concat(toAdd.map(function(s) {
+                return { startDate: s.startDate, endDate: s.endDate };
+            }));
+        }
+        return { event: storedNone, duplicate: false, addedCount: toAdd.length };
+    }
+
+    var cycleStart = Math.max(0, Number(existing.repeatCycleStart || 0));
+    var activeExisting = currentSlots.slice(cycleStart).filter(function(s) { return s.singleOccurrence !== true; });
+    var baseTemplate = Array.isArray(existing.repeatTemplate) && existing.repeatTemplate.length > 0
+        ? existing.repeatTemplate.slice()
+        : activeExisting.map(function(s) {
+            return {
+                startDate: s.plannerSeriesStartDate || s.startDate,
+                endDate: s.plannerSeriesEndDate || s.endDate
+            };
+        });
+    var candidateTemplate = baseTemplate.concat(toAdd.map(function(s) {
+        return { startDate: s.startDate, endDate: s.endDate };
+    }));
+    var fitsCycle = repeatPolicy && typeof repeatPolicy.templateAllowed === "function"
+        && repeatPolicy.templateAllowed(candidateTemplate, recMode);
+
+    var addedSlots = fitsCycle
+        ? toAdd
+        : toAdd.map(function(s) { return Object.assign({}, s, { singleOccurrence: true }); });
+    var nextEvent = store(existing, currentSlots.concat(addedSlots));
+    if (fitsCycle) {
+        nextEvent.repeatTemplate = candidateTemplate;
+        if (nextEvent.repeatCycleStart === undefined)
+            nextEvent.repeatCycleStart = cycleStart;
+    }
+    return { event: nextEvent, duplicate: false, addedCount: addedSlots.length };
 }
 function reschedule(event,index,start,end,nowMs) {
     if ((event.recurrence || "none")!=="none") return null;
@@ -256,7 +341,8 @@ function occurrencesForDay(event,date,includeNotified) {
     begin.setHours(0,0,0,0);
     var finish=new Date(begin);finish.setDate(finish.getDate()+1);
     return entries(event).filter(function(slot) {
-        return (includeNotified || !slot.notified || event.allDay===true)
+        var slotAllDay = slot.allDay !== undefined ? slot.allDay === true : event.allDay === true;
+        return (includeNotified || !slot.notified || slotAllDay)
             && valid(slot.startDate)<finish && valid(slot.endDate)>begin;
     });
 }
@@ -268,7 +354,8 @@ function upcoming(event,nowValue,throughValue) {
     if (!now || !through) return null;
     return entries(event).filter(function(slot) {
         var a=valid(slot.startDate),b=valid(slot.endDate);
-        return event.allDay===true ? b>now && a<=through
+        var slotAllDay = slot.allDay !== undefined ? slot.allDay === true : event.allDay === true;
+        return slotAllDay ? b>now && a<=through
             : a>=now && a<=through && !slot.notified;
     }).sort(function(a,b) {return valid(a.startDate)-valid(b.startDate);})[0] || null;
 }

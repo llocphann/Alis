@@ -57,11 +57,166 @@ WindowDialog {
     property string plannerSelectionAnchor: ""
     property bool _plannerPickingDate: false
     readonly property int plannerSelectedCount: plannerSelectedDateKeys.length
+    property var plannerScheduleSlots: []
+    property bool _syncingSlots: false
+    readonly property int plannerSlotCount: plannerScheduleSlots.length
     // Enable a repeat interval if the picked days fit ONE calendar cycle:
     // daily = one day, weekly = one Monday–Sunday week, monthly = one month,
     // yearly = one calendar year. Disabled choices never clear selected days.
     readonly property bool plannerRepeatConflict: plannerPresentation
         && plannerSelectedCount > 1
+    function _normDateKeys(keys) {
+        return DateSelection.normalized(Array.isArray(keys) ? keys : [])
+    }
+    function _syncSlotsWithDateKeys(keys): void {
+        if (!root.plannerPresentation) return
+        const cleanKeys = root._normDateKeys(keys)
+        if (!cleanKeys.length) {
+            root.plannerScheduleSlots = []
+            return
+        }
+        const existing = Array.isArray(root.plannerScheduleSlots) ? root.plannerScheduleSlots : []
+        const kept = []
+        const covered = new Set()
+        for (let i = 0; i < existing.length; i++) {
+            const slot = existing[i]
+            if (slot && cleanKeys.includes(slot.dateKey)) {
+                kept.push(Object.assign({}, slot))
+                covered.add(slot.dateKey)
+            }
+        }
+        const st = DateSelection.normalizeTime(root.eventTime, "12:00")
+        const et = DateSelection.normalizeTime(root.eventEndTime, "13:00")
+        for (let j = 0; j < cleanKeys.length; j++) {
+            const dk = cleanKeys[j]
+            if (!covered.has(dk)) {
+                kept.push({ dateKey: dk, startTime: st, endTime: et, customTime: false })
+            }
+        }
+        kept.sort((a, b) => a.dateKey.localeCompare(b.dateKey)
+            || a.startTime.localeCompare(b.startTime)
+            || a.endTime.localeCompare(b.endTime))
+        root.plannerScheduleSlots = kept
+    }
+    function _pushSlotDateKeys(nextSlots): void {
+        const clean = nextSlots.slice().sort((a, b) => a.dateKey.localeCompare(b.dateKey)
+            || a.startTime.localeCompare(b.startTime)
+            || a.endTime.localeCompare(b.endTime))
+        const keys = DateSelection.normalized(clean.map(s => s.dateKey))
+        root._plannerPickingDate = true
+        root._syncingSlots = true
+        root.plannerScheduleSlots = clean
+        root.plannerSelectedDateKeys = keys
+        if (keys.length > 0 && !keys.includes(DateSelection.key(root.eventDate))) {
+            const firstDt = DateSelection.localDate(keys[0])
+            if (firstDt) root.eventDate = firstDt
+        }
+        if (clean.length > 0) {
+            root.eventTime = clean[0].startTime
+            root.eventEndTime = clean[0].endTime
+        }
+        root._syncingSlots = false
+        root._plannerPickingDate = false
+    }
+    function _shiftClock(hhmm, deltaMinutes): string {
+        const clean = DateSelection.normalizeTime(hhmm, "12:00")
+        const parts = clean.split(":").map(Number)
+        const total = ((parts[0] * 60 + parts[1] + deltaMinutes) % 1440 + 1440) % 1440
+        return String(Math.floor(total / 60)).padStart(2, "0") + ":" + String(total % 60).padStart(2, "0")
+    }
+    function addPlannerScheduleSlot(): bool {
+        if (!root.plannerPresentation) return false
+        const current = Array.isArray(root.plannerScheduleSlots) ? root.plannerScheduleSlots.slice() : []
+        if (current.length >= 512) {
+            root.editorWarning = Translation.tr("Select at most 512 schedules.")
+            return false
+        }
+        if (!current.length) {
+            const fallbackKey = DateSelection.key(root.eventDate) || DateSelection.key(new Date())
+            const st = DateSelection.normalizeTime(root.eventTime, "12:00")
+            const et = DateSelection.normalizeTime(root.eventEndTime, "13:00")
+            current.push({ dateKey: fallbackKey, startTime: st, endTime: et, customTime: false })
+        }
+        const anchorSlot = current[current.length - 1]
+        let candidateKey = anchorSlot.dateKey
+        const baseDt = DateSelection.localDate(anchorSlot.dateKey) || new Date(root.eventDate)
+        const nextDayDt = new Date(baseDt.getFullYear(), baseDt.getMonth(), baseDt.getDate() + 1, 12, 0, 0, 0)
+        const nextDayKey = DateSelection.key(nextDayDt)
+        let candidateStart = DateSelection.normalizeTime(anchorSlot.startTime, "12:00")
+        let candidateEnd = DateSelection.normalizeTime(anchorSlot.endTime, "13:00")
+
+        const candidateKeysNext = DateSelection.normalized(current.map(s => s.dateKey).concat([nextDayKey]))
+        if (RepeatPolicy.allowed(candidateKeysNext, root.recurrence)) {
+            candidateKey = nextDayKey
+        } else {
+            // If adding another calendar day conflicts with active recurrence (e.g. Daily),
+            // add another distinct time slot on the current day instead.
+            for (let step = 1; step <= 24; step++) {
+                const shiftedStart = root._shiftClock(candidateStart, step * 60)
+                const shiftedEnd = root._shiftClock(candidateEnd, step * 60)
+                const clash = current.some(s => s.dateKey === candidateKey && s.startTime === shiftedStart && s.endTime === shiftedEnd)
+                if (!clash) {
+                    candidateStart = shiftedStart
+                    candidateEnd = shiftedEnd
+                    break
+                }
+            }
+        }
+        const nextSlots = current.concat([{
+            dateKey: candidateKey,
+            startTime: candidateStart,
+            endTime: candidateEnd,
+            customTime: true
+        }])
+        const checkRanges = DateSelection.slotRanges(nextSlots, root.allDay)
+        if (!checkRanges || !RepeatPolicy.templateAllowed(checkRanges, root.recurrence)) {
+            root.editorWarning = Translation.tr("Schedule conflicts with the selected Repeat interval or duplicates another slot.")
+            return false
+        }
+        root.editorWarning = ""
+        root._pushSlotDateKeys(nextSlots)
+        return true
+    }
+    function updatePlannerSlot(slotIndex, patch): bool {
+        if (!root.plannerPresentation) return false
+        const current = Array.isArray(root.plannerScheduleSlots) ? root.plannerScheduleSlots.slice() : []
+        if (slotIndex < 0 || slotIndex >= current.length) return false
+        const prev = current[slotIndex]
+        const next = {
+            dateKey: patch?.dateKey !== undefined ? String(patch.dateKey) : prev.dateKey,
+            startTime: patch?.startTime !== undefined ? DateSelection.normalizeTime(patch.startTime, "") : prev.startTime,
+            endTime: patch?.endTime !== undefined ? DateSelection.normalizeTime(patch.endTime, "") : prev.endTime,
+            customTime: patch?.customTime !== undefined ? patch.customTime === true : prev.customTime
+        }
+        if (!DateSelection.localDate(next.dateKey) || (!root.allDay && (!next.startTime || !next.endTime))) {
+            root.editorWarning = Translation.tr("Enter valid HH:mm start and end times.")
+            return false
+        }
+        current[slotIndex] = next
+        const checkRanges = DateSelection.slotRanges(current, root.allDay)
+        if (!checkRanges || !RepeatPolicy.templateAllowed(checkRanges, root.recurrence)) {
+            root.editorWarning = Translation.tr("This schedule duplicates an existing slot or conflicts with Repeat.")
+            return false
+        }
+        root.editorWarning = ""
+        root._pushSlotDateKeys(current)
+        return true
+    }
+    function stepPlannerSlotDate(slotIndex, deltaDays): bool {
+        const current = Array.isArray(root.plannerScheduleSlots) ? root.plannerScheduleSlots : []
+        if (slotIndex < 0 || slotIndex >= current.length) return false
+        const base = DateSelection.localDate(current[slotIndex].dateKey)
+        if (!base) return false
+        const moved = new Date(base.getFullYear(), base.getMonth(), base.getDate() + deltaDays, 12, 0, 0, 0)
+        return root.updatePlannerSlot(slotIndex, { dateKey: DateSelection.key(moved) })
+    }
+    function removePlannerSlot(slotIndex): void {
+        const current = Array.isArray(root.plannerScheduleSlots) ? root.plannerScheduleSlots.slice() : []
+        if (current.length <= 1 || slotIndex < 0 || slotIndex >= current.length) return
+        current.splice(slotIndex, 1)
+        root.editorWarning = ""
+        root._pushSlotDateKeys(current)
+    }
     function canSelectRepeat(value): bool {
         return !root.plannerPresentation
             || RepeatPolicy.allowed(root.plannerSelectedDateKeys,value)
@@ -74,6 +229,15 @@ WindowDialog {
         const selected=DateSelection.key(root.eventDate)
         root.plannerSelectedDateKeys=selected ? [selected] : []
         root.plannerSelectionAnchor=selected
+        if (root.plannerPresentation) {
+            const st = DateSelection.normalizeTime(root.eventTime, "12:00")
+            const et = DateSelection.normalizeTime(root.eventEndTime, "13:00")
+            root.plannerScheduleSlots = selected
+                ? [{ dateKey: selected, startTime: st, endTime: et, customTime: false }]
+                : []
+        } else {
+            root.plannerScheduleSlots = []
+        }
     }
     function choosePlannerDay(date,modifiers): void {
         if (!(date instanceof Date) || isNaN(date.getTime())) return
@@ -97,6 +261,16 @@ WindowDialog {
         root._plannerPickingDate=true
         root.plannerSelectedDateKeys=chosen.keys
         root.plannerSelectionAnchor=chosen.anchor
+        if (multi) {
+            if (!ctrl && !shift) {
+                const dk = chosen.keys[0]
+                const st = DateSelection.normalizeTime(root.eventTime, "12:00")
+                const et = DateSelection.normalizeTime(root.eventEndTime, "13:00")
+                root.plannerScheduleSlots = dk ? [{ dateKey: dk, startTime: st, endTime: et, customTime: false }] : []
+            } else {
+                root._syncSlotsWithDateKeys(chosen.keys)
+            }
+        }
         root.eventDate=DateSelection.localDate(chosen.primary)
         root._plannerPickingDate=false
         root.editorWarning=""
@@ -226,16 +400,69 @@ WindowDialog {
     property int reminderMinutes: 15
     property string recurrence: "none"
     property string compactOptionGroup: ""
+    // Duplicate-title merge suggestion state (new events only)
+    property string duplicateResolution: "ask" // "ask" | "merge" | "separate"
+    property int duplicateTargetId: -1
+    property bool duplicatePromptHighlighted: false
+    readonly property string _normalizedTitleKey: String(eventTitle || "").trim().replace(/\s+/g, " ").toLocaleLowerCase()
+    readonly property var duplicateTitleMatches: {
+        const _rev = root.plannerCalendarRevision
+        if (root.isEditing || !root._normalizedTitleKey.length) return []
+        if (typeof Events?.findDuplicateTitleEvents !== "function") return []
+        return Events.findDuplicateTitleEvents(root.eventTitle) || []
+    }
+    readonly property var selectedDuplicateTarget: {
+        const matches = root.duplicateTitleMatches
+        if (!matches.length) return null
+        return matches.find(m => m.id === root.duplicateTargetId) || matches[0]
+    }
+    on_NormalizedTitleKeyChanged: {
+        root.duplicateResolution = "ask"
+        root.duplicatePromptHighlighted = false
+        root.duplicateTargetId = -1
+    }
+    onDuplicateTitleMatchesChanged: {
+        const matches = root.duplicateTitleMatches
+        if (!matches.length) {
+            root.duplicateTargetId = -1
+            root.duplicatePromptHighlighted = false
+        } else if (!matches.some(m => m.id === root.duplicateTargetId)) {
+            root.duplicateTargetId = matches[0].id
+        }
+    }
+    function _syncTopClockToSlots(): void {
+        if (root._syncingSlots || !root.plannerPresentation) return
+        const current = Array.isArray(root.plannerScheduleSlots) ? root.plannerScheduleSlots : []
+        if (!current.length) return
+        const st = DateSelection.normalizeTime(root.eventTime, "12:00")
+        const et = DateSelection.normalizeTime(root.eventEndTime, "13:00")
+        let changed = false
+        const updated = current.map((slot, idx) => {
+            if (!slot.customTime || current.length === 1) {
+                if (slot.startTime !== st || slot.endTime !== et) {
+                    changed = true
+                    return { dateKey: slot.dateKey, startTime: st, endTime: et, customTime: idx === 0 && current.length === 1 ? false : slot.customTime }
+                }
+            }
+            return slot
+        })
+        if (changed) root.plannerScheduleSlots = updated
+    }
+    onEventTimeChanged: root._syncTopClockToSlots()
+    onEventEndTimeChanged: root._syncTopClockToSlots()
     // Keep a serialized baseline for the embedded Events draft while its
     // view stays loaded behind the Todo and Quick Notes columns.
     property string editorWarning: ""
     property string _cleanFormSnapshot: ""
     function formSnapshot(): string {
-        return JSON.stringify([eventTitle,eventDescription,Number(eventDate),
+        const snap = [eventTitle,eventDescription,Number(eventDate),
             eventTime,eventEndTime,allDay,eventCategory,eventPriority,
             reminderMinutes,recurrence,
             root.plannerPresentation
-                ? root.plannerSelectedDateKeys : []])
+                ? root.plannerSelectedDateKeys : []]
+        if (root.plannerPresentation && Array.isArray(root.plannerScheduleSlots) && root.plannerScheduleSlots.length > 0)
+            snap.push(root.plannerScheduleSlots.map(s => [s.dateKey, s.startTime, s.endTime]))
+        return JSON.stringify(snap)
     }
     function captureFormBaseline(): void {
         _cleanFormSnapshot=formSnapshot()
@@ -243,6 +470,17 @@ WindowDialog {
     }
     function hasUnsavedChanges(): bool {
         return _cleanFormSnapshot.length>0 && formSnapshot()!==_cleanFormSnapshot
+    }
+    function commitWithDuplicateChoice(choice: string): void {
+        root.duplicateResolution = choice
+        root.duplicatePromptHighlighted = false
+        root.editorWarning = ""
+        if (root.saveEvent()) {
+            root.resetForm()
+            root.dismiss()
+        } else if (!root.duplicatePromptHighlighted && !root.editorWarning.length) {
+            root.editorWarning = Translation.tr("The event could not be saved. Check that it still exists.")
+        }
     }
 
     function compactOptionsFor(group) {
@@ -333,6 +571,9 @@ WindowDialog {
         root.editingEvent = null
         root.editingOccurrenceIndex = 0
         root.plannerPage = 0
+        root.duplicateResolution = "ask"
+        root.duplicateTargetId = -1
+        root.duplicatePromptHighlighted = false
         root.eventTitle = ""
         root.eventDescription = ""
         root.eventDate = new Date()
@@ -357,12 +598,18 @@ WindowDialog {
         if (!canonical) return
         root.editingEvent=canonical
         root.plannerPage=0
+        root.duplicateResolution = "ask"
+        root.duplicateTargetId = -1
+        root.duplicatePromptHighlighted = false
         root.editingOccurrenceIndex=event?._editOccurrenceIndex
             ?? Number(canonical.repeatCycleStart || 0)
         const slots=DateSelection.editorSlots(canonical,root.editingOccurrenceIndex)
         const selectedKeys=[...new Set(slots.map(slot=>
             DateSelection.key(new Date(slot.startDate || slot.dateTime))
         ).filter(value=>value.length>0))].sort()
+        const slotItems = (typeof DateSelection.slotsFromEvent === "function")
+            ? DateSelection.slotsFromEvent(canonical, root.editingOccurrenceIndex)
+            : []
         const selectedSlot=slots[0] || canonical
         const startDt=new Date(selectedSlot.startDate || selectedSlot.dateTime)
         const safeStart=isNaN(startDt.getTime()) ? new Date() : startDt
@@ -372,6 +619,7 @@ WindowDialog {
         const safeEnd=isNaN(endDt.getTime())
             ? new Date(safeStart.getTime()+3600000) : endDt
         root._plannerPickingDate=true
+        root._syncingSlots=true
         root.eventTitle=canonical.title || ""
         root.eventDescription=canonical.description || ""
         root.eventDate=safeStart
@@ -382,12 +630,21 @@ WindowDialog {
             +":"+safeStart.getMinutes().toString().padStart(2,'0')
         root.eventEndTime=safeEnd.getHours().toString().padStart(2,'0')
             +":"+safeEnd.getMinutes().toString().padStart(2,'0')
+        root.plannerScheduleSlots = root.plannerPresentation
+            ? (slotItems.length ? slotItems : [{
+                dateKey: DateSelection.key(safeStart),
+                startTime: root.eventTime,
+                endTime: root.eventEndTime,
+                customTime: false
+            }])
+            : []
         root.allDay=canonical.allDay===true
         root.eventCategory=canonical.category || "general"
         root.eventPriority=canonical.priority || "normal"
         root.reminderMinutes=canonical.reminderMinutes ?? 15
         root.recurrence=canonical.recurrence || "none"
         root.compactOptionGroup=""
+        root._syncingSlots=false
         root._plannerPickingDate=false
         root.captureFormBaseline()
     }
@@ -410,14 +667,23 @@ WindowDialog {
         },baseline,oldStart,newStart,newEnd,updated)
         if (!change) return
         root._plannerPickingDate=true
+        root._syncingSlots=true
         root.plannerSelectedDateKeys=change.keys
         root.plannerSelectionAnchor=change.anchor
         root.eventDate=change.date
-        root._plannerPickingDate=false
         root.eventTime=change.time
         root.eventEndTime=change.endTime
+        const nextSlots = (change.dateFollowed && typeof DateSelection.slotsFromEvent === "function")
+            ? DateSelection.slotsFromEvent(updated, change.occurrenceIndex)
+            : null
+        if (nextSlots && nextSlots.length)
+            root.plannerScheduleSlots = nextSlots
+        root._syncingSlots=false
+        root._plannerPickingDate=false
         root.editingEvent=updated
         root.editingOccurrenceIndex=change.occurrenceIndex
+        if (change.baseline.length > 11 && nextSlots && nextSlots.length)
+            change.baseline[11] = nextSlots.map(s => [s.dateKey, s.startTime, s.endTime])
         root._cleanFormSnapshot=JSON.stringify(change.baseline)
         if (!change.dateFollowed)
             root.editorWarning=Translation.tr(
@@ -429,7 +695,7 @@ WindowDialog {
         try { before=JSON.parse(root._cleanFormSnapshot) }
         catch (error) { return false }
         const current=JSON.parse(root.formSnapshot())
-        return [2,3,4,5,9,10].every(index=>
+        return [2,3,4,5,9,10,11].every(index=>
             JSON.stringify(current[index])===JSON.stringify(before[index]))
     }
 
@@ -465,15 +731,33 @@ WindowDialog {
             && root.plannerScheduleUnchanged()
         if (!keepSchedule && root.plannerPresentation && selectedDays.length>0
                 && !RepeatPolicy.allowed(selectedDays,root.recurrence)) return false
-        const batches=selectedDays.length>1
-            ? DateSelection.ranges(selectedDays,root.eventTime,root.eventEndTime,root.allDay)
-            : null
-        if (selectedDays.length>1 && !batches) return false
+        const scheduleSlots = root.plannerPresentation && Array.isArray(root.plannerScheduleSlots)
+            ? root.plannerScheduleSlots : []
+        const useSlotRanges = scheduleSlots.length > 0 && typeof DateSelection.slotRanges === "function"
+        let batches = null
+        if (useSlotRanges) {
+            const resolvedSlots = DateSelection.slotRanges(scheduleSlots, root.allDay)
+            if (!resolvedSlots) return false
+            if (!keepSchedule && typeof RepeatPolicy.templateAllowed === "function"
+                    && !RepeatPolicy.templateAllowed(resolvedSlots, root.recurrence))
+                return false
+            if (resolvedSlots.length > 1)
+                batches = resolvedSlots
+        } else {
+            batches=selectedDays.length>1
+                ? DateSelection.ranges(selectedDays,root.eventTime,root.eventEndTime,root.allDay)
+                : null
+            if (selectedDays.length>1 && !batches) return false
+        }
 
         if (root.isEditing && root.plannerPresentation) {
             // The calendar represents the entire Event ID, not the specific
             // tile used to open it. One atomic edit retains that ID.
-            const chosen=batches || [{startDate:startIso,endDate:endIso}]
+            let chosen = batches
+            if (!chosen && useSlotRanges && scheduleSlots.length === 1)
+                chosen = DateSelection.slotRanges(scheduleSlots, root.allDay)
+            if (!chosen)
+                chosen = [{startDate:startIso,endDate:endIso}]
             return Events.updateEventGroup(root.editingEvent.id,{
                 title:root.eventTitle.trim(),
                 description:root.eventDescription,
@@ -516,15 +800,54 @@ WindowDialog {
             })
         }
 
+        const dupMatches = (typeof Events.findDuplicateTitleEvents === "function")
+            ? Events.findDuplicateTitleEvents(root.eventTitle)
+            : []
+        if (dupMatches && dupMatches.length > 0) {
+            const resolution = root.duplicateResolution || "ask"
+            if (resolution === "ask") {
+                root.duplicatePromptHighlighted = true
+                if (root.plannerPresentation) root.plannerPage = 0
+                root.editorWarning = Translation.tr("\"%1\" already exists on Planner. Choose Merge to add this schedule, or Create separate.").arg(root.eventTitle.trim())
+                return false
+            }
+            if (resolution === "merge" && typeof Events.mergeEventOccurrences === "function") {
+                const chosenTarget = dupMatches.find(m => m.id === root.duplicateTargetId) || dupMatches[0]
+                const mergeRanges = (batches || (useSlotRanges ? DateSelection.slotRanges(scheduleSlots, root.allDay) : null)
+                    || [{ startDate: startIso, endDate: endIso }]).map(r => Object.assign({}, r, { allDay: root.allDay === true }))
+                return Events.mergeEventOccurrences(chosenTarget.id, mergeRanges, {
+                    description: root.eventDescription.trim()
+                }) !== null
+            }
+            if (resolution === "separate") {
+                return Events.addEvent(
+                    root.eventTitle.trim(),
+                    root.eventDescription.trim(),
+                    startIso,
+                    root.eventCategory,
+                    root.eventPriority,
+                    root.reminderMinutes,
+                    root.recurrence,
+                    endIso,
+                    root.allDay,
+                    batches,
+                    undefined,
+                    { forceSeparate: true }
+                ) !== null
+            }
+        }
+
+        const singleOverride = (useSlotRanges && scheduleSlots.length === 1 && !batches)
+            ? DateSelection.slotRanges(scheduleSlots, root.allDay)?.[0] : null
         return Events.addEvent(
             root.eventTitle.trim(),
             root.eventDescription.trim(),
-            startIso,
+            singleOverride ? singleOverride.startDate : startIso,
             root.eventCategory,
             root.eventPriority,
             root.reminderMinutes,
             root.recurrence,
-            endIso,
+            singleOverride ? singleOverride.endDate : endIso,
             root.allDay,
             batches
         ) !== null
@@ -679,6 +1002,193 @@ WindowDialog {
                 }
             }
 
+            // Duplicate-title merge suggestion banner (only when creating a new event)
+            Rectangle {
+                id: duplicateMergeBanner
+                objectName: "plannerDuplicateMergeBanner"
+                visible: !root.isEditing && root.duplicateTitleMatches.length > 0
+                width: parent.width - (root.compactEditor ? 8 : (root.plannerPresentation ? 0 : 16))
+                anchors.horizontalCenter: parent.horizontalCenter
+                implicitHeight: dupBannerCol.implicitHeight + 14
+                radius: Appearance.rounding.small
+                color: ColorUtils.mix(Appearance.colors.colLayer2, Appearance.colors.colPrimaryContainer, root.duplicatePromptHighlighted ? 0.28 : 0.12)
+                border.width: root.duplicatePromptHighlighted ? 1.5 : 1
+                border.color: root.duplicatePromptHighlighted
+                    ? Appearance.colors.colPrimary
+                    : Qt.alpha(Appearance.colors.colOutline, 0.22)
+
+                ColumnLayout {
+                    id: dupBannerCol
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        top: parent.top
+                        margins: 7
+                    }
+                    spacing: 5
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 6
+
+                        MaterialSymbol {
+                            text: "call_merge"
+                            iconSize: 16
+                            color: Appearance.colors.colPrimary
+                        }
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: {
+                                const target = root.selectedDuplicateTarget
+                                const cnt = Array.isArray(target?.occurrences) && target.occurrences.length > 0
+                                    ? target.occurrences.length : 1
+                                const firstStart = new Date(target?.startDate || target?.dateTime || "")
+                                const whenStr = Number.isFinite(firstStart.getTime())
+                                    ? (target?.allDay === true
+                                        ? Qt.formatDate(firstStart, "d MMM")
+                                        : Qt.formatDateTime(firstStart, "ddd HH:mm"))
+                                    : ""
+                                return Translation.tr("\"%1\" already exists (%2)").arg(String(target?.title || root.eventTitle.trim())).arg(cnt + (whenStr ? " · " + whenStr : ""))
+                            }
+                            font.pixelSize: Appearance.font.pixelSize.smallest
+                            font.weight: Font.DemiBold
+                            color: Appearance.colors.colOnSurface
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    Flow {
+                        visible: root.duplicateTitleMatches.length > 1
+                        Layout.fillWidth: true
+                        spacing: 4
+
+                        Repeater {
+                            model: root.duplicateTitleMatches.slice(0, 4)
+                            delegate: RippleButton {
+                                id: dupTargetChip
+                                required property var modelData
+                                readonly property bool picked: modelData.id === root.duplicateTargetId
+                                implicitHeight: 22
+                                implicitWidth: Math.min(180, targetChipTxt.implicitWidth + 12)
+                                buttonRadius: 11
+                                toggled: dupTargetChip.picked
+                                colBackground: Appearance.colors.colLayer1
+                                colBackgroundHover: Appearance.colors.colLayer2Hover
+                                colBackgroundToggled: Appearance.colors.colSecondaryContainer
+                                colBackgroundToggledHover: Appearance.colors.colSecondaryContainerHover ?? Appearance.colors.colSecondaryContainer
+                                onClicked: root.duplicateTargetId = modelData.id
+                                contentItem: Item {
+                                    StyledText {
+                                        id: targetChipTxt
+                                        anchors.centerIn: parent
+                                        width: Math.min(implicitWidth, 168)
+                                        elide: Text.ElideRight
+                                        horizontalAlignment: Text.AlignHCenter
+                                        text: {
+                                            const dt = new Date(dupTargetChip.modelData.startDate || dupTargetChip.modelData.dateTime || "")
+                                            const cnt = Array.isArray(dupTargetChip.modelData.occurrences) && dupTargetChip.modelData.occurrences.length > 0 ? dupTargetChip.modelData.occurrences.length : 1
+                                            return (Number.isFinite(dt.getTime()) ? Qt.formatDate(dt, "d MMM") : "#" + dupTargetChip.modelData.id) + " (" + cnt + ")"
+                                        }
+                                        font.pixelSize: 10
+                                        font.weight: dupTargetChip.picked ? Font.DemiBold : Font.Normal
+                                        color: dupTargetChip.picked ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurfaceVariant
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 6
+
+                        RippleButton {
+                            id: dupMergeBtn
+                            objectName: "plannerDuplicateMergeButton"
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            implicitHeight: 26
+                            buttonRadius: Appearance.rounding.small
+                            toggled: root.duplicateResolution === "merge"
+                            colBackground: Appearance.colors.colLayer1
+                            colBackgroundHover: Appearance.colors.colLayer2Hover
+                            colBackgroundToggled: Appearance.colors.colPrimary
+                            colBackgroundToggledHover: Qt.lighter(Appearance.colors.colPrimary, 1.08)
+                            onClicked: {
+                                if (root.duplicatePromptHighlighted)
+                                    root.commitWithDuplicateChoice("merge")
+                                else
+                                    root.duplicateResolution = (root.duplicateResolution === "merge") ? "ask" : "merge"
+                            }
+                            contentItem: Item {
+                                Row {
+                                    anchors.centerIn: parent
+                                    spacing: 4
+                                    MaterialSymbol {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "call_merge"
+                                        iconSize: 13
+                                        color: dupMergeBtn.toggled ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimary, Appearance.colors.colPrimary, 5.5) : Appearance.colors.colPrimary
+                                    }
+                                    StyledText {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: root.duplicatePromptHighlighted ? Translation.tr("Merge now") : Translation.tr("Merge schedule")
+                                        font.pixelSize: 10
+                                        font.weight: Font.DemiBold
+                                        color: dupMergeBtn.toggled ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimary, Appearance.colors.colPrimary, 5.5) : Appearance.colors.colOnSurface
+                                    }
+                                }
+                            }
+                            StyledToolTip { text: Translation.tr("Add these days/times to the existing event instead of creating a duplicate") }
+                        }
+
+                        RippleButton {
+                            id: dupSepBtn
+                            objectName: "plannerDuplicateSeparateButton"
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            implicitHeight: 26
+                            buttonRadius: Appearance.rounding.small
+                            toggled: root.duplicateResolution === "separate"
+                            colBackground: Appearance.colors.colLayer1
+                            colBackgroundHover: Appearance.colors.colLayer2Hover
+                            colBackgroundToggled: Appearance.colors.colSecondaryContainer
+                            colBackgroundToggledHover: Appearance.colors.colSecondaryContainerHover ?? Appearance.colors.colSecondaryContainer
+                            onClicked: {
+                                if (root.duplicatePromptHighlighted)
+                                    root.commitWithDuplicateChoice("separate")
+                                else
+                                    root.duplicateResolution = (root.duplicateResolution === "separate") ? "ask" : "separate"
+                            }
+                            contentItem: Item {
+                                Row {
+                                    anchors.centerIn: parent
+                                    spacing: 4
+                                    MaterialSymbol {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "content_copy"
+                                        iconSize: 12
+                                        color: dupSepBtn.toggled ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurfaceVariant
+                                    }
+                                    StyledText {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: root.duplicatePromptHighlighted ? Translation.tr("Separate") : Translation.tr("Create separate")
+                                        font.pixelSize: 10
+                                        font.weight: dupSepBtn.toggled ? Font.DemiBold : Font.Medium
+                                        color: dupSepBtn.toggled ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurface
+                                    }
+                                }
+                            }
+                            StyledToolTip { text: Translation.tr("Create a separate event with the same name") }
+                        }
+                    }
+                }
+            }
+
             // ─── Date & Time Section ──────────────────────────────────
             EventSectionHeader {
                 visible: !root.compactEditor
@@ -742,11 +1252,12 @@ WindowDialog {
 
                 StyledText {
                     objectName:"plannerSelectedDaysSummary"
-                    visible:root.plannerPresentation && root.plannerSelectedCount>1
+                    visible:root.plannerPresentation && (root.plannerSelectedCount>1 || root.plannerSlotCount>1)
                     width:parent.width
                     horizontalAlignment:Text.AlignHCenter
-                    text:root.plannerSelectedCount+" "
-                        + Translation.tr("selected days")
+                    text:root.plannerSlotCount > root.plannerSelectedCount
+                        ? Translation.tr("%1 schedules · %2 days").arg(root.plannerSlotCount).arg(root.plannerSelectedCount)
+                        : (root.plannerSelectedCount + " " + Translation.tr("selected days"))
                     color:Appearance.colors.colPrimary
                     font.pixelSize:Appearance.font.pixelSize.smallest
                     font.weight:Font.DemiBold
@@ -791,10 +1302,10 @@ WindowDialog {
                 RowLayout {
                     visible: root.plannerPresentation
                     width: parent.width
-                    spacing: 6
+                    spacing: 4
 
                     CompactEventOptionButton {
-                        Layout.preferredWidth: 36
+                        Layout.preferredWidth: 34
                         Layout.preferredHeight: 36
                         symbol: root.allDay ? "event_available" : "event_busy"
                         selectedState: root.allDay
@@ -802,10 +1313,9 @@ WindowDialog {
                             + (root.allDay ? Translation.tr("On") : Translation.tr("Off"))
                         onClicked: root.allDay = !root.allDay
                     }
-                    Item {Layout.preferredWidth: 4}
                     ConfigTimeInput {
                         Layout.fillWidth: true
-                        Layout.minimumWidth: 74
+                        Layout.minimumWidth: 66
                         enabled: !root.allDay
                         compact: true
                         icon: ""
@@ -815,13 +1325,265 @@ WindowDialog {
                     }
                     ConfigTimeInput {
                         Layout.fillWidth: true
-                        Layout.minimumWidth: 74
+                        Layout.minimumWidth: 66
                         enabled: !root.allDay
                         compact: true
                         icon: ""
                         text: Translation.tr("End")
                         value: root.eventEndTime
                         onTimeChanged: newTime=>root.eventEndTime=newTime
+                    }
+                    CompactEventOptionButton {
+                        objectName: "plannerAddScheduleSlotButton"
+                        Layout.preferredWidth: 32
+                        Layout.preferredHeight: 36
+                        symbol: "add"
+                        selectedState: root.plannerSlotCount > 1
+                        tooltipText: Translation.tr("Add another day or time slot to this event")
+                        onClicked: root.addPlannerScheduleSlot()
+                    }
+                }
+
+                // Multi-schedule card: supports distinct days and distinct start/end times per schedule
+                Rectangle {
+                    id: scheduleSlotsCard
+                    objectName: "plannerScheduleSlotsCard"
+                    visible: root.plannerPresentation && root.plannerScheduleSlots.length > 1
+                    width: parent.width
+                    implicitHeight: scheduleSlotsCol.implicitHeight + 12
+                    radius: Appearance.rounding.small
+                    color: Appearance.colors.colLayer2
+                    border.width: 1
+                    border.color: Qt.alpha(Appearance.colors.colOutline, 0.16)
+
+                    ColumnLayout {
+                        id: scheduleSlotsCol
+                        anchors {
+                            left: parent.left
+                            right: parent.right
+                            top: parent.top
+                            margins: 6
+                        }
+                        spacing: 4
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 4
+
+                            MaterialSymbol {
+                                text: "date_range"
+                                iconSize: 14
+                                color: Appearance.colors.colPrimary
+                            }
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                elide: Text.ElideRight
+                                text: Translation.tr("Schedules (%1)").arg(root.plannerScheduleSlots.length)
+                                font.pixelSize: Appearance.font.pixelSize.smallest
+                                font.weight: Font.DemiBold
+                                color: Appearance.colors.colOnSurface
+                            }
+
+                            RippleButton {
+                                objectName: "plannerAddAnotherSlotButton"
+                                implicitHeight: 22
+                                implicitWidth: addSlotRow.implicitWidth + 10
+                                buttonRadius: 6
+                                colBackground: Appearance.colors.colLayer1
+                                colBackgroundHover: Appearance.colors.colLayer2Hover
+                                onClicked: root.addPlannerScheduleSlot()
+                                contentItem: Item {
+                                    Row {
+                                        id: addSlotRow
+                                        anchors.centerIn: parent
+                                        spacing: 2
+                                        MaterialSymbol {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: "add"
+                                            iconSize: 12
+                                            color: Appearance.colors.colPrimary
+                                        }
+                                        StyledText {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: Translation.tr("Add slot")
+                                            font.pixelSize: 10
+                                            font.weight: Font.Medium
+                                            color: Appearance.colors.colOnSurface
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Repeater {
+                            model: root.plannerScheduleSlots
+                            delegate: Rectangle {
+                                id: slotRowBox
+                                required property var modelData
+                                required property int index
+                                objectName: "plannerScheduleSlotRow_" + index
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                implicitHeight: 28
+                                radius: 6
+                                color: Appearance.colors.colLayer1
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 3
+                                    anchors.rightMargin: 3
+                                    spacing: 2
+
+                                    RippleButton {
+                                        implicitWidth: 18
+                                        implicitHeight: 22
+                                        buttonRadius: 4
+                                        colBackground: "transparent"
+                                        colBackgroundHover: Appearance.colors.colLayer2Hover
+                                        onClicked: root.stepPlannerSlotDate(slotRowBox.index, -1)
+                                        contentItem: Item {
+                                            MaterialSymbol { anchors.centerIn: parent; text: "chevron_left"; iconSize: 13; color: Appearance.colors.colOnSurfaceVariant }
+                                        }
+                                    }
+
+                                    StyledText {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 44
+                                        horizontalAlignment: Text.AlignHCenter
+                                        elide: Text.ElideRight
+                                        text: {
+                                            const dt = DateSelection.localDate(slotRowBox.modelData.dateKey)
+                                            return dt ? Qt.formatDate(dt, "ddd d/M") : String(slotRowBox.modelData.dateKey || "")
+                                        }
+                                        font.pixelSize: 10
+                                        font.weight: Font.Medium
+                                        color: Appearance.colors.colOnSurface
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            acceptedButtons: Qt.NoButton
+                                            StyledToolTip { text: String(slotRowBox.modelData.dateKey || "") }
+                                        }
+                                    }
+
+                                    RippleButton {
+                                        implicitWidth: 18
+                                        implicitHeight: 22
+                                        buttonRadius: 4
+                                        colBackground: "transparent"
+                                        colBackgroundHover: Appearance.colors.colLayer2Hover
+                                        onClicked: root.stepPlannerSlotDate(slotRowBox.index, 1)
+                                        contentItem: Item {
+                                            MaterialSymbol { anchors.centerIn: parent; text: "chevron_right"; iconSize: 13; color: Appearance.colors.colOnSurfaceVariant }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        visible: !root.allDay
+                                        Layout.preferredWidth: 44
+                                        Layout.preferredHeight: 22
+                                        radius: 5
+                                        color: Appearance.colors.colLayer2
+                                        border.width: slotStartInput.activeFocus ? 1.5 : 1
+                                        border.color: slotStartInput.activeFocus
+                                            ? Appearance.colors.colPrimary
+                                            : Qt.alpha(Appearance.colors.colOutline, 0.20)
+                                        TextInput {
+                                            id: slotStartInput
+                                            objectName: "plannerSlotStart_" + slotRowBox.index
+                                            anchors.fill: parent
+                                            horizontalAlignment: TextInput.AlignHCenter
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            selectByMouse: true
+                                            font.family: Appearance.font.family.numbers
+                                            font.pixelSize: 10
+                                            font.weight: Font.Medium
+                                            color: Appearance.colors.colOnSurface
+                                            text: String(slotRowBox.modelData.startTime || "12:00")
+                                            function commitStart(): void {
+                                                const ok = root.updatePlannerSlot(slotRowBox.index, { startTime: text, customTime: true })
+                                                if (!ok) text = String(slotRowBox.modelData.startTime || "12:00")
+                                            }
+                                            onAccepted: commitStart()
+                                            onEditingFinished: commitStart()
+                                            Keys.onUpPressed: {
+                                                const nextT = root._shiftClock(slotRowBox.modelData.startTime, 15)
+                                                root.updatePlannerSlot(slotRowBox.index, { startTime: nextT, customTime: true })
+                                            }
+                                            Keys.onDownPressed: {
+                                                const nextT = root._shiftClock(slotRowBox.modelData.startTime, -15)
+                                                root.updatePlannerSlot(slotRowBox.index, { startTime: nextT, customTime: true })
+                                            }
+                                        }
+                                    }
+
+                                    StyledText {
+                                        visible: !root.allDay
+                                        text: "–"
+                                        font.pixelSize: 10
+                                        color: Appearance.colors.colSubtext
+                                    }
+
+                                    Rectangle {
+                                        visible: !root.allDay
+                                        Layout.preferredWidth: 44
+                                        Layout.preferredHeight: 22
+                                        radius: 5
+                                        color: Appearance.colors.colLayer2
+                                        border.width: slotEndInput.activeFocus ? 1.5 : 1
+                                        border.color: slotEndInput.activeFocus
+                                            ? Appearance.colors.colPrimary
+                                            : Qt.alpha(Appearance.colors.colOutline, 0.20)
+                                        TextInput {
+                                            id: slotEndInput
+                                            objectName: "plannerSlotEnd_" + slotRowBox.index
+                                            anchors.fill: parent
+                                            horizontalAlignment: TextInput.AlignHCenter
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            selectByMouse: true
+                                            font.family: Appearance.font.family.numbers
+                                            font.pixelSize: 10
+                                            font.weight: Font.Medium
+                                            color: Appearance.colors.colOnSurface
+                                            text: String(slotRowBox.modelData.endTime || "13:00")
+                                            function commitEnd(): void {
+                                                const ok = root.updatePlannerSlot(slotRowBox.index, { endTime: text, customTime: true })
+                                                if (!ok) text = String(slotRowBox.modelData.endTime || "13:00")
+                                            }
+                                            onAccepted: commitEnd()
+                                            onEditingFinished: commitEnd()
+                                            Keys.onUpPressed: {
+                                                const nextT = root._shiftClock(slotRowBox.modelData.endTime, 15)
+                                                root.updatePlannerSlot(slotRowBox.index, { endTime: nextT, customTime: true })
+                                            }
+                                            Keys.onDownPressed: {
+                                                const nextT = root._shiftClock(slotRowBox.modelData.endTime, -15)
+                                                root.updatePlannerSlot(slotRowBox.index, { endTime: nextT, customTime: true })
+                                            }
+                                        }
+                                    }
+
+                                    RippleButton {
+                                        objectName: "plannerSlotRemove_" + slotRowBox.index
+                                        enabled: root.plannerScheduleSlots.length > 1
+                                        opacity: enabled ? 1.0 : 0.35
+                                        implicitWidth: 20
+                                        implicitHeight: 22
+                                        buttonRadius: 4
+                                        colBackground: "transparent"
+                                        colBackgroundHover: Appearance.colors.colLayer2Hover
+                                        onClicked: root.removePlannerSlot(slotRowBox.index)
+                                        contentItem: Item {
+                                            MaterialSymbol { anchors.centerIn: parent; text: "close"; iconSize: 12; color: Appearance.colors.colOnSurfaceVariant }
+                                        }
+                                        StyledToolTip { text: Translation.tr("Remove this schedule") }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1357,7 +2119,7 @@ WindowDialog {
                 if (root.saveEvent()) {
                     root.resetForm()
                     root.dismiss()
-                } else {
+                } else if (!root.duplicatePromptHighlighted) {
                     root.editorWarning=Translation.tr("The event could not be saved. Check that it still exists.")
                 }
             }
@@ -1377,7 +2139,7 @@ WindowDialog {
                 if (root.saveEvent()) {
                     root.resetForm()
                     root.dismiss()
-                } else {
+                } else if (!root.duplicatePromptHighlighted) {
                     root.editorWarning=Translation.tr("The event could not be saved. Check that it still exists.")
                 }
             }

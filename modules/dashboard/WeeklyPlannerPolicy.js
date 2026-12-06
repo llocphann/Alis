@@ -113,8 +113,9 @@ function project(local, external, value, firstDay, futureSchedule) {
                 var base=validDate(slot.startDate || slot.dateTime);
                 if (!base) return;
                 var baseEnd=validDate(slot.endDate);
+                var slotAllDay=slot.allDay !== undefined ? slot.allDay === true : event.allDay === true;
                 var duration=baseEnd && baseEnd>base ? baseEnd-base : hour;
-                var allDaySpan=event.allDay && baseEnd && baseEnd>base
+                var allDaySpan=slotAllDay && baseEnd && baseEnd>base
                     ? Math.max(1,civilIndex(baseEnd)-civilIndex(base)) : 1;
                 // A repeating multi-day group is one pattern. Project every
                 // day of its currently active cycle even when an earlier day
@@ -130,7 +131,7 @@ function project(local, external, value, firstDay, futureSchedule) {
                 // Legacy single-date Events do not have an occurrences array or
                 // repeatTemplate. The original top-level schedule anchor must
                 // still govern virtual future instances after a manual edit.
-                var recurring=pair[1]==="local" && (event.recurrence || "none")!=="none";
+                var recurring=pair[1]==="local" && (event.recurrence || "none")!=="none" && slot.singleOccurrence!==true;
                 var anchor=recurring && validDate(slot.plannerSeriesStartDate) || base;
                 var anchorEnd=recurring && validDate(slot.plannerSeriesEndDate) || baseEnd;
                 var seriesDuration=anchorEnd && anchorEnd>anchor ? anchorEnd-anchor : duration;
@@ -140,7 +141,7 @@ function project(local, external, value, firstDay, futureSchedule) {
                     notified:(repeatingGroup && !activeGroup)
                         || (slot.notified===true && !activeGroup)
                 });
-                var generated=starts(occurrenceSource,days,pair[1],event.allDay
+                var generated=starts(occurrenceSource,days,pair[1],slotAllDay
                     ? allDaySpan*86400000 : seriesDuration);
                 if (generated.limited) days.forEach(function(day) {day.projectionLimited=true;});
                 var overrides=recurring && Array.isArray(event.plannerOverrides)
@@ -160,14 +161,14 @@ function project(local, external, value, firstDay, futureSchedule) {
                     if (!actualStart || !actualEnd || actualEnd<=actualStart)
                         correction=null;
                     var start=correction ? actualStart
-                        : event.allDay ? midnight(saved ? base : occurrence)
+                        : slotAllDay ? midnight(saved ? base : occurrence)
                         : (saved ? base : occurrence);
                     var finish=correction ? actualEnd
-                        : event.allDay ? addDays(start,allDaySpan)
+                        : slotAllDay ? addDays(start,allDaySpan)
                         : new Date(start.getTime()+(saved ? duration : seriesDuration));
                     days.forEach(function(day,index) {
                         if (start>=day.end || finish<=day.date) return;
-                        var bucket=event.allDay ? day.allDay : day.timed;
+                        var bucket=slotAllDay ? day.allDay : day.timed;
                         if (bucket.length>=512) {day.overflow++;return;}
                         var from=Math.max(start,day.date),to=Math.min(finish,day.end);
                         var isHol=event.isHoliday===true || event.kind==="holiday";

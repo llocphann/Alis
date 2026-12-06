@@ -86,6 +86,7 @@ Item {
     // Quick Plan Editor state
     property bool editorOpen: false
     property int editingEventId: -1
+    property int editingOccurrenceIndex: 0
     property string editingKey: ""
     property bool editingReadOnly: false
     property string draftKind: "plan"
@@ -99,6 +100,35 @@ Item {
     property var selectedDayItems: []
     property string draftError: ""
     property bool deleteConfirmPending: false
+    property string duplicateResolution: "ask" // "ask" | "merge" | "separate"
+    property int duplicateTargetId: -1
+    property bool duplicatePromptHighlighted: false
+    readonly property string _normalizedDraftTitleKey: String(draftTitle || "").trim().replace(/\s+/g, " ").toLocaleLowerCase()
+    readonly property var duplicateTitleMatches: {
+        const _rev = root.eventsRevision
+        if (root.editingEventId >= 0 || !root._normalizedDraftTitleKey.length) return []
+        if (typeof root.localBackend?.findDuplicateTitleEvents !== "function") return []
+        return root.localBackend.findDuplicateTitleEvents(root.draftTitle) || []
+    }
+    readonly property var selectedDuplicateTarget: {
+        const matches = root.duplicateTitleMatches
+        if (!matches.length) return null
+        return matches.find(m => m.id === root.duplicateTargetId) || matches[0]
+    }
+    on_NormalizedDraftTitleKeyChanged: {
+        root.duplicateResolution = "ask"
+        root.duplicatePromptHighlighted = false
+        root.duplicateTargetId = -1
+    }
+    onDuplicateTitleMatchesChanged: {
+        const matches = root.duplicateTitleMatches
+        if (!matches.length) {
+            root.duplicateTargetId = -1
+            root.duplicatePromptHighlighted = false
+        } else if (!matches.some(m => m.id === root.duplicateTargetId)) {
+            root.duplicateTargetId = matches[0].id
+        }
+    }
 
     // Drag move/resize preview state
     property int dragEventId: -1
@@ -174,8 +204,12 @@ Item {
     function openNewPlanForDate(isoDate): void {
         const cleanIso = YearlyPolicy.parseIsoDate(isoDate) ? isoDate : root.todayIso
         root.editingEventId = -1
+        root.editingOccurrenceIndex = 0
         root.editingKey = ""
         root.editingReadOnly = false
+        root.duplicateResolution = "ask"
+        root.duplicateTargetId = -1
+        root.duplicatePromptHighlighted = false
         root.selectedDayItems = root._itemsForIso(cleanIso)
         root.draftKind = "plan"
         root.draftTitle = ""
@@ -200,6 +234,10 @@ Item {
         root.editingReadOnly = isExt
         root.editingKey = String(span.key || "")
         root.editingEventId = !isExt && Number.isFinite(rawNum) ? rawNum : -1
+        root.editingOccurrenceIndex = (!isExt && Number.isInteger(Number(span.occurrenceIndex))) ? Number(span.occurrenceIndex) : 0
+        root.duplicateResolution = "ask"
+        root.duplicateTargetId = -1
+        root.duplicatePromptHighlighted = false
         root.selectedDayItems = root._itemsForIso(span.startIso || root.todayIso)
         root.draftKind = span.kind || "plan"
         root.draftTitle = span.title || ""
@@ -308,10 +346,35 @@ Item {
 
         let ok = false
         if (root.editingEventId >= 0 && typeof root.localBackend.updateYearlyPlan === "function") {
-            ok = root.localBackend.updateYearlyPlan(root.editingEventId, payload) === true
-        } else if (typeof root.localBackend.addYearlyPlan === "function") {
-            const newId = root.localBackend.addYearlyPlan(payload)
-            ok = Number(newId) >= 0
+            ok = root.localBackend.updateYearlyPlan(root.editingEventId, payload, root.editingOccurrenceIndex) === true
+        } else {
+            const dupMatches = (typeof root.localBackend.findDuplicateTitleEvents === "function")
+                ? root.localBackend.findDuplicateTitleEvents(cleanTitle)
+                : []
+            if (dupMatches && dupMatches.length > 0) {
+                const resolution = root.duplicateResolution || "ask"
+                if (resolution === "ask") {
+                    root.duplicatePromptHighlighted = true
+                    root.draftError = Translation.tr("\"%1\" already exists. Choose Merge or Create separate.").arg(cleanTitle)
+                    return false
+                }
+                if (resolution === "merge" && typeof root.localBackend.mergeEventOccurrences === "function") {
+                    const chosenTarget = dupMatches.find(m => m.id === root.duplicateTargetId) || dupMatches[0]
+                    const exclusiveEnd = new Date(eDt.getFullYear(), eDt.getMonth(), eDt.getDate() + 1, 0, 0, 0, 0)
+                    const merged = root.localBackend.mergeEventOccurrences(
+                        chosenTarget.id,
+                        [{ startDate: sDt.toISOString(), endDate: exclusiveEnd.toISOString(), allDay: true }],
+                        { description: payload.description, place: payload.place, checklist: payload.checklist }
+                    )
+                    ok = merged !== null
+                } else if (typeof root.localBackend.addYearlyPlan === "function") {
+                    const newId = root.localBackend.addYearlyPlan(payload)
+                    ok = Number(newId) >= 0
+                }
+            } else if (typeof root.localBackend.addYearlyPlan === "function") {
+                const newId = root.localBackend.addYearlyPlan(payload)
+                ok = Number(newId) >= 0
+            }
         }
         if (!ok) {
             root.draftError = Translation.tr("Could not save plan")
@@ -319,6 +382,12 @@ Item {
         }
         root.closeEditor()
         return true
+    }
+    function commitWithDuplicateChoice(choice: string): void {
+        root.duplicateResolution = choice
+        root.duplicatePromptHighlighted = false
+        root.draftError = ""
+        root.saveDraft()
     }
 
     function deleteEditingPlan(): void {
@@ -1082,7 +1151,7 @@ Item {
                                                     if (wasMoved && deltaDays !== 0) {
                                                         const shifted = YearlyPolicy.shiftSpanRange(planBar.span.startIso, planBar.span.endIso, deltaDays)
                                                         if (shifted && root.localBackend && typeof root.localBackend.rescheduleYearlyRange === "function")
-                                                            root.localBackend.rescheduleYearlyRange(Number(planBar.span.rawId), shifted.startIso, shifted.endIso)
+                                                            root.localBackend.rescheduleYearlyRange(Number(planBar.span.rawId), shifted.startIso, shifted.endIso, Number(planBar.span.occurrenceIndex ?? 0))
                                                     } else if (!moved) {
                                                         root.openEditorForSpan(planBar.span)
                                                     }
@@ -1138,7 +1207,7 @@ Item {
                                                         const candidate = YearlyPolicy.addDaysIso(planBar.span.startIso, deltaDays)
                                                         const next = YearlyPolicy.resizeSpanRange(planBar.span.startIso, planBar.span.endIso, "start", candidate)
                                                         if (next && root.localBackend && typeof root.localBackend.rescheduleYearlyRange === "function")
-                                                            root.localBackend.rescheduleYearlyRange(Number(planBar.span.rawId), next.startIso, next.endIso)
+                                                            root.localBackend.rescheduleYearlyRange(Number(planBar.span.rawId), next.startIso, next.endIso, Number(planBar.span.occurrenceIndex ?? 0))
                                                     }
                                                 }
                                             }
@@ -1181,7 +1250,7 @@ Item {
                                                         const candidate = YearlyPolicy.addDaysIso(planBar.span.endIso, deltaDays)
                                                         const next = YearlyPolicy.resizeSpanRange(planBar.span.startIso, planBar.span.endIso, "end", candidate)
                                                         if (next && root.localBackend && typeof root.localBackend.rescheduleYearlyRange === "function")
-                                                            root.localBackend.rescheduleYearlyRange(Number(planBar.span.rawId), next.startIso, next.endIso)
+                                                            root.localBackend.rescheduleYearlyRange(Number(planBar.span.rawId), next.startIso, next.endIso, Number(planBar.span.occurrenceIndex ?? 0))
                                                     }
                                                 }
                                             }
@@ -1376,6 +1445,83 @@ Item {
                             placeholderText: Translation.tr("Plan title")
                             onTextChanged: root.draftTitle = text
                             onAccepted: root.saveDraft()
+                        }
+
+                        // Duplicate-title merge suggestion banner
+                        Rectangle {
+                            id: yearlyDupBanner
+                            objectName: "yearlyDuplicateMergeBanner"
+                            visible: !root.editingReadOnly && root.editingEventId < 0 && root.duplicateTitleMatches.length > 0
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            implicitHeight: yearlyDupCol.implicitHeight + 12
+                            radius: Appearance.rounding.small
+                            color: ColorUtils.mix(root.colLayer2, root.headerAccent, root.duplicatePromptHighlighted ? 0.24 : 0.12)
+                            border.width: root.duplicatePromptHighlighted ? 1.5 : 1
+                            border.color: root.duplicatePromptHighlighted ? root.headerAccent : root.colFieldBorder
+
+                            ColumnLayout {
+                                id: yearlyDupCol
+                                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 6 }
+                                spacing: 5
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 5
+                                    MaterialSymbol {
+                                        text: "call_merge"
+                                        iconSize: 15
+                                        color: root.headerAccent
+                                    }
+                                    StyledText {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        wrapMode: Text.WordWrap
+                                        text: {
+                                            const target = root.selectedDuplicateTarget
+                                            const cnt = Array.isArray(target?.occurrences) && target.occurrences.length > 0
+                                                ? target.occurrences.length : 1
+                                            return Translation.tr("\"%1\" already exists (%2 schedules)").arg(String(target?.title || root.draftTitle.trim())).arg(cnt)
+                                        }
+                                        font.pixelSize: Appearance.font.pixelSize.smallest
+                                        font.weight: Font.DemiBold
+                                        color: root.ink
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 6
+                                    PillButton {
+                                        objectName: "yearlyDuplicateMergeButton"
+                                        Layout.fillWidth: true
+                                        symbol: "call_merge"
+                                        label: root.duplicatePromptHighlighted ? Translation.tr("Merge now") : Translation.tr("Merge")
+                                        activeTint: root.duplicateResolution === "merge"
+                                        onClicked: {
+                                            if (root.duplicatePromptHighlighted)
+                                                root.commitWithDuplicateChoice("merge")
+                                            else
+                                                root.duplicateResolution = (root.duplicateResolution === "merge") ? "ask" : "merge"
+                                        }
+                                    }
+                                    PillButton {
+                                        objectName: "yearlyDuplicateSeparateButton"
+                                        Layout.fillWidth: true
+                                        symbol: "content_copy"
+                                        label: root.duplicatePromptHighlighted ? Translation.tr("Separate") : Translation.tr("Create separate")
+                                        activeTint: root.duplicateResolution === "separate"
+                                        onClicked: {
+                                            if (root.duplicatePromptHighlighted)
+                                                root.commitWithDuplicateChoice("separate")
+                                            else
+                                                root.duplicateResolution = (root.duplicateResolution === "separate") ? "ask" : "separate"
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         // Start & End ISO dates with steppers

@@ -39,8 +39,12 @@ function allowed(keys,mode) {
 }
 function templateAllowed(slots,mode) {
     if (!Array.isArray(slots) || slots.length<1 || slots.length>512) return false;
-    var keys=slots.map(function(slot){return key(slot?.startDate);});
-    return new Set(keys).size===keys.length && allowed(keys,mode);
+    var spans=slots.map(function(slot) {
+        return String(slot?.startDate || "")+"|"+String(slot?.endDate || "");
+    });
+    if (new Set(spans).size!==spans.length) return false;
+    var keys=Array.from(new Set(slots.map(function(slot){return key(slot?.startDate);})));
+    return allowed(keys,mode);
 }
 // Rebuild from immutable original template, avoiding drift on short months
 // and leap years. Skip invalid calendar dates rather than overflowing.

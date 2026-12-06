@@ -124,6 +124,7 @@ function branches(event) {
         : Array.isArray(event.selectedTemplate) && event.selectedTemplate.length
             ? Math.max(0,entries.length-event.selectedTemplate.length) : 0;
     slots(event).forEach(function(slot, index) {
+        if (slot.singleOccurrence === true) return;
         if (index<first) return;
         var info = branch(event, index);
         if (!info) return;
@@ -303,6 +304,14 @@ function project(event, beginValue, endValue) {
     var begin = date(beginValue), end = date(endValue), result = [], saved = new Set();
     if (!begin || !end) return result;
     slots(event).forEach(function(slot, index) {
+        if (slot.singleOccurrence === true) {
+            var sStart = date(slot.startDate || slot.dateTime), sFinish = date(slot.endDate);
+            if (!sStart) return;
+            if (!sFinish || sFinish <= sStart) sFinish = new Date(sStart.getTime() + 3600000);
+            if (sStart < end && sFinish > begin) result.push({startDate:sStart.toISOString(), endDate:sFinish.toISOString(),
+                occurrenceIndex:index, virtual:false, branchKey:"", cycle:0, originalStartIso:""});
+            return;
+        }
         var info = branch(event, index), start = date(slot.startDate || slot.dateTime), finish = date(slot.endDate);
         if (!info || !start) return;
         if (!finish || finish <= start) finish = new Date(start.getTime() + 3600000);

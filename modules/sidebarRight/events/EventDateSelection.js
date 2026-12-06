@@ -167,3 +167,78 @@ function ranges(values,startTime,endTime,allDay) {
     }
     return output;
 }
+
+function normalizeTime(value, fallback) {
+    var match = /^(\d{1,2}):(\d{2})$/.exec(String(value || "").trim());
+    if (!match) return fallback || "";
+    var h = Number(match[1]), m = Number(match[2]);
+    if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h >= 24 || m < 0 || m >= 60)
+        return fallback || "";
+    return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
+}
+
+function slotRanges(slots, allDay) {
+    if (!Array.isArray(slots) || slots.length < 1 || slots.length > limit) return null;
+    var output = [];
+    var seen = new Set();
+    for (var i = 0; i < slots.length; i++) {
+        var entry = slots[i];
+        var dk = String(entry?.dateKey || "").trim();
+        var date = localDate(dk);
+        if (!date) return null;
+        var from = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+        var to = new Date(from);
+        if (allDay) {
+            to.setDate(to.getDate() + 1);
+        } else {
+            var st = normalizeTime(entry?.startTime, "");
+            var et = normalizeTime(entry?.endTime, "");
+            if (!st || !et) return null;
+            var sp = st.split(":").map(Number);
+            var ep = et.split(":").map(Number);
+            from.setHours(sp[0], sp[1], 0, 0);
+            to.setHours(ep[0], ep[1], 0, 0);
+            if (to <= from) to.setDate(to.getDate() + 1);
+        }
+        if (!(to > from)) return null;
+        var sIso = from.toISOString(), eIso = to.toISOString();
+        var spanKey = sIso + "|" + eIso;
+        if (seen.has(spanKey)) return null;
+        seen.add(spanKey);
+        output.push({ startDate: sIso, endDate: eIso });
+    }
+    output.sort(function(a, b) { return a.startDate.localeCompare(b.startDate); });
+    return output;
+}
+
+function slotsFromEvent(event, index) {
+    var rawSlots = editorSlots(event, index);
+    if (!rawSlots || !rawSlots.length) return [];
+    function clock(dt) {
+        return String(dt.getHours()).padStart(2, "0") + ":" + String(dt.getMinutes()).padStart(2, "0");
+    }
+    var firstStart = "", firstEnd = "";
+    var out = [];
+    for (var i = 0; i < rawSlots.length; i++) {
+        var raw = rawSlots[i];
+        if (!raw) continue;
+        var sDt = new Date(raw.startDate || raw.dateTime || "");
+        if (!Number.isFinite(sDt.getTime())) continue;
+        var eDt = raw.endDate ? new Date(raw.endDate) : new Date(sDt.getTime() + 3600000);
+        if (!Number.isFinite(eDt.getTime())) eDt = new Date(sDt.getTime() + 3600000);
+        var dk = key(sDt);
+        var st = clock(sDt);
+        var et = clock(eDt);
+        if (out.length === 0) {
+            firstStart = st;
+            firstEnd = et;
+        }
+        out.push({
+            dateKey: dk,
+            startTime: st,
+            endTime: et,
+            customTime: out.length > 0 && (st !== firstStart || et !== firstEnd)
+        });
+    }
+    return out;
+}

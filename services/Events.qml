@@ -375,7 +375,7 @@ Singleton {
             // Advance by the original cycle, not a moved instance's new date.
             // A pending exception retains its reminder/notification flags and
             // is still processed above, without delaying everyone else's week.
-            const activeSlots=slots.slice(Math.max(0,Number(event.repeatCycleStart || 0)))
+            const activeSlots=slots.slice(Math.max(0,Number(event.repeatCycleStart || 0))).filter(slot=>slot.singleOccurrence!==true)
             const cycleElapsed=activeSlots.length>0 && activeSlots.every(slot=>
                 new Date(slot.plannerSeriesStartDate || slot.startDate).getTime()<=currentTime)
             if (Array.isArray(event.repeatTemplate) && event.repeatTemplate.length>0
@@ -527,7 +527,7 @@ Singleton {
         if (!created && Array.isArray(oldOverrides)) event.plannerOverrides=oldOverrides
     }
 
-    function addEvent(title, description, dateTime, category, priority, reminderMinutes, recurrence, endDate, allDay, occurrenceRanges, plannerState) {
+    function addEvent(title, description, dateTime, category, priority, reminderMinutes, recurrence, endDate, allDay, occurrenceRanges, plannerState, options) {
         if (!root.ready) return null
         // A selected date group is one independent Agenda Event ID,
         // whether one-time or repeating as a calendar-cycle template.
@@ -560,8 +560,10 @@ Singleton {
             startDate:startIso,endDate:firstEnd,category:category || "general",
             priority:priority || "normal",reminderMinutes:reminderMinutes ?? 15,
             recurrence:recurrence || "none",allDay:allDay === true};
+        const forceSeparate = options?.forceSeparate === true
         const groupIndex = bulk ? -1
-            : root.list.findIndex(old => Occurrences.compatible(old,incoming))
+            : (forceSeparate ? -1
+                : root.list.findIndex(old => Occurrences.compatible(old,incoming)))
         if (groupIndex >= 0) {
             const result = Occurrences.append(root.list[groupIndex],incoming)
             if (result) {
@@ -641,7 +643,7 @@ Singleton {
             if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())
                     || end<=start) return false
             const slot=Occurrences.entry(start,end,false,false)
-            if (slots.some(old=>old.startDate===slot.startDate)) return false
+            if (slots.some(old=>old.startDate===slot.startDate && old.endDate===slot.endDate)) return false
             slots.push(slot)
         }
         slots.sort((a,b)=>a.startDate.localeCompare(b.startDate))
@@ -887,14 +889,16 @@ Singleton {
             const slots=Occurrences.entries(event)
             for (let index=0;index<slots.length;index++) {
                 const slot=slots[index]
+                const slotAllDay = slot.allDay !== undefined ? slot.allDay === true : event.allDay === true
                 const start=new Date(slot.startDate)
                 const end=new Date(slot.endDate)
-                const show=event.allDay===true
+                const show=slotAllDay
                     ? end>now && start<=future
                     : start>=now && start<=future && !slot.notified
                 if (!show) continue
                 upcoming.push(Object.assign({},event,{
                     _canonicalEvent:Object.assign({},event,{_editOccurrenceIndex:index}),
+                    allDay:slotAllDay,
                     dateTime:slot.startDate,startDate:slot.startDate,
                     endDate:slot.endDate
                 }))
@@ -994,6 +998,45 @@ Singleton {
         return result
     }
 
+    function findDuplicateTitleEvents(title, options) {
+        return Occurrences.findByTitle(root.list, title, options)
+    }
+
+    function mergeEventOccurrences(targetId, occurrenceRanges, mergeOptions) {
+        if (!root.ready) return null
+        const position = root.list.findIndex(e => e.id === targetId)
+        if (position < 0) return null
+        const existing = root.list[position]
+        const result = Occurrences.appendRanges(existing, occurrenceRanges, RepeatPolicy)
+        if (!result) return null
+        let updated = result.event
+        let metadataChanged = false
+        if (mergeOptions && typeof mergeOptions === "object") {
+            const extraDesc = String(mergeOptions.description || "").trim()
+            if (extraDesc.length > 0 && !String(updated.description || "").trim()) {
+                updated = Object.assign({}, updated, { description: extraDesc })
+                metadataChanged = true
+            }
+            const extraPlace = String(mergeOptions.place || "").trim()
+            if (extraPlace.length > 0 && !String(updated.place || "").trim()) {
+                updated = Object.assign({}, updated, { place: extraPlace })
+                metadataChanged = true
+            }
+            if (Array.isArray(mergeOptions.checklist) && mergeOptions.checklist.length > 0
+                    && (!Array.isArray(updated.checklist) || updated.checklist.length === 0)) {
+                updated = Object.assign({}, updated, { checklist: root._normalizeChecklist(mergeOptions.checklist) })
+                metadataChanged = true
+            }
+        }
+        if (!result.duplicate || metadataChanged) {
+            root.list[position] = updated
+            root.list = root.list.slice()
+            root.eventUpdated(updated)
+            root.saveToFile()
+        }
+        return { event: updated, duplicate: result.duplicate && !metadataChanged, addedCount: result.addedCount }
+    }
+
     function addYearlyPlan(fields) {
         if (!root.ready) return -1
         const title = String(fields?.title ?? "").trim()
@@ -1038,7 +1081,7 @@ Singleton {
         return event.id
     }
 
-    function updateYearlyPlan(id, fields) {
+    function updateYearlyPlan(id, fields, occurrenceIndex) {
         if (!root.ready) return false
         const index = root.list.findIndex(e => e.id === id)
         if (index < 0) return false
@@ -1064,7 +1107,10 @@ Singleton {
             updated.checklist = root._normalizeChecklist(fields.checklist)
 
         if (fields && ("startIso" in fields || "endIso" in fields)) {
-            const fallbackIso = root._formatLocalIsoDate(new Date(prev.startDate || prev.dateTime))
+            const slotIdx = (Number.isInteger(occurrenceIndex) && occurrenceIndex >= 0) ? occurrenceIndex : 0
+            const prevSlots = (Array.isArray(prev.occurrences) && prev.occurrences.length > 0) ? Occurrences.entries(prev) : null
+            const targetSlot = (prevSlots && prevSlots[slotIdx]) ? prevSlots[slotIdx] : prev
+            const fallbackIso = root._formatLocalIsoDate(new Date(targetSlot.startDate || targetSlot.dateTime || prev.startDate || prev.dateTime))
             const startIso = String(fields.startIso ?? fallbackIso).trim()
             const endIso = String(fields.endIso ?? startIso).trim()
             const startDay = root._parseIsoLocalMidnight(startIso)
@@ -1075,16 +1121,19 @@ Singleton {
             const startTs = startDay.toISOString()
             const endTs = exclusiveEnd.toISOString()
             updated.allDay = true
-            updated.startDate = startTs
-            updated.dateTime = startTs
-            updated.endDate = endTs
-            if (Array.isArray(prev.occurrences) && prev.occurrences.length > 0) {
-                const slots = Occurrences.entries(prev)
-                if (slots[0]) {
-                    slots[0].startDate = startTs
-                    slots[0].endDate = endTs
-                    updated = Occurrences.store(updated, slots)
-                }
+            if (prevSlots && prevSlots.length > 0) {
+                const targetIdx = (slotIdx < prevSlots.length) ? slotIdx : 0
+                prevSlots[targetIdx] = Object.assign({}, prevSlots[targetIdx], {
+                    startDate: startTs,
+                    endDate: endTs
+                })
+                if (Object.prototype.hasOwnProperty.call(prevSlots[targetIdx], "dateTime"))
+                    prevSlots[targetIdx].dateTime = startTs
+                updated = Occurrences.store(updated, prevSlots)
+            } else {
+                updated.startDate = startTs
+                updated.dateTime = startTs
+                updated.endDate = endTs
             }
         }
 
@@ -1095,7 +1144,7 @@ Singleton {
         return true
     }
 
-    function rescheduleYearlyRange(id, startIso, endIso) {
+    function rescheduleYearlyRange(id, startIso, endIso, occurrenceIndex) {
         if (!root.ready) return false
         const index = root.list.findIndex(e => e.id === id)
         if (index < 0) return false
@@ -1105,12 +1154,17 @@ Singleton {
             return false
 
         const prev = root.list[index]
+        const prevSlots = (Array.isArray(prev.occurrences) && prev.occurrences.length > 0) ? Occurrences.entries(prev) : null
+        const targetIdx = (prevSlots && Number.isInteger(occurrenceIndex) && occurrenceIndex >= 0 && occurrenceIndex < prevSlots.length)
+            ? occurrenceIndex : 0
+        const sourceSlot = prevSlots ? prevSlots[targetIdx] : prev
+
         let newStart = startDay
         let newEnd = new Date(endDay.getFullYear(), endDay.getMonth(), endDay.getDate() + 1, 0, 0, 0, 0)
 
         if (prev.allDay !== true) {
-            const oldStart = new Date(prev.startDate || prev.dateTime)
-            const oldEnd = new Date(prev.endDate || prev.startDate || prev.dateTime)
+            const oldStart = new Date(sourceSlot.startDate || sourceSlot.dateTime || prev.startDate || prev.dateTime)
+            const oldEnd = new Date(sourceSlot.endDate || sourceSlot.startDate || prev.endDate || prev.startDate || prev.dateTime)
             if (Number.isFinite(oldStart.getTime())) {
                 newStart = new Date(
                     startDay.getFullYear(), startDay.getMonth(), startDay.getDate(),
@@ -1129,18 +1183,19 @@ Singleton {
 
         const startTs = newStart.toISOString()
         const endTs = newEnd.toISOString()
-        let updated = Object.assign({}, prev, {
-            startDate: startTs,
-            dateTime: startTs,
-            endDate: endTs
-        })
-        if (Array.isArray(prev.occurrences) && prev.occurrences.length > 0) {
-            const slots = Occurrences.entries(prev)
-            if (slots[0]) {
-                slots[0].startDate = startTs
-                slots[0].endDate = endTs
-                updated = Occurrences.store(updated, slots)
-            }
+        let updated = Object.assign({}, prev)
+        if (prevSlots && prevSlots.length > 0) {
+            prevSlots[targetIdx] = Object.assign({}, prevSlots[targetIdx], {
+                startDate: startTs,
+                endDate: endTs
+            })
+            if (Object.prototype.hasOwnProperty.call(prevSlots[targetIdx], "dateTime"))
+                prevSlots[targetIdx].dateTime = startTs
+            updated = Occurrences.store(updated, prevSlots)
+        } else {
+            updated.startDate = startTs
+            updated.dateTime = startTs
+            updated.endDate = endTs
         }
         root.list[index] = updated
         root.list = root.list.slice(0)
