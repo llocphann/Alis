@@ -117,6 +117,7 @@ WSettingsPage {
     function getCategoryIcon(name: string): string {
         const icons = {
             "System": "power",
+            "Alis Shell": "wand",
             "ii Shell": "wand",
             "Window Switcher": "arrow-sync",
             "Screenshots": "screenshot",

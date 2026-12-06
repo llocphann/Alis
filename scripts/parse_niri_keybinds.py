@@ -174,8 +174,8 @@ ACTION_MAP = {
 IPC_MAP = {
     ('altSwitcher', 'next'): 'Next window',
     ('altSwitcher', 'previous'): 'Previous window',
-    ('overlay', 'toggle'): 'Alis Overlay',
     ('overview', 'toggle'): 'Alis Overview',
+    ('dashboard', 'toggle'): 'Dashboard',
     ('clipboard', 'toggle'): 'Clipboard',
     ('lock', 'activate'): 'Lock screen',
     ('lock', 'focus'): 'Focus lock screen',
@@ -195,10 +195,11 @@ IPC_MAP = {
     ('sidebarRight', 'toggle'): 'Right sidebar',
     ('ipc', 'aqua'): 'Companion Chatbox',
     ('aqua', 'chat'): 'Companion Chatbox',
-    ('ipc', 'wull'): 'Companion Chatbox',
-    ('wull', 'chat'): 'Companion Chatbox',
+    ('aqua', 'toggleVoice'): 'Companion Voice',
+    ('aqua', 'panicStop'): 'Companion Panic Stop',
     ('ipc', 'companion'): 'Companion Chatbox',
     ('companion', 'chat'): 'Companion Chatbox',
+    ('touchpad', 'toggle'): 'Toggle touchpad',
     ('browser', 'open'): 'Browser',
     ('browser', 'new'): 'Browser (new window)',
     ('audio', 'volumeUp'): 'Volume up',
@@ -369,13 +370,15 @@ def categorize_keybind(kb: dict) -> str:
         return 'System'
 
     # Alis Shell
-    if any(x in comment for x in ['alis ', 'clipboard', 'lock screen', 'wallpaper', 'settings', 'cheatsheet', 'panel style', 'left sidebar', 'right sidebar', 'companion chat', 'companion chatbox']):
+    if any(x in comment for x in ['alis ', 'dashboard', 'clipboard', 'lock screen', 'wallpaper', 'settings', 'cheatsheet', 'panel style', 'left sidebar', 'right sidebar', 'companion chat', 'companion chatbox', 'companion voice', 'companion panic']):
         return 'Alis Shell'
     alis_action = parse_alis_action(action)
     if alis_action:
         target, func = alis_action
-        if target in ('overlay', 'overview', 'clipboard', 'lock', 'wallpaperSelector', 'settings', 'cheatsheet', 'panelFamily', 'session', 'sidebarLeft', 'sidebarRight', 'aqua', 'wull', 'companion', 'ipc'):
+        if target in ('overview', 'dashboard', 'clipboard', 'lock', 'wallpaperSelector', 'settings', 'cheatsheet', 'panelFamily', 'session', 'sidebarLeft', 'sidebarRight', 'aqua', 'companion', 'ipc'):
             return 'Alis Shell'
+        if target == 'touchpad':
+            return 'System'
         if target in ('region', 'colorpicker'):
             return 'Screenshots'
         if target in ('launcher', 'browser', 'nexus') and func != 'close-window':
@@ -386,7 +389,7 @@ def categorize_keybind(kb: dict) -> str:
             return 'Media'
         if target == 'brightness':
             return 'Brightness'
-    if re.search(r'ipc.*call.*(overlay|overview|clipboard|lock|wallpaper|settings|cheatsheet|panelfamily)', action):
+    if re.search(r'ipc.*call.*(overview|dashboard|clipboard|lock|wallpaper|settings|cheatsheet|panelfamily)', action):
         return 'Alis Shell'
 
     # Window Switcher

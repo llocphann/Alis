@@ -33,7 +33,7 @@ layout {
         proportion 0.66667
     }
 
-    // Heights cycled by switch-preset-window-height (Mod+Shift+R).
+    // Heights cycled by switch-preset-window-height (bind in 90-user-extra.kdl if desired).
     // Uncomment to define custom height presets.
     // preset-window-heights {
     //     proportion 0.33333

@@ -87,9 +87,9 @@ alis logs --since-restart --diagnose
 | Shortcut | Action |
 | :--- | :--- |
 | `Super + Space` | App & command launcher |
-| `Super + W` | Wallpaper & theme picker |
-| `Super + G` | Overview / Workspace switcher |
-| `Super + Shift + S` | Screenshot, Recording & OCR region tool |
+| `Super + Tab` | Niri Overview / Workspace switcher |
+| `Ctrl + Alt + T` | Wallpaper & theme picker |
+| `Super + Shift + S` | Screenshot region (or `Ctrl + Shift + S` for Snip menu) |
 | `Super + E` | File manager |
 | `Super + ,` | Settings |
 | `Super + /` | Keyboard & cheatsheet popup |

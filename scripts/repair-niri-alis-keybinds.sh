@@ -21,7 +21,7 @@ escaped="${escaped//|/\\|}"
 # Historical CLI is only an input to migration; emitted commands use Alis.
 legacy_cli='in''ir'
 files=("$root")
-for filename in 70-binds.kdl 75-alis-launcher-binds.kdl 75-alis-launcher-binds.kdl 50-startup.kdl 90-user-extra.kdl; do
+for filename in 70-binds.kdl 75-alis-launcher-binds.kdl 50-startup.kdl 90-user-extra.kdl; do
     if grep -Fq "include \"config.d/$filename\"" "$root"; then
         files+=("$cfg/config.d/$filename")
     fi

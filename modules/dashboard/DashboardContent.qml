@@ -46,13 +46,143 @@ Item {
     onWarmContentChanged: if (warmContent) root._syncFirstSurfaceReady()
     readonly property bool contentReady: _firstSurfaceReady || _rawContentReady
 
+    // Silent staggered background tab preloading: first open loads ONLY the
+    // default tab; once settled, remaining built-in tabs preload one by one
+    // asynchronously with presentationActive=false (zero hidden sampling/focus
+    // leases) so subsequent tab switches are instant.
+    property string _bgPreloadTabId: ""
+    property var _bgPreloadFailed: ({})
+    property int _bgPreloadSettleMs: 1800
+    property int _bgPreloadStepMs: 240
+    readonly property bool _waitingForDefaultPluginTab: {
+        if (GlobalStates.dashboardSelectionRestored || !Config.ready || AlisIntergration.initialProbeDone)
+            return false
+        const configured = String(Config.options?.dashboard?.defaultTabId ?? "").trim()
+        return (configured === "music" || configured === "spacedRepetition" || configured === "exercisesTracker")
+            && !root.pageIds.includes(configured)
+    }
+    readonly property bool _bgPreloadAllowed: Config.ready
+        && AlisIntergration.initialProbeDone
+        && root._firstSurfaceReady
+        && root.presentationActive
+        && !root.editMode
+        && !root._pendingPageId.length
+        && !root.pageSlideInFlight
+        && !root._customDialogShown
+        && !root._agendaDialogShown
+        && (!MemoryPressureService.enabled
+            || (MemoryPressureService.currentCommittedAnonMb < 650
+                && MemoryPressureService.currentVramRatio < MemoryPressureService.vramRatioThreshold))
+    readonly property string _bgPreloadTabStatus: {
+        const id = root._bgPreloadTabId
+        if (!id.length)
+            return ""
+        if (id === "dashboard")
+            return dashboardCanvas.widgetsReady ? "ready" : "loading"
+        if (id === "music") {
+            if (!root.musicEnabled) return "error"
+            return musicPage.status === Loader.Ready ? "ready"
+                : (musicPage.status === Loader.Error ? "error" : "loading")
+        }
+        if (id === "weeklyPlanner") {
+            return plannerPage.status === Loader.Ready ? "ready"
+                : (plannerPage.status === Loader.Error ? "error" : "loading")
+        }
+        if (id === "spacedRepetition") {
+            if (!root.spacedRepetitionEnabled) return "error"
+            return spacedRepetitionPage.status === Loader.Ready ? "ready"
+                : (spacedRepetitionPage.status === Loader.Error ? "error" : "loading")
+        }
+        if (id === "exercisesTracker") {
+            if (!root.exercisesTrackerEnabled) return "error"
+            return exercisesTrackerPage.status === Loader.Ready ? "ready"
+                : (exercisesTrackerPage.status === Loader.Error ? "error" : "loading")
+        }
+        return "error"
+    }
+    function _isBuiltInTabLoaded(id): bool {
+        if (id === "dashboard") return root.dashboardVisited && dashboardCanvas.widgetsReady
+        if (id === "music") return root.musicVisited && musicPage.status === Loader.Ready
+        if (id === "weeklyPlanner") return root.plannerVisited && plannerPage.status === Loader.Ready
+        if (id === "spacedRepetition") return root.spacedRepetitionVisited && spacedRepetitionPage.status === Loader.Ready
+        if (id === "exercisesTracker") return root.exercisesTrackerVisited && exercisesTrackerPage.status === Loader.Ready
+        return true
+    }
+    function _nextBgPreloadTab(): string {
+        const ids = root.pageIds
+        for (let i = 0; i < ids.length; ++i) {
+            const id = String(ids[i] ?? "")
+            if (!id.length || id === root.currentPageId || id.startsWith("custom-"))
+                continue
+            if (root._isBuiltInTabLoaded(id) || root._bgPreloadFailed[id])
+                continue
+            return id
+        }
+        return ""
+    }
+    function _cancelBgPreload(resetFailed = false): void {
+        _bgPreloadTimer.stop()
+        if (root._bgPreloadTabId.length > 0)
+            root._bgPreloadTabId = ""
+        if (resetFailed)
+            root._bgPreloadFailed = ({})
+    }
+    function _scheduleBgPreload(delayMs): void {
+        if (!root._bgPreloadAllowed || root._bgPreloadTabId.length > 0)
+            return
+        if (root._nextBgPreloadTab().length === 0)
+            return
+        _bgPreloadTimer.interval = Math.max(16, Number(delayMs) || root._bgPreloadSettleMs)
+        _bgPreloadTimer.restart()
+    }
+    function _startNextBgPreload(): void {
+        if (!root._bgPreloadAllowed || root._bgPreloadTabId.length > 0)
+            return
+        const nextId = root._nextBgPreloadTab()
+        if (!nextId.length)
+            return
+        root._bgPreloadTabId = nextId
+        if (root._bgPreloadTabStatus === "ready" || root._bgPreloadTabStatus === "error")
+            Qt.callLater(() => root._finishCurrentBgPreload())
+    }
+    function _finishCurrentBgPreload(): void {
+        const id = root._bgPreloadTabId
+        if (!id.length)
+            return
+        const st = root._bgPreloadTabStatus
+        if (st !== "ready" && st !== "error")
+            return
+        if (st === "ready") {
+            if (id === "dashboard") root.dashboardVisited = true
+            else if (id === "music") root.musicVisited = true
+            else if (id === "weeklyPlanner") root.plannerVisited = true
+            else if (id === "spacedRepetition") root.spacedRepetitionVisited = true
+            else if (id === "exercisesTracker") root.exercisesTrackerVisited = true
+            root._touchDashboardTabTimestamp(id)
+        } else if (st === "error") {
+            const failed = Object.assign({}, root._bgPreloadFailed)
+            failed[id] = true
+            root._bgPreloadFailed = failed
+        }
+        root._bgPreloadTabId = ""
+        if (root._bgPreloadAllowed)
+            root._scheduleBgPreload(root._bgPreloadStepMs)
+    }
+    on_BgPreloadTabStatusChanged: {
+        if (root._bgPreloadTabId.length > 0 && (root._bgPreloadTabStatus === "ready" || root._bgPreloadTabStatus === "error"))
+            Qt.callLater(() => root._finishCurrentBgPreload())
+    }
+    on_BgPreloadAllowedChanged: {
+        if (root._bgPreloadAllowed)
+            root._scheduleBgPreload(root._bgPreloadSettleMs)
+        else
+            root._cancelBgPreload(false)
+    }
     Timer {
-        id: _idleExercisesWarmTimer
-        interval: 350
+        id: _bgPreloadTimer
+        interval: root._bgPreloadSettleMs
         repeat: false
-        running: root._firstSurfaceReady && root.presentationActive
-            && root.exercisesTrackerEnabled && !AlisIntergration.exercisesTrackerDemanded
-        onTriggered: AlisIntergration.demandExercisesTracker()
+        onTriggered: root._startNextBgPreload()
     }
 
     readonly property bool musicEnabled: AlisIntergration.localMusicEnabled
@@ -93,8 +223,15 @@ Item {
     readonly property var pageIds: PagePolicy.ordered(
         root._navigationDraftOrder ?? dashboardCanvas.effectivePageOrder,
         root.availablePageIds)
-    readonly property string currentPageId: pageIds.includes(GlobalStates.dashboardPageId)
-        ? GlobalStates.dashboardPageId : pageIds[0]
+    readonly property string currentPageId: {
+        if (!GlobalStates.dashboardSelectionRestored && Config.ready) {
+            const configured = String(Config.options?.dashboard?.defaultTabId ?? "").trim()
+            if (configured.length > 0 && pageIds.includes(configured))
+                return configured
+        }
+        return pageIds.includes(GlobalStates.dashboardPageId)
+            ? GlobalStates.dashboardPageId : pageIds[0]
+    }
     readonly property int currentPage: pageIds.indexOf(currentPageId)
     readonly property var canvasController: {
         if (root.currentPageId === "dashboard") return dashboardCanvas
@@ -124,6 +261,7 @@ Item {
         }
     }
     property var musicBackend: null
+    property bool dashboardVisited: !root._waitingForDefaultPluginTab && currentPageId === "dashboard"
     property bool musicVisited: currentPageId === "music"
     property bool plannerVisited: currentPageId === "weeklyPlanner"
     property bool spacedRepetitionVisited: currentPageId === "spacedRepetition"
@@ -165,6 +303,10 @@ Item {
             root.exercisesTrackerVisited = false
             root._exLastActiveMs = 0
         }
+        if (forceAllInactive && root.dashboardVisited && !(root.presentationActive && root.currentPageId === "dashboard"))
+            root.dashboardVisited = false
+        if (forceAllInactive)
+            root._cancelBgPreload(true)
     }
     Timer {
         id: tabIdleEvictTimer
@@ -196,7 +338,7 @@ Item {
             Config.setNestedValue("dashboard.lastPageId", id)
     }
     readonly property bool pendingPageReady: {
-        if (_pendingPageId === "dashboard") return true
+        if (_pendingPageId === "dashboard") return dashboardCanvas.widgetsReady
         if (_pendingPageId === "music") return musicPage.status === Loader.Ready
         if (_pendingPageId === "weeklyPlanner") return plannerPage.status === Loader.Ready
         if (_pendingPageId === "spacedRepetition") return spacedRepetitionPage.status === Loader.Ready
@@ -250,6 +392,7 @@ Item {
             _pendingPageId = ""
         if (_pendingNewEditId.length && currentPageId !== _pendingNewEditId)
             _pendingNewEditId = ""
+        if (!root._waitingForDefaultPluginTab && currentPageId === "dashboard") dashboardVisited = true
         if (currentPageId === "music") {
             musicVisited = true
             AlisIntergration.demandLocalMusic()
@@ -265,6 +408,9 @@ Item {
             if (root.presentationActive && !root.editMode)
                 Qt.callLater(() => root.focusPrimarySurface())
         }
+        root._cancelBgPreload(false)
+        if (root._bgPreloadAllowed)
+            root._scheduleBgPreload(root._bgPreloadSettleMs)
     }
 
     readonly property bool navigationAllowed: root.presentationActive && pageIds.length > 1
@@ -310,7 +456,14 @@ Item {
     }
     function requestPage(id): void {
         if (!root.navigationAllowed || !root.pageIds.includes(id)) return
-        if (id === root.currentPageId) { root._pendingPageId = ""; return }
+        if (typeof root._cancelBgPreload === "function")
+            root._cancelBgPreload(false)
+        if (id === root.currentPageId) {
+            root._pendingPageId = ""
+            if (root._bgPreloadAllowed && typeof root._scheduleBgPreload === "function")
+                root._scheduleBgPreload(root._bgPreloadSettleMs)
+            return
+        }
         root._synchronousPageId = ""
         root._userPageNavigation = true
         root._pendingPageId = id
@@ -399,7 +552,6 @@ Item {
         const isPluginPage = preferred === "music" || preferred === "spacedRepetition" || preferred === "exercisesTracker"
         if (isPluginPage && !AlisIntergration.initialProbeDone && !root.pageIds.includes(preferred))
             return
-        GlobalStates.dashboardSelectionRestored = true
         const target = root._resolvedDefaultPageId()
         root._skipSyncOnLegacyPageChange = true
         GlobalStates.dashboardPageId = target
@@ -407,6 +559,7 @@ Item {
         if (legacy >= 0 && GlobalStates.dashboardPage !== legacy)
             GlobalStates.dashboardPage = legacy
         root._skipSyncOnLegacyPageChange = false
+        GlobalStates.dashboardSelectionRestored = true
         if (configured.length > 0 && !root.pageIds.includes(configured))
             Config.setNestedValue("dashboard.defaultTabId", target)
     }
@@ -469,6 +622,8 @@ Item {
                     GlobalStates.dashboardPageId = root.pageIds[0]
             })
         }
+        if (root._bgPreloadAllowed && root._bgPreloadTabId.length === 0)
+            root._scheduleBgPreload(root._bgPreloadStepMs)
     }
     Component.onCompleted: {
         if (Config.ready) root.restoreLastPage()
@@ -820,12 +975,21 @@ Item {
                     x: -pages.slideProgress * pages.width
                     DashboardCanvas {
                         id: dashboardCanvas
+                        objectName: "dashboardHomeCanvas"
                         menuPresentation: root.waffleMenu
                         width: pages.width
                         height: pages.height
                         x: root.pageIds.indexOf("dashboard") * pages.width
                         visible: Math.abs(pages.slideProgress - root.pageIds.indexOf("dashboard")) < 1
                         enabled: root.currentPageId === "dashboard"
+                        loadWidgets: !root._waitingForDefaultPluginTab
+                            && (root.dashboardVisited
+                                || root.currentPageId === "dashboard"
+                                || root._pendingPageId === "dashboard"
+                                || root._bgPreloadTabId === "dashboard"
+                                || dashboardCanvas.editMode)
+                            && (root.presentationActive || root.warmContent || dashboardCanvas.editMode)
+                        synchronousLoad: root._synchronousPageId === "dashboard"
                         presentationActive: root.presentationActive && (root.currentPageId === "dashboard"
                             || (dashboardCanvas.editMode && !root.currentPageId.startsWith("custom-"))
                             || (root.pageIds.indexOf("dashboard") >= 0
@@ -847,7 +1011,7 @@ Item {
                         visible: root.musicEnabled && Math.abs(pages.slideProgress - root.pageIds.indexOf("music")) < 1
                         enabled: root.currentPageId === "music"
                         layer.enabled: visible && Math.abs(pages.pagePosition - root.currentPage) > 0.001
-                        active: root.musicEnabled && (root.musicVisited || root._pendingPageId === "music")
+                        active: root.musicEnabled && (root.musicVisited || root._pendingPageId === "music" || root._bgPreloadTabId === "music")
                             && (root.presentationActive || root.warmContent)
                         readonly property string musicSource: AlisIntergration.localMusicDashboardSource()
                         function _normalizedSourcePath(value): string {
@@ -901,7 +1065,7 @@ Item {
                         visible:Math.abs(pages.slideProgress-root.pageIds.indexOf("weeklyPlanner"))<1
                         enabled:root.currentPageId==="weeklyPlanner"
                         layer.enabled:visible && Math.abs(pages.pagePosition-root.currentPage)>0.001
-                        active:(root.plannerVisited || root._pendingPageId === "weeklyPlanner")
+                        active:(root.plannerVisited || root._pendingPageId === "weeklyPlanner" || root._bgPreloadTabId === "weeklyPlanner")
                             && (root.presentationActive || root.warmContent)
                         onActiveChanged: if (active && AlisIntergration.exercisesTrackerEnabled) AlisIntergration.demandExercisesTracker()
                         Component.onCompleted: if (active && AlisIntergration.exercisesTrackerEnabled) AlisIntergration.demandExercisesTracker()
@@ -936,7 +1100,7 @@ Item {
                         enabled: root.currentPageId === "spacedRepetition"
                         layer.enabled: visible && Math.abs(pages.pagePosition - root.currentPage) > 0.001
                         active: root.spacedRepetitionEnabled
-                            && (root.spacedRepetitionVisited || root._pendingPageId === "spacedRepetition")
+                            && (root.spacedRepetitionVisited || root._pendingPageId === "spacedRepetition" || root._bgPreloadTabId === "spacedRepetition")
                             && (root.presentationActive || root.warmContent)
                         onActiveChanged: if (active) AlisIntergration.demandSpacedRepetition()
                         Component.onCompleted: if (active) AlisIntergration.demandSpacedRepetition()
@@ -964,7 +1128,7 @@ Item {
                         enabled: root.currentPageId === "exercisesTracker"
                         layer.enabled: visible && Math.abs(pages.pagePosition - root.currentPage) > 0.001
                         active: root.exercisesTrackerEnabled
-                            && (root.exercisesTrackerVisited || root._pendingPageId === "exercisesTracker")
+                            && (root.exercisesTrackerVisited || root._pendingPageId === "exercisesTracker" || root._bgPreloadTabId === "exercisesTracker")
                             && (root.presentationActive || root.warmContent)
                         onActiveChanged: if (active) AlisIntergration.demandExercisesTracker()
                         Component.onCompleted: if (active) AlisIntergration.demandExercisesTracker()

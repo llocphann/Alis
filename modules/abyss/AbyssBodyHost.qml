@@ -1233,19 +1233,36 @@ Item {
         }
     }
     // On a cold showLoadingSurface open, overlap async incubation smoothly
-    // with the reveal slide (earlier for light/wrapper hosts, past 60% for
-    // heavy large hosts) instead of waiting until 96% completion.
-    readonly property real _coldOpenProgressGate: (!root.largeSurface || root.identity === "utility" || root.identity === "files")
+    // with the reveal slide (early for light/wrapper hosts and Dashboard whose
+    // default tab incubates asynchronously) instead of stalling until 60%.
+    // Keep _coldOpenSlideReady strictly one-way (latched from progress/visualResident
+    // only, never reading content.status/openedOnce/warmHeld) to prevent QML
+    // binding loops when content.active activates the Loader.
+    readonly property real _coldOpenProgressGate: (!root.largeSurface
+            || root.identity === "utility"
+            || root.identity === "files"
+            || root.identity === "dashboard")
         ? 0.05
         : 0.60
+    property bool _coldOpenGateLatched: false
+    function _syncColdOpenGate(): void {
+        if (!root.visualResident) {
+            if (root._coldOpenGateLatched)
+                root._coldOpenGateLatched = false
+        } else if (!root._coldOpenGateLatched && root.progress >= root._coldOpenProgressGate) {
+            root._coldOpenGateLatched = true
+        }
+    }
+    Connections {
+        target: root
+        function onVisualResidentChanged(): void { root._syncColdOpenGate() }
+        function onProgressChanged(): void { root._syncColdOpenGate() }
+    }
     readonly property bool _coldOpenSlideReady: !root.showLoadingSurface
         || !root.animatePresentation
         || !AbyssStyle.motionEnabled
         || root.progress >= root._coldOpenProgressGate
-        || content.status === Loader.Ready
-        || root.backgroundPreload
-        || root.openedOnce
-        || root.warmHeld
+        || root._coldOpenGateLatched
         || Quickshell.env("QT_QUICK_BACKEND") === "software"
     Loader {
         id: content

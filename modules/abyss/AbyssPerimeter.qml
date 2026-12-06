@@ -3492,8 +3492,16 @@ Scope {
                 id: dashboardBody
                 stableContentSize: true
                 showLoadingSurface: true
+                readonly property string _loadingPageId: {
+                    if (!GlobalStates.dashboardSelectionRestored && Config.ready) {
+                        const configured = String(Config.options?.dashboard?.defaultTabId ?? "").trim()
+                        if (configured.length > 0)
+                            return configured
+                    }
+                    return String(GlobalStates.dashboardPageId ?? "dashboard")
+                }
                 loadingTitle: {
-                    const pid = String(GlobalStates.dashboardPageId ?? "dashboard")
+                    const pid = dashboardBody._loadingPageId
                     if (pid === "music") return Translation.tr("Local Music")
                     if (pid === "weeklyPlanner") return Translation.tr("Planner")
                     if (pid === "spacedRepetition") return Translation.tr("Spaced Repetition")
@@ -3501,7 +3509,7 @@ Scope {
                     return Translation.tr("Dashboard")
                 }
                 loadingIcon: {
-                    const pid = String(GlobalStates.dashboardPageId ?? "dashboard")
+                    const pid = dashboardBody._loadingPageId
                     if (pid === "music") return "music_note"
                     if (pid === "weeklyPlanner") return "calendar_month"
                     if (pid === "spacedRepetition") return "school"
@@ -3972,8 +3980,31 @@ Scope {
                 void window._typeCacheRevision
                 const urls = []
                 if ((Config.options?.enabledPanels ?? []).includes("iiDashboard")
-                        && !dashboardBody.backgroundPreload && !dashboardBody.ready)
+                        && !dashboardBody.backgroundPreload && !dashboardBody.ready) {
+                    urls.push(String(Qt.resolvedUrl("content/AbyssDashboardContent.qml")))
                     urls.push(String(Qt.resolvedUrl("../dashboard/DashboardContent.qml")))
+                    const dashTabUrls = ({
+                        dashboard: String(Qt.resolvedUrl("../dashboard/DashboardCanvas.qml")),
+                        weeklyPlanner: String(Qt.resolvedUrl("../dashboard/DashboardWeeklyPlanner.qml")),
+                        exercisesTracker: (AlisIntergration.exercisesTrackerEnabled && (Config.options?.dashboard?.exercisesTracker?.enable ?? true))
+                            ? window._normalizeLocalQmlUrl(AlisIntergration.exercisesTrackerDashboardSource()) : "",
+                        spacedRepetition: (AlisIntergration.spacedRepetitionEnabled && (Config.options?.dashboard?.spacedRepetition?.enable ?? true))
+                            ? window._normalizeLocalQmlUrl(AlisIntergration.spacedRepetitionDashboardSource()) : "",
+                        music: (AlisIntergration.localMusicEnabled && (Config.options?.dashboard?.music?.enable ?? true))
+                            ? window._normalizeLocalQmlUrl(AlisIntergration.localMusicDashboardSource()) : ""
+                    })
+                    const defaultDashTab = String(Config.options?.dashboard?.defaultTabId ?? "dashboard").trim()
+                    const tabOrder = [defaultDashTab, "dashboard", "weeklyPlanner", "exercisesTracker", "spacedRepetition", "music"]
+                    const pushedTabs = ({})
+                    for (let ti = 0; ti < tabOrder.length; ++ti) {
+                        const tid = tabOrder[ti]
+                        const tUrl = dashTabUrls[tid] ?? ""
+                        if (tUrl.length > 0 && !pushedTabs[tUrl]) {
+                            pushedTabs[tUrl] = true
+                            urls.push(tUrl)
+                        }
+                    }
+                }
                 if (!settings.backgroundPreload && !settings.ready) {
                     urls.push(String(Qt.resolvedUrl("content/AbyssSettingsContent.qml")))
                     const settingsIdx = SettingsPageRegistry.safePageIndex(Persistent.states?.settings?.iiPage ?? 0)

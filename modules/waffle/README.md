@@ -4,7 +4,7 @@ Windows 11-inspired Fluent desktop family built in Quickshell QML alongside Alis
 
 ## Switching at Runtime
 
-- Press **`Super+Shift+W`** to cycle panel families (`abyss` ↔ `waffle`), or run:
+- Press **`Super+Alt+W`** to cycle panel families (`abyss` ↔ `waffle`), or run:
   ```bash
   alis panelFamily cycle
   ```

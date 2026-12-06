@@ -23,7 +23,22 @@ Item {
     property bool menuPresentation: false
     property bool presentationActive: true
     property bool warmContent: false
+    property bool loadWidgets: true
+    property bool synchronousLoad: false
+    readonly property int loadedWidgetCount: {
+        let count = 0
+        for (let i = 0; i < moduleRepeater.count; ++i) {
+            const w = moduleRepeater.itemAt(i)
+            if (w && w.moduleItem !== null)
+                ++count
+        }
+        return count
+    }
     readonly property bool widgetsReady: {
+        if (!root.loadWidgets)
+            return false
+        if (root.visibleIds.length > 0 && moduleRepeater.count === 0)
+            return false
         for (let i = 0; i < moduleRepeater.count; ++i) {
             const w = moduleRepeater.itemAt(i)
             if (w && w.moduleLoading)
@@ -1994,25 +2009,31 @@ Item {
         width:root.workspace.width;height:root.workspace.height
         clip:false
 
-        DashboardEditGrid {
+        Loader {
             anchors.fill: parent
-            visible: root.editMode
-            opacity: root.editMode ? 1 : 0
-            gridSize: root.gridSize
-            gridStyle: root.gridStyle
-            Behavior on opacity {
-                enabled: Appearance.animationsEnabled
-                NumberAnimation {
-                    duration: Appearance.animation.elementMoveFast.duration
+            active: root.editMode
+            sourceComponent: DashboardEditGrid {
+                visible: root.editMode
+                opacity: root.editMode ? 1 : 0
+                gridSize: root.gridSize
+                gridStyle: root.gridStyle
+                Behavior on opacity {
+                    enabled: Appearance.animationsEnabled
+                    NumberAnimation {
+                        duration: Appearance.animation.elementMoveFast.duration
+                    }
                 }
             }
         }
 
-        DashboardAlignmentGuides {
+        Loader {
             anchors.fill: parent
             z: 70
-            visible: root.editMode && root._smartGuides.length > 0
-            guides: root._smartGuides
+            active: root.editMode
+            sourceComponent: DashboardAlignmentGuides {
+                visible: root.editMode && root._smartGuides.length > 0
+                guides: root._smartGuides
+            }
         }
 
         Repeater {
@@ -2030,7 +2051,10 @@ Item {
                 required property var modelData
                 readonly property var px: root._rectPixels(String(modelData))
                 property alias moduleItem: moduleContent.item
-                readonly property bool moduleLoading: moduleContent.active && moduleContent.status === Loader.Loading
+                readonly property bool moduleLoading: moduleContent.active
+                    && moduleContent.sourceComponent !== null
+                    && moduleContent.status !== Loader.Ready
+                    && moduleContent.status !== Loader.Error
                 visible: root.visibleIds.includes(String(modelData))
                 readonly property bool selected:
                     root.editMode && root.selectedId === String(modelData)
@@ -2136,8 +2160,9 @@ Item {
                         sourceComponent: root._widgetMap[String(cardWrap.modelData)] ?? null
                         asynchronous: (Quickshell.env("QT_QUICK_BACKEND") !== "software")
                             && !root.editMode
-                        active: cardWrap.visible || root.warmContent
-                            && root.visibleIds.includes(String(cardWrap.modelData))
+                            && !root.synchronousLoad
+                        active: cardWrap.visible && root.loadWidgets
+                            || root.loadWidgets && root.visibleIds.includes(String(cardWrap.modelData))
                         enabled: !root.editMode
                         opacity: root.editMode ? 0.92 : 1
                         Behavior on opacity {

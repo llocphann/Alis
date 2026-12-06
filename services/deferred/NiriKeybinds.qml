@@ -370,16 +370,18 @@ Singleton {
                 { mods: ["Super"], key: "Tab", comment: "Niri Overview" },
                 { mods: ["Super", "Ctrl", "Shift"], key: "E", comment: "Quit Niri" },
                 { mods: ["Super"], key: "Escape", comment: "Toggle shortcuts inhibit" },
-                { mods: ["Super", "Shift"], key: "O", comment: "Power off monitors" }
+                { mods: ["Super", "Alt"], key: "O", comment: "Power off monitors" }
             ]}]
         },
         {
             name: "Alis Shell",
             children: [{ keybinds: [
                 { mods: ["Super"], key: "Space", comment: "Alis Overview" },
-                { mods: ["Super"], key: "G", comment: "Alis Overlay" },
                 { mods: ["Super"], key: "V", comment: "Clipboard" },
                 { mods: ["Super"], key: "Comma", comment: "Settings" },
+                { mods: ["Super", "Alt"], key: "Comma", comment: "Companion Chatbox" },
+                { mods: ["Super", "Alt"], key: "Space", comment: "Companion Voice" },
+                { mods: ["Super", "Shift"], key: "Escape", comment: "Companion Panic Stop" },
                 { mods: ["Super"], key: "Slash", comment: "Cheatsheet" },
                 { mods: ["Super", "Alt"], key: "L", comment: "Lock Screen" },
                 { mods: ["Ctrl", "Alt"], key: "T", comment: "Wallpaper Selector" },
@@ -398,6 +400,8 @@ Singleton {
             name: "Region Tools",
             children: [{ keybinds: [
                 { mods: ["Super", "Shift"], key: "S", comment: "Screenshot region" },
+                { mods: ["Ctrl", "Shift"], key: "S", comment: "Snip menu" },
+                { mods: ["Super", "Shift"], key: "R", comment: "Record region (with audio)" },
                 { mods: ["Super", "Shift"], key: "X", comment: "OCR region" },
                 { mods: ["Super", "Shift"], key: "A", comment: "Reverse image search" },
                 { mods: ["Super", "Shift"], key: "C", comment: "Color picker" }
@@ -414,7 +418,8 @@ Singleton {
                 { mods: ["Super", "Shift"], key: "E", comment: "File manager (new window)" },
                 { mods: ["Super"], key: "W", comment: "Browser" },
                 { mods: ["Super", "Shift"], key: "W", comment: "Browser (new window)" },
-                { mods: ["Super"], key: "O", comment: "Nexus" }
+                { mods: ["Super"], key: "O", comment: "Nexus" },
+                { mods: ["Super", "Shift"], key: "O", comment: "Nexus (window)" }
             ]}]
         },
         {
@@ -433,7 +438,6 @@ Singleton {
             name: "Layout",
             children: [{ keybinds: [
                 { mods: ["Super"], key: "R", comment: "Cycle column width" },
-                { mods: ["Super", "Shift"], key: "R", comment: "Cycle window height" },
                 { mods: ["Super", "Ctrl"], key: "R", comment: "Reset window height" },
                 { mods: ["Super"], key: "C", comment: "Center column" }
             ]}]

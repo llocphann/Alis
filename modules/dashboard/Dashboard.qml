@@ -399,8 +399,16 @@ Scope {
                 loading: dashboardLoadingShell.activeLoading
                 fillSurface: !root.isWaffle
                 surfaceRadius: dashboardLoadingShell.radius
+                readonly property string _loadingPageId: {
+                    if (!GlobalStates.dashboardSelectionRestored && Config.ready) {
+                        const configured = String(Config.options?.dashboard?.defaultTabId ?? "").trim()
+                        if (configured.length > 0)
+                            return configured
+                    }
+                    return String(GlobalStates.dashboardPageId ?? "dashboard")
+                }
                 title: {
-                    const pid = GlobalStates.dashboardPageId
+                    const pid = standaloneLoadingScreen._loadingPageId
                     if (pid === "music") return Translation.tr("Local Music")
                     if (pid === "weeklyPlanner") return Translation.tr("Planner")
                     if (pid === "spacedRepetition") return Translation.tr("Spaced Repetition")
@@ -408,7 +416,7 @@ Scope {
                     return Translation.tr("Dashboard")
                 }
                 icon: {
-                    const pid = GlobalStates.dashboardPageId
+                    const pid = standaloneLoadingScreen._loadingPageId
                     if (pid === "music") return "music_note"
                     if (pid === "weeklyPlanner") return "calendar_month"
                     if (pid === "spacedRepetition") return "school"

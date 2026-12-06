@@ -2627,8 +2627,8 @@ _KB_ACTION_MAP = {
 _KB_IPC_MAP = {
     ("altSwitcher", "next"): "Next window",
     ("altSwitcher", "previous"): "Previous window",
-    ("overlay", "toggle"): "Alis Overlay",
     ("overview", "toggle"): "Alis Overview",
+    ("dashboard", "toggle"): "Dashboard",
     ("clipboard", "toggle"): "Clipboard",
     ("lock", "activate"): "Lock screen",
     ("lock", "focus"): "Focus lock screen",
@@ -2638,6 +2638,7 @@ _KB_IPC_MAP = {
     ("region", "menu"): "Snip menu",
     ("region", "recordWithSound"): "Record region (with audio)",
     ("region", "record"): "Record region",
+    ("colorpicker", "start"): "Color picker",
     ("wallpaperSelector", "toggle"): "Wallpaper selector",
     ("settings", "open"): "Settings",
     ("cheatsheet", "toggle"): "Cheatsheet",
@@ -2647,10 +2648,11 @@ _KB_IPC_MAP = {
     ("sidebarRight", "toggle"): "Right sidebar",
     ("ipc", "aqua"): "Companion Chatbox",
     ("aqua", "chat"): "Companion Chatbox",
-    ("ipc", "wull"): "Companion Chatbox",
-    ("wull", "chat"): "Companion Chatbox",
+    ("aqua", "toggleVoice"): "Companion Voice",
+    ("aqua", "panicStop"): "Companion Panic Stop",
     ("ipc", "companion"): "Companion Chatbox",
     ("companion", "chat"): "Companion Chatbox",
+    ("touchpad", "toggle"): "Toggle touchpad",
     ("browser", "open"): "Browser",
     ("browser", "new"): "Browser (new window)",
     ("audio", "volumeUp"): "Volume up",
@@ -2816,6 +2818,9 @@ def _kb_categorize(description: str, action: str) -> str:
             "right sidebar",
             "companion chat",
             "companion chatbox",
+            "companion voice",
+            "companion panic",
+            "dashboard",
         ]
     ):
         return "Alis Shell"
@@ -2823,8 +2828,8 @@ def _kb_categorize(description: str, action: str) -> str:
     if alis:
         target, fn = alis
         if target in (
-            "overlay",
             "overview",
+            "dashboard",
             "clipboard",
             "lock",
             "wallpaperSelector",
@@ -2835,12 +2840,13 @@ def _kb_categorize(description: str, action: str) -> str:
             "sidebarLeft",
             "sidebarRight",
             "aqua",
-            "wull",
             "companion",
             "ipc",
         ):
             return "Alis Shell"
-        if target == "region":
+        if target == "touchpad":
+            return "System"
+        if target in ("region", "colorpicker"):
             return "Screenshots"
         if target in ("launcher", "browser", "nexus") and fn != "close-window":
             return "Applications"
@@ -2851,7 +2857,7 @@ def _kb_categorize(description: str, action: str) -> str:
         if target == "brightness":
             return "Brightness"
     if re.search(
-        r"ipc.*call.*(overlay|overview|clipboard|lock|wallpaper|settings|cheatsheet|panelfamily)",
+        r"ipc.*call.*(overview|dashboard|clipboard|lock|wallpaper|settings|cheatsheet|panelfamily)",
         act,
     ):
         return "Alis Shell"
@@ -2859,7 +2865,7 @@ def _kb_categorize(description: str, action: str) -> str:
         return "Window Switcher"
     if "altswitcher" in act:
         return "Window Switcher"
-    if any(x in desc for x in ["screenshot", "ocr", "image search", "snip menu", "record region"]):
+    if any(x in desc for x in ["screenshot", "ocr", "image search", "snip menu", "record region", "color picker"]):
         return "Screenshots"
     if any(x in desc for x in ["terminal", "file manager", "browser", "text editor", "nexus"]):
         return "Applications"

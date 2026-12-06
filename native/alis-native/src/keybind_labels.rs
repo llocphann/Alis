@@ -66,8 +66,8 @@ const KB_ACTION_MAP: &[(&str, &str)] = &[
 const KB_IPC_MAP: &[((&str, &str), &str)] = &[
     (("altSwitcher", "next"), "Next window"),
     (("altSwitcher", "previous"), "Previous window"),
-    (("overlay", "toggle"), "Alis Overlay"),
     (("overview", "toggle"), "Alis Overview"),
+    (("dashboard", "toggle"), "Dashboard"),
     (("clipboard", "toggle"), "Clipboard"),
     (("lock", "activate"), "Lock screen"),
     (("lock", "focus"), "Focus lock screen"),
@@ -77,6 +77,7 @@ const KB_IPC_MAP: &[((&str, &str), &str)] = &[
     (("region", "menu"), "Snip menu"),
     (("region", "recordWithSound"), "Record region (with audio)"),
     (("region", "record"), "Record region"),
+    (("colorpicker", "start"), "Color picker"),
     (("wallpaperSelector", "toggle"), "Wallpaper selector"),
     (("settings", "open"), "Settings"),
     (("cheatsheet", "toggle"), "Cheatsheet"),
@@ -86,10 +87,11 @@ const KB_IPC_MAP: &[((&str, &str), &str)] = &[
     (("sidebarRight", "toggle"), "Right sidebar"),
     (("ipc", "aqua"), "Companion Chatbox"),
     (("aqua", "chat"), "Companion Chatbox"),
-    (("ipc", "wull"), "Companion Chatbox"),
-    (("wull", "chat"), "Companion Chatbox"),
+    (("aqua", "toggleVoice"), "Companion Voice"),
+    (("aqua", "panicStop"), "Companion Panic Stop"),
     (("ipc", "companion"), "Companion Chatbox"),
     (("companion", "chat"), "Companion Chatbox"),
+    (("touchpad", "toggle"), "Toggle touchpad"),
     (("browser", "open"), "Browser"),
     (("browser", "new"), "Browser (new window)"),
     (("audio", "volumeUp"), "Volume up"),
@@ -167,7 +169,7 @@ static IPC_FALLBACK: LazyLock<Regex> =
 static SPAWN_APP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"spawn\s+"([^"]+)""#).unwrap());
 static SHELL_CATEGORY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"ipc.*call.*(overlay|overview|clipboard|lock|wallpaper|settings|cheatsheet|panelfamily)",
+        r"ipc.*call.*(overview|dashboard|clipboard|lock|wallpaper|settings|cheatsheet|panelfamily)",
     )
     .unwrap()
 });
@@ -341,14 +343,17 @@ pub(super) fn action_category(description: &str, action: &str) -> &'static str {
             "right sidebar",
             "companion chat",
             "companion chatbox",
+            "companion voice",
+            "companion panic",
+            "dashboard",
         ],
     ) {
         return "Alis Shell";
     }
     if let Some((target, function)) = alis_action(action) {
         if [
-            "overlay",
             "overview",
+            "dashboard",
             "clipboard",
             "lock",
             "wallpaperSelector",
@@ -359,7 +364,6 @@ pub(super) fn action_category(description: &str, action: &str) -> &'static str {
             "sidebarLeft",
             "sidebarRight",
             "aqua",
-            "wull",
             "companion",
             "ipc",
         ]
@@ -367,7 +371,10 @@ pub(super) fn action_category(description: &str, action: &str) -> &'static str {
         {
             return "Alis Shell";
         }
-        if target == "region" {
+        if target == "touchpad" {
+            return "System";
+        }
+        if target == "region" || target == "colorpicker" {
             return "Screenshots";
         }
         if (target == "launcher" || target == "browser" || target == "nexus")
@@ -541,9 +548,19 @@ mod tests {
                 "Alis Shell",
             ),
             (
-                "spawn \"/home/user/.local/bin/alis\" \"ipc\" \"wull\" \"chat\"",
+                "spawn \"/home/user/.local/bin/alis\" \"ipc\" \"aqua\" \"chat\"",
                 "Companion Chatbox",
                 "Alis Shell",
+            ),
+            (
+                "spawn \"/home/user/.local/bin/alis\" \"ipc\" \"aqua\" \"toggleVoice\"",
+                "Companion Voice",
+                "Alis Shell",
+            ),
+            (
+                "spawn \"/home/user/.local/bin/alis\" \"ipc\" \"colorpicker\" \"start\"",
+                "Color picker",
+                "Screenshots",
             ),
             (
                 "spawn \"alis\" \"nexus\" \"toggle\"",
