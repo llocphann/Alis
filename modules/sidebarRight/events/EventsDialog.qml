@@ -280,6 +280,14 @@ WindowDialog {
             plannerViewMonth=new Date(eventDate.getFullYear(),eventDate.getMonth(),1)
         if (!root._plannerPickingDate) root.resetPlannerDateSelection()
     }
+    onPlannerPresentationChanged: {
+        if (root.plannerPresentation && (!Array.isArray(root.plannerScheduleSlots) || !root.plannerScheduleSlots.length))
+            root.resetPlannerDateSelection()
+    }
+    Component.onCompleted: {
+        if (root.plannerPresentation && (!Array.isArray(root.plannerScheduleSlots) || !root.plannerScheduleSlots.length))
+            root.resetPlannerDateSelection()
+    }
     onRecurrenceChanged: {
         // Programmatic assignments must follow exactly the UI eligibility
         // rules. Preserve the complete multi-date selection if invalid.
@@ -1299,56 +1307,11 @@ WindowDialog {
                     }
                 }
 
-                RowLayout {
-                    visible: root.plannerPresentation
-                    width: parent.width
-                    spacing: 4
-
-                    CompactEventOptionButton {
-                        Layout.preferredWidth: 34
-                        Layout.preferredHeight: 36
-                        symbol: root.allDay ? "event_available" : "event_busy"
-                        selectedState: root.allDay
-                        tooltipText: Translation.tr("All day") + " · "
-                            + (root.allDay ? Translation.tr("On") : Translation.tr("Off"))
-                        onClicked: root.allDay = !root.allDay
-                    }
-                    ConfigTimeInput {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 66
-                        enabled: !root.allDay
-                        compact: true
-                        icon: ""
-                        text: Translation.tr("Start")
-                        value: root.eventTime
-                        onTimeChanged: newTime=>root.eventTime=newTime
-                    }
-                    ConfigTimeInput {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 66
-                        enabled: !root.allDay
-                        compact: true
-                        icon: ""
-                        text: Translation.tr("End")
-                        value: root.eventEndTime
-                        onTimeChanged: newTime=>root.eventEndTime=newTime
-                    }
-                    CompactEventOptionButton {
-                        objectName: "plannerAddScheduleSlotButton"
-                        Layout.preferredWidth: 32
-                        Layout.preferredHeight: 36
-                        symbol: "add"
-                        selectedState: root.plannerSlotCount > 1
-                        tooltipText: Translation.tr("Add another day or time slot to this event")
-                        onClicked: root.addPlannerScheduleSlot()
-                    }
-                }
-
-                // Multi-schedule card: supports distinct days and distinct start/end times per schedule
+                // Schedule & Time card: sole Weekly Planner schedule/time editor with All Day toggle and multi-slot support
                 Rectangle {
                     id: scheduleSlotsCard
                     objectName: "plannerScheduleSlotsCard"
-                    visible: root.plannerPresentation && root.plannerScheduleSlots.length > 1
+                    visible: root.plannerPresentation
                     width: parent.width
                     implicitHeight: scheduleSlotsCol.implicitHeight + 12
                     radius: Appearance.rounding.small
@@ -1364,7 +1327,7 @@ WindowDialog {
                             top: parent.top
                             margins: 6
                         }
-                        spacing: 4
+                        spacing: 5
 
                         RowLayout {
                             Layout.fillWidth: true
@@ -1372,25 +1335,72 @@ WindowDialog {
                             spacing: 4
 
                             MaterialSymbol {
+                                visible: scheduleSlotsCol.width >= 225
                                 text: "date_range"
                                 iconSize: 14
                                 color: Appearance.colors.colPrimary
                             }
 
                             StyledText {
+                                objectName: "plannerScheduleCardTitle"
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                                 elide: Text.ElideRight
-                                text: Translation.tr("Schedules (%1)").arg(root.plannerScheduleSlots.length)
+                                text: root.plannerScheduleSlots.length > 1
+                                    ? Translation.tr("Schedules (%1)").arg(root.plannerScheduleSlots.length)
+                                    : Translation.tr("Schedule")
                                 font.pixelSize: Appearance.font.pixelSize.smallest
                                 font.weight: Font.DemiBold
                                 color: Appearance.colors.colOnSurface
                             }
 
                             RippleButton {
+                                id: plannerAllDayBtn
+                                objectName: "plannerAllDayButton"
+                                implicitHeight: 22
+                                implicitWidth: allDayBtnRow.implicitWidth + 8
+                                Layout.preferredWidth: implicitWidth
+                                Layout.minimumWidth: implicitWidth
+                                Layout.preferredHeight: 22
+                                buttonRadius: 6
+                                toggled: root.allDay
+                                colBackground: Appearance.colors.colLayer1
+                                colBackgroundHover: Appearance.colors.colLayer2Hover
+                                colBackgroundToggled: Appearance.colors.colSecondaryContainer
+                                colBackgroundToggledHover: Appearance.colors.colSecondaryContainerHover ?? Appearance.colors.colSecondaryContainer
+                                onClicked: root.allDay = !root.allDay
+                                contentItem: Item {
+                                    Row {
+                                        id: allDayBtnRow
+                                        anchors.centerIn: parent
+                                        spacing: 3
+                                        MaterialSymbol {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: root.allDay ? "event_available" : "event_busy"
+                                            iconSize: 12
+                                            color: root.allDay ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurfaceVariant
+                                        }
+                                        StyledText {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: Translation.tr("All day")
+                                            font.pixelSize: 10
+                                            font.weight: root.allDay ? Font.DemiBold : Font.Medium
+                                            color: root.allDay ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurfaceVariant
+                                        }
+                                    }
+                                }
+                                StyledToolTip {
+                                    text: Translation.tr("All day") + " · " + (root.allDay ? Translation.tr("On") : Translation.tr("Off"))
+                                }
+                            }
+
+                            RippleButton {
                                 objectName: "plannerAddAnotherSlotButton"
                                 implicitHeight: 22
-                                implicitWidth: addSlotRow.implicitWidth + 10
+                                implicitWidth: addSlotRow.implicitWidth + 8
+                                Layout.preferredWidth: implicitWidth
+                                Layout.minimumWidth: implicitWidth
+                                Layout.preferredHeight: 22
                                 buttonRadius: 6
                                 colBackground: Appearance.colors.colLayer1
                                 colBackgroundHover: Appearance.colors.colLayer2Hover
@@ -1408,13 +1418,14 @@ WindowDialog {
                                         }
                                         StyledText {
                                             anchors.verticalCenter: parent.verticalCenter
-                                            text: Translation.tr("Add slot")
+                                            text: scheduleSlotsCol.width >= 225 ? Translation.tr("Add slot") : Translation.tr("Add")
                                             font.pixelSize: 10
                                             font.weight: Font.Medium
                                             color: Appearance.colors.colOnSurface
                                         }
                                     }
                                 }
+                                StyledToolTip { text: Translation.tr("Add another day or time slot") }
                             }
                         }
 
@@ -1438,8 +1449,10 @@ WindowDialog {
                                     spacing: 2
 
                                     RippleButton {
-                                        implicitWidth: 18
+                                        implicitWidth: 16
                                         implicitHeight: 22
+                                        Layout.preferredWidth: 16
+                                        Layout.minimumWidth: 16
                                         buttonRadius: 4
                                         colBackground: "transparent"
                                         colBackgroundHover: Appearance.colors.colLayer2Hover
@@ -1451,7 +1464,7 @@ WindowDialog {
 
                                     StyledText {
                                         Layout.fillWidth: true
-                                        Layout.minimumWidth: 44
+                                        Layout.minimumWidth: 36
                                         horizontalAlignment: Text.AlignHCenter
                                         elide: Text.ElideRight
                                         text: {
@@ -1470,8 +1483,10 @@ WindowDialog {
                                     }
 
                                     RippleButton {
-                                        implicitWidth: 18
+                                        implicitWidth: 16
                                         implicitHeight: 22
+                                        Layout.preferredWidth: 16
+                                        Layout.minimumWidth: 16
                                         buttonRadius: 4
                                         colBackground: "transparent"
                                         colBackgroundHover: Appearance.colors.colLayer2Hover
@@ -1482,8 +1497,27 @@ WindowDialog {
                                     }
 
                                     Rectangle {
+                                        objectName: "plannerSlotAllDayBadge_" + slotRowBox.index
+                                        visible: root.allDay
+                                        Layout.preferredWidth: slotAllDayTxt.implicitWidth + 12
+                                        Layout.preferredHeight: 20
+                                        radius: 5
+                                        color: Appearance.colors.colLayer2
+
+                                        StyledText {
+                                            id: slotAllDayTxt
+                                            anchors.centerIn: parent
+                                            horizontalAlignment: Text.AlignHCenter
+                                            text: Translation.tr("All day")
+                                            font.pixelSize: 10
+                                            font.weight: Font.Medium
+                                            color: Appearance.colors.colOnSurfaceVariant
+                                        }
+                                    }
+
+                                    Rectangle {
                                         visible: !root.allDay
-                                        Layout.preferredWidth: 44
+                                        Layout.preferredWidth: 42
                                         Layout.preferredHeight: 22
                                         radius: 5
                                         color: Appearance.colors.colLayer2
@@ -1529,7 +1563,7 @@ WindowDialog {
 
                                     Rectangle {
                                         visible: !root.allDay
-                                        Layout.preferredWidth: 44
+                                        Layout.preferredWidth: 42
                                         Layout.preferredHeight: 22
                                         radius: 5
                                         color: Appearance.colors.colLayer2
@@ -1568,10 +1602,11 @@ WindowDialog {
 
                                     RippleButton {
                                         objectName: "plannerSlotRemove_" + slotRowBox.index
-                                        enabled: root.plannerScheduleSlots.length > 1
-                                        opacity: enabled ? 1.0 : 0.35
-                                        implicitWidth: 20
+                                        visible: root.plannerScheduleSlots.length > 1
+                                        implicitWidth: 18
                                         implicitHeight: 22
+                                        Layout.preferredWidth: 18
+                                        Layout.minimumWidth: 18
                                         buttonRadius: 4
                                         colBackground: "transparent"
                                         colBackgroundHover: Appearance.colors.colLayer2Hover
@@ -2116,6 +2151,7 @@ WindowDialog {
                 : Translation.tr("Add Event")
             enabled: Events.ready && root.eventTitle.trim() !== ""
             onClicked: {
+                root.forceActiveFocus()
                 if (root.saveEvent()) {
                     root.resetForm()
                     root.dismiss()
@@ -2136,6 +2172,7 @@ WindowDialog {
                 : Translation.tr("Add Event")
             enabled: Events.ready && root.eventTitle.trim() !== ""
             onClicked: {
+                root.forceActiveFocus()
                 if (root.saveEvent()) {
                     root.resetForm()
                     root.dismiss()

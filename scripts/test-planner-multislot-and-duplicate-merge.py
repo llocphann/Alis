@@ -160,7 +160,8 @@ ShellRoot {
                 check(Array.isArray(Events.todoUnlinks) && Events.todoUnlinks[0] === "t-old", "Retained todoUnlinks dropped")
                 check(Events.list[0].legacyNote === "untouched", "Unknown per-event legacy field dropped")
 
-                // 2. Weekly Planner multi-day + different-time event creation (same-day multi-slot + another day/time)
+                // 2. Sole new Schedule & Time card UI, All Day toggle inside card, removed old row/+ button, and multi-slot creation
+                editor.width = 310
                 editor.show = true
                 editor.visible = true
                 editor.resetForm()
@@ -171,32 +172,78 @@ ShellRoot {
                 editor.eventEndTime = "10:30"
                 wait(40)
 
-                const addSlotBtn = findObj(editor, "plannerAddScheduleSlotButton")
-                check(addSlotBtn !== null && addSlotBtn.visible, "plannerAddScheduleSlotButton missing")
-                addSlotBtn.clicked()
+                check(findObj(editor, "plannerAddScheduleSlotButton") === null,
+                    "Old '+' slot button must be removed")
+                const slotsCard = findObj(editor, "plannerScheduleSlotsCard")
+                const cardTitle = findObj(editor, "plannerScheduleCardTitle")
+                const allDayBtn = findObj(editor, "plannerAllDayButton")
+                const addAnotherBtn = findObj(editor, "plannerAddAnotherSlotButton")
+                const slot0Start = findObj(editor, "plannerSlotStart_0")
+                const slot0End = findObj(editor, "plannerSlotEnd_0")
+                const slot0Remove = findObj(editor, "plannerSlotRemove_0")
+                const slot0AllDayBadge = findObj(editor, "plannerSlotAllDayBadge_0")
+                check(slotsCard !== null && slotsCard.visible === true, "Schedule card must always be visible in Weekly Planner")
+                check(cardTitle !== null && cardTitle.text === "Schedule", "Single-slot header should read 'Schedule', got " + cardTitle?.text)
+                check(allDayBtn !== null && allDayBtn.visible && addAnotherBtn !== null && addAnotherBtn.visible,
+                    "plannerAllDayButton or plannerAddAnotherSlotButton missing")
+                check(slot0Start !== null && slot0Start.visible && slot0End !== null && slot0End.visible,
+                    "Single-slot time inputs must be visible inside Schedule card")
+                check(slot0Remove !== null && slot0Remove.visible === false,
+                    "Single-slot remove icon should stay hidden when only 1 slot exists")
+                check(slot0AllDayBadge !== null && slot0AllDayBadge.visible === false,
+                    "All day badge should stay hidden when allDay=false")
+
+                for (const checkW of [270, 310]) {
+                    editor.width = checkW
+                    waitForPolish(editor, 1500)
+                    wait(30)
+                    for (const item of [allDayBtn, addAnotherBtn, findObj(editor, "plannerScheduleSlotRow_0")]) {
+                        const pt = item.mapToItem(editor, 0, 0)
+                        check(pt.x >= 0 && (pt.x + item.width) <= (editor.width + 1),
+                            (item.objectName || "headerControl") + " clipped at width " + checkW)
+                    }
+                    const adPt = allDayBtn.mapToItem(editor, 0, 0)
+                    const addPt = addAnotherBtn.mapToItem(editor, 0, 0)
+                    check((adPt.x + allDayBtn.width) <= (addPt.x + 1),
+                        "All day and Add slot buttons overlapped at width " + checkW
+                        + " ad=" + adPt.x + "+" + allDayBtn.width + " add=" + addPt.x + "+" + addAnotherBtn.width)
+                }
+                editor.width = 310
+                wait(40)
+                captureShot(editor, "planner_single_slot_310.png")
+
+                // Toggle All Day inside the new Schedule card
+                allDayBtn.clicked()
                 wait(30)
-                check(editor.plannerScheduleSlots.length === 2, "Expected 2 schedule slots after first add")
+                check(editor.allDay === true && slot0AllDayBadge.visible === true,
+                    "Clicking All Day in Schedule card must toggle allDay=true and show All day row badge")
+                captureShot(editor, "planner_allday_310.png")
+                allDayBtn.clicked()
+                wait(30)
+                check(editor.allDay === false && slot0Start.visible === true && slot0AllDayBadge.visible === false,
+                    "Toggling All Day off must restore editable start/end inputs")
+
+                addAnotherBtn.clicked()
+                wait(30)
+                check(editor.plannerScheduleSlots.length === 2, "Expected 2 schedule slots after first '+ Add slot' click")
                 check(editor.updatePlannerSlot(1, { dateKey: "2032-10-18", startTime: "14:00", endTime: "15:30", customTime: true }),
                     "Failed updating slot 1 to same day 14:00-15:30")
 
-                const addAnotherBtn = findObj(editor, "plannerAddAnotherSlotButton")
-                check(addAnotherBtn !== null && addAnotherBtn.visible, "plannerAddAnotherSlotButton missing")
                 addAnotherBtn.clicked()
                 wait(30)
-                check(editor.plannerScheduleSlots.length === 3, "Expected 3 schedule slots after second add")
+                check(editor.plannerScheduleSlots.length === 3, "Expected 3 schedule slots after second '+ Add slot' click")
                 check(editor.updatePlannerSlot(2, { dateKey: "2032-10-20", startTime: "18:00", endTime: "19:30", customTime: true }),
                     "Failed updating slot 2 to Wed 18:00-19:30")
                 wait(60)
 
-                const slotsCard = findObj(editor, "plannerScheduleSlotsCard")
-                check(slotsCard !== null && slotsCard.visible, "plannerScheduleSlotsCard must be visible with >1 slot")
+                check(cardTitle.text === "Schedules (3)", "Multi-slot header should show count, got " + cardTitle.text)
                 for (let idx = 0; idx < 3; idx++) {
                     const row = findObj(editor, "plannerScheduleSlotRow_" + idx)
                     check(row !== null && row.visible, "Missing plannerScheduleSlotRow_" + idx)
                     const pt = row.mapToItem(editor, 0, 0)
                     check(pt.x >= 0 && (pt.x + row.width) <= (editor.width + 1), "Schedule slot row clipped horizontally: " + idx)
                 }
-                captureShot(editor, "planner_multislot_editor.png")
+                captureShot(editor, "planner_multislot_310.png")
 
                 check(editor.saveEvent() === true, "Multi-slot saveEvent() failed")
                 const deepList = Events.list.filter(e => e.title === "Deep Work Block")
