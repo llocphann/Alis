@@ -223,6 +223,51 @@ ShellRoot {
                 check(editor.allDay === false && slot0Start.visible === true && slot0AllDayBadge.visible === false,
                     "Toggling All Day off must restore editable start/end inputs")
 
+                // Fast hover & wheel-scroll adjustment (left=hours, right=minutes, zero delegate recreate, click-to-type preserved)
+                const row0BeforeWheel = findObj(editor, "plannerScheduleSlotRow_0")
+                const slot0StartPill = findObj(editor, "plannerSlotStartPill_0")
+                const slot0EndPill = findObj(editor, "plannerSlotEndPill_0")
+                check(row0BeforeWheel !== null && slot0StartPill !== null && slot0EndPill !== null, "Missing PlannerSlotTimePill items")
+                mouseMove(slot0StartPill, slot0StartPill.width * 0.25, slot0StartPill.height * 0.5)
+                wait(20)
+                check(slot0StartPill.hovered === true && slot0StartPill.hoverIsHour === true && slot0StartPill.hoverIsMinute === false,
+                    "Hovering left half must highlight hours")
+                mouseWheel(slot0StartPill, slot0StartPill.width * 0.25, slot0StartPill.height * 0.5, 0, 120)
+                wait(20)
+                check(editor.plannerScheduleSlots[0].startTime === "10:00",
+                    "Scrolling up on left half must increment hour to 10:00, got " + editor.plannerScheduleSlots[0].startTime)
+                check(findObj(editor, "plannerScheduleSlotRow_0") === row0BeforeWheel,
+                    "Wheel scrolling must NOT recreate slot row delegate")
+                mouseWheel(slot0StartPill, slot0StartPill.width * 0.25, slot0StartPill.height * 0.5, 0, -120)
+                wait(20)
+                check(editor.plannerScheduleSlots[0].startTime === "09:00", "Scrolling down on hour did not restore 09:00")
+
+                mouseMove(slot0StartPill, slot0StartPill.width * 0.75, slot0StartPill.height * 0.5)
+                wait(20)
+                check(slot0StartPill.hoverIsMinute === true && slot0StartPill.hoverIsHour === false,
+                    "Hovering right half must highlight minutes")
+                mouseWheel(slot0StartPill, slot0StartPill.width * 0.75, slot0StartPill.height * 0.5, 0, 120)
+                wait(20)
+                check(editor.plannerScheduleSlots[0].startTime === "09:05",
+                    "Scrolling up on right half must increment minutes by 5 to 09:05, got " + editor.plannerScheduleSlots[0].startTime)
+                mouseWheel(slot0StartPill, slot0StartPill.width * 0.75, slot0StartPill.height * 0.5, 0, -120)
+                wait(20)
+                check(editor.plannerScheduleSlots[0].startTime === "09:00", "Scrolling down on minute did not restore 09:00")
+
+                mouseWheel(slot0EndPill, slot0EndPill.width * 0.75, slot0EndPill.height * 0.5, 0, 120)
+                wait(20)
+                check(editor.plannerScheduleSlots[0].endTime === "10:35",
+                    "Scrolling up on End right half must increment minutes to 10:35, got " + editor.plannerScheduleSlots[0].endTime)
+                mouseWheel(slot0EndPill, slot0EndPill.width * 0.75, slot0EndPill.height * 0.5, 0, -120)
+                wait(20)
+                check(editor.plannerScheduleSlots[0].endTime === "10:30", "Scrolling down on End did not restore 10:30")
+
+                mouseClick(slot0Start, slot0Start.width * 0.5, slot0Start.height * 0.5, Qt.LeftButton)
+                wait(20)
+                check(slot0Start.activeFocus === true, "Left-clicking time pill must focus TextInput for direct typing")
+                editor.forceActiveFocus()
+                wait(20)
+
                 addAnotherBtn.clicked()
                 wait(30)
                 check(editor.plannerScheduleSlots.length === 2, "Expected 2 schedule slots after first '+ Add slot' click")

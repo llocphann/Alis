@@ -98,10 +98,12 @@ WindowDialog {
             || a.endTime.localeCompare(b.endTime))
         root.plannerScheduleSlots = kept
     }
-    function _pushSlotDateKeys(nextSlots): void {
-        const clean = nextSlots.slice().sort((a, b) => a.dateKey.localeCompare(b.dateKey)
-            || a.startTime.localeCompare(b.startTime)
-            || a.endTime.localeCompare(b.endTime))
+    function _pushSlotDateKeys(nextSlots, preserveOrder): void {
+        const clean = preserveOrder
+            ? nextSlots.slice()
+            : nextSlots.slice().sort((a, b) => a.dateKey.localeCompare(b.dateKey)
+                || a.startTime.localeCompare(b.startTime)
+                || a.endTime.localeCompare(b.endTime))
         const keys = DateSelection.normalized(clean.map(s => s.dateKey))
         root._plannerPickingDate = true
         root._syncingSlots = true
@@ -123,6 +125,17 @@ WindowDialog {
         const parts = clean.split(":").map(Number)
         const total = ((parts[0] * 60 + parts[1] + deltaMinutes) % 1440 + 1440) % 1440
         return String(Math.floor(total / 60)).padStart(2, "0") + ":" + String(total % 60).padStart(2, "0")
+    }
+    function _adjustClockPart(hhmm, isHour, deltaSteps): string {
+        const clean = DateSelection.normalizeTime(hhmm, "12:00")
+        const parts = clean.split(":").map(Number)
+        let h = parts[0] || 0
+        let m = parts[1] || 0
+        if (isHour)
+            h = ((h + deltaSteps) % 24 + 24) % 24
+        else
+            m = ((m + deltaSteps * 5) % 60 + 60) % 60
+        return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0")
     }
     function addPlannerScheduleSlot(): bool {
         if (!root.plannerPresentation) return false
@@ -199,7 +212,7 @@ WindowDialog {
             return false
         }
         root.editorWarning = ""
-        root._pushSlotDateKeys(current)
+        root._pushSlotDateKeys(current, true)
         return true
     }
     function stepPlannerSlotDate(slotIndex, deltaDays): bool {
@@ -387,6 +400,138 @@ WindowDialog {
                 && compactButton.tooltipText.length > 0
             text: compactButton.tooltipText
             delay: 350
+            position: "top"
+        }
+    }
+
+    component PlannerSlotTimePill: Rectangle {
+        id: pill
+        property string timeValue: "12:00"
+        property string inputObjectName: ""
+        property bool isEndField: false
+        property int slotIndex: 0
+        readonly property string normalizedValue: DateSelection.normalizeTime(pill.timeValue, pill.isEndField ? "13:00" : "12:00")
+        readonly property string hourText: pill.normalizedValue.split(":")[0] || "12"
+        readonly property string minuteText: pill.normalizedValue.split(":")[1] || "00"
+        readonly property bool hovered: wheelArea.containsMouse
+        readonly property bool hoverIsHour: wheelArea.containsMouse && wheelArea.mouseX < pill.width / 2
+        readonly property bool hoverIsMinute: wheelArea.containsMouse && wheelArea.mouseX >= pill.width / 2
+
+        visible: !root.allDay
+        Layout.preferredWidth: 42
+        Layout.preferredHeight: 22
+        radius: 5
+        color: timeInput.activeFocus
+            ? Appearance.colors.colLayer2
+            : (wheelArea.containsMouse ? Appearance.colors.colLayer2Hover : Appearance.colors.colLayer2)
+        border.width: timeInput.activeFocus ? 1.5 : 1
+        border.color: timeInput.activeFocus
+            ? Appearance.colors.colPrimary
+            : (wheelArea.containsMouse
+                ? Qt.alpha(Appearance.colors.colPrimary, 0.45)
+                : Qt.alpha(Appearance.colors.colOutline, 0.20))
+
+        onTimeValueChanged: {
+            if (!timeInput.activeFocus)
+                timeInput.text = String(pill.timeValue || pill.normalizedValue)
+        }
+
+        function stepPart(isHour, deltaSteps): void {
+            const cur = pill.normalizedValue
+            for (let attempt = 1; attempt <= 4; attempt++) {
+                const candidate = root._adjustClockPart(cur, isHour, deltaSteps * attempt)
+                const patch = pill.isEndField
+                    ? { endTime: candidate, customTime: true }
+                    : { startTime: candidate, customTime: true }
+                if (root.updatePlannerSlot(pill.slotIndex, patch)) {
+                    timeInput.text = candidate
+                    return
+                }
+            }
+        }
+
+        Row {
+            anchors.centerIn: parent
+            visible: !timeInput.activeFocus
+            spacing: 0
+
+            StyledText {
+                text: pill.hourText
+                color: pill.hoverIsHour ? Appearance.colors.colPrimary : Appearance.colors.colOnSurface
+                font.family: Appearance.font.family.numbers
+                font.variableAxes: Appearance.font.variableAxes.numbers
+                font.pixelSize: 10
+                font.weight: Font.Medium
+            }
+            StyledText {
+                text: ":"
+                color: Appearance.colors.colOnSurfaceVariant
+                font.family: Appearance.font.family.numbers
+                font.variableAxes: Appearance.font.variableAxes.numbers
+                font.pixelSize: 10
+                font.weight: Font.Medium
+            }
+            StyledText {
+                text: pill.minuteText
+                color: pill.hoverIsMinute ? Appearance.colors.colPrimary : Appearance.colors.colOnSurface
+                font.family: Appearance.font.family.numbers
+                font.variableAxes: Appearance.font.variableAxes.numbers
+                font.pixelSize: 10
+                font.weight: Font.Medium
+            }
+        }
+
+        TextInput {
+            id: timeInput
+            objectName: pill.inputObjectName
+            anchors.fill: parent
+            opacity: timeInput.activeFocus ? 1 : 0
+            horizontalAlignment: TextInput.AlignHCenter
+            verticalAlignment: TextInput.AlignVCenter
+            selectByMouse: true
+            font.family: Appearance.font.family.numbers
+            font.pixelSize: 10
+            font.weight: Font.Medium
+            color: Appearance.colors.colOnSurface
+            text: String(pill.timeValue || pill.normalizedValue)
+            function commitTyped(): void {
+                const patch = pill.isEndField
+                    ? { endTime: timeInput.text, customTime: true }
+                    : { startTime: timeInput.text, customTime: true }
+                if (!root.updatePlannerSlot(pill.slotIndex, patch))
+                    timeInput.text = String(pill.timeValue || pill.normalizedValue)
+            }
+            onAccepted: commitTyped()
+            onEditingFinished: commitTyped()
+            Keys.onUpPressed: pill.stepPart(false, 3)
+            Keys.onDownPressed: pill.stepPart(false, -3)
+        }
+
+        MouseArea {
+            id: wheelArea
+            z: 2
+            anchors.fill: parent
+            hoverEnabled: true
+            acceptedButtons: Qt.RightButton
+            cursorShape: timeInput.activeFocus ? Qt.IBeamCursor : Qt.PointingHandCursor
+
+            onClicked: mouse => {
+                pill.stepPart(mouse.x < pill.width / 2, -1)
+            }
+
+            onWheel: wheel => {
+                const dy = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                if (dy === 0) return
+                const isHour = wheel.x < pill.width / 2
+                pill.stepPart(isHour, dy > 0 ? 1 : -1)
+                wheel.accepted = true
+            }
+        }
+
+        StyledToolTip {
+            visible: wheelArea.containsMouse && !timeInput.activeFocus
+            text: Translation.tr("Scroll to adjust (Left=hours, Right=minutes) · Click to type")
+            delay: 450
             position: "top"
         }
     }
@@ -1430,11 +1575,13 @@ WindowDialog {
                         }
 
                         Repeater {
-                            model: root.plannerScheduleSlots
+                            model: root.plannerScheduleSlots.length
                             delegate: Rectangle {
                                 id: slotRowBox
-                                required property var modelData
                                 required property int index
+                                readonly property var slotData: (index >= 0 && index < root.plannerScheduleSlots.length)
+                                    ? root.plannerScheduleSlots[index]
+                                    : ({ dateKey: "", startTime: "12:00", endTime: "13:00", customTime: false })
                                 objectName: "plannerScheduleSlotRow_" + index
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
@@ -1468,8 +1615,8 @@ WindowDialog {
                                         horizontalAlignment: Text.AlignHCenter
                                         elide: Text.ElideRight
                                         text: {
-                                            const dt = DateSelection.localDate(slotRowBox.modelData.dateKey)
-                                            return dt ? Qt.formatDate(dt, "ddd d/M") : String(slotRowBox.modelData.dateKey || "")
+                                            const dt = DateSelection.localDate(slotRowBox.slotData.dateKey)
+                                            return dt ? Qt.formatDate(dt, "ddd d/M") : String(slotRowBox.slotData.dateKey || "")
                                         }
                                         font.pixelSize: 10
                                         font.weight: Font.Medium
@@ -1478,7 +1625,7 @@ WindowDialog {
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             acceptedButtons: Qt.NoButton
-                                            StyledToolTip { text: String(slotRowBox.modelData.dateKey || "") }
+                                            StyledToolTip { text: String(slotRowBox.slotData.dateKey || "") }
                                         }
                                     }
 
@@ -1515,43 +1662,12 @@ WindowDialog {
                                         }
                                     }
 
-                                    Rectangle {
-                                        visible: !root.allDay
-                                        Layout.preferredWidth: 42
-                                        Layout.preferredHeight: 22
-                                        radius: 5
-                                        color: Appearance.colors.colLayer2
-                                        border.width: slotStartInput.activeFocus ? 1.5 : 1
-                                        border.color: slotStartInput.activeFocus
-                                            ? Appearance.colors.colPrimary
-                                            : Qt.alpha(Appearance.colors.colOutline, 0.20)
-                                        TextInput {
-                                            id: slotStartInput
-                                            objectName: "plannerSlotStart_" + slotRowBox.index
-                                            anchors.fill: parent
-                                            horizontalAlignment: TextInput.AlignHCenter
-                                            verticalAlignment: TextInput.AlignVCenter
-                                            selectByMouse: true
-                                            font.family: Appearance.font.family.numbers
-                                            font.pixelSize: 10
-                                            font.weight: Font.Medium
-                                            color: Appearance.colors.colOnSurface
-                                            text: String(slotRowBox.modelData.startTime || "12:00")
-                                            function commitStart(): void {
-                                                const ok = root.updatePlannerSlot(slotRowBox.index, { startTime: text, customTime: true })
-                                                if (!ok) text = String(slotRowBox.modelData.startTime || "12:00")
-                                            }
-                                            onAccepted: commitStart()
-                                            onEditingFinished: commitStart()
-                                            Keys.onUpPressed: {
-                                                const nextT = root._shiftClock(slotRowBox.modelData.startTime, 15)
-                                                root.updatePlannerSlot(slotRowBox.index, { startTime: nextT, customTime: true })
-                                            }
-                                            Keys.onDownPressed: {
-                                                const nextT = root._shiftClock(slotRowBox.modelData.startTime, -15)
-                                                root.updatePlannerSlot(slotRowBox.index, { startTime: nextT, customTime: true })
-                                            }
-                                        }
+                                    PlannerSlotTimePill {
+                                        objectName: "plannerSlotStartPill_" + slotRowBox.index
+                                        inputObjectName: "plannerSlotStart_" + slotRowBox.index
+                                        slotIndex: slotRowBox.index
+                                        isEndField: false
+                                        timeValue: String(slotRowBox.slotData.startTime || "12:00")
                                     }
 
                                     StyledText {
@@ -1561,43 +1677,12 @@ WindowDialog {
                                         color: Appearance.colors.colSubtext
                                     }
 
-                                    Rectangle {
-                                        visible: !root.allDay
-                                        Layout.preferredWidth: 42
-                                        Layout.preferredHeight: 22
-                                        radius: 5
-                                        color: Appearance.colors.colLayer2
-                                        border.width: slotEndInput.activeFocus ? 1.5 : 1
-                                        border.color: slotEndInput.activeFocus
-                                            ? Appearance.colors.colPrimary
-                                            : Qt.alpha(Appearance.colors.colOutline, 0.20)
-                                        TextInput {
-                                            id: slotEndInput
-                                            objectName: "plannerSlotEnd_" + slotRowBox.index
-                                            anchors.fill: parent
-                                            horizontalAlignment: TextInput.AlignHCenter
-                                            verticalAlignment: TextInput.AlignVCenter
-                                            selectByMouse: true
-                                            font.family: Appearance.font.family.numbers
-                                            font.pixelSize: 10
-                                            font.weight: Font.Medium
-                                            color: Appearance.colors.colOnSurface
-                                            text: String(slotRowBox.modelData.endTime || "13:00")
-                                            function commitEnd(): void {
-                                                const ok = root.updatePlannerSlot(slotRowBox.index, { endTime: text, customTime: true })
-                                                if (!ok) text = String(slotRowBox.modelData.endTime || "13:00")
-                                            }
-                                            onAccepted: commitEnd()
-                                            onEditingFinished: commitEnd()
-                                            Keys.onUpPressed: {
-                                                const nextT = root._shiftClock(slotRowBox.modelData.endTime, 15)
-                                                root.updatePlannerSlot(slotRowBox.index, { endTime: nextT, customTime: true })
-                                            }
-                                            Keys.onDownPressed: {
-                                                const nextT = root._shiftClock(slotRowBox.modelData.endTime, -15)
-                                                root.updatePlannerSlot(slotRowBox.index, { endTime: nextT, customTime: true })
-                                            }
-                                        }
+                                    PlannerSlotTimePill {
+                                        objectName: "plannerSlotEndPill_" + slotRowBox.index
+                                        inputObjectName: "plannerSlotEnd_" + slotRowBox.index
+                                        slotIndex: slotRowBox.index
+                                        isEndField: true
+                                        timeValue: String(slotRowBox.slotData.endTime || "13:00")
                                     }
 
                                     RippleButton {
