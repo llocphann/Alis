@@ -91,7 +91,7 @@ Each panel uses `PanelLoader` (`LazyLoader` wrapper), activating only when `Conf
   - `Arrow Keys` (`Shift + Arrow` for `10px`): pixel-accurate reticle stepping.
 
 ### Dashboard, Planners, Launcher & Capture (`modules/dashboard/`, `modules/overview/`, `modules/regionSelector/`)
-- **Dashboard (`modules/dashboard/`)**: 4-column responsive widget grid, **Weekly & Yearly Planners**, user-managed **Custom Tabs**, and optional **Local Music** (Sonora-inspired browser + synced Lyrics & 10-band EQ), **Spaced Repetition**, and **Exercises Tracker** tabs hosted from `Alis-Intergration`.
+- **Dashboard (`modules/dashboard/`)**: 4-column responsive widget grid (default-tab-first synchronous load with lazy background preload of inactive tabs), **Weekly & Yearly Planners** (sole inline `Schedule` card with `All day` toggle, hover-scroll time pills, multi-day/time `occurrences[]`, and duplicate-title Merge vs Keep Separate prompts), user-managed **Custom Tabs**, and optional **Local Music** (Sonora-inspired browser + synced Lyrics & 10-band EQ), **Spaced Repetition**, and **Exercises Tracker** tabs hosted from `Alis-Intergration`.
 - **Overview & Search Launcher (`modules/overview/SearchWidget.qml`)**: Persists app launch frecency (`$XDG_STATE_HOME/quickshell/user/launcher_frecency.json`), evaluates arithmetic expressions instantly in JS (`evaluateMath()`, falling back to `native-dispatch calc` for units/functions), and surfaces a Quick Nexus Note action when `AlisIntergration.nexusEnabled` is true.
 - **Region Selection (`modules/regionSelector/`)**: Full-screen `Super+Shift+S` capture (`Screenshot` + `Rect` default, `Recording`, `OCR`) with auto-hiding compact toolbar, inline capture annotation editor, and compositor-isolated post-capture notifications.
 - **Left & Right Sidebars (`modules/sidebarLeft/`, `modules/sidebarRight/`)**: Left Sidebar hosts `Intelligence` (AI / `Alis-Companion`), `Translator` (with optional neural Listen/TTS playback via `en-US-AvaMultilingualNeural`), `Tools`, and `News`; Right Sidebar hosts Quick Settings (**Quick Toggles** grid with its sole in-place **Reorder** rail), audio/brightness sliders, calendar, and notifications.
@@ -200,6 +200,7 @@ All Material/Abyss UI surfaces follow a strict stepped solid tonal hierarchy anc
 | `AppSearch` / `IconThemeService` | Fuzzy app search, window identity remapping (including `alis-nexus`), icon lookup |
 | `Wallpapers` / `MaterialThemeLoader` | Wallpaper transitions, previews & auto-theme generation |
 | `Weather` / `Network` / `DateTime` | Polling services with coarse tick discipline |
+| `TimerService` | Exact-tick Pomodoro, Countdown & Stopwatch using millisecond deadlines, phase-aligned one-shot `secondBoundaryTimer` & `SystemClock` catch-up |
 | `DesktopItems` / `DesktopWidgetLayout` | Per-output desktop items and grid layout persistence |
 | `LyricsService` | Synchronized media lyrics |
 | `MemoryPressureService` | JSGCHeap / `Pss_Anon` / VRAM pressure monitoring, idle GC & pressure eviction |

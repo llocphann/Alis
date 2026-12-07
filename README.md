@@ -21,7 +21,7 @@
 
 - **Abyss Perimeter** — Single-SDF Screen Edge frame with layout presets (`Main`, `Caelestia`), per-module auto-hide, 5-style Cava, Pac-Man workspaces, Hourglass Timers, and 3-Edge Edit Stage.
 - **Modes & Families** — Overlay and Window modes for Settings/integrations, plus runtime-switchable **Waffle** panel family.
-- **Dashboard & Tools** — 2D Smart Fit Dashboard, Weekly/Yearly Planners, compact notifications, `/` Command Palette, inline screenshot editor, and interactive Keybinds cheatsheet.
+- **Dashboard & Planners** — Default-tab-first fast Dashboard, multi-slot Weekly/Yearly Planners with hover-scroll time pills & duplicate merge prompts, compact notifications, `/` Command Palette, inline screenshot editor, and interactive Keybinds cheatsheet.
 - **Material Tonal Surfaces** — Stepped HSL surface layers (`ColorUtils.tonalStep`) and crisp curve-rendered Material Symbols.
 - **Rust Backends & Power Discipline** — Native daemons (`alis-native`, `alis-inputd`, `alis-theme`), pinned Quickshell `v0.3.2`, power-profile animations, and idle RAM eviction.
 - **Optional Ecosystem** — Default-off [Alis-Companion](https://github.com/llocphann/Alis-Companion) and [Alis-Intergration](https://github.com/llocphann/Alis-Intergration) add-on repos.
@@ -37,6 +37,10 @@
 | Dashboard · Smart Fit | 3-Edge Edit Stage |
 | :---: | :---: |
 | ![Dashboard Smart Fit](assets/screenshots/abyss-overlay-dashboard.png) | ![Abyss Edit Stage](assets/screenshots/abyss-edit-stage.png) |
+
+| Weekly Planner · Multi-Slot & Merge | Yearly Planner · Calendar & Milestones |
+| :---: | :---: |
+| ![Weekly Planner](assets/screenshots/abyss-weekly-planner.png) | ![Yearly Planner](assets/screenshots/abyss-yearly-planner.png) |
 
 | Settings · Overlay Mode | Settings · Window Mode |
 | :---: | :---: |
