@@ -200,7 +200,10 @@ Singleton {
             root.breakTime = preset.breakMinutes * 60
             root.longBreakTime = preset.longBreakMinutes * 60
             root.cyclesBeforeLongBreak = preset.cycles
+            root._pomodoroDeadlineMs = 0
+            root._pomodoroPausedRemainingMs = 0
             root.pomodoroSecondsLeft = root.pomodoroLongBreak ? root.longBreakTime : (root.pomodoroBreak ? root.breakTime : root.focusTime)
+            root._scheduleNextSecondTick()
         }
     }
 
@@ -287,6 +290,9 @@ Singleton {
     property int pomodoroLapDuration: pomodoroLongBreak ? longBreakTime : pomodoroBreak ? breakTime : focusTime
     property int pomodoroSecondsLeft: pomodoroLapDuration
     property int pomodoroCycle: Persistent.states?.timer?.pomodoro?.cycle ?? 0
+    property double _pomodoroDeadlineMs: 0
+    property double _pomodoroPausedRemainingMs: 0
+    property int _pomodoroPersistedStart: 0
 
     readonly property var visualStyles: ["turned", "matrix", "square"]
     readonly property string visualStyle: {
@@ -344,11 +350,60 @@ Singleton {
     property int countdownDuration: root._positiveInt(Persistent.states?.timer?.countdown?.duration, 300)
     property int countdownSecondsLeft: countdownDuration
     property string countdownLabel: ""
+    property double _countdownDeadlineMs: 0
+    property double _countdownPausedRemainingMs: 0
+    property int _countdownPersistedStart: 0
+
+    function _remainingSecondsFromMs(remainingMs: double): int {
+        return remainingMs <= 15 ? 0 : Math.ceil(remainingMs / 1000)
+    }
+
+    function _msUntilNextSecondDrop(remainingMs: double): int {
+        if (remainingMs <= 15)
+            return 0
+        const curSec = Math.ceil(remainingMs / 1000)
+        const targetMs = (curSec - 1) * 1000
+        return Math.max(20, Math.ceil(remainingMs - targetMs) + 12)
+    }
+
+    function _scheduleNextSecondTick(): void {
+        if (!Persistent.ready) {
+            secondBoundaryTimer.stop()
+            return
+        }
+        const nowMs = Date.now()
+        let nextDelay = -1
+        if (root.pomodoroRunning && !root.pomodoroPaused && root._pomodoroDeadlineMs > 0) {
+            const waitPom = root._msUntilNextSecondDrop(root._pomodoroDeadlineMs - nowMs)
+            if (waitPom > 0)
+                nextDelay = nextDelay < 0 ? waitPom : Math.min(nextDelay, waitPom)
+        }
+        if (root.countdownRunning && !root.countdownPaused && root._countdownDeadlineMs > 0) {
+            const waitCd = root._msUntilNextSecondDrop(root._countdownDeadlineMs - nowMs)
+            if (waitCd > 0)
+                nextDelay = nextDelay < 0 ? waitCd : Math.min(nextDelay, waitCd)
+        }
+        if (nextDelay > 0) {
+            secondBoundaryTimer.interval = nextDelay
+            secondBoundaryTimer.restart()
+        } else {
+            secondBoundaryTimer.stop()
+        }
+    }
+
+    Timer {
+        id: secondBoundaryTimer
+        repeat: false
+        onTriggered: root.refreshSecondTimers()
+    }
 
     function _restorePersistedTimers(): void {
         if (!Persistent.ready)
             return
 
+        root._pomodoroDeadlineMs = 0
+        root._pomodoroPausedRemainingMs = 0
+        root._pomodoroPersistedStart = Number(Persistent.states.timer.pomodoro.start)
         if (root.pomodoroRunning) {
             if (root.pomodoroPaused) {
                 root.pomodoroSecondsLeft = root._decodePausedValue(
@@ -372,6 +427,9 @@ Singleton {
             root.refreshStopwatch()
         }
 
+        root._countdownDeadlineMs = 0
+        root._countdownPausedRemainingMs = 0
+        root._countdownPersistedStart = Number(Persistent.states.timer.countdown.start)
         if (!root.countdownRunning) {
             root.countdownSecondsLeft = root.countdownDuration
         } else if (root.countdownPaused) {
@@ -382,6 +440,7 @@ Singleton {
         } else {
             root.refreshCountdown()
         }
+        root._scheduleNextSecondTick()
     }
 
     // Initialize when Persistent is ready
@@ -403,13 +462,21 @@ Singleton {
 
     // Pomodoro
     function refreshPomodoro() {
+        const nowMs = Date.now()
+        const persistedStart = Number(Persistent.states.timer.pomodoro.start)
+        if (root._pomodoroDeadlineMs <= 0 || persistedStart !== root._pomodoroPersistedStart) {
+            root._pomodoroDeadlineMs = (persistedStart + root.pomodoroLapDuration) * 1000
+            root._pomodoroPersistedStart = persistedStart
+        }
+        let remainingMs = root._pomodoroDeadlineMs - nowMs
+
         // Work <-> break ?
-        if (getCurrentTimeInSeconds() >= Persistent.states.timer.pomodoro.start + pomodoroLapDuration) {
+        if (remainingMs <= 15) {
             const wasBreak = Persistent.states.timer.pomodoro.isBreak;
             const completedFocusSeconds = wasBreak ? 0 : root.focusTime;
             // Reset counts
             Persistent.states.timer.pomodoro.isBreak = !wasBreak;
-            Persistent.states.timer.pomodoro.start = getCurrentTimeInSeconds();
+            Persistent.states.timer.pomodoro.start = Math.floor(nowMs / 1000);
             if (!wasBreak) {
                 root._recordCompletedFocusLap(completedFocusSeconds);
             }
@@ -436,9 +503,13 @@ Singleton {
             if (!pomodoroBreak) {
                 Persistent.states.timer.pomodoro.cycle = (Persistent.states.timer.pomodoro.cycle + 1) % root.cyclesBeforeLongBreak;
             }
+
+            root._pomodoroPersistedStart = Number(Persistent.states.timer.pomodoro.start)
+            root._pomodoroDeadlineMs = nowMs + root.pomodoroLapDuration * 1000
+            remainingMs = root.pomodoroLapDuration * 1000
         }
 
-        pomodoroSecondsLeft = pomodoroLapDuration - (getCurrentTimeInSeconds() - Persistent.states.timer.pomodoro.start);
+        pomodoroSecondsLeft = Math.min(root.pomodoroLapDuration, root._remainingSecondsFromMs(remainingMs));
     }
 
     function skipPomodoroPhase() {
@@ -451,7 +522,11 @@ Singleton {
         Persistent.states.timer.pomodoro.running = false;
         Persistent.states.timer.pomodoro.paused = false;
         Persistent.states.timer.pomodoro.start = getCurrentTimeInSeconds();
+        root._pomodoroDeadlineMs = 0
+        root._pomodoroPausedRemainingMs = 0
+        root._pomodoroPersistedStart = Number(Persistent.states.timer.pomodoro.start)
         pomodoroSecondsLeft = pomodoroLapDuration;
+        root._scheduleNextSecondTick()
     }
 
     function refreshSecondTimers(): void {
@@ -464,12 +539,13 @@ Singleton {
         if (root.stopwatchRunning && !root.stopwatchPaused
                 && !root._stopwatchHighFreqActive && !GlobalStates.screenLocked)
             root.refreshStopwatch()
+        root._scheduleNextSecondTick()
     }
 
     // Pomodoro and countdown expose whole-second state. Drive both from one
-    // second-aligned clock instead of two permanent 200 ms timers. Stopwatch
-    // keeps its independent 33 ms cadence while a centisecond UI surface is
-    // visible and unlocked, falling back to this shared 1 Hz clock otherwise.
+    // phase-aligned one-shot boundary timer with SystemClock.Seconds wall-clock
+    // catch-up instead of continuous 200 ms polling. Stopwatch keeps its 33 ms
+    // cadence while a centisecond UI surface is visible and unlocked.
     SystemClock {
         precision: SystemClock.Seconds
         enabled: Persistent.ready
@@ -483,27 +559,43 @@ Singleton {
     }
 
     function togglePomodoro() {
+        const nowMs = Date.now()
         if (pomodoroRunning) {
             if (pomodoroPaused) {
                 const remaining = root._decodePausedValue(
                     Persistent.states.timer.pomodoro.start,
                     pomodoroSecondsLeft,
                     pomodoroLapDuration)
+                const remMs = (root._pomodoroPausedRemainingMs > 0
+                        && Math.ceil(root._pomodoroPausedRemainingMs / 1000) === remaining)
+                    ? root._pomodoroPausedRemainingMs
+                    : remaining * 1000
                 pomodoroSecondsLeft = remaining
-                Persistent.states.timer.pomodoro.start = getCurrentTimeInSeconds()
-                    + remaining - pomodoroLapDuration
+                root._pomodoroDeadlineMs = nowMs + remMs
+                root._pomodoroPausedRemainingMs = 0
+                Persistent.states.timer.pomodoro.start = Math.floor((root._pomodoroDeadlineMs - pomodoroLapDuration * 1000) / 1000)
+                root._pomodoroPersistedStart = Number(Persistent.states.timer.pomodoro.start)
                 Persistent.states.timer.pomodoro.paused = false
             } else {
                 root.refreshPomodoro()
+                if (!root.pomodoroRunning)
+                    return
+                root._pomodoroPausedRemainingMs = Math.max(0, root._pomodoroDeadlineMs - Date.now())
+                root._pomodoroDeadlineMs = 0
                 Persistent.states.timer.pomodoro.start = root._encodePausedValue(pomodoroSecondsLeft)
+                root._pomodoroPersistedStart = Number(Persistent.states.timer.pomodoro.start)
                 Persistent.states.timer.pomodoro.paused = true
             }
         } else {
-            Persistent.states.timer.pomodoro.start = getCurrentTimeInSeconds()
-                + pomodoroSecondsLeft - pomodoroLapDuration
+            const remMs = pomodoroSecondsLeft * 1000
+            root._pomodoroDeadlineMs = nowMs + remMs
+            root._pomodoroPausedRemainingMs = 0
+            Persistent.states.timer.pomodoro.start = Math.floor((root._pomodoroDeadlineMs - pomodoroLapDuration * 1000) / 1000)
+            root._pomodoroPersistedStart = Number(Persistent.states.timer.pomodoro.start)
             Persistent.states.timer.pomodoro.paused = false
             Persistent.states.timer.pomodoro.running = true
         }
+        root._scheduleNextSecondTick()
     }
 
     function stopPomodoro() {
@@ -516,7 +608,11 @@ Singleton {
         Persistent.states.timer.pomodoro.isBreak = false;
         Persistent.states.timer.pomodoro.start = getCurrentTimeInSeconds();
         Persistent.states.timer.pomodoro.cycle = 0;
-        refreshPomodoro();
+        root._pomodoroDeadlineMs = 0
+        root._pomodoroPausedRemainingMs = 0
+        root._pomodoroPersistedStart = Number(Persistent.states.timer.pomodoro.start)
+        pomodoroSecondsLeft = pomodoroLapDuration;
+        root._scheduleNextSecondTick()
     }
 
     // Stopwatch
@@ -612,12 +708,20 @@ Singleton {
 
     // Countdown Timer
     function refreshCountdown() {
-        const elapsed = getCurrentTimeInSeconds() - Persistent.states.timer.countdown.start;
-        countdownSecondsLeft = Math.max(0, countdownDuration - elapsed);
-        
+        const nowMs = Date.now()
+        const persistedStart = Number(Persistent.states.timer.countdown.start)
+        if (root._countdownDeadlineMs <= 0 || persistedStart !== root._countdownPersistedStart) {
+            root._countdownDeadlineMs = (persistedStart + root.countdownDuration) * 1000
+            root._countdownPersistedStart = persistedStart
+        }
+        const remainingMs = root._countdownDeadlineMs - nowMs
+        countdownSecondsLeft = Math.min(root.countdownDuration, root._remainingSecondsFromMs(remainingMs));
+
         if (countdownSecondsLeft <= 0 && countdownRunning) {
             Persistent.states.timer.countdown.running = false;
             Persistent.states.timer.countdown.paused = false;
+            root._countdownDeadlineMs = 0
+            root._countdownPausedRemainingMs = 0
             const finishBody = root.countdownLabel.length > 0
                 ? (Translation.tr("Time's up!") + " · " + root.countdownLabel)
                 : Translation.tr("Time's up!");
@@ -636,43 +740,64 @@ Singleton {
 
     function startCountdown(seconds: int, label = ""): void {
         const normalized = root._positiveInt(seconds, 300);
+        const nowMs = Date.now()
         root.countdownLabel = String(label ?? "").trim();
+        root._countdownDeadlineMs = nowMs + normalized * 1000
+        root._countdownPausedRemainingMs = 0
         if (Persistent.ready && Persistent.states?.timer?.countdown) {
             Persistent.states.timer.countdown.duration = normalized;
-            Persistent.states.timer.countdown.start = getCurrentTimeInSeconds();
+            Persistent.states.timer.countdown.start = Math.floor(nowMs / 1000);
+            root._countdownPersistedStart = Number(Persistent.states.timer.countdown.start)
             Persistent.states.timer.countdown.paused = false;
             Persistent.states.timer.countdown.running = true;
             Persistent.states.timer.tab = 1;
         }
         countdownSecondsLeft = normalized;
+        root._scheduleNextSecondTick()
     }
 
     function toggleCountdown(): void {
+        const nowMs = Date.now()
         if (countdownRunning) {
             if (countdownPaused) {
                 const remaining = root._decodePausedValue(
                     Persistent.states.timer.countdown.start,
                     countdownSecondsLeft,
                     countdownDuration)
+                const remMs = (root._countdownPausedRemainingMs > 0
+                        && Math.ceil(root._countdownPausedRemainingMs / 1000) === remaining)
+                    ? root._countdownPausedRemainingMs
+                    : remaining * 1000
                 countdownSecondsLeft = remaining
-                Persistent.states.timer.countdown.start = getCurrentTimeInSeconds()
-                    - (countdownDuration - remaining)
+                root._countdownDeadlineMs = nowMs + remMs
+                root._countdownPausedRemainingMs = 0
+                Persistent.states.timer.countdown.start = Math.floor((root._countdownDeadlineMs - countdownDuration * 1000) / 1000)
+                root._countdownPersistedStart = Number(Persistent.states.timer.countdown.start)
                 Persistent.states.timer.countdown.paused = false
             } else {
                 root.refreshCountdown()
-                if (!root.countdownRunning)
+                if (!root.countdownRunning) {
+                    root._scheduleNextSecondTick()
                     return
+                }
+                root._countdownPausedRemainingMs = Math.max(0, root._countdownDeadlineMs - Date.now())
+                root._countdownDeadlineMs = 0
                 Persistent.states.timer.countdown.start = root._encodePausedValue(countdownSecondsLeft)
+                root._countdownPersistedStart = Number(Persistent.states.timer.countdown.start)
                 Persistent.states.timer.countdown.paused = true
             }
         } else {
             if (countdownSecondsLeft <= 0)
                 return;
-            Persistent.states.timer.countdown.start = getCurrentTimeInSeconds()
-                - (countdownDuration - countdownSecondsLeft)
+            const remMs = countdownSecondsLeft * 1000
+            root._countdownDeadlineMs = nowMs + remMs
+            root._countdownPausedRemainingMs = 0
+            Persistent.states.timer.countdown.start = Math.floor((root._countdownDeadlineMs - countdownDuration * 1000) / 1000)
+            root._countdownPersistedStart = Number(Persistent.states.timer.countdown.start)
             Persistent.states.timer.countdown.paused = false;
             Persistent.states.timer.countdown.running = true;
         }
+        root._scheduleNextSecondTick()
     }
 
     function stopCountdown(): void {
@@ -683,15 +808,22 @@ Singleton {
         Persistent.states.timer.countdown.running = false;
         Persistent.states.timer.countdown.paused = false;
         root.countdownLabel = "";
+        root._countdownDeadlineMs = 0
+        root._countdownPausedRemainingMs = 0
         countdownSecondsLeft = countdownDuration;
         Persistent.states.timer.countdown.start = getCurrentTimeInSeconds();
+        root._countdownPersistedStart = Number(Persistent.states.timer.countdown.start)
+        root._scheduleNextSecondTick()
     }
 
     function setCountdownDuration(seconds: int): void {
         const normalized = root._positiveInt(seconds, 300)
         Persistent.states.timer.countdown.duration = normalized;
         if (!countdownRunning) {
+            root._countdownDeadlineMs = 0
+            root._countdownPausedRemainingMs = 0
             countdownSecondsLeft = normalized;
+            root._scheduleNextSecondTick()
         }
     }
 }

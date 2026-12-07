@@ -67,6 +67,29 @@ Window {
         optional: true
         name: "HourglassTimerRuntime"
 
+        property bool recordCd: false
+        property double cdStartMs: 0
+        property var cdTicks: []
+        property bool recordPom: false
+        property double pomStartMs: 0
+        property var pomTicks: []
+
+        Connections {
+            target: TimerService
+            function onCountdownSecondsLeftChanged() {
+                if (!test.recordCd) return
+                const next = test.cdTicks.slice()
+                next.push([Date.now() - test.cdStartMs, TimerService.countdownSecondsLeft])
+                test.cdTicks = next
+            }
+            function onPomodoroSecondsLeftChanged() {
+                if (!test.recordPom) return
+                const next = test.pomTicks.slice()
+                next.push([Date.now() - test.pomStartMs, TimerService.pomodoroSecondsLeft])
+                test.pomTicks = next
+            }
+        }
+
         function findChildByObjectName(item, targetName) {
             if (!item)
                 return null
@@ -218,6 +241,61 @@ Window {
                 probeVisual.overtime = true
                 wait(20)
                 check(probeVisual.clampedProgress === 0.0, "overtime clamps progress to 0")
+
+                // 5. Real-time monotonic 1 Hz second-boundary cadence (no dropped ticks / 3s->1s skew)
+                TimerService.resetCountdown()
+                TimerService.resetPomodoro()
+                wait(40)
+                test.cdTicks = []
+                test.cdStartMs = Date.now()
+                test.recordCd = true
+                TimerService.startCountdown(3, "cadence")
+                waitFor(() => !TimerService.countdownRunning && TimerService.countdownSecondsLeft === 0, 4500)
+                test.recordCd = false
+                const cdSeq = test.cdTicks.map(entry => entry[1])
+                check(JSON.stringify(cdSeq) === "[3,2,1,0]" || JSON.stringify(cdSeq) === "[2,1,0]",
+                    "Countdown skipped/duplicated ticks: " + JSON.stringify(test.cdTicks))
+                if (cdSeq[0] === 2) {
+                    // If duration started at 3 before resetCountdown was different, include initial 3 at t=0
+                    test.cdTicks.unshift([0, 3])
+                }
+                check(test.cdTicks.length === 4,
+                    "Expected 4 exact Countdown tick transitions [3,2,1,0], got " + JSON.stringify(test.cdTicks))
+                for (let idx = 1; idx < test.cdTicks.length; idx++) {
+                    const stepDt = test.cdTicks[idx][0] - test.cdTicks[idx - 1][0]
+                    check(stepDt >= 800 && stepDt <= 1300,
+                        "Countdown tick interval skewed at step " + idx + ": " + stepDt + "ms in " + JSON.stringify(test.cdTicks))
+                }
+                const cdTotalMs = test.cdTicks[test.cdTicks.length - 1][0] - test.cdTicks[0][0]
+                check(cdTotalMs >= 2800 && cdTotalMs <= 3400,
+                    "3s Countdown total elapsed out of range: " + cdTotalMs + "ms")
+
+                test.pomTicks = [[0, TimerService.pomodoroSecondsLeft]]
+                test.pomStartMs = Date.now()
+                test.recordPom = true
+                TimerService.togglePomodoro()
+                wait(2300)
+                test.recordPom = false
+                check(test.pomTicks.length >= 3,
+                    "Expected >=2 real-time Pomodoro decrements over 2.3s, got " + JSON.stringify(test.pomTicks))
+                for (let idx = 1; idx < test.pomTicks.length; idx++) {
+                    check(test.pomTicks[idx][1] === test.pomTicks[idx - 1][1] - 1,
+                        "Pomodoro skipped second tick: " + JSON.stringify(test.pomTicks))
+                    const stepDt = test.pomTicks[idx][0] - test.pomTicks[idx - 1][0]
+                    check(stepDt >= 800 && stepDt <= 1300,
+                        "Pomodoro tick interval skewed: " + stepDt + "ms in " + JSON.stringify(test.pomTicks))
+                }
+                const pausedAt = TimerService.pomodoroSecondsLeft
+                TimerService.togglePomodoro() // pause
+                wait(250)
+                check(TimerService.pomodoroPaused === true && TimerService.pomodoroSecondsLeft === pausedAt,
+                    "Paused Pomodoro drifted")
+                TimerService.togglePomodoro() // resume
+                wait(50)
+                check(TimerService.pomodoroRunning === true && !TimerService.pomodoroPaused,
+                    "Pomodoro did not resume cleanly")
+                TimerService.resetPomodoro()
+                TimerService.resetCountdown()
 
                 console.info("HOURGLASS_TIMER_RUNTIME_PASS")
             } catch (e) {
