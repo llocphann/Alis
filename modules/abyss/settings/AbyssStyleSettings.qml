@@ -1153,7 +1153,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     icon: "av_timer"
-                    text: Translation.tr("Timeout (ms)")
+                    text: Translation.tr("Timeout (s)")
                     from: 500
                     to: 5000
                     stepSize: 100
@@ -1305,7 +1305,7 @@ ColumnLayout {
             NoticeBox {
                 Layout.fillWidth: true
                 materialIcon: "merge"
-                text: "Shared across Material and Waffle — monitor choices apply to both."
+                text: "Shared across Abyss and Waffle — monitor choices apply to both."
             }
 
             PresetActions {

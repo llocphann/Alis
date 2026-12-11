@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import qs.modules.abyss.looks
 import "looks/AbyssBodyPlacement.js" as BodyPlacement
 import "looks/AbyssGeometry.js" as Geometry
 import "looks/AbyssVacancyBorrowing.js" as VacancyBorrowing
@@ -755,31 +756,129 @@ QtObject {
         return popupEntries.some(entry => (entry.popup?.presentationActive ?? false)
             && entry.popup?._attachmentEdge === edge)
     }
-    onPresentedChanged: if (!presented) dismissPopups()
+    onPresentedChanged: if (!presented) { finishClosingDialog(); dismissPopups() }
     property var activeDialog: null
     property Item dialogHome: null
+    property var closingDialog: null
+    property Item closingDialogHome: null
+    property bool closingDialogRestore: true
+    readonly property var presentedDialog: activeDialog ?? closingDialog
     property var dialogHost: null
-    function presentDialog(item): void {
-        if (!item || !dialogHost || activeDialog === item) return
-        if (activeDialog) activeDialog.dismiss()
-        dialogHome = item.parent
-        activeDialog = item
-        item.parent = dialogHost.contentParent
-        item.x = 0; item.y = 0
-        item.width = Qt.binding(() => dialogHost.contentParent.width)
-        item.height = Qt.binding(() => dialogHost.contentParent.height)
-        item.forceActiveFocus()
+    readonly property Connections _dialogHostConnections: Connections {
+        target: root.dialogHost
+        ignoreUnknownSignals: true
+        function onProgressChanged() {
+            if (root.closingDialog && !root.activeDialog
+                    && Number(root.dialogHost?.progress ?? 0) <= 0.001) {
+                root.finishClosingDialog()
+            }
+        }
+        function onVisualResidentChanged() {
+            if (root.closingDialog && !root.activeDialog
+                    && !root.dialogHost?.visualResident) {
+                root.finishClosingDialog()
+            }
+        }
     }
-    function releaseDialog(item, restore = true): void {
-        if (activeDialog !== item) return
-        const home = dialogHome
-        activeDialog = null
-        dialogHome = null
+    readonly property Timer _dialogCloseFallbackTimer: Timer {
+        interval: Math.max(180, AbyssStyle.motionNormal + 240)
+        repeat: false
+        onTriggered: {
+            if (root.closingDialog && !root.activeDialog)
+                root.finishClosingDialog()
+        }
+    }
+    function _restoreDialogHome(item, home, restore = true): void {
+        if (!item) return
         if (restore && home) {
             item.parent = home
             item.width = Qt.binding(() => home.width)
             item.height = Qt.binding(() => home.height)
         }
+    }
+    function finishClosingDialog(): void {
+        _dialogCloseFallbackTimer.stop()
+        if (!closingDialog) return
+        const item = closingDialog
+        const home = closingDialogHome
+        const restore = closingDialogRestore
+        closingDialog = null
+        closingDialogHome = null
+        closingDialogRestore = true
+        _restoreDialogHome(item, home, restore)
+    }
+    function presentDialog(item): void {
+        if (!item || !dialogHost || activeDialog === item) return
+        if (closingDialog === item) {
+            _dialogCloseFallbackTimer.stop()
+            dialogHome = closingDialogHome
+            activeDialog = item
+            closingDialog = null
+            closingDialogHome = null
+            closingDialogRestore = true
+            item.parent = dialogHost.contentParent
+            item.x = 0; item.y = 0
+            item.width = Qt.binding(() => dialogHost.contentParent.width)
+            item.height = Qt.binding(() => dialogHost.contentParent.height)
+            item.forceActiveFocus()
+            return
+        }
+        const prev = activeDialog
+        const prevHome = dialogHome
+        const staleClosing = closingDialog
+        const staleClosingHome = closingDialogHome
+        const staleClosingRestore = closingDialogRestore
+        _dialogCloseFallbackTimer.stop()
+        dialogHome = item.parent
+        item.parent = dialogHost.contentParent
+        item.x = 0; item.y = 0
+        item.width = Qt.binding(() => dialogHost.contentParent.width)
+        item.height = Qt.binding(() => dialogHost.contentParent.height)
+        // Assign activeDialog before clearing closingDialog or dismissing prev
+        // so presentedDialog, dialogBody.open, and dialogBody.ready never blip.
+        activeDialog = item
+        if (staleClosing) {
+            closingDialog = null
+            closingDialogHome = null
+            closingDialogRestore = true
+            _restoreDialogHome(staleClosing, staleClosingHome, staleClosingRestore)
+        }
+        if (prev) {
+            _restoreDialogHome(prev, prevHome, true)
+            prev.dismiss()
+        }
+        item.forceActiveFocus()
+    }
+    function releaseDialog(item, restore = true): void {
+        if (closingDialog === item) {
+            if (!restore) {
+                _dialogCloseFallbackTimer.stop()
+                closingDialog = null
+                closingDialogHome = null
+                closingDialogRestore = true
+            } else {
+                finishClosingDialog()
+            }
+            return
+        }
+        if (activeDialog !== item) return
+        const home = dialogHome
+        const animateClose = restore && home && dialogHost
+            && Boolean(dialogHost.animatePresentation)
+            && AbyssStyle.motionEnabled
+            && Number(dialogHost.progress ?? 0) > 0.001
+        if (animateClose) {
+            closingDialogHome = home
+            closingDialogRestore = restore
+            closingDialog = item
+            activeDialog = null
+            dialogHome = null
+            _dialogCloseFallbackTimer.restart()
+            return
+        }
+        activeDialog = null
+        dialogHome = null
+        _restoreDialogHome(item, home, restore)
     }
     readonly property AbyssWaveController waves: AbyssWaveController {
         parent: root.presentationItem

@@ -181,9 +181,47 @@ FocusScope {
     }
 
     function pickRandomWallpaper(): void {
-        const list = carousel.filteredEntries ?? []
-        if (list.length === 0)
+        const src = Wallpapers.randomWallpaperSource
+        if (src === "custom") {
+            Wallpapers.randomFromCurrentFolder(Appearance.m3colors.darkmode, root.selectionMonitorName, root.selectionTarget)
             return
+        }
+        if (src === "favourites") {
+            const allEntries = (root.libraryEntries ?? []).concat(carousel.fallbackEntries ?? [])
+            const seen = Object.create(null)
+            const favPool = []
+            for (let i = 0; i < allEntries.length; ++i) {
+                const entry = allEntries[i]
+                const p = entry?.path ?? ""
+                if (!p || seen[p])
+                    continue
+                if (Wallpapers.isFavourite(p)) {
+                    seen[p] = true
+                    favPool.push(entry)
+                }
+            }
+            if (favPool.length > 0) {
+                const currentPath = root.currentWallpaperPath
+                const alt = favPool.filter(e => e.path !== currentPath)
+                const pool = alt.length > 0 ? alt : favPool
+                const chosen = pool[Math.floor(Math.random() * pool.length)]
+                const filtered = carousel.filteredEntries ?? []
+                const idx = filtered.findIndex(e => e?.path === chosen.path)
+                if (idx >= 0) {
+                    carousel.previewIndexNow(idx)
+                } else {
+                    Wallpapers.applySelectionTarget(chosen.path, root.selectionTarget, Appearance.m3colors.darkmode, root.selectionMonitorName)
+                }
+                return
+            }
+            Wallpapers.randomFromCurrentFolder(Appearance.m3colors.darkmode, root.selectionMonitorName, root.selectionTarget)
+            return
+        }
+        const list = carousel.filteredEntries ?? []
+        if (list.length === 0) {
+            Wallpapers.randomFromCurrentFolder(Appearance.m3colors.darkmode, root.selectionMonitorName, root.selectionTarget)
+            return
+        }
         let chosenIndex = Math.floor(Math.random() * list.length)
         if (list.length > 1 && chosenIndex === carousel.currentIndex)
             chosenIndex = (chosenIndex + 1) % list.length
@@ -553,8 +591,12 @@ FocusScope {
             QuickActionPill {
                 objectName: "wallpaperRandom"
                 icon: "casino"
-                enabled: carousel.count > 0
-                tooltipText: Translation.tr("Pick random wallpaper")
+                enabled: carousel.count > 0 || Wallpapers.randomWallpaperSource !== "current"
+                tooltipText: Wallpapers.randomWallpaperSource === "favourites"
+                    ? Translation.tr("Pick random favourite wallpaper")
+                    : (Wallpapers.randomWallpaperSource === "custom"
+                        ? Translation.tr("Pick random wallpaper from custom folder")
+                        : Translation.tr("Pick random wallpaper"))
                 onClicked: root.pickRandomWallpaper()
             },
             QuickActionPill {

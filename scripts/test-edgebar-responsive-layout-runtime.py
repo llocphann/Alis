@@ -645,21 +645,48 @@ Window {
                 settle(70)
                 check(rightPopup.visibleApps.length === 2 && rightPopup.hiddenAppCount === 10,
                     "320x260 populated Activity should show 2 apps +10 hidden, got " + rightPopup.visibleApps.length + "/" + rightPopup.hiddenAppCount)
-                assertInside(findByObjectName(rightContentHost, "notificationCenterActivityPane"), rightContentHost, "populated 320x260 activityPane")
+                const actPane320 = findByObjectName(rightContentHost, "notificationCenterActivityPane")
+                assertInside(actPane320, rightContentHost, "populated 320x260 activityPane")
+                const graphCard320 = findByObjectName(rightContentHost, "notificationCenterActivityGraphCard")
+                const graphCanvas320 = findByObjectName(rightContentHost, "activityUsageGraphCanvas")
+                check(!!graphCard320 && graphCard320.visible && !!graphCanvas320, "320x260 Activity graph missing")
+                assertInside(graphCard320, actPane320, "320x260 activityGraphCard")
+                assertInside(graphCanvas320, graphCard320, "320x260 activityUsageGraphCanvas")
 
                 Config.setNestedValue("notificationCenter.popupWidth", 420)
                 Config.setNestedValue("notificationCenter.popupHeight", 560)
                 settle(70)
                 check(rightPopup.visibleApps.length >= 8 && rightPopup.visibleApps.length <= 12,
                     "420x560 populated Activity should fill available height (got " + rightPopup.visibleApps.length + ")")
-                assertInside(findByObjectName(rightContentHost, "notificationCenterActivityPane"), rightContentHost, "populated 420x560 activityPane")
+                const actPane420 = findByObjectName(rightContentHost, "notificationCenterActivityPane")
+                assertInside(actPane420, rightContentHost, "populated 420x560 activityPane")
+                const graphCard420 = findByObjectName(rightContentHost, "notificationCenterActivityGraphCard")
+                const graphCanvas420 = findByObjectName(rightContentHost, "activityUsageGraphCanvas")
+                assertInside(graphCard420, actPane420, "420x560 activityGraphCard")
+                assertInside(graphCanvas420, graphCard420, "420x560 activityUsageGraphCanvas")
+
+                // Verify graph slot pinning survives hover exit and resets on range switch
+                rightPopup.activityPinnedSlot = 9
+                rightPopup.activityHoveredSlot = 14
+                check(rightPopup.activityActiveSlot === 14, "Hover should take temporary precedence over pinned slot")
+                rightPopup.activityHoveredSlot = -1
+                check(rightPopup.activityActiveSlot === 9, "Pinned slot must survive mouse exit")
+                rightPopup.activityRangeDays = 7
+                settle(40)
+                check(rightPopup.activityPinnedSlot === -1 && rightPopup.activityGraphPoints.length === 7,
+                    "Range switch to 7d must reset pinned slot and expose 7 daily buckets")
+                rightPopup.activityRangeDays = 1
+                settle(40)
 
                 Config.setNestedValue("notificationCenter.popupWidth", 760)
                 Config.setNestedValue("notificationCenter.popupHeight", 900)
                 settle(70)
                 check(rightPopup.visibleApps.length === 12 && rightPopup.hiddenAppCount === 0,
                     "760x900 populated Activity should show all 12 apps, got " + rightPopup.visibleApps.length)
-                assertInside(findByObjectName(rightContentHost, "notificationCenterActivityPane"), rightContentHost, "populated 760x900 activityPane")
+                const actPane760 = findByObjectName(rightContentHost, "notificationCenterActivityPane")
+                assertInside(actPane760, rightContentHost, "populated 760x900 activityPane")
+                assertInside(findByObjectName(rightContentHost, "notificationCenterActivityGraphCard"), actPane760, "760x900 activityGraphCard")
+                assertInside(findByObjectName(rightContentHost, "activityUsageGraphCanvas"), findByObjectName(rightContentHost, "notificationCenterActivityGraphCard"), "760x900 activityUsageGraphCanvas")
 
                 // Clamped tiny output height: visibleAppLimit hits 0 while todayApps > 0 -> empty state must NOT falsely show
                 rightStageFrame.height = 140

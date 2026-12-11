@@ -8,10 +8,11 @@ Loader {
     id: root
     property bool vertical: false
     property color color: Appearance.colors.colOnSurfaceVariant
+    readonly property bool _rotatedAxes: Math.abs(Math.round(root.rotation) % 180) === 90
     active: KeyboardIndicators.hasPanelIndicators
     visible: active
-    Layout.preferredWidth: active && item ? item.implicitWidth : 0
-    Layout.preferredHeight: active && item ? item.implicitHeight : 0
+    Layout.preferredWidth: active && item ? (root._rotatedAxes ? item.implicitHeight : item.implicitWidth) : 0
+    Layout.preferredHeight: active && item ? (root._rotatedAxes ? item.implicitWidth : item.implicitHeight) : 0
 
     sourceComponent: Item {
         implicitWidth: root.vertical ? indicatorColumn.implicitWidth : indicatorRow.implicitWidth
@@ -137,6 +138,7 @@ Loader {
             StyledText {
                 opacity: KeyboardIndicators.layoutVisible ? 1 : 0
                 visible: opacity > 0
+                anchors.horizontalCenter: parent.horizontalCenter
                 horizontalAlignment: Text.AlignHCenter
                 text: KeyboardIndicators.currentLayoutCodeMultiline
                 font.pixelSize: text.includes("\n") ? Appearance.font.pixelSize.smallie : Appearance.font.pixelSize.small

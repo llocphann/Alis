@@ -111,7 +111,7 @@ def _inventory_tree(root, *, ignore_names=("manifest.json",)):
             if len(inventory) >= 512 or path.stat().st_size > 8 * 1024 * 1024:
                 raise ValueError("oversized payload")
             total += path.stat().st_size
-            if total > 64 * 1024 * 1024:
+            if total > 160 * 1024 * 1024:
                 raise ValueError("oversized package")
             inventory[name] = hashlib.sha256(path.read_bytes()).hexdigest()
         elif not path.is_file() and not path.is_dir():

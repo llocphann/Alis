@@ -163,7 +163,11 @@ Item {
     }
 
     function _zoneContains(ids, id) {
-        return Array.isArray(ids) && ids.indexOf(id) >= 0
+        const list = Array.isArray(ids)
+            ? ids
+            : (ids && typeof ids === "object" && typeof ids.length === "number" && ids.objectName === undefined
+                ? Array.from(ids) : [])
+        return list.indexOf(id) >= 0
     }
     readonly property real _utilityWeightLeft:
         root._zoneContains(root._leftIds, "utilButtons")
@@ -354,6 +358,7 @@ Item {
 
     function performScrollAction(action: string, isUp: bool): void {
         if (action === "brightness") {
+            if (!root.brightnessMonitor) return;
             const step = 0.05;
             root.brightnessMonitor.setBrightness(
                 root.brightnessMonitor.brightness + (isUp ? step : -step));
@@ -1145,6 +1150,7 @@ Item {
             Repeater {
                 model: rightCenterGroup._confirmFx ? 3 : 0
                 Text {
+                    id: confirmFxText
                     property int _delay: index * 120
                     text: "🫃🏻"
                     font.pixelSize: 22
@@ -1153,34 +1159,44 @@ Item {
                     z: 10
                     scale: 0
                     opacity: 0
-                    SequentialAnimation on y {
-                        PauseAnimation { duration: _delay }
-                        NumberAnimation {
-                            to: -20
-                            duration: 1200
-                            easing.type: Easing.OutCubic
+                    ParallelAnimation {
+                        running: true
+                        SequentialAnimation {
+                            PauseAnimation { duration: confirmFxText._delay }
+                            NumberAnimation {
+                                target: confirmFxText
+                                property: "y"
+                                to: -20
+                                duration: 1200
+                                easing.type: Easing.OutCubic
+                            }
                         }
-                    }
-                    SequentialAnimation on scale {
-                        PauseAnimation { duration: _delay }
-                        NumberAnimation {
-                            to: 1.3
-                            duration: 250
-                            easing.type: Easing.OutBack
+                        SequentialAnimation {
+                            PauseAnimation { duration: confirmFxText._delay }
+                            NumberAnimation {
+                                target: confirmFxText
+                                property: "scale"
+                                from: 0
+                                to: 1.3
+                                duration: 250
+                                easing.type: Easing.OutBack
+                            }
+                            NumberAnimation { target: confirmFxText; property: "scale"; to: 1.0; duration: 200 }
+                            PauseAnimation { duration: 500 }
+                            NumberAnimation {
+                                target: confirmFxText
+                                property: "scale"
+                                to: 0
+                                duration: 300
+                                easing.type: Easing.InBack
+                            }
                         }
-                        NumberAnimation { to: 1.0; duration: 200 }
-                        PauseAnimation { duration: 500 }
-                        NumberAnimation {
-                            to: 0
-                            duration: 300
-                            easing.type: Easing.InBack
+                        SequentialAnimation {
+                            PauseAnimation { duration: confirmFxText._delay }
+                            NumberAnimation { target: confirmFxText; property: "opacity"; from: 0; to: 1; duration: 200 }
+                            PauseAnimation { duration: 700 }
+                            NumberAnimation { target: confirmFxText; property: "opacity"; to: 0; duration: 350 }
                         }
-                    }
-                    SequentialAnimation on opacity {
-                        PauseAnimation { duration: _delay }
-                        NumberAnimation { to: 1; duration: 200 }
-                        PauseAnimation { duration: 700 }
-                        NumberAnimation { to: 0; duration: 350 }
                     }
                 }
             }

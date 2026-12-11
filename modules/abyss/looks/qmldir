@@ -10,3 +10,4 @@ AbyssSlider 1.0 AbyssSlider.qml
 AbyssSearchField 1.0 AbyssSearchField.qml
 AbyssCheckBox 1.0 AbyssCheckBox.qml
 AbyssStageActiveWindows 1.0 AbyssStageActiveWindows.qml
+AbyssFloatingLiquidPopup 1.0 AbyssFloatingLiquidPopup.qml

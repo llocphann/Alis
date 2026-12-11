@@ -51,6 +51,10 @@ Item {
     property bool _evictedClosePending: false
     property real offsetScale: 1
     readonly property real revealProgress: 1 - offsetScale
+    readonly property int _motionDuration: !AbyssStyle.motionEnabled ? 0
+        : (root.latchedFloatingPopup
+            ? Math.max(300, AbyssStyle.motionNormal)
+            : AbyssStyle.motionNormal)
     readonly property string desiredKind:
         requestedOpen ? String(requestedKind ?? "") : ""
 
@@ -143,7 +147,7 @@ Item {
             return
         }
         retractTimer._retries = 0
-        retractTimer.interval = Math.max(1, AbyssStyle.motionNormal + 20)
+        retractTimer.interval = Math.max(1, root._motionDuration + 20)
         root.offsetScale = 1
         if (AbyssStyle.motionEnabled)
             retractTimer.restart()
@@ -204,7 +208,7 @@ Item {
     Behavior on offsetScale {
         enabled: AbyssStyle.motionEnabled && root.resident
         NumberAnimation {
-            duration: AbyssStyle.motionNormal
+            duration: root._motionDuration
             easing.type: Easing.InOutCubic
         }
     }
@@ -221,7 +225,7 @@ Item {
     Timer {
         id: retractTimer
         property int _retries: 0
-        interval: Math.max(1,AbyssStyle.motionNormal+20)
+        interval: Math.max(1, root._motionDuration + 20)
         repeat: false
         onTriggered: {
             if (!root.resident || root.desiredKind === root.activeKind) {

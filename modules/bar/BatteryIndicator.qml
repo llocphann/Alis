@@ -94,12 +94,32 @@ MouseArea {
 
         ColumnLayout {
             id: verticalStack
+            objectName: "verticalBatteryStack"
             anchors.centerIn: parent
             visible: root.verticalContent
-            spacing: Math.max(2, Math.round(2 * root.moduleScale))
+            spacing: Math.max(3, Math.round(3 * root.moduleScale))
+
+            MaterialSymbol {
+                id: verticalStatusIcon
+                objectName: "verticalBatteryStatusIcon"
+                visible: root.isCharging || root.acHeld
+                Layout.alignment: Qt.AlignHCenter
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                fill: root.isCharging ? 1 : 0
+                text: root.isCharging ? "bolt" : "power"
+                iconSize: Math.max(11, Math.round(12 * root.moduleScale))
+                color: root.isCharging ? Appearance.colors.colPrimary : root.textColor
+
+                Behavior on color {
+                    enabled: Appearance.animationsEnabled
+                    ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
+                }
+            }
 
             BatteryGlyph {
                 id: verticalGlyph
+                objectName: "verticalBatteryGlyph"
                 Layout.alignment: Qt.AlignHCenter
                 percentage: root.percentage
                 isCharging: root.isCharging
@@ -108,11 +128,13 @@ MouseArea {
                 isChargeLimited: root.isChargeLimited
                 isFullyCharged: root.isFullyCharged
                 isLow: root.isLow
+                showStatusBadge: false
                 scaleFactor: root.moduleScale * 0.92
             }
 
             StyledText {
                 id: verticalPercentText
+                objectName: "verticalBatteryPercent"
                 Layout.alignment: Qt.AlignHCenter
                 text: root.displayPercent + "%"
                 color: root.textColor

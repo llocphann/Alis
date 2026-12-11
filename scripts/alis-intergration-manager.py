@@ -36,8 +36,8 @@ ARCHIVE = "https://api.github.com/repos/llocphann/Alis-Intergration/tarball/"
 PAYLOAD = ("AlisSession.qml", "LICENSE", "plugins/", "services/", "modules/", "assets/",
            "scripts/integrations/", "scripts/todo/", "scripts/notes/")
 MAX_COMMIT_META = 16 * 1024 * 1024
-MAX_ARCHIVE = 32 * 1024 * 1024
-MAX_PAYLOAD = 64 * 1024 * 1024
+MAX_ARCHIVE = 160 * 1024 * 1024
+MAX_PAYLOAD = 160 * 1024 * 1024
 MAX_FILE_SIZE = 8 * 1024 * 1024
 MAX_FILES = 512
 MAX_MEMBERS = 4096
@@ -59,6 +59,7 @@ EXECUTABLE = {
     "plugins/local_music/scripts/local_music_lyrics.py",
 }
 BUILTIN_PLUGIN_IDS = ("alis_files", "local_music", "nexus", "spaced_repetition", "exercises_tracker")
+NON_REMOVABLE_PLUGIN_IDS = ("nexus",)
 _EXTERNAL_HELPER_PREFIX = f"assets/helpers/{_LEGACY_PREFIX}-"
 EXECUTABLE.update({_EXTERNAL_HELPER_PREFIX + "battery-charge-limit",
                    _EXTERNAL_HELPER_PREFIX + "thinkfan"})
@@ -215,7 +216,10 @@ def assemble(files, revision, target, *, base_only=False):
         digests[name] = sha256(data)
     manifest["sourceSha"] = revision
     manifest["files"] = digests
-    (target / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    manifest_text = json.dumps(manifest, indent=2) + "\n"
+    if len(manifest_text.encode("utf-8")) > 60000:
+        manifest_text = json.dumps(manifest, separators=(",", ":")) + "\n"
+    (target / "manifest.json").write_text(manifest_text)
     return manifest
 
 
@@ -642,8 +646,11 @@ def _fetch_plugin_payload(plugin_id, revision_fetch, archive_fetch, source_dir=N
         files = _read_dir_plugin_files(src / "plugins" / plugin_id, plugin_id)
         rev = revision_fetch() if revision_fetch is not None else ""
         if not SHA.fullmatch(rev) and (src / ".git").exists():
-            proc = subprocess.run(["git", "-C", str(src), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
-            rev = proc.stdout.strip()
+            try:
+                proc = subprocess.run(["git", "-C", str(src), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10, check=False)
+                rev = proc.stdout.strip()
+            except (subprocess.TimeoutExpired, OSError):
+                rev = ""
         if not SHA.fullmatch(rev):
             h = hashlib.sha1()
             for k in sorted(files):
@@ -811,12 +818,16 @@ def _post_install_plugin_hook(home, plugin_id, *, no_build=False, package_dir=No
     if installer is None:
         return None
     cmd = ["/usr/bin/python3", str(installer), *_plugin_hook_scope_args(home, include_cache=True)]
-    proc = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError(f"Post-install hook timed out for {plugin_id}") from exc
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout).strip()[-400:]
         raise ValueError(f"Failed running post-install hook for {plugin_id}: {detail or f'exit {proc.returncode}'}")
@@ -1151,6 +1162,8 @@ def operate(action, home, shell_root, revision_fetch=None, archive_fetch=None,
             if not isinstance(plugin_id, str) or not plugin_id.strip():
                 raise ValueError("remove-plugin requires a plugin id")
             plugin_id = plugin_id.strip()
+            if plugin_id in NON_REMOVABLE_PLUGIN_IDS:
+                raise ValueError(f"Built-in plugin {plugin_id} cannot be uninstalled; disable it instead")
             package_dir = bundled if bundled.is_dir() else (home / "releases" / current if current else None)
             valid_ids = _known_plugin_ids(shell_root, package_dir)
             if plugin_id not in valid_ids:

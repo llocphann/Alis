@@ -906,7 +906,7 @@ function checkedBatch(placements,ids,action,value,width,height,options,fontScale
     if(action==="cornerWrap" && value && items.some(function(p) {return !canCornerWrap(p.kind);}))
         return deny("This module type cannot bend around a corner");
     if(action==="detached" && value && items.some(function(p) {return !canDetachModule(p.kind);}))
-        return deny("This module type cannot detach from the Screen Edge");
+        return deny("This module type cannot become an Island Module");
     var records=(action==="locked" || action==="joinCorner") && value ? (displayedRecords || geometry(placements,width,height,options,fontScale)) : [];
     if(action==="locked" && value && conflicts(records).length)return deny(conflicts(records)[0]);
     if(action==="joinCorner" && value && items.some(function(p) {

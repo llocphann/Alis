@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -289,6 +290,7 @@ ContentPage {
                 Layout.alignment: Qt.AlignTop
                 Layout.preferredHeight: item?.implicitHeight ?? 0
                 visible: active
+                asynchronous: status !== Loader.Ready && Quickshell.env("QT_QUICK_BACKEND") !== "software"
                 active: root.twoColumnModulesBar
                 source: "BarConfig.qml"
                 onLoaded: {
@@ -308,6 +310,7 @@ ContentPage {
             Layout.alignment: Qt.AlignTop
             Layout.preferredHeight: item?.implicitHeight ?? 0
             visible: active
+            asynchronous: status !== Loader.Ready && Quickshell.env("QT_QUICK_BACKEND") !== "software"
             active: controls.activeSection === "bar" || controls.activeSection === "modules" || root.twoColumnModulesBar
             sourceComponent: Component {
                 BarConfig {
@@ -343,6 +346,7 @@ ContentPage {
                 Layout.alignment: Qt.AlignTop
                 Layout.preferredHeight: item?.implicitHeight ?? 0
                 visible: active
+                asynchronous: status !== Loader.Ready && Quickshell.env("QT_QUICK_BACKEND") !== "software"
                 active: controls.activeSection === "popups"
                 source: "InterfaceConfig.qml"
                 onLoaded: {
@@ -447,6 +451,7 @@ ContentPage {
         Layout.fillWidth: true
         Layout.preferredHeight: item?.implicitHeight ?? 0
         visible: active
+        asynchronous: status !== Loader.Ready && Quickshell.env("QT_QUICK_BACKEND") !== "software"
         active: controls.activeSection === "dock"
         source: "DockConfig.qml"
         onLoaded: item.embedded = true
@@ -456,6 +461,7 @@ ContentPage {
         Layout.fillWidth: true
         Layout.preferredHeight: item?.implicitHeight ?? 0
         visible: active
+        asynchronous: status !== Loader.Ready && Quickshell.env("QT_QUICK_BACKEND") !== "software"
         active: controls.activeSection === "sidebars"
         source: "SidebarsConfig.qml"
         onLoaded: { item.embedded = true; item.activeSection = root.sidebarSection }

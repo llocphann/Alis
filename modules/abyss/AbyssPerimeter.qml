@@ -15,6 +15,7 @@ import qs.modules.abyss.looks
 import "looks/AbyssGeometry.js" as Geometry
 import "looks/AbyssLayout.js" as ModuleLayout
 import "looks/AbyssPresentation.js" as Presentation
+import "../common/functions/PopupFocus.js" as PopupFocus
 
 Scope {
     id: root
@@ -227,7 +228,10 @@ Scope {
         function onIsOpenChanged(): void {
             if (AlisIntergration.alisFiles?.isOpen && (AlisIntergration.alisFiles?.overlayMode ?? true)) {
                 root.largeTargetOutput = GlobalStates.resolveOutputName("",[])
-                root.closeOtherHeavyOverlays("files")
+                if (!Boolean(AlisIntergration.alisFiles?.portalActive))
+                    root.closeOtherHeavyOverlays("files")
+                else
+                    root.yieldCompanionOnAllOutputs()
             }
         }
     }
@@ -1334,7 +1338,7 @@ Scope {
             Item { id: emptyInput; width: 0; height: 0 }
             readonly property bool overviewDragging: aux.open && (aux.contentItem.item?.applicationDragActive ?? false)
             readonly property Region dragPassThrough: Region {}
-            mask: window.overviewDragging ? dragPassThrough : polkitBody.visualResident ? polkitInputMask : liquid.activeDialog ? dialogInputMask : utility.open ? utilityInputMask : (window._probeMaskProxy ? probeProxyInputMask : nativeInputMask)
+            mask: window.overviewDragging ? dragPassThrough : polkitBody.visualResident ? polkitInputMask : (liquid.activeDialog && !dialogBody._pairedWithRightPanel) ? dialogInputMask : utility.open ? utilityInputMask : (window._probeMaskProxy ? probeProxyInputMask : nativeInputMask)
             // Equally shaped alternative Region identity. An explicit IPC
             // toggle tests re-binding QWindow.mask instead of only sending
             // Region.changed. No full-output/unmasked pointer interception.
@@ -1347,9 +1351,16 @@ Scope {
                 height: polkitBody.inputBounds.height
             }
             readonly property Region dialogInputMask: Region {
-                x: dialogBody.inputBounds.x; y: dialogBody.inputBounds.y
-                width: window.presented && field.ready ? dialogBody.inputBounds.width : 0
-                height: dialogBody.inputBounds.height
+                Region {
+                    x: window.overlayPopupBounds.x; y: window.overlayPopupBounds.y
+                    width: window.presented && field.ready && window.overlayPopupActive ? window.overlayPopupBounds.width : 0
+                    height: window.overlayPopupBounds.height
+                }
+                Region {
+                    x: dialogBody.inputBounds.x; y: dialogBody.inputBounds.y
+                    width: window.presented && field.ready ? dialogBody.inputBounds.width : 0
+                    height: dialogBody.inputBounds.height
+                }
             }
             readonly property Region utilityInputMask: Region {
                 Region {
@@ -1372,6 +1383,7 @@ Scope {
                 Region { x: rightReveal.x; y: rightReveal.y; width: rightReveal.available ? rightReveal.width : 0; height: rightReveal.height }
                 Region { x: leftPanel.inputBounds.x; y: leftPanel.inputBounds.y; width: window.presented && field.ready ? leftPanel.inputBounds.width : 0; height: leftPanel.inputBounds.height }
                 Region { x: rightPanel.inputBounds.x; y: rightPanel.inputBounds.y; width: window.presented && field.ready ? rightPanel.inputBounds.width : 0; height: rightPanel.inputBounds.height }
+                Region { x: dialogBody.inputBounds.x; y: dialogBody.inputBounds.y; width: window.presented && field.ready ? dialogBody.inputBounds.width : 0; height: dialogBody.inputBounds.height }
                 Region { regions: window.presented && field.ready ? liquid.nativeInputRegions : [] }
                 Region { x: dock.inputBounds.x; y: dock.inputBounds.y; width: window.presented && field.ready && !window.widgetStageEditing ? dock.inputBounds.width : 0; height: dock.inputBounds.height }
                 Region { item:corners.notesAvailable ? corners.notesAnchor : emptyInput }
@@ -1404,7 +1416,8 @@ Scope {
             }
             function yieldCompanion(): void {
                 companionExtension.yieldToUser()
-                if (companionExtension.popupOpen && !companionExtension.editing)
+                if (companionExtension.popupOpen && !companionExtension.editing
+                        && !Boolean(AlisIntergration.alisFiles?.portalActive))
                     companionExtension.handleEscape()
             }
             function closeGenericPopup(expectedKind = ""): void {
@@ -1591,6 +1604,7 @@ Scope {
                 }
                 const interactivePopupHosts = window._popupHosts()
                     .filter(h => Boolean(h.presented && h.acceptsInput && h.ready
+                        && !h._hoverExitFreeze
                         && ((h.hostedPopup?.keyboardFocus ?? false)
                             || (h.hostedPopup?.keyboardFocusOnDemand ?? false))))
                 const sidebarAndPopupPeers = interactivePopupHosts
@@ -1612,6 +1626,10 @@ Scope {
                 ].concat(sidebarAndPopupPeers)
                 for (const host of candidateHosts) {
                     if (!host || !host.presented || !host.acceptsInput || !(host.ready || host.loadingPresentationActive))
+                        continue
+                    if (Boolean(host._hoverExitFreeze)
+                            || (host === leftPanel && (leftReveal.ownedOpen || leftReveal.transientOpen) && !window.screenEdgeHoverSessionActive)
+                            || (host === rightPanel && (rightReveal.ownedOpen || rightReveal.transientOpen) && !window.screenEdgeHoverSessionActive))
                         continue
                     const item = host.ready ? (host.embeddedItem ?? host.contentItem?.item ?? null) : null
                     if (item && typeof item.focusPrimarySurface === "function") {
@@ -1649,6 +1667,19 @@ Scope {
                 onActivated: window.cancelDashboardEditFromEscape()
                 onActivatedAmbiguously: console.warn(
                     "[DashboardEscape] ambiguous Escape shortcut in Abyss output")
+            }
+            Shortcut {
+                id: dialogBodyEscapeShortcut
+                sequences: ["Escape"]
+                context: Qt.WindowShortcut
+                autoRepeat: false
+                enabled: window.presented && field.ready
+                    && !GlobalStates.settingsNativeDialogOpen
+                    && dialogBody.presented
+                    && !dashboardEditEscapeShortcut.enabled
+                    && liquid.popupExclusiveFocus
+                onActivated: perimeterEscapeFallback.triggerEscape()
+                onActivatedAmbiguously: perimeterEscapeFallback.triggerEscape()
             }
             Shortcut {
                 id: perimeterInteractiveEscapeShortcut
@@ -1701,6 +1732,20 @@ Scope {
                         return
                     }
                     if (window.closeActiveOverlayPopups()) {
+                        if (event) event.accepted = true
+                        window.ensureEscapeFocus()
+                        return
+                    }
+                    if (dialogBody.presented && liquid.activeDialog) {
+                        liquid.activeDialog.dismiss()
+                        if (event) event.accepted = true
+                        window.ensureEscapeFocus()
+                        return
+                    }
+                    if (filesBody.presented
+                            && Boolean(AlisIntergration.alisFiles?.portalActive)
+                            && typeof filesBody.contentItem?.item?.handleEscape === "function"
+                            && filesBody.contentItem.item.handleEscape()) {
                         if (event) event.accepted = true
                         window.ensureEscapeFocus()
                         return
@@ -2091,6 +2136,80 @@ Scope {
                 sourceInputRegions: (bar.visible ? bar.inputRegions : []).concat(
                     (editorLoader.item?.visible ?? false) ? (editorLoader.item?.inputRegions ?? []) : [])
             }
+            property var _pendingWindowCloseSplashes: []
+            function _resolveWindowBottomSplash(win, isOpen): var {
+                const active = isOpen
+                    ? NiriService.abyssLiquidWindowOpenActive
+                    : NiriService.abyssLiquidWindowCloseActive
+                if (!window.presented || !active
+                        || !liquid.waves.motionAllowed || Number(window.paintInsets?.bottom ?? 0) <= 0.001)
+                    return null
+                if (String(win?.app_id ?? "").toLowerCase() === "xembedsniproxy")
+                    return null
+                const ws = win?.workspace_id !== undefined ? NiriService.workspaces?.[win.workspace_id] : null
+                if (!ws || String(ws.output ?? "") !== window.outputName || !ws.is_active)
+                    return null
+                return {
+                    along: window.width * 0.5,
+                    span: Math.max(64, Math.min(148, window.width * 0.085))
+                }
+            }
+            function _scheduleNextWindowCloseSplash(): void {
+                const queue = window._pendingWindowCloseSplashes
+                if (!Array.isArray(queue) || queue.length === 0) {
+                    windowCloseSplashTimer.stop()
+                    return
+                }
+                const delay = Math.max(16, queue[0].dueAt - Date.now())
+                windowCloseSplashTimer.interval = delay
+                windowCloseSplashTimer.restart()
+            }
+            Timer {
+                id: windowCloseSplashTimer
+                repeat: false
+                onTriggered: {
+                    const now = Date.now()
+                    const remaining = []
+                    const queue = window._pendingWindowCloseSplashes ?? []
+                    for (let i = 0; i < queue.length; ++i) {
+                        const entry = queue[i]
+                        if (entry.dueAt <= now + 8) {
+                            if (window.presented && NiriService.abyssLiquidWindowCloseActive
+                                    && liquid.waves.motionAllowed && Number(window.paintInsets?.bottom ?? 0) > 0.001)
+                                liquid.impulse("bottom", entry.along, entry.span, -0.46, 1.5, "close")
+                        } else {
+                            remaining.push(entry)
+                        }
+                    }
+                    window._pendingWindowCloseSplashes = remaining
+                    window._scheduleNextWindowCloseSplash()
+                }
+            }
+            Connections {
+                target: NiriService
+                function onAbyssLiquidWindowCloseActiveChanged(): void {
+                    if (!NiriService.abyssLiquidWindowCloseActive) {
+                        window._pendingWindowCloseSplashes = []
+                        windowCloseSplashTimer.stop()
+                    }
+                }
+                function onWindowOpened(win): void {
+                    const hit = window._resolveWindowBottomSplash(win, true)
+                    if (!hit) return
+                    liquid.impulse("bottom", hit.along, hit.span, 0.42, 1.4, "open")
+                }
+                function onWindowClosed(win): void {
+                    const hit = window._resolveWindowBottomSplash(win, false)
+                    if (!hit) return
+                    const slowdown = Math.max(0.5, Math.min(5.0, Number(NiriService.animationSlowdown) || 1.0))
+                    const dueAt = Date.now() + Math.round(255 * slowdown)
+                    const next = (window._pendingWindowCloseSplashes ?? []).slice(-3)
+                    next.push({ dueAt: dueAt, along: hit.along, span: hit.span })
+                    next.sort((a, b) => a.dueAt - b.dueAt)
+                    window._pendingWindowCloseSplashes = next
+                    window._scheduleNextWindowCloseSplash()
+                }
+            }
             readonly property var sideObstacles: {
                 // Keep the filter phase before either selected record read.
                 const leftVisible = leftPanel.progress > 0.001
@@ -2137,7 +2256,7 @@ Scope {
                 && (Config.options?.abyss?.sidebars?.hoverEnabled ?? true)
                 && Geometry.targets(window.outputName,Config.options?.sidebar?.screenList ?? [],Quickshell.screens.map(s=>s.name))
             readonly property bool sidebarOpeningAllowed: !utility.open
-                && !controls.open && !clipboardBody.open && !dialogBody.open && !GlobalStates.settingsNativeDialogOpen
+                && !controls.open && !clipboardBody.open && !(dialogBody.open && !dialogBody._pairedWithRightPanel) && !GlobalStates.settingsNativeDialogOpen
                 && !PolkitService.active && !GlobalStates.regionSelectorOpen
             function edgebarLocation(role): var {
                 const targetRole = String(role ?? "")
@@ -2264,9 +2383,14 @@ Scope {
             readonly property bool leftSidebarDirectInteracting: leftReveal.edgeHovered
                 || leftReveal.bodyHovered
                 || (leftPanel.open && leftPanel.contentFocused)
+            readonly property bool dialogEditorFocusHeld: dialogBody.presented
+                && PopupFocus.editableDescendant(window.activeWindowFocusItem, dialogBody.contentParent)
+            readonly property bool dialogDirectInteracting: dialogBody.presented
+                && (dialogBodyHover.hovered || window.dialogEditorFocusHeld)
             readonly property bool rightSidebarDirectInteracting: rightReveal.edgeHovered
                 || rightReveal.bodyHovered
                 || (rightPanel.open && rightPanel.contentFocused)
+                || (dialogBody._pairedWithRightPanel && window.dialogDirectInteracting)
             // Acyclic direct-hover union for the shared per-output Screen Edge session.
             // Must never read derived holds (peerHovered, _sharedPeerHeld, exitGraceHeld,
             // effectiveContentHovered, h.open, or edgeSessionBridgeHeld).
@@ -2290,6 +2414,7 @@ Scope {
                 || window.anyStyledPopupDirectInteracting
                 || window.leftSidebarDirectInteracting
                 || window.rightSidebarDirectInteracting
+                || window.dialogDirectInteracting
                 || corners.notesHoverDirectInteracting
                 || corners.centerHoverDirectInteracting
                 || window.overviewDirectInteracting
@@ -2305,7 +2430,7 @@ Scope {
                 window.dockHovered
                 || Boolean(root.revealedBars[window.outputName])
                 || bar.anyHoverAutoHideModuleRevealed
-                || leftPanel.open || rightPanel.open
+                || leftPanel.open || rightPanel.open || dialogBody.open
                 || popup.open || corners.notesOpen || corners.centerOpen
                 || window._popupHosts().some(h => Boolean(h.hostedPopup?._lingerVisible))
             property bool _edgeSessionBridgeLatch: false
@@ -2350,6 +2475,7 @@ Scope {
                     window.clearScreenEdgeHoverBridge()
             }
             onScreenEdgeHoverSessionActiveChanged: {
+                window.syncDialogHoverSession()
                 const autoHideEnabled = Boolean(Config.options?.bar?.autoHide?.enable ?? false)
                 if (window.screenEdgeHoverSessionActive) {
                     if (autoHideEnabled && Boolean(root.revealedBars[window.outputName])) {
@@ -2373,6 +2499,82 @@ Scope {
                     if (dock.fifoAutoClosable)
                         liquid.noteHoverSurfaceLeave("dock", true)
                     dockClose.restart()
+                }
+            }
+            property bool _dialogSawHoverSession: false
+            readonly property bool dialogHoverAutoClosable: dialogBody._pairedWithRightPanel
+                && dialogBody.open
+                && !window.dialogEditorFocusHeld
+                && GlobalStates.activeContextMenuCount === 0
+                && !window.overlayPopupActive
+                && !polkitBody.open
+                && !GlobalStates.settingsNativeDialogOpen
+            readonly property bool dialogBlocksSidebarClose: dialogBody.open
+                && (!window.dialogHoverAutoClosable || !window._dialogSawHoverSession)
+            Timer {
+                id: dialogHoverHideTimer
+                interval: 240
+                repeat: false
+                onTriggered: {
+                    if (!dialogBody.open || !window.dialogHoverAutoClosable
+                            || !window._dialogSawHoverSession
+                            || window.screenEdgeHoverSessionActive
+                            || window.dialogDirectInteracting)
+                        return
+                    liquid.requestHoverSurfaceClose("dialog", () => {
+                        if (!dialogBody.open || !window.dialogHoverAutoClosable
+                                || !window._dialogSawHoverSession
+                                || window.screenEdgeHoverSessionActive
+                                || window.dialogDirectInteracting) {
+                            liquid.cancelHoverSurfaceClose("dialog")
+                            return
+                        }
+                        if (liquid.activeDialog)
+                            liquid.activeDialog.dismiss()
+                    })
+                }
+            }
+            function syncDialogHoverSession(): void {
+                if (!dialogBody.open || !dialogBody._pairedWithRightPanel) {
+                    dialogHoverHideTimer.stop()
+                    window._dialogSawHoverSession = false
+                    liquid.clearHoverSurface("dialog")
+                    return
+                }
+                if (window.screenEdgeHoverSessionActive || window.dialogDirectInteracting) {
+                    window._dialogSawHoverSession = true
+                    dialogHoverHideTimer.stop()
+                    liquid.cancelHoverSurfaceClose("dialog")
+                    liquid.noteHoverSurfaceActive("dialog", window.dialogHoverAutoClosable)
+                    return
+                }
+                if (!window._dialogSawHoverSession) {
+                    dialogHoverHideTimer.stop()
+                    liquid.cancelHoverSurfaceClose("dialog")
+                    return
+                }
+                if (!window.dialogHoverAutoClosable) {
+                    dialogHoverHideTimer.stop()
+                    liquid.cancelHoverSurfaceClose("dialog")
+                    liquid.noteHoverSurfaceLeave("dialog", false)
+                    return
+                }
+                liquid.noteHoverSurfaceLeave("dialog", true)
+                const fifoEntry = liquid._fifoHoverState?.["dialog"]
+                if (!fifoEntry?.pendingClose && !fifoEntry?.closing && !dialogHoverHideTimer.running)
+                    dialogHoverHideTimer.restart()
+            }
+            onDialogDirectInteractingChanged: window.syncDialogHoverSession()
+            onDialogHoverAutoClosableChanged: window.syncDialogHoverSession()
+            Connections {
+                target: liquid
+                function onActiveDialogChanged(): void {
+                    dialogHoverHideTimer.stop()
+                    liquid.cancelHoverSurfaceClose("dialog")
+                    window._dialogSawHoverSession = Boolean(liquid.activeDialog)
+                        && dialogBody._pairedWithRightPanel
+                        && (window.screenEdgeHoverSessionActive || window.dialogDirectInteracting)
+                    window.syncDialogHoverSession()
                 }
             }
             readonly property int earliestSidebarOrder: {
@@ -2460,7 +2662,7 @@ Scope {
                 width: horizontal ? triggerSpan : triggerThickness
                 height: horizontal ? triggerThickness : triggerSpan
                 openingAllowed: window.sidebarOpeningAllowed
-                closeBlocked: GlobalStates.activeContextMenuCount>0 || polkitBody.open || dialogBody.open || GlobalStates.settingsNativeDialogOpen
+                closeBlocked: GlobalStates.activeContextMenuCount>0 || window.overlayPopupActive || polkitBody.open || window.dialogBlocksSidebarClose || GlobalStates.settingsNativeDialogOpen || Boolean(AlisIntergration.alisFiles?.portalActive)
                 z: 220
             }
             SidebarReveal {
@@ -2874,7 +3076,7 @@ Scope {
                     open: window.presented && field.ready
                         && (hostedPopup?.presentationActive ?? false)
                         && ((hostedPopup?.requestedVisible ?? false)
-                            || ((hostedPopup?.hoverActivates ?? false)
+                            || (((hostedPopup?.hoverActivates ?? false) || floatingPopup)
                                 && (hostedPopup?._lingerVisible ?? false)))
                     animatePresentation: true
                     // The notification/history surface already animates
@@ -2983,7 +3185,12 @@ Scope {
                             })
                         }
                     }
-                    onCloseRequested: hostedPopup?.dismissPresentation()
+                    onCloseRequested: {
+                        if (floatingPopup && typeof hostedPopup?.retractPresentation === "function")
+                            hostedPopup.retractPresentation()
+                        else
+                            hostedPopup?.dismissPresentation()
+                    }
                     Component.onCompleted: {
                         _latchedExplicitIntent = semanticOpen ? explicitOrFocusedPopup : false
                         liquid.registerPopupHost(index,styledPopupHost)
@@ -3411,7 +3618,7 @@ Scope {
                 retainAfterFirstOpen: true
                 idleUnloadEnabled: !window._keepPanelsWarm
                 evictOnMemoryPressure: true
-                warmIdleUnloadMs: 1800000
+                warmIdleUnloadMs: 360000
                 identity: "aux"
                 controller: liquid
                 anchors.fill: parent
@@ -3457,7 +3664,7 @@ Scope {
                 retainAfterFirstOpen: true
                 idleUnloadEnabled: !window._keepPanelsWarm
                 evictOnMemoryPressure: true
-                warmIdleUnloadMs: 1800000
+                warmIdleUnloadMs: 360000
                 monotonicNotificationReveal: true
                 identity: "settings"
                 controller: liquid
@@ -3520,7 +3727,7 @@ Scope {
                 retainAfterFirstOpen: true
                 idleUnloadEnabled: !window._keepPanelsWarm
                 evictOnMemoryPressure: true
-                warmIdleUnloadMs: 1800000
+                warmIdleUnloadMs: 480000
                 monotonicNotificationReveal: true
                 identity: "dashboard"
                 controller: liquid
@@ -3556,7 +3763,7 @@ Scope {
                 retainAfterFirstOpen: Boolean(AlisIntergration.nexusEnabled)
                 idleUnloadEnabled: !window._keepPanelsWarm
                 evictOnMemoryPressure: true
-                warmIdleUnloadMs: 1800000
+                warmIdleUnloadMs: 480000
                 monotonicNotificationReveal: true
                 identity: "nexus"
                 controller: liquid
@@ -3586,6 +3793,7 @@ Scope {
             }
             AbyssBodyHost {
                 id: filesBody
+                z: Boolean(AlisIntergration.alisFiles?.portalActive) ? 260 : defaultStackZ
                 stableContentSize: true
                 showLoadingSurface: true
                 syncWrapperLoad: true
@@ -3595,7 +3803,7 @@ Scope {
                 retainAfterFirstOpen: Boolean(AlisIntergration.alisFilesEnabled)
                 idleUnloadEnabled: !window._keepPanelsWarm
                 evictOnMemoryPressure: true
-                warmIdleUnloadMs: 1800000
+                warmIdleUnloadMs: 480000
                 monotonicNotificationReveal: true
                 identity: "files"
                 controller: liquid
@@ -3633,7 +3841,7 @@ Scope {
                 retainAfterFirstOpen: true
                 idleUnloadEnabled: !window._keepPanelsWarm
                 evictOnMemoryPressure: true
-                warmIdleUnloadMs: 1800000
+                warmIdleUnloadMs: 360000
                 identity: "controls"
                 controller: liquid
                 anchors.fill: parent
@@ -3646,7 +3854,9 @@ Scope {
                 open: window.presented && field.ready && GlobalStates.controlPanelOpen
                     && root.largeTargetOutput === window.outputName && (Config.options?.enabledPanels ?? []).includes("iiControlPanel")
                 edgeInsets: window.bodyInsets(edge,along,span)
-                span: Geometry.horizontal(edge) ? Math.max(380,window.width*.23) : Math.min(950,window.height-100)
+                span: Geometry.horizontal(edge)
+                    ? Math.max(380,window.width*.23)
+                    : Math.min(window.height - 100, Math.max(480, (controls.contentItem?.item?.implicitHeight ?? 0) > 0 ? controls.contentItem.item.implicitHeight + 16 : Math.min(780, window.height - 100)))
                 along: window.positionAlong(identity,edge,span,((Geometry.horizontal(edge) ? window.width : window.height)-span)/2)
                 depth: Geometry.horizontal(edge) ? Math.min(950,window.height-100) : Math.max(380,window.width*.23)
                 source: "content/AbyssControlContent.qml"
@@ -3874,21 +4084,81 @@ Scope {
             AbyssBodyHost {
                 id: dialogBody
                 stableContentSize: true
-                z: 20
+                monotonicNotificationReveal: true
+                symmetricSlideMotion: true
+                padding: 14
+                readonly property bool _pairedWithRightPanel:
+                    (rightPanel.open || rightPanel.visualResident) && dialogBody.edge === rightPanel.edge
+                z: _pairedWithRightPanel ? defaultStackZ : 20
+                placementPriority: _pairedWithRightPanel ? rightPanel.placementPriority : 4
+                placementPriorityResolver: () => dialogBody._pairedWithRightPanel
+                    ? window.liveSidebarPlacementPriority(rightPanel) : 4
+                placementIntent: _pairedWithRightPanel ? rightPanel.placementIntent : "hover"
+                placementOrderOverride: _pairedWithRightPanel && rightPanel.activationOrder > 0
+                    ? (rightPanel.activationOrder - 0.5) : -1
+                placementCanShiftLaterally: !_pairedWithRightPanel
                 identity: "dialog"
                 controller: liquid
                 anchors.fill: parent
-                edge: window.positionEdge(identity,"right")
+                edge: window.positionEdge(identity, rightPanel.edge)
+                joinedEdge: _pairedWithRightPanel ? rightPanel.joinedEdge : ""
                 outputName: window.outputName
-                vacancyRole: String(
-                    liquid.activeDialog?.liquidVacancyRole ?? "")
+                vacancyRole: _pairedWithRightPanel
+                    ? ""
+                    : ((liquid.activeDialog?.liquidVacancyExpandable ?? true)
+                        ? String(liquid.activeDialog?.liquidVacancyRole ?? "")
+                        : "")
+                vacancyExpandHorizontal: _pairedWithRightPanel
+                    ? Geometry.horizontal(edge)
+                    : (vacancyRole.length > 0 && !floatingPopup)
+                vacancyExpandVertical: _pairedWithRightPanel
+                    ? !Geometry.horizontal(edge)
+                    : (vacancyRole.length > 0 && !floatingPopup)
                 open: window.presented && field.ready && liquid.activeDialog !== null
-                embeddedItem: liquid.activeDialog
-                span: (Geometry.horizontal(edge) ? (liquid.activeDialog?.liquidWidth ?? 350) : (liquid.activeDialog?.liquidHeight ?? 450))+padding*2
-                depth: (Geometry.horizontal(edge) ? (liquid.activeDialog?.liquidHeight ?? 450) : (liquid.activeDialog?.liquidWidth ?? 350))+padding*2
-                along: window.positionAlong(identity,edge,span,((Geometry.horizontal(edge) ? window.width : window.height)-span)/2)
-                edgeInsets: window.bodyInsets(edge,along,span)
+                embeddedItem: liquid.presentedDialog
+                readonly property real _dialogWidth: Math.min(
+                    Math.max(280, window.width - window.nativeInsets.left - window.nativeInsets.right - 72),
+                    Math.round(liquid.presentedDialog?.liquidWidth ?? 370))
+                readonly property real _dialogHeight: Math.min(
+                    Math.max(220, window.height - window.nativeInsets.top - window.nativeInsets.bottom - 72),
+                    Math.round(liquid.presentedDialog?.liquidHeight ?? 440))
+                readonly property real _rightPanelSpan: Number(rightPanel.requestedRecord?.span ?? 0) > 0
+                    ? Number(rightPanel.requestedRecord.span) : Number(rightPanel.span)
+                readonly property real _rightPanelDepth: Number(rightPanel.requestedRecord?.targetDepth ?? 0) > 0
+                    ? Number(rightPanel.requestedRecord.targetDepth) : Number(rightPanel.depth)
+                readonly property real _rightPanelAlong: Number(rightPanel.requestedRecord?.span ?? 0) > 0
+                    ? Number(rightPanel.requestedRecord.along) : Number(rightPanel.along)
+                readonly property real _matchedSpan: Math.min(
+                    Math.max(220, (Geometry.horizontal(edge)
+                        ? (window.width - window.nativeInsets.left - window.nativeInsets.right)
+                        : (window.height - window.nativeInsets.top - window.nativeInsets.bottom)) - padding * 2),
+                    _rightPanelSpan)
+                readonly property real _matchedDepth: Math.min(
+                    Math.max(220, (Geometry.horizontal(edge)
+                        ? (window.height - window.nativeInsets.top - window.nativeInsets.bottom)
+                        : (window.width - window.nativeInsets.left - window.nativeInsets.right)) * 0.42),
+                    _rightPanelDepth)
+                span: _pairedWithRightPanel
+                    ? _matchedSpan
+                    : ((Geometry.horizontal(edge) ? _dialogWidth : _dialogHeight)+padding*2)
+                depth: _pairedWithRightPanel
+                    ? _matchedDepth
+                    : ((Geometry.horizontal(edge) ? _dialogHeight : _dialogWidth)+padding*2)
+                minimumDepth: _pairedWithRightPanel ? Math.min(depth, 340) : depth
+                along: _pairedWithRightPanel
+                    ? _rightPanelAlong
+                    : window.positionAlong(identity,edge,span,((Geometry.horizontal(edge) ? window.width : window.height)-span)/2)
+                edgeInsets: _pairedWithRightPanel ? rightPanel.edgeInsets : window.bodyInsets(edge,along,span)
+                onOpenChanged: window.syncDialogHoverSession()
+                on_PairedWithRightPanelChanged: window.syncDialogHoverSession()
+                onPresentedChanged: Qt.callLater(window.ensureEscapeFocus)
                 onCloseRequested: if (liquid.activeDialog) liquid.activeDialog.dismiss()
+                readonly property bool directHovered: dialogBodyHover.hovered
+                HoverHandler {
+                    id: dialogBodyHover
+                    parent: dialogBody.hoverParent
+                    enabled: dialogBody.presented
+                }
             }
             // Sequential, idle-gated background warmup after startup so the
             // user's very first open of Dashboard, Settings, Nexus, Sidebars,
@@ -4042,7 +4312,7 @@ Scope {
             }
             readonly property bool _typeCachePending: {
                 void window._typeCacheRevision
-                if (window._typeCacheEvicted)
+                if (window._typeCacheEvicted || !window._heavyWarmupWithinBudget)
                     return false
                 if (window._typeCachePendingComp !== null)
                     return true
@@ -4055,20 +4325,22 @@ Scope {
             }
             function _finalizePendingTypeCacheComp(): void {
                 const comp = window._typeCachePendingComp
-                const url = window._typeCachePendingUrl
                 if (!comp)
                     return
                 if (comp.status === Component.Loading)
                     return
                 window._typeCachePendingComp = null
                 window._typeCachePendingUrl = ""
-                if (comp.status === Component.Ready)
-                    window._typeCacheComponents[url] = comp
-                else if (typeof comp.destroy === "function")
+                // Qt's QQmlTypeLoader has already persisted the .qmlc bytecode cache
+                // upon reaching Ready; destroy the wrapper instead of pinning all 18
+                // compiled QQmlComponent trees in memory indefinitely.
+                if (typeof comp.destroy === "function")
                     comp.destroy()
                 window._typeCacheRevision++
             }
             function _stepTypeCachePrecompile(): bool {
+                if (window._typeCacheEvicted || !window._heavyWarmupWithinBudget)
+                    return false
                 if (window._typeCachePendingComp !== null) {
                     window._finalizePendingTypeCacheComp()
                     if (window._typeCachePendingComp !== null)
@@ -4086,7 +4358,8 @@ Scope {
                         return true
                     }
                     if (comp.status === Component.Ready) {
-                        window._typeCacheComponents[url] = comp
+                        if (typeof comp.destroy === "function")
+                            comp.destroy()
                         window._typeCacheRevision++
                         return true
                     }
@@ -4596,6 +4869,8 @@ Scope {
                 target: MemoryPressureService
                 function onPressureExceeded(): void {
                     let evicted = false
+                    if (!window._typeCacheEvicted)
+                        window._typeCacheEvicted = true
                     if (Object.keys(window._typeCacheComponents).length > 0 || window._typeCachePendingComp !== null) {
                         window._disposeTypeCacheComponents()
                         evicted = true

@@ -27,7 +27,7 @@ Item {
 
     RowLayout {
         id: resourceRowLayout
-        spacing: (root.verticalContent ? 1 : 2) * Appearance.sizes.barModuleScale
+        spacing: (root.verticalContent ? 3.5 : 2) * Appearance.sizes.barModuleScale
         layoutDirection: root.contentRotation < 0 ? Qt.RightToLeft : Qt.LeftToRight
         x: shown ? 0 : -resourceRowLayout.width
         anchors {
@@ -36,6 +36,7 @@ Item {
 
         ClippedFilledCircularProgress {
             id: resourceCircProg
+            objectName: "resourceCircProg"
             visible: true
             Layout.alignment: Qt.AlignVCenter
             lineWidth: Math.round(Appearance.rounding.unsharpen * Appearance.sizes.barModuleScale)
@@ -68,20 +69,31 @@ Item {
         }
 
         Item {
+            id: percentageBox
+            objectName: "resourceValueBox"
             Layout.alignment: Qt.AlignVCenter
-            implicitWidth: Math.max(twoDigitMetrics.width, percentageText.implicitWidth)
-            implicitHeight: percentageText.implicitHeight
+            implicitWidth: root.verticalContent
+                ? percentageText.implicitHeight
+                : Math.max(twoDigitMetrics.width, percentageText.implicitWidth)
+            implicitHeight: root.verticalContent
+                ? Math.max(twoDigitMetrics.width, percentageText.implicitWidth)
+                : percentageText.implicitHeight
 
             TextMetrics {
                 id: twoDigitMetrics
                 text: "99"
+                font.family: Appearance.font.family.main
                 font.pixelSize: root.valuePixelSize
                 font.weight: root.verticalContent ? Font.Medium : Font.Normal
             }
 
             StyledText {
                 id: percentageText
-                anchors.centerIn: parent
+                objectName: "resourceValueText"
+                x: (parent.width - width) * 0.5
+                y: (parent.height - height) * 0.5
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
                 color: root.warning ? Appearance.colors.colError
                     : root.caution ? Appearance.colors.colTertiary
                     : Appearance.colors.colOnLayer1
@@ -92,6 +104,7 @@ Item {
                 font.pixelSize: root.valuePixelSize
                 font.family: Appearance.font.family.main
                 font.weight: root.verticalContent ? Font.Medium : Font.Normal
+                font.features: ({ "tnum": 1 })
                 font.italic: false
                 rotation: -root.contentRotation
                 text: `${Math.round(root.normalizedPercentage * 100).toString()}`

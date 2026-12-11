@@ -87,7 +87,7 @@ ShaderEffect {
     readonly property vector4d rect39:sourcePass.rect39
     ShaderEffectSource {
         id:bodySource;visible:false;sourceItem:root.bodyItem;sourceRect:root.bodySourceRect
-        hideSource:true;live:true;smooth:true
+        hideSource:true;live:root.visible && root.bodyItem !== null;smooth:true
         textureSize:Qt.size(Math.max(1,Math.ceil(root.width*root.renderScale)),Math.max(1,Math.ceil(root.height*root.renderScale)))
     }
 }

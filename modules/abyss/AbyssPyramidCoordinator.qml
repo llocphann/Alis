@@ -71,8 +71,11 @@ QtObject {
                 && request?.pyramidAnchor !== true)
                 || !(request?.open ?? false))
             return null
-        const placement=participant.visualPlacement
-            ?? root.controller?.bodyPlacements?.[identity] ?? null
+        const livePlacement=root.controller?.bodyPlacements?.[identity] ?? null
+        if (livePlacement && livePlacement.visible !== false
+                && root._number(livePlacement.inward,0) >= maxInward)
+            return null
+        const placement=participant.visualPlacement ?? livePlacement ?? null
         if (!placement || placement.visible === false)
             return null
         if (root._number(placement.inward,0) >= maxInward)

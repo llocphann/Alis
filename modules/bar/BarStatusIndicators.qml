@@ -49,6 +49,7 @@ Item {
         Revealer {
             vertical: root.vertical
             reveal: Audio.sink?.audio?.muted ?? false
+            Layout.alignment: Qt.AlignCenter
             MaterialSymbol {
                 text: "volume_off"
                 iconSize: Math.round(Appearance.font.pixelSize.larger * Appearance.sizes.barModuleScale)
@@ -59,6 +60,7 @@ Item {
         Revealer {
             vertical: root.vertical
             reveal: Audio.micMuted
+            Layout.alignment: Qt.AlignCenter
             MaterialSymbol {
                 text: "mic_off"
                 iconSize: Math.round(Appearance.font.pixelSize.larger * Appearance.sizes.barModuleScale)
@@ -67,14 +69,15 @@ Item {
             }
         }
         HyprlandXkbIndicator {
-            vertical: root.vertical
+            vertical: root.vertical || Math.abs(root.contentRotation) === 90
             rotation: -root.contentRotation
-            Layout.alignment: Qt.AlignVCenter | Qt.AlignHCenter
+            Layout.alignment: Qt.AlignCenter
             color: root.contentColor
         }
         Revealer {
             vertical: root.vertical
             reveal: Notifications.silent || Notifications.unread > 0
+            Layout.alignment: Qt.AlignCenter
             Layout.rightMargin: (!root.vertical
                 && !Notifications.silent
                 && Notifications.unread > 0
@@ -89,6 +92,7 @@ Item {
             text: Network.materialSymbol
             iconSize: Math.round(Appearance.font.pixelSize.larger * Appearance.sizes.barModuleScale)
             rotation: -root.contentRotation
+            Layout.alignment: Qt.AlignCenter
             color: root.contentColor
 
             HoverHandler {
@@ -119,6 +123,7 @@ Item {
             text: BluetoothStatus.activeIcon
             iconSize: Math.round(Appearance.font.pixelSize.larger * Appearance.sizes.barModuleScale)
             rotation: -root.contentRotation
+            Layout.alignment: Qt.AlignCenter
             color: root.contentColor
 
             HoverHandler {

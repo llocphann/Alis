@@ -42,6 +42,12 @@ Singleton {
     property string configBattery: "BAT0"
     property string managedBattery: ""
     property int managedLimit: -1
+    property bool forceDischargeSupported: false
+    property bool forceDischargeActive: false
+    property bool dischargingToLimit: false
+    property int dischargeTarget: -1
+    property int startDischargeCalls: 0
+    property int stopDischargeCalls: 0
     property bool busy: false
     readonly property int requestedLimit: Config.options?.battery?.chargeLimit?.threshold ?? 80
     readonly property int effectiveRequestedLimit: requestedLimit
@@ -57,12 +63,25 @@ Singleton {
         managed = enabled
         currentLimit = enabled ? requestedLimit : 100
     }
+    function startDischargeToLimit(targetPercent: int): void {
+        startDischargeCalls += 1
+        dischargeTarget = targetPercent
+        dischargingToLimit = true
+        forceDischargeActive = true
+    }
+    function stopDischargeToLimit(): void {
+        stopDischargeCalls += 1
+        dischargingToLimit = false
+        forceDischargeActive = false
+        dischargeTarget = -1
+    }
 }
 """
 
 TEST_SHELL_QML_TEMPLATE = """import QtQuick
 import QtTest
 import Quickshell
+import Quickshell.Services.UPower
 import qs
 import qs.modules.common
 import qs.modules.bar
@@ -245,6 +264,9 @@ FloatingWindow {
                 check(Battery.healthHistory.length >= 2,
                     "live history did not load preserved OTHER/record sample cleanly: " + Battery.healthHistory.length)
 
+                // Detach persisted history path before replacing in-memory samples with UI sparkline mock data
+                Battery.historyFilePath = ""
+
                 // Now check mounted BatteryPopup with canonical 6-month trend injected for clean UI assertions
                 const key = Battery.batteryIdentityKey
                 Battery._historyDb.batteries[key] = {
@@ -324,6 +346,56 @@ FloatingWindow {
                 wait(80)
                 lazyPopup.alternativeVisibleCondition = false
                 tryCompare(lazyPopup, "presentationActive", false, 3000)
+
+                // 7. Above-limit status and manual force-discharge controls
+                Config.setNestedValues({ "battery.chargeLimit.enable": true, "battery.chargeLimit.threshold": 80 })
+                TlpService.forceDischargeSupported = true
+                TlpService.apply()
+                Battery.sysfsChargeEndThreshold = -1
+                Battery.sysfsChargeBehaviour = "auto"
+                Battery.chargeState = UPowerDeviceState.PendingCharge
+                Battery.isCharging = false
+                Battery.percentage = 0.92
+                wait(60)
+
+                check(Battery.isAboveChargeLimit === true, "Battery.isAboveChargeLimit must be true at 92% with 80% limit")
+                check(Battery.isChargeLimited === false, "Battery.isChargeLimited must be false while above limit")
+                check(Battery.statusText === "Above limit", "Battery.statusText mismatch above limit: " + Battery.statusText)
+
+                const dischargeBtn = findChild(host, "batteryDischargeActionButton")
+                check(dischargeBtn !== null && dischargeBtn.visible === true,
+                    "batteryDischargeActionButton must be visible when above limit & forceDischargeSupported")
+
+                mouseClick(dischargeBtn)
+                wait(40)
+                check(TlpService.startDischargeCalls === 1 && TlpService.dischargeTarget === 80,
+                    "clicking discharge button must call startDischargeToLimit(80)")
+                check(Battery.isForceDischarging === true, "Battery.isForceDischarging must become true")
+                check(Battery.statusText === "Discharging to limit", "statusText during force discharge: " + Battery.statusText)
+                check(Battery.onBattery === false, "AC force-discharge must not set Battery.onBattery")
+
+                Battery.setChargeLimitFromPopup(100)
+                TlpService.apply()
+                wait(40)
+                check(TlpService.stopDischargeCalls === 1 && Battery.isForceDischarging === false,
+                    "raising limit to 100% must cancel active discharge")
+
+                Config.setNestedValues({ "battery.chargeLimit.enable": true, "battery.chargeLimit.threshold": 80 })
+                TlpService.apply()
+                wait(40)
+                mouseClick(dischargeBtn)
+                wait(40)
+                check(TlpService.startDischargeCalls === 2 && Battery.isForceDischarging === true,
+                    "second click must start discharge cleanly")
+                mouseClick(dischargeBtn)
+                wait(40)
+                check(TlpService.stopDischargeCalls === 2 && Battery.isForceDischarging === false,
+                    "clicking active discharge button must stop discharge cleanly")
+
+                TlpService.forceDischargeSupported = false
+                wait(40)
+                check(Battery.isAboveChargeLimit === true && dischargeBtn.visible === false,
+                    "unsupported forceDischarge must still report Above limit while hiding action button")
 
                 console.info("BATTERY_POPUP_RUNTIME_PASS", checks)
             } catch (error) {

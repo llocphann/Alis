@@ -9,6 +9,9 @@ MouseArea {
 
     property bool alwaysShowAllResources: false
     property real contentRotation: 0
+    readonly property bool verticalContent: Math.abs(root.contentRotation) === 90
+    readonly property bool rtlLayout: root.contentRotation < 0
+    readonly property real metricGap: (root.verticalContent ? 8 : 6) * Appearance.sizes.barModuleScale
     implicitWidth: rowLayout.implicitWidth + rowLayout.anchors.leftMargin + rowLayout.anchors.rightMargin
     implicitHeight: Appearance.sizes.barHeight
     hoverEnabled: true
@@ -30,12 +33,14 @@ MouseArea {
         id: rowLayout
 
         spacing: 0
-        layoutDirection: root.contentRotation < 0 ? Qt.RightToLeft : Qt.LeftToRight
+        layoutDirection: root.rtlLayout ? Qt.RightToLeft : Qt.LeftToRight
         anchors.fill: parent
         anchors.leftMargin: 3 * Appearance.sizes.barModuleScale
         anchors.rightMargin: 3 * Appearance.sizes.barModuleScale
 
         Resource {
+            id: memoryResource
+            objectName: "resourceItemMemory"
             iconName: "storage"
             percentage: ResourceUsage.memoryUsedPercentage
             contentRotation: root.contentRotation
@@ -44,6 +49,8 @@ MouseArea {
         }
 
         Resource {
+            id: tempResource
+            objectName: "resourceItemTemp"
             iconName: "thermostat"
             percentage: ResourceUsage.tempPercentage
             contentRotation: root.contentRotation
@@ -51,12 +58,16 @@ MouseArea {
                 ((Config.options?.bar?.resources?.alwaysShowTemp ?? true) ||
                     !(MprisController.activePlayer?.trackTitle?.length > 0) ||
                     root.alwaysShowAllResources)
-            Layout.leftMargin: shown ? 6 * Appearance.sizes.barModuleScale : 0
+            readonly property bool hasPrevShown: memoryResource.shown
+            Layout.leftMargin: (!root.rtlLayout && shown && hasPrevShown) ? root.metricGap : 0
+            Layout.rightMargin: (root.rtlLayout && shown && hasPrevShown) ? root.metricGap : 0
             cautionThreshold: Config.options?.bar?.resources?.tempCautionThreshold ?? 65
             warningThreshold: Config.options?.bar?.resources?.tempWarningThreshold ?? 80
         }
 
         Resource {
+            id: cpuResource
+            objectName: "resourceItemCpu"
             iconName: "memory"
             percentage: ResourceUsage.cpuUsage
             contentRotation: root.contentRotation
@@ -64,11 +75,15 @@ MouseArea {
                 ((Config.options?.bar?.resources?.alwaysShowCpu ?? true) ||
                     !(MprisController.activePlayer?.trackTitle?.length > 0) ||
                     root.alwaysShowAllResources)
-            Layout.leftMargin: shown ? 6 * Appearance.sizes.barModuleScale : 0
+            readonly property bool hasPrevShown: memoryResource.shown || tempResource.shown
+            Layout.leftMargin: (!root.rtlLayout && shown && hasPrevShown) ? root.metricGap : 0
+            Layout.rightMargin: (root.rtlLayout && shown && hasPrevShown) ? root.metricGap : 0
             warningThreshold: Config.options?.bar?.resources?.cpuWarningThreshold ?? 90
         }
 
         Resource {
+            id: gpuResource
+            objectName: "resourceItemGpu"
             iconName: "developer_board"
             percentage: ResourceUsage.gpuUsage
             contentRotation: root.contentRotation
@@ -76,7 +91,9 @@ MouseArea {
                 ((Config.options?.bar?.resources?.alwaysShowGpu ?? true) ||
                     !(MprisController.activePlayer?.trackTitle?.length > 0) ||
                     root.alwaysShowAllResources)
-            Layout.leftMargin: shown ? 6 * Appearance.sizes.barModuleScale : 0
+            readonly property bool hasPrevShown: memoryResource.shown || tempResource.shown || cpuResource.shown
+            Layout.leftMargin: (!root.rtlLayout && shown && hasPrevShown) ? root.metricGap : 0
+            Layout.rightMargin: (root.rtlLayout && shown && hasPrevShown) ? root.metricGap : 0
             warningThreshold: Config.options?.bar?.resources?.gpuWarningThreshold ?? 90
         }
 

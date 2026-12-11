@@ -2760,14 +2760,14 @@ Item {
                                     objectName: root.useHorizontalDock ? "abyssModuleDetached" : ""
                                     text: root.allTargetsDetached
                                         ? Translation.tr("Attach to Screen Edge")
-                                        : (root.allTargetsCornerWrap
-                                            ? Translation.tr("Detach bent island")
-                                            : Translation.tr("Detach as floating island"))
+                                        : Translation.tr("Island Module")
                                     glyph: "buttons_alt"
                                     compact: true
                                     editorSquare: true
                                     checkable: true
-                                    description: Translation.tr("Detach this module from the Screen Edge as a floating circle, rounded pill, or bent corner island.")
+                                    description: root.allTargetsDetached
+                                        ? Translation.tr("Attach this Island Module back to the Screen Edge.")
+                                        : Translation.tr("Detach this module from the Screen Edge.")
                                     Layout.preferredWidth: 28 * Appearance.fontSizeScale
                                     Layout.preferredHeight: 28 * Appearance.fontSizeScale
                                     Layout.maximumWidth: root.editorActionSize
@@ -4346,12 +4346,12 @@ Item {
                             objectName:!root.useHorizontalDock ? "abyssModuleDetached" : ""
                             text:root.allTargetsDetached
                                 ? Translation.tr("Attach to Screen Edge")
-                                : (root.allTargetsCornerWrap
-                                    ? Translation.tr("Detach bent island")
-                                    : Translation.tr("Detach as floating island"))
+                                : Translation.tr("Island Module")
                             glyph:"buttons_alt"
                             compact:true;editorSquare:true;checkable:true
-                            description:Translation.tr("Detach this module from the Screen Edge as a floating circle, rounded pill, or bent corner island.")
+                            description:root.allTargetsDetached
+                                ? Translation.tr("Attach this Island Module back to the Screen Edge.")
+                                : Translation.tr("Detach this module from the Screen Edge.")
                             Layout.preferredWidth:root.moduleFeatureActionSize
                             Layout.preferredHeight:root.moduleFeatureActionSize
                             Layout.maximumWidth:root.moduleFeatureActionSize

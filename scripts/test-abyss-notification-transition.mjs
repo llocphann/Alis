@@ -211,22 +211,48 @@ same('Center-only external motion flag enabled',
     && hostedSlot.includes('|| presentationKind === "notificationActivity"'),true);
 same('mature popup still owns reveal',
     hostedSlot.includes('externalProgress: hostedPopup?.revealProgress ?? 0'),true);
+const availBlockStart=host.indexOf('Behavior on availabilityProgress {');
+const availBlockEnd=host.indexOf('\n    }',availBlockStart);
+assert.ok(availBlockStart >= 0 && availBlockEnd > availBlockStart,
+    'availabilityProgress Behavior block must remain present');
+const availBlock=host.slice(availBlockStart,availBlockEnd);
 same('reveal suppression only disables host availability Behavior',
-    host.includes('enabled: root.animatePresentation && AbyssStyle.motionEnabled\n            && !root.singleExternalReveal'),true);
+    host.includes('readonly property bool effectiveSingleExternalReveal:\n        root.singleExternalReveal || (root.floatingPopup && root.externalProgress >= 0)')
+    && availBlock.includes('enabled: root.animatePresentation && AbyssStyle.motionEnabled\n            && !root.effectiveSingleExternalReveal'),true);
 same('single external reveal defaults OFF for unrelated popup and toast hosts',
     host.includes('property bool singleExternalReveal: false')
     && !banner.includes('singleExternalReveal:'),true);
 same('generic panel motion remains the default',
-    host.includes('property bool monotonicNotificationReveal: false'),true);
+    host.includes('property bool monotonicNotificationReveal: false')
+    && host.includes('property bool floatingPopup: false')
+    && host.includes('property bool symmetricSlideMotion: false'),true);
+const animBlocks=[...availBlock.matchAll(/NumberAnimation\s*\{([\s\S]*?)\n            \}/g)].map(m=>m[1]);
+assert.equal(animBlocks.length,2,'expected overshoot + settle NumberAnimation stages');
+const extractProp=(block,prop)=>{
+    const m=block.match(new RegExp(prop.replace('.','\\.')+':\\s*([\\s\\S]*?)(?=\\n                (?:to|duration|easing\\.type|\\}|\\/\\/)|$)'));
+    assert.ok(m,'missing '+prop+' in availabilityMotion');
+    return m[1].trim();
+};
+const Easing={InOutSine:'InOutSine',OutCubic:'OutCubic',InCubic:'InCubic',InOutCubic:'InOutCubic'};
+const AbyssStyle={motionOvershoot:0.018,motionNormal:250,motionSettle:180};
+const evalProp=(expr,root,targetValue)=>new Function('root','availabilityMotion','AbyssStyle','Easing',
+    'return ('+expr+');')(root,{targetValue},AbyssStyle,Easing);
+const primaryToExpr=extractProp(animBlocks[0],'to');
+const primaryEasingExpr=extractProp(animBlocks[0],'easing.type');
+const settleDurationExpr=extractProp(animBlocks[1],'duration');
+const notifRoot={monotonicNotificationReveal:true,floatingPopup:false,symmetricSlideMotion:false,mass:1};
+const genericRoot={monotonicNotificationReveal:false,floatingPopup:false,symmetricSlideMotion:false,mass:1};
 same('transient notification omits the overshoot amplitude',
-    host.includes('(root.monotonicNotificationReveal ? 0 : AbyssStyle.motionOvershoot)'),true);
+    evalProp(primaryToExpr,notifRoot,1) === 1
+    && Math.abs(evalProp(primaryToExpr,genericRoot,1) - (1 + AbyssStyle.motionOvershoot)) < 1e-9,true);
 same('transient notification skips the entire settle pass',
-    host.includes('duration: !root.monotonicNotificationReveal')
-    && host.includes('&& availabilityMotion.targetValue > 0 && AbyssStyle.motionOvershoot > 0'),true);
+    evalProp(settleDurationExpr,notifRoot,1) === 0
+    && evalProp(settleDurationExpr,genericRoot,1) > 0,true);
 same('notification close eases to rest while other hosts retain their cubic policy',
-    host.includes('easing.type: root.monotonicNotificationReveal && availabilityMotion.targetValue <= 0')
-    && host.includes('? Easing.InOutSine')
-    && host.includes('(availabilityMotion.targetValue > 0 ? Easing.OutCubic : Easing.InCubic)'),true);
+    evalProp(primaryEasingExpr,notifRoot,0) === Easing.InOutSine
+    && evalProp(primaryEasingExpr,notifRoot,1) === Easing.OutCubic
+    && evalProp(primaryEasingExpr,genericRoot,1) === Easing.OutCubic
+    && evalProp(primaryEasingExpr,genericRoot,0) === Easing.InCubic,true);
 same('notification slide-under clip does not also fade out its contents',
     host.includes('root.pyramidPresentationActive || root.monotonicNotificationReveal')
     && host.includes('Math.min(1,root.progress*1.5)'),true);

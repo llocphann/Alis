@@ -670,6 +670,15 @@ assert 'root.useHorizontalDock ? "abyssModuleCornerWrap" : ""' in editor_qml
 assert '!root.useHorizontalDock ? "abyssModuleCornerWrap" : ""' in editor_qml
 assert 'root.useHorizontalDock ? "abyssModuleDetached" : ""' in editor_qml
 assert '!root.useHorizontalDock ? "abyssModuleDetached" : ""' in editor_qml
+assert editor_qml.count('Translation.tr("Island Module")') >= 2, "both editor docks must label detached toggle as Island Module"
+assert "as a floating circle" not in editor_qml, "trimmed floating-circle helper copy must stay absent"
+assert 'Translation.tr("Detach this module from the Screen Edge.")' in editor_qml
+assert 'Translation.tr("Attach this Island Module back to the Screen Edge.")' in editor_qml
+layout_js = (ROOT / "modules/abyss/looks/AbyssLayout.js").read_text(encoding="utf-8")
+assert "This module type cannot become an Island Module" in layout_js
+assert "This module type cannot detach from the Screen Edge" not in layout_js
+settings_reg = (ROOT / "modules/settings/SettingsPageRegistry.qml").read_text(encoding="utf-8")
+assert '"island"' in settings_reg and '"island module"' in settings_reg and '"detached"' in settings_reg
 assert "dockModuleInspectorScroll" in editor_qml
 assert "readonly property var horizontalCenter:" not in cw_qml, "must never shadow QQuickItem FINAL horizontalCenter"
 assert "readonly property var verticalCenter:" not in cw_qml, "must never shadow QQuickItem FINAL verticalCenter"
@@ -699,8 +708,14 @@ if Path(qmlformat).is_file():
         "modules/abyss/bar/AbyssBarModule.qml",
         "modules/abyss/bar/AbyssBar.qml",
         "modules/abyss/AbyssEdgeEditor.qml",
+        "modules/abyss/looks/AbyssFloatingLiquidPopup.qml",
         "modules/bar/BatteryGlyph.qml",
         "modules/bar/BatteryIndicator.qml",
+        "modules/bar/Resource.qml",
+        "modules/bar/Resources.qml",
+        "modules/bar/weather/WeatherBar.qml",
+        "modules/bar/BarStatusIndicators.qml",
+        "modules/bar/HyprlandXkbIndicator.qml",
         "modules/bar/TimerIndicator.qml",
         "modules/bar/ShellUpdateIndicator.qml",
     ]:
@@ -1033,6 +1048,10 @@ ShellRoot {
                     const detBtn = root.findByObjectName(editor, "abyssModuleDetached")
                     if (!cwBtn || !detBtn)
                         throw new Error("editor toggle buttons missing: cw=" + cwBtn + " det=" + detBtn)
+                    if (detBtn.text !== "Island Module")
+                        throw new Error("expected Island Module button label when attached, got: " + detBtn.text)
+                    if (detBtn.description.includes("as a floating circle"))
+                        throw new Error("detached description still contains retired floating-circle suffix: " + detBtn.description)
                     editor.change("cornerWrap", true)
                     if (editor.draft[0].cornerWrap !== true || editor.draft[0].detached === true)
                         throw new Error("editor cornerWrap toggle failed")
@@ -1047,6 +1066,8 @@ ShellRoot {
                     editor.change("detached", true)
                     if (editor.draft[0].detached !== true || editor.draft[0].cornerWrap !== true)
                         throw new Error("editor detached toggle on bend must preserve cornerWrap=true")
+                    if (detBtn.text !== "Attach to Screen Edge" || !detBtn.description.includes("Island Module"))
+                        throw new Error("detached active button copy invalid: text=" + detBtn.text + " desc=" + detBtn.description)
                     if (editor.canRotateSelection)
                         throw new Error("rotate should stay disabled while detached module is still bent")
                     editor.change("cornerWrap", false)

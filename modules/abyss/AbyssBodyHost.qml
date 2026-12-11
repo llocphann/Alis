@@ -44,10 +44,46 @@ Item {
     readonly property bool effectiveSingleExternalReveal:
         root.singleExternalReveal || (root.floatingPopup && root.externalProgress >= 0)
     readonly property real floatingFadeOpacity: Math.max(0, Math.min(1, root.progress))
+    readonly property bool floatingLiquidEnvSupported: root.floatingPopup
+        && Appearance.animationsEnabled
+        && AbyssStyle.motionEnabled
+        && Appearance.effectsEnabled
+        && AbyssStyle.quality !== "performance"
+        && !Boolean(Appearance.gameModeMinimal)
+        && Quickshell.env("QT_QUICK_BACKEND") !== "software"
+        && GraphicsInfo.api !== GraphicsInfo.Software
+        && GraphicsInfo.api !== GraphicsInfo.Null
+    readonly property bool floatingLiquidSupported: root.floatingLiquidEnvSupported
+        && Boolean(floatingLiquidLoader.item?.shaderReady)
+    readonly property real floatingLiquidLinearProgress: {
+        const c = Math.max(0, Math.min(1, root.progress))
+        if (c <= 0)
+            return 0
+        if (c >= 1)
+            return 1
+        return c < 0.5
+            ? Math.pow(c * 0.25, 1.0 / 3.0)
+            : 1.0 - Math.pow((1.0 - c) * 0.25, 1.0 / 3.0)
+    }
+    readonly property bool floatingLiquidActive: root.floatingLiquidSupported
+        && root.ready
+        && !root.loadingPresentationActive
+        && contentFrame.visible
+        && contentFrame.width > 0 && contentFrame.height > 0
+        && root.floatingCardRect.width > 0 && root.floatingCardRect.height > 0
+        && root.floatingLiquidLinearProgress > 0.005
+        && root.floatingLiquidLinearProgress < 0.995
+    readonly property real _settledShadowMix: root.floatingLiquidActive
+        ? Math.max(0, Math.min(1, (root.floatingLiquidLinearProgress - 0.89) / 0.105))
+        : 1.0
     // Transient notifications do not need the generic spring/settle tail:
     // one monotonic pass has fewer animation frames and avoids the visible
     // change of direction at the end of a small notification banner.
     property bool monotonicNotificationReveal: false
+    // Symmetric InOutCubic slide easing (open, close, and placement reflow)
+    // matching AbyssGenericPopupPresenter and stacked-inward sidebar shifts so
+    // co-animating bodies (e.g. dialogBody alongside rightPanel) never overlap.
+    property bool symmetricSlideMotion: false
     property bool stableContentSize: false
     // Some owners need content-owned hold-open state even while visually closed.
     // Keep those contents resident so open never depends on a Loader whose
@@ -197,9 +233,10 @@ Item {
     // pixels participate in one visual neighborhood.
     property real stackProximity: 24
     property int activationOrder: 0
+    property real placementOrderOverride: -1
     property bool preserveAspect: false
     readonly property bool contentFocused: contentFrame.activeFocus
-    property int placementPriority: identity === "dialog" ? 4
+    property real placementPriority: identity === "dialog" ? 4
         : ["dashboard","utility","edgeEditor","settings","nexus","files","controls","clipboard","wallpaper"].includes(identity) ? 3
         : ["leftPanel","rightPanel"].includes(identity) ? 2
         : identity === "dock" ? -1 : 0
@@ -219,7 +256,7 @@ Item {
         return Boolean(entry && entry.autoClosable
             && (!entry.hovered || entry.pendingClose || entry.closing))
     }
-    readonly property bool _closingFreezeDesired: !root.semanticOpen && root.progress > 0.001
+    readonly property bool _closingFreezeDesired: !root.semanticOpen && (root.progress > 0.001 || root.floatingLiquidActive)
     readonly property bool _hoverFreezeDesired: root.semanticOpen && root._hoverExitFreeze
     readonly property bool _stackedClosePeerFreeze: root.semanticOpen
         && root._hoverExitFreeze
@@ -409,6 +446,14 @@ Item {
             aligned.along = rest.along
             aligned.span = rest.span
             return aligned
+        }
+        if (!root.pyramidOriginRecord && root.semanticOpen
+                && !root.pyramidClosing && !root.pyramidReopening
+                && root.pyramidCoordinator && root.pyramidAllocatorPlacement
+                && root.pyramidAllocatorRecord) {
+            return root.pyramidCoordinator.entryOrigin(
+                root.identity, participant.placementRequest,
+                root.pyramidAllocatorPlacement, root.pyramidAllocatorRecord)
         }
         return root.pyramidOriginRecord
     }
@@ -623,7 +668,9 @@ Item {
     }
     signal closeRequested()
     function _buildPlacementRequest(): var {
-        if (!root.semanticOpen || (root.controller?.nextPresentationOrder && root.activationOrder <= 0))
+        const effectiveOrder = root.placementOrderOverride >= 0
+            ? root.placementOrderOverride : root.activationOrder
+        if (!root.semanticOpen || (root.controller?.nextPresentationOrder && effectiveOrder <= 0))
             return null
         const resolvedPriority = typeof root.placementPriorityResolver === "function"
             ? Number(root.placementPriorityResolver())
@@ -631,7 +678,7 @@ Item {
         const effectivePriority = Number.isFinite(resolvedPriority)
             ? resolvedPriority : root.placementPriority
         return {
-            id:root.identity,open:root.semanticOpen,order:root.activationOrder,
+            id:root.identity,open:root.semanticOpen,order:effectiveOrder,
             priority:effectivePriority,intentWeight:root.intentWeight,padding:root.padding,
             minSpan:root.minimumSpan,minDepth:root.minimumDepth,
             allowInward:root.placementCanStackInward,
@@ -876,8 +923,7 @@ Item {
     onDepthChanged: if (initialized)
         root._releaseDockAppMenuReopenIfRetargeted()
     onSemanticOpenChanged: if (initialized) {
-        if (semanticOpen) markOpened(true)
-        else markOpened()
+        markOpened(false)
         root.syncPyramidSemanticState()
     }
     onVacancyHoveredChanged: root.refreshVacancyInteraction()
@@ -895,8 +941,8 @@ Item {
             root.controller._onClosingSurfaceSettled(root.identity)
     }
     onOpenChanged: if (initialized) { markOpened();react(open) }
-    onEmbeddedItemChanged: if (initialized) markOpened(true)
-    onContentKindChanged: if (initialized) markOpened(true)
+    onEmbeddedItemChanged: if (initialized) markOpened(false)
+    onContentKindChanged: if (initialized) markOpened(false)
     onControllerChanged: if (initialized) {
         root.resetPyramidMotion()
         markOpened(true)
@@ -948,6 +994,12 @@ Item {
             event.accepted = true
         }
     }
+    // Keep pyramid-anchor hosts on InOutCubic across the entire return from
+    // inward > 0 to 0 (and let symmetricSlideMotion hosts match on depth/span
+    // handoffs) without switching easing mid-animation.
+    readonly property bool _synchronizedInwardMotion:
+        root.symmetricSlideMotion
+        || (root.pyramidAnchor && (root.stackedInward || visualPlacementInwardMotion.running))
     Behavior on visualPlacementAlong {
         enabled: root.animatePlacementChanges && root.placementMotionReady
             && !root.placementFrozenForExit
@@ -955,7 +1007,7 @@ Item {
             && AbyssStyle.motionEnabled
         NumberAnimation {
             duration: AbyssStyle.motionNormal
-            easing.type: root.pyramidMotionEnabled
+            easing.type: (root.pyramidMotionEnabled || root._synchronizedInwardMotion)
                 ? Easing.InOutCubic : Easing.OutCubic
         }
     }
@@ -966,7 +1018,7 @@ Item {
             && AbyssStyle.motionEnabled
         NumberAnimation {
             duration: AbyssStyle.motionNormal
-            easing.type: root.pyramidMotionEnabled
+            easing.type: (root.pyramidMotionEnabled || root._synchronizedInwardMotion)
                 ? Easing.InOutCubic : Easing.OutCubic
         }
     }
@@ -977,7 +1029,7 @@ Item {
             && AbyssStyle.motionEnabled
         NumberAnimation {
             duration: AbyssStyle.motionNormal
-            easing.type: root.pyramidMotionEnabled
+            easing.type: (root.pyramidMotionEnabled || root._synchronizedInwardMotion)
                 ? Easing.InOutCubic : Easing.OutCubic
         }
     }
@@ -987,8 +1039,9 @@ Item {
             && ((!root.animatePresentation && root.externalProgress < 0) || root.progress > 0.001)
             && AbyssStyle.motionEnabled
         NumberAnimation {
+            id: visualPlacementInwardMotion
             duration: AbyssStyle.motionNormal
-            easing.type: root.pyramidMotionEnabled
+            easing.type: (root.pyramidMotionEnabled || root._synchronizedInwardMotion)
                 ? Easing.InOutCubic : Easing.OutCubic
         }
     }
@@ -1000,23 +1053,26 @@ Item {
             NumberAnimation {
                 to: availabilityMotion.targetValue > 0
                     ? availabilityMotion.targetValue
-                        + ((root.monotonicNotificationReveal || root.floatingPopup) ? 0 : AbyssStyle.motionOvershoot)
+                        + ((root.monotonicNotificationReveal || root.floatingPopup || root.symmetricSlideMotion) ? 0 : AbyssStyle.motionOvershoot)
                     : 0
-                duration: (root.monotonicNotificationReveal || root.floatingPopup)
+                duration: (root.monotonicNotificationReveal || root.floatingPopup || root.symmetricSlideMotion)
                     ? AbyssStyle.motionNormal
                     : Math.round(AbyssStyle.motionNormal
                         *(1+Math.min(0.5,Math.sqrt(root.mass)*0.1)))
                 // An accelerating InCubic retract has maximum velocity at its
                 // last pixel and then stops abruptly. Only short notification
-                // banners and floating popups get a zero-velocity exit; every other body keeps
-                // its existing easing and duration.
-                easing.type: (root.monotonicNotificationReveal || root.floatingPopup) && availabilityMotion.targetValue <= 0
-                    ? Easing.InOutSine
-                    : (availabilityMotion.targetValue > 0 ? Easing.OutCubic : Easing.InCubic)
+                // banners and floating popups get a zero-velocity exit; symmetric
+                // slide hosts stay locked to InOutCubic on both open and close;
+                // every other body keeps its existing easing and duration.
+                easing.type: root.symmetricSlideMotion
+                    ? Easing.InOutCubic
+                    : ((root.monotonicNotificationReveal || root.floatingPopup) && availabilityMotion.targetValue <= 0
+                        ? Easing.InOutSine
+                        : (availabilityMotion.targetValue > 0 ? Easing.OutCubic : Easing.InCubic))
             }
             NumberAnimation {
                 to: availabilityMotion.targetValue
-                duration: !(root.monotonicNotificationReveal || root.floatingPopup)
+                duration: !(root.monotonicNotificationReveal || root.floatingPopup || root.symmetricSlideMotion)
                     && availabilityMotion.targetValue > 0 && AbyssStyle.motionOvershoot > 0
                     ? Math.round(AbyssStyle.motionSettle
                         *(1+Math.min(0.5,Math.sqrt(root.mass)*0.1))) : 0
@@ -1072,8 +1128,10 @@ Item {
         radius: floatingCardBg.radius
         visible: root.floatingPopup
             && root.floatingFadeOpacity > 0.001
+            && root._settledShadowMix > 0.001
+            && AbyssStyle.surfaceOpacity > 0.02
             && root.floatingCardRect.width > 0 && root.floatingCardRect.height > 0
-            && !Appearance.gameModeMinimal
+            && !Boolean(Appearance.gameModeMinimal)
             && Appearance.effectsEnabled
             && AbyssStyle.quality !== "performance"
             && (Config.options?.appearance?.screenEdge?.physicalShadow?.enabled ?? true)
@@ -1084,6 +1142,7 @@ Item {
             Appearance.m3colors.m3shadow,
             Math.max(0.18, Math.min(0.65, Number(Config.options?.appearance?.screenEdge?.physicalShadow?.opacity ?? 0.70) * 0.65))
                 * root.floatingFadeOpacity
+                * root._settledShadowMix
         )
     }
 
@@ -1101,9 +1160,39 @@ Item {
         border.width: 0
         border.color: "transparent"
         visible: root.floatingPopup
+            && !root.floatingLiquidActive
             && root.floatingFadeOpacity > 0.001
             && width > 0 && height > 0
         opacity: root.floatingFadeOpacity
+    }
+
+    Loader {
+        id: floatingLiquidLoader
+        objectName: "abyssFloatingLiquidLoader"
+        anchors.fill: parent
+        z: 5
+        active: root.floatingLiquidEnvSupported
+        asynchronous: false
+        sourceComponent: Component {
+            AbyssFloatingLiquidPopup {
+                anchors.fill: parent
+                active: root.floatingLiquidActive
+                contentItem: contentFrame
+                edge: root.edge
+                cardRect: root.floatingCardRect
+                contentRect: Qt.rect(
+                    contentFrame.x + (root.includeEdgeConnection ? inputFrame.x : 0),
+                    contentFrame.y + (root.includeEdgeConnection ? inputFrame.y : 0),
+                    contentFrame.width,
+                    contentFrame.height)
+                sourceRect: root.connectionSourceRect
+                hostWidth: root.width
+                hostHeight: root.height
+                progress: root.progress
+                closing: !root.semanticOpen
+                cardRadius: floatingCardBg.radius
+            }
+        }
     }
 
     Item {
@@ -1132,17 +1221,21 @@ Item {
         // separate end-loaded fade (previously ~70ms at default settings).
         readonly property bool blockedByModal: Boolean(root.controller?.modalBodyActive) && root.placementIntent !== "modal"
         opacity: root.floatingPopup
-            ? root.floatingFadeOpacity
-            : (root.pyramidPresentationActive || root.monotonicNotificationReveal || root.largeSurface
+            ? (root.floatingLiquidActive ? 1.0 : root.floatingFadeOpacity)
+            : (root.pyramidPresentationActive || root.monotonicNotificationReveal || root.symmetricSlideMotion || root.largeSurface
                 ? 1 : Math.min(1,root.progress*1.5))
         layer.enabled: root.floatingPopup
+            && !root.floatingLiquidActive
             && !root.loadingPresentationActive
             && root.ready
             && (Quickshell.env("QT_QUICK_BACKEND") !== "software")
             && GraphicsInfo.api !== GraphicsInfo.Software
             && root.floatingFadeOpacity > 0.001 && root.floatingFadeOpacity < 0.999
         layer.smooth: true
-        enabled: root.acceptsInput && !contentFrame.blockedByModal
+        readonly property bool _retainingEmbeddedClose: root.embeddedItem !== null
+            && !root.semanticOpen && root.visualResident
+        enabled: (root.acceptsInput || contentFrame._retainingEmbeddedClose)
+            && !contentFrame.blockedByModal
 
         // Actual rendered-body hover; source anchors/physical edges never grant
         // vacancy ownership.
@@ -1150,7 +1243,19 @@ Item {
             id: vacancyBodyHover
             parent: contentFrame
             enabled: root.vacancyRole.length > 0
-                && contentFrame.visible && contentFrame.enabled
+                && contentFrame.visible && root.acceptsInput && !contentFrame.blockedByModal
+        }
+
+        // Block pointer events during a closing slide of an embedded item
+        // without propagating enabled=false dimming onto its controls.
+        MouseArea {
+            anchors.fill: parent
+            z: 999
+            visible: contentFrame._retainingEmbeddedClose
+            enabled: visible
+            acceptedButtons: Qt.AllButtons
+            hoverEnabled: true
+            onPressed: event => event.accepted = true
         }
 
         Item {

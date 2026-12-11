@@ -79,10 +79,20 @@ Item {
                         Qt.callLater(focusSearchInput)
                 }
             }
+            Connections {
+                target: GlobalStates
+                function onOverviewSearchPrefixChanged(): void {
+                    if (popupPresented && GlobalStates.overviewSearchPrefix) {
+                        setSearchingText(GlobalStates.overviewSearchPrefix)
+                        Qt.callLater(focusSearchInput)
+                    }
+                }
+            }
             onPopupPresentedChanged: {
                 syncReveal()
                 if (popupPresented) {
-                    if (completedClose) setSearchingText(GlobalStates.overviewSearchPrefix || "")
+                    if (completedClose || GlobalStates.overviewSearchPrefix)
+                        setSearchingText(GlobalStates.overviewSearchPrefix || "")
                     completedClose=false
                     Qt.callLater(focusSearchInput)
                 }

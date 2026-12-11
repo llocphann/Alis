@@ -105,7 +105,7 @@ MouseArea {
         anchors.centerIn: parent
         visible: !root.vertical && root.verticalContent
         rotation: -root.contentRotation
-        spacing: 1 * Appearance.sizes.barModuleScale
+        spacing: 2.5 * Appearance.sizes.barModuleScale
 
         MaterialSymbol {
             fill: 0
@@ -120,6 +120,7 @@ MouseArea {
             font.weight: Font.Medium
             color: root.foregroundColor
             text: Weather.data?.temp ?? "--°"
+            horizontalAlignment: Text.AlignHCenter
             Layout.alignment: Qt.AlignHCenter
         }
     }

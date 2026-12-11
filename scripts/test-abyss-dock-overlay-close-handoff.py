@@ -110,8 +110,17 @@ def test_runtime_handoff() -> None:
             encoding="utf-8",
         )
         (funcs / "md5.js").symlink_to(ROOT / "modules/common/functions/md5.js")
-        (widgets / "qmldir").write_text("module qs.modules.common.widgets\nStyledText 1.0 StyledText.qml\n", encoding="utf-8")
+        (widgets / "qmldir").write_text(
+            "module qs.modules.common.widgets\n"
+            "StyledText 1.0 StyledText.qml\n"
+            "StyledRectangularShadow 1.0 StyledRectangularShadow.qml\n",
+            encoding="utf-8",
+        )
         (widgets / "StyledText.qml").write_text("import QtQuick\nText { }\n", encoding="utf-8")
+        (widgets / "StyledRectangularShadow.qml").write_text(
+            "import QtQuick\nItem { property var target: null; property real radius: 0; property real blur: 0; property real spread: 0; property vector2d offset: Qt.vector2d(0, 0); property color color: 'transparent' }\n",
+            encoding="utf-8",
+        )
 
         svc = folder / "services"
         svc.mkdir()

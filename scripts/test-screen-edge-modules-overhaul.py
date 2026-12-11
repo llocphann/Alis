@@ -221,6 +221,34 @@ def test_static_icon_and_qol_contracts() -> None:
     assert "rec.floating !== true" in surf_ctrl
     assert "floatingPopup: !followEdgebarCornerAnchor" in perim_qml and "sourceDetached:" in perim_qml
     assert "latchedFloatingPopup" in popup_pres and "scheduleDesktopEditStageSync()" in perim_qml
+    assert "(((hostedPopup?.hoverActivates ?? false) || floatingPopup)" in perim_qml, (
+        "AbyssPerimeter must keep floatingPopup open during _lingerVisible for click-activated Island popups"
+    )
+    assert "hostedPopup.retractPresentation()" in perim_qml, (
+        "AbyssPerimeter onCloseRequested must trigger retractPresentation() for floating Island popups"
+    )
+    assert "readonly property int _motionDuration:" in popup_pres and "Math.max(300, AbyssStyle.motionNormal)" in popup_pres
+
+    # AbyssFloatingLiquid shader + QML component + .frag.qsb freshness check
+    looks_qmldir = (REPO / "modules/abyss/looks/qmldir").read_text(encoding="utf-8")
+    assert "AbyssFloatingLiquidPopup 1.0 AbyssFloatingLiquidPopup.qml" in looks_qmldir
+    liquid_frag = REPO / "modules/abyss/looks/AbyssFloatingLiquid.frag"
+    liquid_qsb = REPO / "modules/abyss/looks/AbyssFloatingLiquid.frag.qsb"
+    liquid_qml = REPO / "modules/abyss/looks/AbyssFloatingLiquidPopup.qml"
+    assert liquid_frag.is_file() and liquid_qsb.is_file() and liquid_qml.is_file()
+    qsb_bin = Path("/usr/lib/qt6/bin/qsb")
+    if qsb_bin.exists():
+        with tempfile.TemporaryDirectory(prefix="alis-float-liquid-qsb-") as qtmp:
+            rebuilt = Path(qtmp) / "rebuilt.frag.qsb"
+            qres = subprocess.run(
+                [str(qsb_bin), "--qt6", "-o", str(rebuilt), str(liquid_frag)],
+                capture_output=True,
+                text=True,
+            )
+            assert qres.returncode == 0, f"AbyssFloatingLiquid.frag qsb compile failed: {qres.stderr}"
+            assert rebuilt.read_bytes() == liquid_qsb.read_bytes(), (
+                "AbyssFloatingLiquid.frag.qsb is stale compared to AbyssFloatingLiquid.frag"
+            )
 
     # Harmonized battery icon + uniform icon module spacing & Edit Abyss Layout contracts
     bat_glyph = (REPO / "modules/bar/BatteryGlyph.qml").read_text(encoding="utf-8")
@@ -340,6 +368,11 @@ def test_quickshell_opengl_runtime_and_visuals() -> None:
         out_battery = (dump_dir / "battery_states.png") if dump_dir else (tmp / "battery_states.png")
         out_icons = (dump_dir / "resources_systray_icons.png") if dump_dir else (tmp / "resources_systray_icons.png")
         out_float_popup = (dump_dir / "floating_popup.png") if dump_dir else (tmp / "floating_popup.png")
+        out_four_edge_liquid = (dump_dir / "four_edge_liquid.png") if dump_dir else (tmp / "four_edge_liquid.png")
+        out_close_liquid = (dump_dir / "close_liquid.png") if dump_dir else (tmp / "close_liquid.png")
+        out_close_cutoff = (dump_dir / "close_cutoff.png") if dump_dir else (tmp / "close_cutoff.png")
+        out_float_zero_op = (dump_dir / "floating_zero_op.png") if dump_dir else (tmp / "floating_zero_op.png")
+        out_vertical_mods = (dump_dir / "vertical_modules.png") if dump_dir else (tmp / "vertical_modules.png")
 
         shell_qml = f"""
 import QtQuick
@@ -352,6 +385,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
 import qs.modules.bar as SharedBar
+import qs.modules.bar.weather as SharedWeather
 import qs.modules.verticalBar as VBar
 import qs.modules.abyss.bar
 import qs.modules.abyss.looks
@@ -870,6 +904,191 @@ ShellRoot {{
             }}
         }}
 
+        // 7. 4-Edge Island Liquid Emergence & Strict Island Clip scene (top, bottom, left, right)
+        Item {{
+            id: fourEdgeLiquidScene
+            width: 640; height: 480
+            visible: false
+            Rectangle {{ anchors.fill: parent; color: "#42525c" }}
+
+            // Q0: Top edge (Island at y=12..40, gap=6px, popup card y=46..158)
+            Item {{
+                id: qTop
+                x: 0; y: 0; width: 320; height: 240
+                Rectangle {{ id: srcTop; x: 104; y: 12; width: 112; height: 28; radius: 14; color: "#e0a040" }}
+                Abyss.AbyssSurfaceController {{
+                    id: ctrlTop; outputName: "OFFSCREEN-TOP"; outputWidth: 320; outputHeight: 240
+                    edgeInsets: ({{ left: 8, top: 46, right: 8, bottom: 8 }}); presented: true; presentationItem: qTop
+                }}
+                Item {{ id: itemTop; parent: hostTop.contentParent; anchors.fill: parent; implicitWidth: 152; implicitHeight: 84; Rectangle {{ anchors.centerIn: parent; width: 90; height: 32; radius: 8; color: "#dbe8e2" }} }}
+                Abyss.AbyssBodyHost {{
+                    id: hostTop; anchors.fill: parent; identity: "liqTop"; controller: ctrlTop; edge: "top"
+                    edgeInsets: ctrlTop.edgeInsets; along: 70; span: 180; depth: 112; padding: 14
+                    floatingPopup: true; includeEdgeConnection: true
+                    connectionSourceRect: Qt.rect(srcTop.x, srcTop.y, srcTop.width, srcTop.height)
+                    animatePresentation: false; open: true; externalProgress: 0.035; embeddedItem: itemTop
+                }}
+            }}
+
+            // Q1: Bottom edge (Island at y=200..228, gap=6px, popup card y=82..194)
+            Item {{
+                id: qBottom
+                x: 320; y: 0; width: 320; height: 240
+                Rectangle {{ id: srcBottom; x: 104; y: 200; width: 112; height: 28; radius: 14; color: "#e0a040" }}
+                Abyss.AbyssSurfaceController {{
+                    id: ctrlBottom; outputName: "OFFSCREEN-BOT"; outputWidth: 320; outputHeight: 240
+                    edgeInsets: ({{ left: 8, top: 8, right: 8, bottom: 46 }}); presented: true; presentationItem: qBottom
+                }}
+                Item {{ id: itemBottom; parent: hostBottom.contentParent; anchors.fill: parent; implicitWidth: 152; implicitHeight: 84; Rectangle {{ anchors.centerIn: parent; width: 90; height: 32; radius: 8; color: "#dbe8e2" }} }}
+                Abyss.AbyssBodyHost {{
+                    id: hostBottom; anchors.fill: parent; identity: "liqBottom"; controller: ctrlBottom; edge: "bottom"
+                    edgeInsets: ctrlBottom.edgeInsets; along: 70; span: 180; depth: 112; padding: 14
+                    floatingPopup: true; includeEdgeConnection: true
+                    connectionSourceRect: Qt.rect(srcBottom.x, srcBottom.y, srcBottom.width, srcBottom.height)
+                    animatePresentation: false; open: true; externalProgress: 0.035; embeddedItem: itemBottom
+                }}
+            }}
+
+            // Q2: Left edge (Island at x=12..40, gap=6px, popup card x=46..158)
+            Item {{
+                id: qLeft
+                x: 0; y: 240; width: 320; height: 240
+                Rectangle {{ id: srcLeft; x: 12; y: 64; width: 28; height: 112; radius: 14; color: "#e0a040" }}
+                Abyss.AbyssSurfaceController {{
+                    id: ctrlLeft; outputName: "OFFSCREEN-LEFT"; outputWidth: 320; outputHeight: 240
+                    edgeInsets: ({{ left: 46, top: 8, right: 8, bottom: 8 }}); presented: true; presentationItem: qLeft
+                }}
+                Item {{ id: itemLeft; parent: hostLeft.contentParent; anchors.fill: parent; implicitWidth: 84; implicitHeight: 152; Rectangle {{ anchors.centerIn: parent; width: 32; height: 90; radius: 8; color: "#dbe8e2" }} }}
+                Abyss.AbyssBodyHost {{
+                    id: hostLeft; anchors.fill: parent; identity: "liqLeft"; controller: ctrlLeft; edge: "left"
+                    edgeInsets: ctrlLeft.edgeInsets; along: 30; span: 180; depth: 112; padding: 14
+                    floatingPopup: true; includeEdgeConnection: true
+                    connectionSourceRect: Qt.rect(srcLeft.x, srcLeft.y, srcLeft.width, srcLeft.height)
+                    animatePresentation: false; open: true; externalProgress: 0.035; embeddedItem: itemLeft
+                }}
+            }}
+
+            // Q3: Right edge (Island at x=280..308, gap=6px, popup card x=162..274)
+            Item {{
+                id: qRight
+                x: 320; y: 240; width: 320; height: 240
+                Rectangle {{ id: srcRight; x: 280; y: 64; width: 28; height: 112; radius: 14; color: "#e0a040" }}
+                Abyss.AbyssSurfaceController {{
+                    id: ctrlRight; outputName: "OFFSCREEN-RIGHT"; outputWidth: 320; outputHeight: 240
+                    edgeInsets: ({{ left: 8, top: 8, right: 46, bottom: 8 }}); presented: true; presentationItem: qRight
+                }}
+                Item {{ id: itemRight; parent: hostRight.contentParent; anchors.fill: parent; implicitWidth: 84; implicitHeight: 152; Rectangle {{ anchors.centerIn: parent; width: 32; height: 90; radius: 8; color: "#dbe8e2" }} }}
+                Abyss.AbyssBodyHost {{
+                    id: hostRight; anchors.fill: parent; identity: "liqRight"; controller: ctrlRight; edge: "right"
+                    edgeInsets: ctrlRight.edgeInsets; along: 30; span: 180; depth: 112; padding: 14
+                    floatingPopup: true; includeEdgeConnection: true
+                    connectionSourceRect: Qt.rect(srcRight.x, srcRight.y, srcRight.width, srcRight.height)
+                    animatePresentation: false; open: true; externalProgress: 0.035; embeddedItem: itemRight
+                }}
+            }}
+        }}
+
+        // 8. Vertical Bar Modules geometry scene (Left -90deg & Right +90deg Resources, Battery, Weather, StatusIndicators)
+        Rectangle {{
+            id: verticalModulesScene
+            width: 480; height: 340
+            visible: false
+            color: Appearance.colors.colLayer0Base
+
+            // Left vertical bar (-90deg) Resources
+            Item {{
+                id: resLeftSlot
+                x: 24; y: 20; width: 32; height: 280
+                SharedBar.Resources {{
+                    id: vResLeft
+                    anchors.centerIn: parent
+                    width: implicitWidth
+                    height: 32
+                    rotation: -90
+                    contentRotation: -90
+                    alwaysShowAllResources: true
+                }}
+            }}
+            // Right vertical bar (+90deg) Resources
+            Item {{
+                id: resRightSlot
+                x: 84; y: 20; width: 32; height: 280
+                SharedBar.Resources {{
+                    id: vResRight
+                    anchors.centerIn: parent
+                    width: implicitWidth
+                    height: 32
+                    rotation: 90
+                    contentRotation: 90
+                    alwaysShowAllResources: true
+                }}
+            }}
+            // Vertical classic BatteryIndicator
+            Item {{
+                id: batClassicSlot
+                x: 150; y: 40; width: 32; height: 100
+                SharedBar.BatteryIndicator {{
+                    id: vBatClassic
+                    anchors.centerIn: parent
+                    vertical: true
+                }}
+            }}
+            // Left rotated (-90deg) BatteryIndicator
+            Item {{
+                id: batLeftSlot
+                x: 210; y: 40; width: 32; height: 100
+                SharedBar.BatteryIndicator {{
+                    id: vBatLeft
+                    anchors.centerIn: parent
+                    width: implicitWidth
+                    height: 32
+                    rotation: -90
+                    contentRotation: -90
+                }}
+            }}
+            // Right rotated (+90deg) BatteryIndicator
+            Item {{
+                id: batRightSlot
+                x: 270; y: 40; width: 32; height: 100
+                SharedBar.BatteryIndicator {{
+                    id: vBatRight
+                    anchors.centerIn: parent
+                    width: implicitWidth
+                    height: 32
+                    rotation: 90
+                    contentRotation: 90
+                }}
+            }}
+            // Left rotated WeatherBar
+            Item {{
+                id: weatherLeftSlot
+                x: 330; y: 40; width: 32; height: 100
+                SharedWeather.WeatherBar {{
+                    id: vWeatherLeft
+                    anchors.centerIn: parent
+                    width: implicitWidth
+                    height: 32
+                    vertical: false
+                    rotation: -90
+                    contentRotation: -90
+                }}
+            }}
+            // Left rotated BarStatusIndicators
+            Item {{
+                id: statusLeftSlot
+                x: 390; y: 40; width: 32; height: 180
+                SharedBar.BarStatusIndicators {{
+                    id: vStatusLeft
+                    anchors.centerIn: parent
+                    width: implicitWidth
+                    height: 32
+                    vertical: false
+                    rotation: -90
+                    contentRotation: -90
+                }}
+            }}
+        }}
+
         // Bonus QOL: WidgetManagerPanel _parseInspectorTarget verification
         BgWidgets.WidgetManagerPanel {{
             id: wmpProbe
@@ -893,6 +1112,20 @@ ShellRoot {{
             if (f) return f
         }}
         return null
+    }}
+
+    function mappedBounds(item, refItem) {{
+        const pts = [
+            item.mapToItem(refItem, 0, 0),
+            item.mapToItem(refItem, item.width, 0),
+            item.mapToItem(refItem, 0, item.height),
+            item.mapToItem(refItem, item.width, item.height)
+        ]
+        const xs = pts.map(p => p.x)
+        const ys = pts.map(p => p.y)
+        const minX = Math.min(...xs), maxX = Math.max(...xs)
+        const minY = Math.min(...ys), maxY = Math.max(...ys)
+        return {{ minX: minX, maxX: maxX, minY: minY, maxY: maxY, w: maxX - minX, h: maxY - minY, cx: (minX + maxX) * 0.5, cy: (minY + maxY) * 0.5 }}
     }}
 
     function assertTrue(cond, msg) {{
@@ -1063,7 +1296,7 @@ ShellRoot {{
                 root.assertTrue(iconUserChg && iconUserChg.iconSize >= 11 && iconUserChg.text === "bolt" && iconUserChg.fill === 1,
                     "double-scaled charging bolt icon invalid: " + (iconUserChg ? iconUserChg.iconSize : -1))
 
-                // Verify borderless floating hover popup isolation, fade opacity, and hover bridge
+                // Verify borderless floating hover popup isolation, GPU liquid shader active, and hover bridge
                 root.assertTrue(floatPopupHost.connectionRects.length === 0, "floating popup must have zero edge connection shoulders")
                 root.assertTrue(!floatCtrl.records.some(r => r && r.floating === true), "floating popup must stay excluded from AbyssField SDF records")
                 root.assertTrue(Math.abs(floatPopupHost.floatingFadeOpacity - 0.5) < 0.02, "floating popup opacity must track reveal progress")
@@ -1071,8 +1304,248 @@ ShellRoot {{
                 const floatSurf = root.findByObjectName(floatPopupHost, "abyssFloatingPopupSurface")
                 root.assertTrue(floatSurf && floatSurf.border.width === 0 && Math.abs(floatSurf.opacity - 0.5) < 0.02, "floating popup card must be borderless with fade opacity")
                 root.assertTrue(floatPopupHost.contentParent.y === 0 && floatPopupHost.contentParent.x === 0, "floating popup content must fade cleanly without edge slide")
+                root.assertTrue(floatPopupHost.floatingLiquidSupported && floatPopupHost.floatingLiquidActive,
+                    "floatingPopup GPU liquid shader must be supported and active at progress=0.5")
+                const liqPopup = root.findByObjectName(floatPopupHost, "abyssFloatingLiquidPopup")
+                const liqEffect = root.findByObjectName(floatPopupHost, "abyssFloatingLiquidEffect")
+                const liqCapture = root.findByObjectName(floatPopupHost, "abyssFloatingLiquidCapture")
+                root.assertTrue(liqPopup && liqPopup.shaderReady, "AbyssFloatingLiquidPopup must report shaderReady")
+                root.assertTrue(liqEffect && liqEffect.status !== ShaderEffect.Error && liqEffect.visible,
+                    "AbyssFloatingLiquid.frag.qsb must load cleanly in OpenGL and be visible at 0.5, status=" + (liqEffect ? liqEffect.status : -1))
+                root.assertTrue(liqCapture && liqCapture.live && liqCapture.sourceItem !== null,
+                    "ShaderEffectSource must be live while mid-flight")
+                root.assertTrue(!floatSurf.visible, "settled floatingCardBg must hide while liquid shader is active")
+
                 floatPopupScene.grabToImage(res => {{
                     root.assertTrue(res.saveToFile("{out_float_popup}"), "failed saving floating_popup.png")
+                    root.assertTrue(liqEffect.status !== ShaderEffect.Error, "liquid shader errored during OpenGL grab: " + liqEffect.log)
+                    // Test idle GPU gating at 0.0 and 1.0 + fallback gating
+                    floatPopupHost.externalProgress = 0.0
+                    root.assertTrue(!floatPopupHost.floatingLiquidActive && !liqCapture.live && liqCapture.sourceItem === null && !liqEffect.visible,
+                        "GPU liquid effect and capture must disable cleanly at progress=0.0")
+                    floatPopupHost.externalProgress = 1.0
+                    root.assertTrue(!floatPopupHost.floatingLiquidActive && !liqCapture.live && liqCapture.sourceItem === null && !liqEffect.visible && floatSurf.visible,
+                        "GPU liquid effect and capture must disable and hand off cleanly to floatingCardBg at progress=1.0")
+                    // Linear invInOutCubic boundary checks: active at t=0.05 (0.0005) & t=0.95 (0.9995), zero ghost shadow at overshoot (0.95) & close condensation (0.88), smooth reversal at t=0.845 (0.985)
+                    floatPopupHost.externalProgress = 0.0005
+                    root.assertTrue(floatPopupHost.floatingLiquidActive,
+                        "liquid shader must stay active at t=0.05 (progress=0.0005) so fadeIn runs")
+                    floatPopupHost.externalProgress = 0.9995
+                    root.assertTrue(floatPopupHost.floatingLiquidActive && floatPopupHost._settledShadowMix > 0.4,
+                        "liquid shader must stay active at t=0.95 (progress=0.9995) so settleMix & shadow handoff run")
+                    floatPopupHost.externalProgress = 0.95
+                    root.assertTrue(floatPopupHost.floatingLiquidActive && floatPopupHost._settledShadowMix === 0.0,
+                        "settled shadow must stay 0.0 at peak overshoot (progress=0.95, t=0.768), got " + floatPopupHost._settledShadowMix)
+                    floatPopupHost.externalProgress = 0.985
+                    floatPopupHost.semanticOpenOverride = false
+                    root.assertTrue(liqPopup.closeMix < 0.5,
+                        "mid-flight reversal at t=0.845 (progress=0.985) must animate closeMix instead of snapping: " + liqPopup.closeMix)
+                    floatPopupHost.externalProgress = 0.88
+                    root.assertTrue(floatPopupHost._settledShadowMix === 0.0,
+                        "closing ghost shadow must stay 0.0 during condensation (progress=0.88, pClose=0.341), got " + floatPopupHost._settledShadowMix)
+                    floatPopupHost.externalProgress = 1.0
+                    floatPopupHost.semanticOpenOverride = true
+                    floatPopupHost.externalProgress = 0.5
+                    root.assertTrue(floatPopupHost.floatingLiquidActive, "liquid shader must reactivate at 0.5")
+                    Appearance.effectsEnabled = false
+                    root.assertTrue(!floatPopupHost.floatingLiquidActive && floatSurf.visible, "effectsEnabled=false must cleanly fall back to floatingCardBg")
+                    Appearance.effectsEnabled = true
+                    // Prepare surfaceOpacity=0 cleanliness capture at p=0.45
+                    Config.options.abyss.surface.opacity = 0.0
+                    floatPopupHost.externalProgress = 0.45
+                    root.step = 6
+                    driver.interval = 180
+                    driver.restart()
+                }})
+            }} else if (root.step === 6) {{
+                floatPopupScene.grabToImage(res => {{
+                    root.assertTrue(res.saveToFile("{out_float_zero_op}"), "failed saving floating_zero_op.png")
+                    floatPopupScene.visible = false
+                    Config.options.abyss.surface.opacity = 0.85
+                    fourEdgeLiquidScene.visible = true
+                    root.step = 7
+                    driver.interval = 220
+                    driver.restart()
+                }})
+            }} else if (root.step === 7) {{
+                for (const h of [hostTop, hostBottom, hostLeft, hostRight]) {{
+                    const eff = root.findByObjectName(h, "abyssFloatingLiquidEffect")
+                    root.assertTrue(h.floatingLiquidActive && eff && eff.status !== ShaderEffect.Error && eff.visible,
+                        "4-edge liquid shader failed on edge=" + h.edge + " active=" + h.floatingLiquidActive + " status=" + (eff ? eff.status : -1))
+                }}
+                fourEdgeLiquidScene.grabToImage(res => {{
+                    root.assertTrue(res.saveToFile("{out_four_edge_liquid}"), "failed saving four_edge_liquid.png")
+                    // Transition all 4 edges to closing state (semanticOpen=false -> collapsed 0x0 inputFrame, closeMix=1.0)
+                    // First settle at 1.0 then flip semanticOpenOverride=false so closeMix snaps cleanly to 1.0, then test close touchdown at 0.035 (pClose~0.794)
+                    for (const h of [hostTop, hostBottom, hostLeft, hostRight]) {{
+                        h.externalProgress = 1.0
+                        h.semanticOpenOverride = false
+                        h.externalProgress = 0.035
+                    }}
+                    root.step = 8
+                    driver.interval = 220
+                    driver.restart()
+                }})
+            }} else if (root.step === 8) {{
+                for (const h of [hostTop, hostBottom, hostLeft, hostRight]) {{
+                    const pop = root.findByObjectName(h, "abyssFloatingLiquidPopup")
+                    const eff = root.findByObjectName(h, "abyssFloatingLiquidEffect")
+                    root.assertTrue(!h.semanticOpen && h.inputBounds.width === 0,
+                        "closing edge=" + h.edge + " must collapse inputBounds while keeping liquid close active")
+                    root.assertTrue(h.floatingLiquidActive && pop && pop.closing && pop.closeMix > 0.98 && eff && eff.visible,
+                        "closing liquid shader inactive on edge=" + h.edge + " active=" + h.floatingLiquidActive + " closeMix=" + (pop ? pop.closeMix : -1))
+                }}
+                fourEdgeLiquidScene.grabToImage(res => {{
+                    root.assertTrue(res.saveToFile("{out_close_liquid}"), "failed saving close_liquid.png")
+                    // Also verify close finishes re-absorbing cleanly BEFORE StyledPopup's immutable offsetScale=0.999 cutoff (progress=0.0012, pClose=0.933)
+                    for (const h of [hostTop, hostBottom, hostLeft, hostRight]) {{
+                        h.externalProgress = 0.0012
+                    }}
+                    root.step = 85
+                    driver.interval = 180
+                    driver.restart()
+                }})
+            }} else if (root.step === 85) {{
+                fourEdgeLiquidScene.grabToImage(res => {{
+                    root.assertTrue(res.saveToFile("{out_close_cutoff}"), "failed saving close_cutoff.png")
+                    // Also verify empty sourceRect fallback does not error or hide liquid shader
+                    hostTop.connectionSourceRect = Qt.rect(0, 0, 0, 0)
+                    root.assertTrue(hostTop.floatingLiquidActive, "empty sourceRect fallback must keep liquid shader active")
+                    fourEdgeLiquidScene.visible = false
+                    // Configure deterministic vertical module states (Charging 50% + CapsLock + TouchpadOff)
+                    Config.options.bar.resources.showMemoryIndicator = true
+                    Config.options.bar.resources.showTempIndicator = true
+                    Config.options.bar.resources.showCpuIndicator = true
+                    Config.options.bar.resources.showGpuIndicator = true
+                    Battery.isCharging = true
+                    Battery.isPluggedIn = true
+                    Battery.percentage = 0.50
+                    KeyboardIndicators.capsLock = true
+                    KeyboardIndicators.touchpadOff = true
+                    verticalModulesScene.visible = true
+                    root.step = 9
+                    driver.interval = 220
+                    driver.restart()
+                }})
+            }} else if (root.step === 9) {{
+                // 1. Vertical Resources geometry assertions on BOTH Left (-90deg) and Right (+90deg)
+                let resLog = ""
+                let iconTextBySide = {{}}
+                for (const pair of [["left", vResLeft, resLeftSlot], ["right", vResRight, resRightSlot]]) {{
+                    const tag = pair[0], mod = pair[1], slot = pair[2]
+                    const names = ["resourceItemMemory", "resourceItemTemp", "resourceItemCpu", "resourceItemGpu"]
+                    const itemBounds = []
+                    for (const nm of names) {{
+                        const item = root.findByObjectName(mod, nm)
+                        const ring = root.findByObjectName(item, "resourceCircProg")
+                        const txt = root.findByObjectName(item, "resourceValueText")
+                        root.assertTrue(item && ring && txt, tag + " missing Resource children for " + nm)
+                        const rb = root.mappedBounds(ring, slot)
+                        const tb = root.mappedBounds(txt, slot)
+                        const iconTextGap = tb.minY - rb.maxY
+                        const cxDiff = Math.abs(rb.cx - tb.cx)
+                        root.assertTrue(iconTextGap >= 3.0,
+                            tag + " " + nm + " icon-to-text gap too small/overlapping: " + iconTextGap.toFixed(2))
+                        root.assertTrue(cxDiff <= 1.2,
+                            tag + " " + nm + " icon/text horizontal centerline misaligned: " + cxDiff.toFixed(2))
+                        itemBounds.push({{ minY: Math.min(rb.minY, tb.minY), maxY: Math.max(rb.maxY, tb.maxY), cy: (rb.cy + tb.cy) * 0.5, gap: iconTextGap }})
+                    }}
+                    iconTextBySide[tag] = itemBounds[0].gap
+                    const g01 = itemBounds[1].minY - itemBounds[0].maxY
+                    const g12 = itemBounds[2].minY - itemBounds[1].maxY
+                    const g23 = itemBounds[3].minY - itemBounds[2].maxY
+                    root.assertTrue(g01 >= 7.0 && g12 >= 7.0 && g23 >= 7.0,
+                        tag + " inter-metric vertical gaps too small: " + g01.toFixed(2) + ", " + g12.toFixed(2) + ", " + g23.toFixed(2))
+                    const spread = Math.max(g01, g12, g23) - Math.min(g01, g12, g23)
+                    root.assertTrue(spread <= 1.2,
+                        tag + " inter-metric vertical gaps asymmetric (spread=" + spread.toFixed(2) + "): " + g01.toFixed(2) + "/" + g12.toFixed(2) + "/" + g23.toFixed(2))
+                    resLog += tag + "(iconText=" + itemBounds[0].gap.toFixed(1) + ",inter=" + g01.toFixed(1) + "/" + g12.toFixed(1) + "/" + g23.toFixed(1) + ") "
+                }}
+                root.assertTrue(Math.abs(iconTextBySide.left - iconTextBySide.right) <= 0.3,
+                    "Left vs Right vertical Resources icon-to-text gap drift: L=" + iconTextBySide.left.toFixed(2) + " R=" + iconTextBySide.right.toFixed(2))
+                root.assertTrue(Math.abs(vResLeft.implicitWidth - vResRight.implicitWidth) <= 1.5,
+                    "Left vs Right vertical Resources total length mismatch (trailing margin leak?): L=" + vResLeft.implicitWidth + " R=" + vResRight.implicitWidth)
+
+                // 2. Vertical BatteryIndicator geometry assertions (Charging 50%, AC-held 80%, Discharging 80%, Full 100%)
+                let batLog = ""
+                function verifyVerticalBat(modeTag, expectBadge, expectIcon) {{
+                    for (const pair of [["classic", vBatClassic, batClassicSlot], ["left", vBatLeft, batLeftSlot], ["right", vBatRight, batRightSlot]]) {{
+                        const tag = pair[0], mod = pair[1], slot = pair[2]
+                        const stack = root.findByObjectName(mod, "verticalBatteryStack")
+                        const glyph = root.findByObjectName(mod, "verticalBatteryGlyph")
+                        const statusIcon = root.findByObjectName(mod, "verticalBatteryStatusIcon")
+                        const pct = root.findByObjectName(mod, "verticalBatteryPercent")
+                        root.assertTrue(stack && glyph && statusIcon && pct, modeTag + "/" + tag + " missing vertical battery parts")
+                        root.assertTrue(glyph.showStatusBadge === false, modeTag + "/" + tag + " verticalGlyph must hide inline status badge")
+                        root.assertTrue(stack.implicitWidth <= 32.0,
+                            modeTag + "/" + tag + " vertical Battery width overflows 32px bar: " + stack.implicitWidth.toFixed(1))
+                        root.assertTrue(statusIcon.visible === expectBadge,
+                            modeTag + "/" + tag + " statusIcon.visible mismatch: got " + statusIcon.visible)
+                        const gb = root.mappedBounds(glyph, slot)
+                        const pb = root.mappedBounds(pct, slot)
+                        const gpCx = Math.abs(gb.cx - pb.cx)
+                        const gpGap = pb.minY - gb.maxY
+                        root.assertTrue(gpCx <= 1.0, modeTag + "/" + tag + " glyph/text centerline drift=" + gpCx.toFixed(2))
+                        root.assertTrue(gpGap >= 2.5, modeTag + "/" + tag + " glyph/text vertical gap too small=" + gpGap.toFixed(2))
+                        if (expectBadge) {{
+                            root.assertTrue(statusIcon.text === expectIcon, modeTag + "/" + tag + " wrong status icon: " + statusIcon.text)
+                            const sb = root.mappedBounds(statusIcon, slot)
+                            const sgCx = Math.abs(sb.cx - gb.cx)
+                            const sgGap = gb.minY - sb.maxY
+                            root.assertTrue(sgCx <= 1.0, modeTag + "/" + tag + " status/glyph centerline drift=" + sgCx.toFixed(2))
+                            root.assertTrue(sgGap >= 2.0, modeTag + "/" + tag + " status/glyph vertical gap too small=" + sgGap.toFixed(2))
+                        }}
+                        if (tag === "left") batLog += modeTag + "(w=" + stack.implicitWidth.toFixed(1) + ",cx=" + gpCx.toFixed(2) + ") "
+                    }}
+                }}
+                verifyVerticalBat("charging50", true, "bolt")
+
+                // Grab visual PNG of vertical modules while charging 50%
+                verticalModulesScene.grabToImage(res => {{
+                    root.assertTrue(res.saveToFile("{out_vertical_mods}"), "failed saving vertical_modules.png")
+                    // Also check AC-held 80%, Discharging 80%, and 100% width synchronously
+                    Battery.chargeState = UPowerDeviceState.PendingCharge
+                    Battery.sysfsStatus = "Not charging"
+                    Battery.isCharging = false
+                    Battery.isPluggedIn = true
+                    Battery.percentage = 0.80
+                    verifyVerticalBat("acHeld80", true, "power")
+                    Battery.chargeState = UPowerDeviceState.Discharging
+                    Battery.sysfsStatus = "Discharging"
+                    Battery.isCharging = false
+                    Battery.isPluggedIn = false
+                    Battery.percentage = 0.80
+                    verifyVerticalBat("discharging80", false, "")
+                    Battery.chargeState = UPowerDeviceState.FullyCharged
+                    Battery.sysfsStatus = "Full"
+                    Battery.isCharging = false
+                    Battery.isPluggedIn = true
+                    Battery.percentage = 1.0
+                    verifyVerticalBat("full100", true, "power")
+
+                    // Edge case: hiding RAM in vertical Resources must leave zero dangling margin on Temp
+                    Config.options.bar.resources.showMemoryIndicator = false
+                    const tempLeft = root.findByObjectName(vResLeft, "resourceItemTemp")
+                    const tempRight = root.findByObjectName(vResRight, "resourceItemTemp")
+                    root.assertTrue(tempLeft && !tempLeft.hasPrevShown && tempRight && !tempRight.hasPrevShown,
+                        "hiding first vertical Resource must clear hasPrevShown on Temp")
+                    Config.options.bar.resources.showMemoryIndicator = true
+
+                    // 3. Sibling vertical WeatherBar + BarStatusIndicators / HyprlandXkbIndicator axis swap check
+                    const statusBounds = root.mappedBounds(vStatusLeft, statusLeftSlot)
+                    root.assertTrue(statusBounds.w <= 34.0, "vertical rotated BarStatusIndicators overflowed bar width: " + statusBounds.w.toFixed(1))
+                    let wCol = null
+                    for (let i = 0; i < vWeatherLeft.children.length; ++i) {{
+                        const ch = vWeatherLeft.children[i]
+                        if (ch.visible && ch.children && ch.children.length === 2) wCol = ch
+                    }}
+                    root.assertTrue(wCol !== null, "vertical WeatherBar column layout missing")
+                    const wIcB = root.mappedBounds(wCol.children[0], weatherLeftSlot)
+                    const wTxB = root.mappedBounds(wCol.children[1], weatherLeftSlot)
+                    root.assertTrue((wTxB.minY - wIcB.maxY) >= 1.5 && Math.abs(wIcB.cx - wTxB.cx) <= 1.0,
+                        "vertical WeatherBar spacing/centering invalid: gap=" + (wTxB.minY - wIcB.maxY).toFixed(2) + " cx=" + Math.abs(wIcB.cx - wTxB.cx).toFixed(2))
+
+                    console.info("VERTICAL_MODULES_GEOMETRY_PASS", resLog, batLog, "statusW=" + statusBounds.w.toFixed(1), "weatherGap=" + (wTxB.minY - wIcB.maxY).toFixed(1))
                     console.info("PART2_OPENGL_RUNTIME_PASS")
                     Qt.quit()
                 }})
@@ -1174,10 +1647,85 @@ ShellRoot {{
         iw, ih, _ = read_png_rgba(out_icons)
         assert bw == 620 and bh == 220 and iw == 560 and ih == 140
 
+        # 7. Verify Island liquid emergence across ALL 4 edges + strict Island clip (ZERO bleed onto Island)
+        fe_w, fe_h, fe_rgba = read_png_rgba(out_four_edge_liquid)
+        assert (fe_w, fe_h) == (640, 480)
+        bg_ref = (0x42, 0x52, 0x5C)
+        island_ref = (0xE0, 0xA0, 0x40)
+        edge_probes = [
+            ("top", (160, 43), (160, 26)),
+            ("bottom", (480, 197), (480, 214)),
+            ("left", (43, 360), (26, 360)),
+            ("right", (597, 360), (614, 360)),
+        ]
+        edge_deltas = []
+        for edge_name, (gx, gy), (ix, iy) in edge_probes:
+            gap_rgb = _sample_mean_rgb(fe_w, fe_h, fe_rgba, gx, gy, 1)
+            isl_rgb = _sample_mean_rgb(fe_w, fe_h, fe_rgba, ix, iy, 2)
+            gap_delta = sum(abs(gap_rgb[i] - bg_ref[i]) for i in range(3)) / 3.0
+            isl_bleed = max(abs(isl_rgb[i] - island_ref[i]) for i in range(3))
+            assert gap_delta > 15.0, (
+                f"Island liquid emergence missing in gap on edge={edge_name}: px={gap_rgb} bg={bg_ref} delta={gap_delta:.1f}"
+            )
+            assert isl_bleed < 6.0, (
+                f"Island liquid leaked over Island body on edge={edge_name}: px={isl_rgb} expected={island_ref} bleed={isl_bleed:.1f}"
+            )
+            edge_deltas.append(f"{edge_name}={gap_delta:.1f}/{isl_bleed:.1f}")
+
+        # 7b. Verify Island liquid CLOSE re-absorption across ALL 4 edges with collapsed inputFrame + strict Island clip
+        cl_w, cl_h, cl_rgba = read_png_rgba(out_close_liquid)
+        assert (cl_w, cl_h) == (640, 480)
+        close_deltas = []
+        for edge_name, (gx, gy), (ix, iy) in edge_probes:
+            gap_rgb = _sample_mean_rgb(cl_w, cl_h, cl_rgba, gx, gy, 1)
+            isl_rgb = _sample_mean_rgb(cl_w, cl_h, cl_rgba, ix, iy, 2)
+            gap_delta = sum(abs(gap_rgb[i] - bg_ref[i]) for i in range(3)) / 3.0
+            isl_bleed = max(abs(isl_rgb[i] - island_ref[i]) for i in range(3))
+            assert gap_delta > 15.0, (
+                f"Island liquid CLOSE touchdown missing in gap on edge={edge_name}: px={gap_rgb} bg={bg_ref} delta={gap_delta:.1f}"
+            )
+            assert isl_bleed < 6.0, (
+                f"Island liquid CLOSE leaked over Island body on edge={edge_name}: px={isl_rgb} expected={island_ref} bleed={isl_bleed:.1f}"
+            )
+            close_deltas.append(f"{edge_name}={gap_delta:.1f}/{isl_bleed:.1f}")
+
+        # 7c. Verify Island liquid CLOSE finishes absorbing BEFORE StyledPopup's 0.999 cutoff (pClose=0.933 -> zero pop-out snap!)
+        cc_w, cc_h, cc_rgba = read_png_rgba(out_close_cutoff)
+        assert (cc_w, cc_h) == (640, 480)
+        for edge_name, (gx, gy), (ix, iy) in edge_probes:
+            gap_rgb = _sample_mean_rgb(cc_w, cc_h, cc_rgba, gx, gy, 1)
+            cutoff_rem = max(abs(gap_rgb[i] - bg_ref[i]) for i in range(3))
+            assert cutoff_rem < 3.0, (
+                f"Island liquid CLOSE still visible at StyledPopup cutoff (pClose=0.933) on edge={edge_name}: px={gap_rgb} bg={bg_ref}"
+            )
+
+        # 8. Verify surfaceOpacity=0.0 floating liquid popup produces ZERO dark smudge box in padding AND keeps text bright (un-muddied)
+        zo_w, zo_h, zo_rgba = read_png_rgba(out_float_zero_op)
+        assert (zo_w, zo_h) == (520, 240)
+        zo_bg = _sample_mean_rgb(zo_w, zo_h, zo_rgba, 480, 200, 2)
+        zo_pad = _sample_mean_rgb(zo_w, zo_h, zo_rgba, 50, 54, 2)
+        zo_smudge = max(abs(zo_bg[i] - zo_pad[i]) for i in range(3))
+        assert zo_smudge < 5.0, f"Floating liquid shader left dark smudge at surfaceOpacity=0: bg={zo_bg} pad={zo_pad}"
+        # Sample brightest text pixel inside floating_zero_op card region (x=70..190, y=55..110) — must stay bright (>=140), not muddied toward dark surface!
+        zo_text_peak = max(
+            zo_rgba[(yy * zo_w + xx) * 4 + c]
+            for yy in range(55, 110)
+            for xx in range(70, 190)
+            for c in range(3)
+        )
+        assert zo_text_peak >= 140, f"surfaceOpacity=0.0 liquid shader muddied popup text too dark: peak={zo_text_peak}"
+
+        # Print live vertical module geometry measurements from qs log
+        for line in log.splitlines():
+            if "VERTICAL_MODULES_GEOMETRY_PASS" in line:
+                print(line.strip())
+
         print(
             f"PART2_OPENGL_PIXEL_VERIFY_PASS inner_quad_delta={inner_delta:.2f} "
             f"arm_delta={arm_delta:.1f} shadow_drop={wp_shd_lum - ren_shd_lum:.1f} "
-            f"blur_span(bg={bg_span},pill={pill_span},tl={tl_span}) zero_smudge={zero_smudge:.2f}"
+            f"blur_span(bg={bg_span},pill={pill_span},tl={tl_span}) zero_smudge={zero_smudge:.2f} "
+            f"liquid_open_4edge({','.join(edge_deltas)}) liquid_close_4edge({','.join(close_deltas)}) "
+            f"float_zero_op_smudge={zo_smudge:.2f}"
         )
 
 

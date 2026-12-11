@@ -100,12 +100,12 @@ for token in \
     grep -Fq "$token" "$night_light_dialog" \
         || { printf 'FAIL: embedded Eye protection inline-slider contract missing: %s\n' "$token" >&2; exit 1; }
 done
-if [[ "$(grep -Fc 'WindowDialogSeparator {' "$night_light_dialog")" -ne 3 ]]; then
-    printf 'FAIL: Eye protection separator structure changed unexpectedly\n' >&2
+if [[ "$(grep -Fc 'WindowDialogSeparator {' "$night_light_dialog")" -ne 0 ]]; then
+    printf 'FAIL: Eye protection still uses legacy WindowDialogSeparator lines instead of tonal cards\n' >&2
     exit 1
 fi
 if [[ "$(grep -Fc 'visible: !root.embeddedPresentation' "$night_light_dialog")" -lt 4 ]]; then
-    printf 'FAIL: Eye protection separators are still visible in embedded Utilities\n' >&2
+    printf 'FAIL: Eye protection non-embedded controls are still visible in embedded Utilities\n' >&2
     exit 1
 fi
 if grep -Fq 'Math.max(160, protectionContent.width - 64)' "$night_light_dialog"; then
