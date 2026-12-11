@@ -45,11 +45,17 @@ Run the checks that cover the subsystem you changed. The repository CI currently
 make test-local
 fish scripts/qml-check.fish --all
 python3 scripts/lib/generate-ipc-registry.py --check
+bash scripts/verify-docs.sh
+python3 scripts/test-task-issues-governance.py
+python3 scripts/test-material-only-docs-contract.py
+python3 scripts/test-alis-logs-and-cli.py
 ```
 
 `make test-local` is the aggregate non-QML release-boundary gate. It includes install/package lifecycle checks, doctor routing, optional-audio dependency policy, Equalizer Phase 1 architecture/service contracts, documentation verification, and Arch/source packaging contracts (Nix flake/module support remains a deferred secondary lane outside the primary Arch/CachyOS daily target).
 
-For runtime-facing changes, also exercise the affected flow on a real session and inspect `alis logs`. For packaging/install changes, use dry-run or staged install paths rather than writing into the host filesystem just to test a package layout.
+Run automated QML, shader, and runtime tests in 100% silent / zero-focus mode (`env -u WAYLAND_DISPLAY -u DISPLAY QT_QPA_PLATFORM=offscreen ...` or `scripts/native_test_session.py`) so tests never open windows on the active desktop. When editing `.frag`/`.vert` shaders (such as `AbyssField.frag` or `AbyssFloatingLiquid.frag`), recompile the paired `.qsb` binary and verify reflection/stage parity with `scripts/lib/verify-qsb-parity.py`.
+
+For runtime-facing changes, also exercise the affected flow on a real session and inspect `alis logs --since-restart --diagnose --fail-on-error`. For packaging/install changes, use dry-run or staged install paths rather than writing into the host filesystem just to test a package layout.
 
 Keep each commit focused on one logical change, squash local error/fixup commit pairs into clean commits before pushing, and accumulate substantial verified batches (`>= 5–10` clean commits or one complete verified wave) instead of spamming small remote pushes. Prefer imperative, specific commit messages and avoid unrelated reformatting.
 
@@ -149,7 +155,7 @@ import qs.services
 
 Use one component per file, PascalCase filenames, and a stable root id such as `root` where consistent with the surrounding module.
 
-## Null and optional-service safety
+## Null, Qt6 `list<T>` and optional-service safety
 
 Optional services and integrations may be absent, unavailable, or not ready during startup. Prefer explicit fallbacks and guard nullable service state rather than assuming a backend always exists.
 
@@ -157,6 +163,8 @@ Optional services and integrations may be absent, unavailable, or not ready duri
 property var windows: NiriService.windows ?? []
 property string name: NiriService.focusedWindow?.title ?? ""
 ```
+
+In Qt 6 QML, `Array.isArray(val)` returns `false` for `list<T>` properties backed by `JsonAdapter` or QML objects. When normalizing list-valued config or model properties in JavaScript, check `typeof val.length === "number" && val.objectName === undefined` and convert via `Array.from(val)`. In shell helpers, avoid `eval` on user- or environment-controlled paths (such as `$ALIS_VENV`).
 
 The shell should degrade gracefully when optional binaries, hardware, permissions, or services are unavailable.
 
@@ -178,6 +186,9 @@ Changes to these areas can affect a large part of the shell and deserve narrower
 | Config schema | `defaults/config.json` + consumer(s) + active settings UI(s) |
 | A new service | `services/qmldir` |
 | A new shared widget | `modules/common/widgets/qmldir` |
+| GLSL `.frag`/`.vert` shaders | paired `.qsb` binary + `scripts/lib/verify-qsb-parity.py` |
+| Niri KDL / window transitions | both `scripts/niri-config.py` and `native/alis-native/src/niri.rs` (parity) + `defaults/niri/shaders/` |
+| External app theme targets | `scripts/colors/modules/*.sh` + `scripts/colors/targets/*.json` + `modules/common/Config.qml` + `defaults/config.json` + `services/ThemeService.qml` + active settings UI(s) |
 | IPC targets | generated IPC registry + `ARCHITECTURE.md` |
 | Runtime payload contents | canonical payload manifests/policy + all package consumers |
 | Dependencies | installer/package definitions + `sdata/` |

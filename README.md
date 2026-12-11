@@ -11,44 +11,36 @@
 [![Repo Size](https://img.shields.io/github/repo-size/llocphann/Alis?style=for-the-badge&label=SIZE&labelColor=1e202b&color=86dbce&logo=files&logoColor=cad3f5)](https://github.com/llocphann/Alis)
 [![License](https://img.shields.io/github/license/llocphann/Alis?style=for-the-badge&label=LICENSE&labelColor=1e202b&color=86dbc0&logo=gnu&logoColor=cad3f5)](LICENSE)
 
-[Highlights](#highlights) · [Visual Showcase](#visual-showcase) · [Ecosystem](#ecosystem-repositories) · [Quick Start](#quick-start) · [Inspirations & Documentation](#inspirations--documentation) · [Star History](#star-history)
+[Visual Showcase](#visual-showcase) · [Ecosystem](#ecosystem-repositories) · [Quick Start](#quick-start) · [Documentation](#documentation) · [Star History](#star-history)
 
 </div>
 
 ---
 
-## Highlights
-
-- **Abyss Perimeter** — Single-SDF Screen Edge frame with layout presets (`Main`, `Caelestia`), per-module auto-hide, 5-style Cava, Pac-Man workspaces, Hourglass Timers, and 3-Edge Edit Stage.
-- **Modes & Families** — Overlay and Window modes for Settings/integrations, plus runtime-switchable **Waffle** panel family.
-- **Dashboard & Planners** — Default-tab-first fast Dashboard, multi-slot Weekly/Yearly Planners with hover-scroll time pills & duplicate merge prompts, compact notifications, `/` Command Palette, inline screenshot editor, and interactive Keybinds cheatsheet.
-- **Material Tonal Surfaces** — Stepped HSL surface layers (`ColorUtils.tonalStep`) and crisp curve-rendered Material Symbols.
-- **Rust Backends & Power Discipline** — Native daemons (`alis-native`, `alis-inputd`, `alis-theme`), pinned Quickshell `v0.3.2`, power-profile animations, and idle RAM eviction.
-- **Optional Ecosystem** — Default-off [Alis-Companion](https://github.com/llocphann/Alis-Companion) and [Alis-Intergration](https://github.com/llocphann/Alis-Intergration) add-on repos.
-
----
-
 ## Visual Showcase
 
-| Abyss · Main Preset | Abyss · Caelestia Preset |
-| :---: | :---: |
-| ![Abyss Main Preset](assets/screenshots/abyss-overlay-desktop.png) | ![Abyss Caelestia Preset](assets/screenshots/abyss-preset-caelestia.png) |
-
-| Dashboard · Smart Fit | 3-Edge Edit Stage |
-| :---: | :---: |
-| ![Dashboard Smart Fit](assets/screenshots/abyss-overlay-dashboard.png) | ![Abyss Edit Stage](assets/screenshots/abyss-edit-stage.png) |
-
-| Weekly Planner · Multi-Slot & Merge | Yearly Planner · Calendar & Milestones |
-| :---: | :---: |
-| ![Weekly Planner](assets/screenshots/abyss-weekly-planner.png) | ![Yearly Planner](assets/screenshots/abyss-yearly-planner.png) |
-
-| Settings · Overlay Mode | Settings · Window Mode |
-| :---: | :---: |
-| ![Settings Overlay Mode](assets/screenshots/abyss-overlay-settings.png) | ![Settings Window Mode](assets/screenshots/window-settings.png) |
-
-| Local Music | Waffle Panel Family |
-| :---: | :---: |
-| ![Local Music](assets/screenshots/abyss-overlay-music.png) | ![Waffle Panel Family](assets/screenshots/waffle-panel-style.png) |
+<table>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/abyss-overlay-desktop.png" alt="Abyss Main Preset" /></td>
+    <td width="50%"><img src="assets/screenshots/abyss-preset-caelestia.png" alt="Abyss Caelestia Preset" /></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/abyss-overlay-dashboard.png" alt="Dashboard Smart Fit" /></td>
+    <td width="50%"><img src="assets/screenshots/abyss-edit-stage.png" alt="Abyss Edit Stage" /></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/abyss-weekly-planner.png" alt="Weekly Planner" /></td>
+    <td width="50%"><img src="assets/screenshots/abyss-yearly-planner.png" alt="Yearly Planner" /></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/abyss-overlay-settings.png" alt="Settings Overlay Mode" /></td>
+    <td width="50%"><img src="assets/screenshots/window-settings.png" alt="Settings Window Mode" /></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/abyss-overlay-music.png" alt="Local Music" /></td>
+    <td width="50%"><img src="assets/screenshots/waffle-panel-style.png" alt="Waffle Panel Family" /></td>
+  </tr>
+</table>
 
 ---
 
@@ -100,21 +92,12 @@ alis logs --since-restart --diagnose
 
 ---
 
-## Inspirations & Documentation
+## Documentation
 
-| Project | Area | Inspired Elements |
-| :--- | :--- | :--- |
-| **Caelestia** | Screen Edge Frame | Single-SDF inverted perimeter and connected edge popouts |
-| **Dux** | Spatial Layout | Panel hierarchy and balanced card rhythm |
-| **Serpantinum** | Surface System | Stepped tonal elevation and compact visual restraint |
-| **Sonora** | Local Music | Library sidebar, album grid, and stacked lyrics + EQ |
-| **iRiS** | Settings UI | Guided home layout and single-column control plates |
-
-Repository guides:
-- [ARCHITECTURE.md](ARCHITECTURE.md) — Panel families, singletons, theming pipeline, IPC targets, and surface contracts
-- [STRUCTURE.md](STRUCTURE.md) — Codebase directory guide and conventions
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Panel families, Abyss perimeter & liquid shaders, singletons, auto-theming pipeline, IPC targets, and surface contracts
+- [STRUCTURE.md](STRUCTURE.md) — Codebase directory layout, key file locations, and conventions
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Branch model (`dev` / `stable`), Git hooks, development workflow, and checks
-- [CHANGELOG.md](CHANGELOG.md) — Change history
+- [CHANGELOG.md](CHANGELOG.md) — Rolling change history
 
 ---
 
