@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "AiReasoning.js" as Reasoning
+import "AiHttpErrorHelper.js" as HttpErrorHelper
 
 // A text-only conversation owned by a consumer of Ai. Catalog, credentials,
 // privacy, protocol strategies and the GGUF runner all come from that service.
@@ -73,6 +74,7 @@ QtObject {
         transport.command = request.command
         payload = request.payload
         error = ""; httpStatus = 0; cancelled = false; timedOut = false
+        transport.errorBuffer = ""
         token = String(requestToken); busy = true
         const generation = ++serial
         Qt.callLater(() => {
@@ -90,12 +92,13 @@ QtObject {
         deadline.stop()
         if (!busy) return
         if (!cancelled) {
-            try { strategy.onRequestFinished(message) } catch (e) { error = "AI reply could not be decoded." }
+            try { strategy.onRequestFinished(message) } catch (e) { if (httpStatus < 400) error = "AI reply could not be decoded." }
             if (timedOut) error = "AI request timed out."
-            else if (httpStatus >= 400) error = "AI request failed (HTTP " + httpStatus + "). Check AI settings."
-            else if (exitCode !== 0 && !error) error = "AI request could not finish."
-            else if (!String(message?.content ?? "").trim() && !error) error = "The model returned no text."
+            else if (httpStatus >= 400) error = HttpErrorHelper.formatHttpError(httpStatus, transport.errorBuffer, error)
+            else if (exitCode !== 0 && !error) error = HttpErrorHelper.formatHttpError(0, transport.errorBuffer, "") || "AI request could not finish."
+            else if (!String(message?.content ?? "").trim() && !error) error = HttpErrorHelper.formatHttpError(0, transport.errorBuffer, "") || "The model returned no text."
         }
+        transport.errorBuffer = ""
         const rawContentText = String(message?.content ?? "")
         const strippedResult = (rawContentText.length > 6000 && /<\/think(?:ing)?>/i.test(rawContentText))
             ? rawContentText.replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>\s*/gi, "")
@@ -117,6 +120,7 @@ QtObject {
     }
     property Process transport: Process {
         id: transport
+        property string errorBuffer: ""
         stdinEnabled: true
         onStarted: { write(JSON.stringify(root.payload) + "\n"); deadline.restart() }
         stdout: SplitParser {
@@ -132,9 +136,12 @@ QtObject {
                     root.error = "AI reply exceeded the conversation limit."
                     transport.signal(15); return
                 }
+                if (transport.errorBuffer.length < 8192 && (!line.startsWith("data:") || line.includes("\"error\""))) {
+                    transport.errorBuffer += (transport.errorBuffer ? "\n" : "") + line
+                }
                 try {
                     const json = JSON.parse(line.replace(/^data:\s*/, ""))
-                    if (json.error) root.error = "The AI provider rejected this request. Check AI settings."
+                    if (json.error) root.error = HttpErrorHelper.extractProviderError(line) || "The AI provider rejected this request. Check AI settings."
                 } catch (e) {}
                 try {
                     const result = root.strategy.parseResponseLine(line, root.message)

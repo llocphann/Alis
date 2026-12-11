@@ -678,6 +678,33 @@ fn convert_temp(val: f64, from: f64, to: f64) -> f64 {
     }
 }
 
+fn format_radix(n: i128, kind: &str) -> String {
+    match kind {
+        "hex" => {
+            if n < 0 {
+                format!("-0x{:X}", n.unsigned_abs())
+            } else {
+                format!("0x{:X}", n)
+            }
+        }
+        "bin" => {
+            if n < 0 {
+                format!("-0b{:b}", n.unsigned_abs())
+            } else {
+                format!("0b{:b}", n)
+            }
+        }
+        "oct" => {
+            if n < 0 {
+                format!("-0o{:o}", n.unsigned_abs())
+            } else {
+                format!("0o{:o}", n)
+            }
+        }
+        _ => format!("{n}"),
+    }
+}
+
 fn try_eval_conversion_or_base(raw: &str) -> Option<Result<String>> {
     let lower = raw.trim();
     for sep in [" to ", " in "] {
@@ -690,30 +717,7 @@ fn try_eval_conversion_or_base(raw: &str) -> Option<Result<String>> {
             if matches!(rhs.as_str(), "hex" | "bin" | "oct" | "dec") {
                 return Some(eval_numeric_only(lhs, true).map(|v| {
                     let n = v.round() as i128;
-                    match rhs.as_str() {
-                        "hex" => {
-                            if n < 0 {
-                                format!("-0x{:X}", -n)
-                            } else {
-                                format!("0x{:X}", n)
-                            }
-                        }
-                        "bin" => {
-                            if n < 0 {
-                                format!("-0b{:b}", -n)
-                            } else {
-                                format!("0b{:b}", n)
-                            }
-                        }
-                        "oct" => {
-                            if n < 0 {
-                                format!("-0o{:o}", -n)
-                            } else {
-                                format!("0o{:o}", n)
-                            }
-                        }
-                        _ => format!("{n}"),
-                    }
+                    format_radix(n, rhs.as_str())
                 }));
             }
             if let Some((to_cat, to_scale, to_label)) = unit_info(&rhs) {
@@ -793,30 +797,7 @@ pub fn evaluate_expression(raw: &str) -> Result<String> {
             let inner = &trimmed[prefix.len()..trimmed.len() - 1];
             let v = eval_numeric_only(inner, true)?;
             let n = v.round() as i128;
-            let out = match fmt_kind {
-                "hex" => {
-                    if n < 0 {
-                        format!("-0x{:X}", -n)
-                    } else {
-                        format!("0x{:X}", n)
-                    }
-                }
-                "bin" => {
-                    if n < 0 {
-                        format!("-0b{:b}", -n)
-                    } else {
-                        format!("0b{:b}", n)
-                    }
-                }
-                _ => {
-                    if n < 0 {
-                        format!("-0o{:o}", -n)
-                    } else {
-                        format!("0o{:o}", n)
-                    }
-                }
-            };
-            return Ok(out);
+            return Ok(format_radix(n, fmt_kind));
         }
     }
 
@@ -847,5 +828,27 @@ pub fn run(args: CalcArgs) -> Result<i32> {
             Ok(0)
         }
         Err(_) => Ok(1),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::evaluate_expression;
+
+    #[test]
+    fn negative_extreme_radix_conversions_do_not_overflow_panic() {
+        assert_eq!(
+            evaluate_expression("hex(-1e40)").unwrap(),
+            "-0x80000000000000000000000000000000"
+        );
+        assert!(evaluate_expression("bin(-1e40)").unwrap().starts_with("-0b1"));
+        assert!(evaluate_expression("oct(-1e40)").unwrap().starts_with("-0o2"));
+        assert_eq!(
+            evaluate_expression("-1e40 to hex").unwrap(),
+            "-0x80000000000000000000000000000000"
+        );
+        assert!(evaluate_expression("-1e40 in bin").unwrap().starts_with("-0b1"));
+        assert!(evaluate_expression("-1e40 to oct").unwrap().starts_with("-0o2"));
+        assert_eq!(evaluate_expression("hex(-255)").unwrap(), "-0xFF");
     }
 }

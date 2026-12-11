@@ -82,24 +82,26 @@ Singleton {
         }
     }
 
-    function _todayIsoDate(): string {
-        const d = new Date()
+    function _todayIsoDate(dateObj): string {
+        const d = dateObj || new Date()
         const y = d.getFullYear()
         const m = String(d.getMonth() + 1).padStart(2, "0")
         const day = String(d.getDate()).padStart(2, "0")
         return `${y}-${m}-${day}`
     }
 
+    readonly property string _currentTodayIso: root._todayIsoDate(DateTime.todayDate)
+
     readonly property int todayFocusSeconds: {
         if (!Persistent.ready) return 0
-        return String(Persistent.states?.timer?.pomodoro?.todayDate ?? "") === root._todayIsoDate()
+        return String(Persistent.states?.timer?.pomodoro?.todayDate ?? "") === root._currentTodayIso
             ? Math.max(0, Number(Persistent.states?.timer?.pomodoro?.todayFocusSeconds ?? 0))
             : 0
     }
 
     readonly property int todaySessions: {
         if (!Persistent.ready) return 0
-        return String(Persistent.states?.timer?.pomodoro?.todayDate ?? "") === root._todayIsoDate()
+        return String(Persistent.states?.timer?.pomodoro?.todayDate ?? "") === root._currentTodayIso
             ? Math.max(0, Number(Persistent.states?.timer?.pomodoro?.todaySessions ?? 0))
             : 0
     }
@@ -341,7 +343,8 @@ Singleton {
     property int stopwatchStart: root._stopwatchTick(Persistent.states?.timer?.stopwatch?.start ?? 0)
     property var stopwatchLaps: {
         const stored = Persistent.states?.timer?.stopwatch?.laps
-        return Array.isArray(stored) ? stored : []
+        return stored && typeof stored === "object" && typeof stored.length === "number" && stored.objectName === undefined
+            ? Array.from(stored) : []
     }
 
     // Countdown Timer
@@ -701,7 +704,8 @@ Singleton {
         if (root.stopwatchRunning && !root.stopwatchPaused)
             root.refreshStopwatch();
         const stored = Persistent.states?.timer?.stopwatch?.laps
-        const laps = Array.isArray(stored) ? stored.slice() : []
+        const laps = stored && typeof stored === "object" && typeof stored.length === "number" && stored.objectName === undefined
+            ? Array.from(stored) : []
         laps.push(stopwatchTime)
         Persistent.states.timer.stopwatch.laps = laps
     }

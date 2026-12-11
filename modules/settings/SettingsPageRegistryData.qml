@@ -235,7 +235,7 @@ Singleton {
         { label: Translation.tr("Appearance"), pages: [4, 3, 25] },
         { label: Translation.tr("Panels & Dock"), pages: [22, 23, 10, 11] },
         { label: Translation.tr("Display & Windows"), pages: [12] },
-        { label: Translation.tr("System & Power"), pages: [1, 7] },
+        { label: Translation.tr("System & Power"), pages: [1, 7, 40] },
         { label: Translation.tr("Integrations"), pages: [38] },
         { label: Translation.tr("Applications"), pages: [39] },
         { label: Translation.tr("Tools"), pages: [6] }
@@ -243,7 +243,7 @@ Singleton {
 
     readonly property var _arrangement: Navigation.arrange(
         Config.options?.settingsUi?.categories ?? "", defaultCategories,
-        40, legacyHiddenIndexes)
+        pages.length, legacyHiddenIndexes)
     readonly property var categories: _arrangement.groups
     readonly property var hiddenPages: _arrangement.hidden
     readonly property var customPageNames: _arrangement.names ?? ({})
@@ -565,8 +565,8 @@ Singleton {
             pageIndex: 3, pageName: root.pages[3].name,
             section: Translation.tr("Wallpaper Source & Shuffle"),
             label: Translation.tr("Auto-shuffle"),
-            description: Translation.tr("Custom wallpapers folder, auto-shuffle interval and shuffle folder"),
-            keywords: ["wallpaper", "folder", "directory", "shuffle", "interval", "random", "source"]
+            description: Translation.tr("Custom wallpapers directory, auto-shuffle interval and shared shuffle/random source"),
+            keywords: ["wallpaper", "folder", "directory", "shuffle", "interval", "random", "source", "favourites", "custom"]
         },
         {
             pageIndex: 3, pageName: root.pages[3].name,
@@ -788,7 +788,7 @@ Singleton {
         {
             pageIndex: 10, pageName: root.pages[10].name,
             section: Translation.tr("Notifications"),
-            label: Translation.tr("Timeout (ms)"),
+            label: Translation.tr("Timeout (s)"),
             description: Translation.tr("Duration before notification auto-closes"),
             keywords: ["notification", "timeout", "duration", "auto", "close", "dismiss"]
         },
@@ -1203,7 +1203,7 @@ Singleton {
             section: Translation.tr("Motion & Animations"),
             label: Translation.tr("Motion & Animations"),
             description: Translation.tr("Global animation slowdown and individual compositor animations"),
-            keywords: ["animation", "toggle", "enable", "disable", "compositor", "transition", "slowdown"]
+            keywords: ["animation", "toggle", "enable", "disable", "compositor", "transition", "slowdown", "liquid", "droplet", "abyss"]
         },
         { pageIndex: 12, pageName: root.pages[12].name, section: Translation.tr("Monitors & Arrangement"), label: Translation.tr("Monitors & Arrangement"), description: Translation.tr("Drag displays to match the physical layout of your desk"), keywords: ["monitor", "display", "arrange", "layout", "position", "drag", "niri", "output", "screen", "snap"] },
         { pageIndex: 12, pageName: root.pages[12].name, section: Translation.tr("Displays & Monitors"), label: Translation.tr("HDMI & Projection"), description: Translation.tr("External HDMI/DP projection modes, hotplug behavior, mirror scaling and HDMI audio"), keywords: ["hdmi", "displayport", "external", "monitor", "tv", "projector", "projection", "mirror", "duplicate", "extend", "audio", "hotplug", "wl-mirror", "screencast"] },

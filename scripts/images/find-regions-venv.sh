@@ -7,9 +7,9 @@ if [[ -x "$NATIVE_DISPATCH" ]]; then
 fi
 
 if [[ -n "${ALIS_VENV:-}" ]]; then
-    _ii_venv="$(eval echo "$ALIS_VENV")"
+    _ii_venv="${ALIS_VENV/#\~/$HOME}"
 elif [[ -n "${ILLOGICAL_IMPULSE_VIRTUAL_ENV:-}" ]]; then
-    _ii_venv="$(eval echo "$ILLOGICAL_IMPULSE_VIRTUAL_ENV")"
+    _ii_venv="${ILLOGICAL_IMPULSE_VIRTUAL_ENV/#\~/$HOME}"
 else
     _ii_venv="$HOME/.local/state/quickshell/.venv"
 fi

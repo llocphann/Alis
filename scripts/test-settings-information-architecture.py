@@ -42,31 +42,38 @@ def main() -> None:
         assert len(page_indices) == len(set(page_indices)), "duplicate default page"
         if family == "abyss":
             excluded = {0, 5, 8, 9, 13, 14, 15, 16, 17, 18, 19, 20, 21, 26, 27, 28, 29, 30, 31, 32, 34, 35, 36}
-            expected = set(range(40)) - excluded
+            expected = set(range(41)) - excluded
         else:
             excluded = {0, 5, 8, 9, 13, 14, 15, 16, 17, 18, 19, 20, 21, 27, 28, 29}
-            expected = (set(range(30)) - excluded) | {37, 38, 39}
+            expected = (set(range(30)) - excluded) | {37, 38, 39, 40}
         assert set(page_indices) == expected
         if family == "abyss":
             assert next(group for group in groups if group["label"] == "Abyss & Bar")["pages"] == [2, 33, 37, 24]
         assert next(group for group in groups if group["label"] == "Panels & Dock")["pages"] == [22, 23, 10, 11]
         assert next(group for group in groups if group["label"] == "Display & Windows")["pages"] == [12]
+        assert next(group for group in groups if group["label"] == "System & Power")["pages"] == [1, 7, 40]
 
     nav_js = read("modules/settings/SettingsNavigation.js")
     nav_driver = nav_js + r"""
 const assert = require("assert");
-assert.strictEqual(SCHEMA_VERSION, 15);
+assert.strictEqual(SCHEMA_VERSION, 16);
 const defaults = [
     { label: "Abyss & Bar", pages: [2, 33, 37, 24] },
     { label: "Appearance", pages: [4, 3, 25] },
     { label: "Panels & Dock", pages: [22, 23, 10, 11] },
     { label: "Display & Windows", pages: [12] },
-    { label: "System & Power", pages: [1, 7] },
+    { label: "System & Power", pages: [1, 7, 40] },
     { label: "Integrations", pages: [38] },
     { label: "Applications", pages: [39] },
     { label: "Tools", pages: [6] }
 ];
 const retired = [0, 5, 8, 9, 13, 14, 15, 16, 17, 18, 19, 20, 21, 26, 27, 28, 29, 30, 31, 32, 34, 35, 36];
+const groupByLabel = (res, lbl) => res.groups.find(g => g.label === lbl);
+
+// Fresh state includes About (slot 40) inside System & Power
+const resFresh = arrange("", defaults, 41, retired);
+assert.strictEqual(resFresh.version, 16);
+assert.deepStrictEqual(groupByLabel(resFresh, "System & Power").pages, [1, 7, 40]);
 
 // Pre-v14 saved state with "Abyss" label, retired 9/14/15/16, 33 & 10/11 in Display & Windows
 const rawV13 = JSON.stringify({
@@ -84,12 +91,12 @@ const rawV13 = JSON.stringify({
     hidden: [7, 9, 14, 15, 16],
     names: { "12": "My Displays" }
 });
-const resV13 = arrange(rawV13, defaults, 40, [0, 5, 8, 13, 17, 18, 19, 20, 21, 26, 27, 28, 29, 30, 31, 32, 34, 35, 36]);
-assert.strictEqual(resV13.version, 15);
-const groupByLabel = (res, lbl) => res.groups.find(g => g.label === lbl);
+const resV13 = arrange(rawV13, defaults, 41, [0, 5, 8, 13, 17, 18, 19, 20, 21, 26, 27, 28, 29, 30, 31, 32, 34, 35, 36]);
+assert.strictEqual(resV13.version, 16);
 assert.deepStrictEqual(groupByLabel(resV13, "Display & Windows").pages, [12]);
 assert.deepStrictEqual(groupByLabel(resV13, "Abyss").pages, [2, 33, 37, 24]);
 assert.deepStrictEqual(groupByLabel(resV13, "Panels & Dock").pages, [22, 23, 10, 11]);
+assert.deepStrictEqual(groupByLabel(resV13, "System & Power").pages, [1, 40]);
 assert.deepStrictEqual(groupByLabel(resV13, "Tools").pages, [6]);
 assert(!groupByLabel(resV13, "Tools & Shortcuts"), "Pre-v15 Tools & Shortcuts label should migrate to Tools");
 const allV13Pages = resV13.groups.flatMap(g => g.pages);
@@ -100,7 +107,7 @@ for (const r of [9, 14, 15, 16]) {
 assert.deepStrictEqual(resV13.hidden, [7]);
 assert.deepStrictEqual(resV13.names, { "12": "My Displays" });
 
-// v14 saved state with custom group + legacy Tools & Shortcuts migrates cleanly to v15
+// v14 saved state with custom group + legacy Tools & Shortcuts migrates cleanly to v16
 const rawV14Custom = JSON.stringify({
     version: 14,
     groups: [
@@ -116,13 +123,14 @@ const rawV14Custom = JSON.stringify({
     ],
     hidden: []
 });
-const resV14 = arrange(rawV14Custom, defaults, 40, retired);
-assert.strictEqual(resV14.version, 15);
+const resV14 = arrange(rawV14Custom, defaults, 41, retired);
+assert.strictEqual(resV14.version, 16);
 assert.deepStrictEqual(groupByLabel(resV14, "Custom Shell").pages, [10]);
+assert.deepStrictEqual(groupByLabel(resV14, "System & Power").pages, [1, 7, 40]);
 assert.deepStrictEqual(groupByLabel(resV14, "Tools").pages, [6]);
 assert(!resV14.groups.flatMap(g => g.pages).includes(9), "Retired page 9 leaked from v14");
 
-// Already migrated v15 custom arrangement stays intact
+// v15 custom arrangement migrates idempotently to v16, appending slot 40 without losing custom order or renamed groups
 const rawV15Custom = JSON.stringify({
     version: 15,
     groups: [
@@ -131,21 +139,37 @@ const rawV15Custom = JSON.stringify({
         { label: "Panels & Dock", pages: [22, 23, 11] },
         { label: "Display & Windows", pages: [12] },
         { label: "Custom Shell", pages: [10] },
-        { label: "System & Power", pages: [1, 7] },
+        { label: "My System", pages: [7, 1] },
         { label: "Integrations", pages: [38] },
         { label: "Applications", pages: [39] },
         { label: "My Utilities", pages: [6] }
     ],
-    hidden: []
+    hidden: [],
+    names: { "1": "Core" }
 });
-const resV15 = arrange(rawV15Custom, defaults, 40, retired);
-assert.strictEqual(resV15.version, 15);
+const resV15 = arrange(rawV15Custom, defaults, 41, retired);
+assert.strictEqual(resV15.version, 16);
 assert.deepStrictEqual(groupByLabel(resV15, "Custom Shell").pages, [10]);
+assert.deepStrictEqual(groupByLabel(resV15, "My System").pages, [7, 1, 40]);
 assert.deepStrictEqual(groupByLabel(resV15, "My Utilities").pages, [6]);
-console.log("NAV_V15_OK");
+assert.deepStrictEqual(resV15.names, { "1": "Core" });
+// Repeated migration is strictly idempotent
+const resV15Again = arrange(JSON.stringify(resV15), defaults, 41, retired);
+assert.deepStrictEqual(resV15Again, resV15);
+
+// Explicit v16 hide of slot 40 stays hidden
+const rawV16Hidden = JSON.stringify({
+    version: 16,
+    groups: resV15.groups.map(g => ({ label: g.label, pages: g.pages.filter(p => p !== 40) })),
+    hidden: [40]
+});
+const resV16Hidden = arrange(rawV16Hidden, defaults, 41, retired);
+assert.deepStrictEqual(resV16Hidden.hidden, [40]);
+assert(!resV16Hidden.groups.flatMap(g => g.pages).includes(40));
+console.log("NAV_V16_OK");
 """
     nav_out = subprocess.check_output(["node", "-e", nav_driver], text=True)
-    assert "NAV_V15_OK" in nav_out, nav_out
+    assert "NAV_V16_OK" in nav_out, nav_out
 
     require(arrangement, "layoutSchemaVersion: 13", "navigation migration")
     require(arrangement, "const untouchedStock =", "navigation migration")

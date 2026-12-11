@@ -557,18 +557,20 @@ Scope {
                     onScrollDown: {
                         if (!(Config.options?.sidebar?.cornerOpen?.valueScroll ?? false))
                             return;
-                        if (cornerPanelWindow.isLeft)
-                            cornerPanelWindow.brightnessMonitor.setBrightness(cornerPanelWindow.brightnessMonitor.brightness - 0.05);
-                        else {
+                        if (cornerPanelWindow.isLeft) {
+                            if (cornerPanelWindow.brightnessMonitor)
+                                cornerPanelWindow.brightnessMonitor.setBrightness(cornerPanelWindow.brightnessMonitor.brightness - 0.05);
+                        } else {
                             Audio.decrementVolume();
                         }
                     }
                     onScrollUp: {
                         if (!(Config.options?.sidebar?.cornerOpen?.valueScroll ?? false))
                             return;
-                        if (cornerPanelWindow.isLeft)
-                            cornerPanelWindow.brightnessMonitor.setBrightness(cornerPanelWindow.brightnessMonitor.brightness + 0.05);
-                        else {
+                        if (cornerPanelWindow.isLeft) {
+                            if (cornerPanelWindow.brightnessMonitor)
+                                cornerPanelWindow.brightnessMonitor.setBrightness(cornerPanelWindow.brightnessMonitor.brightness + 0.05);
+                        } else {
                             Audio.incrementVolume();
                         }
                     }

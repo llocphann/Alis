@@ -43,8 +43,8 @@ Scope {
     component DescriptionLabel: Rectangle {
         id: descriptionLabel
         property string text
-        property color textColor: Appearance.zzzEverywhere ? Appearance.zzz.ink : Appearance.colors.colOnTooltip
-        color: Appearance.zzzEverywhere ? Appearance.zzz.paperAlt : Appearance.colors.colTooltip
+        property color textColor: Appearance.zzzEverywhere ? Appearance.zzz.ink : Appearance.colors.colOnLayer2
+        color: Appearance.zzzEverywhere ? Appearance.zzz.paperAlt : Appearance.colors.colLayer2
         clip: true
         radius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.normal
         border.width: Appearance.zzzEverywhere ? 1 : 0
@@ -57,6 +57,7 @@ Scope {
         implicitWidth: descriptionLabelText.implicitWidth + 15 * 2
 
         Behavior on implicitWidth {
+            enabled: Appearance.animationsEnabled
             animation: NumberAnimation { duration: Appearance.animation.elementMove.duration; easing.type: Appearance.animation.elementMove.type; easing.bezierCurve: Appearance.animation.elementMove.bezierCurve }
         }
 
@@ -70,7 +71,7 @@ Scope {
 
     Loader {
         id: sessionLoader
-        active: true
+        active: Boolean(root.embeddedHost) || GlobalStates.sessionOpen || sessionLoader._sessionClosing || root._presentedOpen
 
         property bool _sessionClosing: false
 
@@ -83,8 +84,8 @@ Scope {
                     sessionLoader._sessionClosing = false
                     SessionWarnings.refresh()
                 } else {
-                    root._presentedOpen = false
                     sessionLoader._sessionClosing = true
+                    root._presentedOpen = false
                     _sessionCloseTimer.restart()
                 }
             }
@@ -163,7 +164,7 @@ Scope {
             Image {
                 id: backgroundWallpaper
                 anchors.fill: parent
-                source: root.embeddedHost ? "" : sessionRoot._wallpaperPath
+                source: (!root.embeddedHost && sessionRoot.visible) ? sessionRoot._wallpaperPath : ""
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 cache: false
@@ -175,7 +176,7 @@ Scope {
                 readonly property real blurRadius: 64
                 readonly property real blurZoom: 1.1
                 
-                layer.enabled: visible && !root.embeddedHost && status === Image.Ready
+                layer.enabled: sessionRoot.visible && visible && !root.embeddedHost && status === Image.Ready
                 layer.effect: FastBlur {
                     radius: backgroundWallpaper.blurRadius
                 }
@@ -244,15 +245,18 @@ Scope {
                 scale: root.embeddedHost ? 1 : root._presentedOpen ? 1.0 : 0.97
                 opacity: root.embeddedHost ? 1 : root._presentedOpen ? 1.0 : 0.0
                 Behavior on scale {
+                    enabled: Appearance.animationsEnabled
                     animation: NumberAnimation { duration: Appearance.animation.elementMoveEnter.duration; easing.type: Appearance.animation.elementMoveEnter.type; easing.bezierCurve: Appearance.animation.elementMoveEnter.bezierCurve }
                 }
                 Behavior on opacity {
+                    enabled: Appearance.animationsEnabled
                     animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
                 }
 
                 Keys.onPressed: (event) => {
                     if (event.key === Qt.Key_Escape) {
                         sessionRoot.hide();
+                        event.accepted = true;
                     }
                 }
 

@@ -2,11 +2,43 @@
 """Real-QML Markdown Reading/Source Editing on private Notes, no owner state."""
 import json
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 from native_test_session import private_wayland, run_qs
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# Direct unit tests for MarkdownUtils.js inline code ($&, $$) and URL underscore/hash protection.
+if shutil.which("node"):
+    md_js = "\n".join(
+        ln for ln in (ROOT / "modules/common/functions/MarkdownUtils.js").read_text(encoding="utf-8").splitlines()
+        if not ln.strip().startswith(".pragma")
+    )
+    md_driver = md_js + r"""
+const assert = require("assert");
+const h1 = renderMarkdownHtml("Use `a $$ b $& c $' d` literally.");
+assert(h1.includes("a $$ b $&amp; c $&#39; d"), "Inline code $$/$& corrupted: " + h1);
+assert(!h1.includes("\u0001CODE"), "Placeholder leaked: " + h1);
+
+const h2 = renderMarkdownHtml("See [API](https://example.com/a__b__c/_foo_#sec_1) and __bold__ and _italic_.");
+assert(h2.includes("href='https://example.com/a__b__c/_foo_#sec_1'"), "URL underscores/hash corrupted: " + h2);
+assert(h2.includes("<b>bold</b>") && h2.includes("<i>italic</i>"), "Surrounding bold/italic broken: " + h2);
+assert(!h2.includes("\u0001LINK"), "Link placeholder leaked: " + h2);
+
+const h3 = renderMarkdownHtml("[`x $$ y`](https://example.com/__init__?k=$&)");
+assert(h3.includes("href='https://example.com/__init__?k=$&amp;'"), "Link with $&/__ corrupted: " + h3);
+assert(h3.includes(">x $$ y</code>"), "Inline code inside link corrupted: " + h3);
+
+const h4 = renderMarkdownHtml("[**bold** and _italic_ label](https://example.com/a__b_c#sec_2)");
+assert(h4.includes("href='https://example.com/a__b_c#sec_2'"), "Formatted link URL corrupted: " + h4);
+assert(h4.includes("<b>bold</b> and <i>italic</i> label</a>"), "Inline formatting inside link label dropped: " + h4);
+console.log("MARKDOWN_UTILS_UNIT_PASS");
+"""
+    md_out = subprocess.check_output(["node", "-e", md_driver], text=True)
+    assert "MARKDOWN_UTILS_UNIT_PASS" in md_out, md_out
+    print("MARKDOWN_UTILS_UNIT_PASS")
+
 if not shutil.which("qs"):
     print("SKIP: Quick Notes Markdown requires Quickshell")
     raise SystemExit(0)
@@ -23,9 +55,9 @@ with tempfile.TemporaryDirectory(prefix="alis-note-markdown-") as name:
     settings["panelFamily"] = "abyss"
     settings["abyss"]["companion"]["enabled"] = False
     (config / "config.json").write_text(json.dumps(settings))
-    store = folder / "state/quickshell/user"
+    store = folder / "state/quickshell/user/nexus/vault/.nexus/db"
     store.mkdir(parents=True)
-    note_file = store / "notepad-tabs.json"
+    note_file = store / "quick-notes.json"
     note_file.write_text(json.dumps({
         "currentTab": 0,
         "tabs": [

@@ -317,24 +317,27 @@ Rectangle {
                                     }
 
                                     Rectangle {
+                                        id: tabBadgeRect
                                         visible: tabBtn.tabBadge.length > 0
                                         anchors.verticalCenter: parent.verticalCenter
                                         implicitHeight: 16
                                         implicitWidth: Math.max(16, badgeText.implicitWidth + 8)
                                         radius: 8
-                                        color: tabBtn.isCurrent
-                                            ? Qt.alpha(Appearance.colors.colPrimary, 0.34)
-                                            : Qt.alpha(Appearance.colors.colLayer3, 0.85)
+                                        readonly property color badgeBg: tabBtn.isCurrent
+                                            ? ColorUtils.mix(Appearance.colors.colPrimary, Appearance.colors.colPrimaryContainer, 0.34)
+                                            : Appearance.colors.colLayer3
+                                        color: tabBadgeRect.badgeBg
 
                                         StyledText {
                                             id: badgeText
                                             anchors.centerIn: parent
+                                            horizontalAlignment: Text.AlignHCenter
                                             text: tabBtn.tabBadge
                                             font.pixelSize: Appearance.font.pixelSize.smallest
                                             font.weight: Font.DemiBold
                                             color: tabBtn.isCurrent
-                                                ? Appearance.colors.colOnPrimaryContainer
-                                                : Appearance.colors.colSubtext
+                                                ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, tabBadgeRect.badgeBg, 5.0)
+                                                : ColorUtils.ensureReadable(Appearance.colors.colSubtext, tabBadgeRect.badgeBg, 5.0)
                                         }
                                     }
                                 }

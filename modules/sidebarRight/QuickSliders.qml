@@ -143,27 +143,11 @@ Rectangle {
             }
         }
 
-        StyledSlider {
-            id: slider
-            anchors {
-                left: parent.left
-                right: icon.left
-                rightMargin: 8
-                verticalCenter: parent.verticalCenter
-            }
-            Accessible.name: quickSlider.accessibleName
-            configuration: StyledSlider.Configuration.M
-            stopIndicatorValues: []
-            scrollable: true
-            value: quickSlider.modelValue
-            onMoved: quickSlider.moved(value)
-        }
-
         MaterialSymbol {
             id: icon
             anchors {
                 verticalCenter: parent.verticalCenter
-                right: parent.right
+                left: parent.left
             }
             iconSize: 20
             color: Appearance.angelEverywhere ? Appearance.angel.colText
@@ -175,6 +159,22 @@ Rectangle {
                 enabled: Appearance.animationsEnabled
                 animation: ColorAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
             }
+        }
+
+        StyledSlider {
+            id: slider
+            anchors {
+                left: icon.right
+                leftMargin: 8
+                right: parent.right
+                verticalCenter: parent.verticalCenter
+            }
+            Accessible.name: quickSlider.accessibleName
+            configuration: StyledSlider.Configuration.M
+            stopIndicatorValues: []
+            scrollable: true
+            value: quickSlider.modelValue
+            onMoved: quickSlider.moved(value)
         }
     }
 

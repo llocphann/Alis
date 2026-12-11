@@ -251,7 +251,11 @@ Singleton {
         const idKey = _normalizeTrayMatchKey(item.id)
         if (!_isGenericTrayId(idKey))
             rank += 16
-        if (Array.isArray(root._pinnedItems) && root._pinnedItems.includes(item.id))
+        const pinned = Array.isArray(root._pinnedItems)
+            ? root._pinnedItems
+            : (root._pinnedItems && typeof root._pinnedItems === "object" && typeof root._pinnedItems.length === "number" && root._pinnedItems.objectName === undefined
+                ? Array.from(root._pinnedItems) : [])
+        if (pinned.includes(item.id))
             rank += 8
         if (item.hasMenu)
             rank += 4
@@ -388,7 +392,10 @@ Singleton {
 
     property var _pinnedItems: {
         const value = Config.options?.bar?.tray?.pinnedItems ?? Config.options?.tray?.pinnedItems
-        return Array.isArray(value) ? value : []
+        return Array.isArray(value)
+            ? value
+            : (value && typeof value === "object" && typeof value.length === "number" && value.objectName === undefined
+                ? Array.from(value) : [])
     }
     readonly property list<var> uniqueItems: deduplicateItems(SystemTray.items.values)
     property list<var> itemsInUserList: root.uniqueItems.filter(i =>

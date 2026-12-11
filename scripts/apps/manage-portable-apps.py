@@ -3927,12 +3927,13 @@ def pick_files() -> list[str]:
                 ],
                 capture_output=True,
                 text=True,
+                timeout=600,
             )
             if res.returncode == 0 and res.stdout.strip():
                 return [line.strip() for line in res.stdout.splitlines() if line.strip()]
             if res.returncode == 1:
                 return []
-        except OSError:
+        except (OSError, subprocess.TimeoutExpired):
             pass
 
     if shutil.which("zenity"):
@@ -3950,6 +3951,7 @@ def pick_files() -> list[str]:
                 ],
                 capture_output=True,
                 text=True,
+                timeout=600,
             )
             if res.returncode == 0 and res.stdout.strip():
                 return [line.strip() for line in res.stdout.splitlines() if line.strip()]
@@ -3961,7 +3963,7 @@ def pick_files() -> list[str]:
             )
             if not is_startup_failure:
                 return []
-        except OSError:
+        except (OSError, subprocess.TimeoutExpired):
             pass
 
     if shutil.which("kdialog"):
@@ -3979,13 +3981,14 @@ def pick_files() -> list[str]:
                 ],
                 capture_output=True,
                 text=True,
+                timeout=600,
             )
             if res.returncode == 0 and res.stdout.strip():
                 return [line.strip() for line in res.stdout.splitlines() if line.strip()]
             stderr_low = (res.stderr or "").lower()
             if "could not connect to display" not in stderr_low and "cannot open display" not in stderr_low:
                 return []
-        except OSError:
+        except (OSError, subprocess.TimeoutExpired):
             pass
 
     try:

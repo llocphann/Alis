@@ -111,7 +111,7 @@ with tempfile.TemporaryDirectory(prefix="alis-edited-rollover-") as name:
          "plannerOverrides":overrides,"ownerExtra":{"keep":True}},
         dict(original,id=602,title="Synthetic old single",recurrence="weekly",plannerOverrides=overrides)],
         "unknownRoot":{"keep":1},"todoUnlinks":[{"key":"retained"}]}
-    storage=folder/"state/quickshell/user/events.json";storage.parent.mkdir(parents=True)
+    storage=folder/"state/quickshell/user/nexus/vault/.nexus/db/planner-events.json";storage.parent.mkdir(parents=True)
     storage.write_text(json.dumps(fixture))
     env.update(ALIS_PLANNER_TEST_EVENTS=str(storage),PLANNER_NEXT_START=iso(nxt+timedelta(minutes=15)),
                PLANNER_FUTURE_START=iso(nxt+timedelta(days=7,minutes=30)))

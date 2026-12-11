@@ -14,8 +14,11 @@ import QtQuick
 Singleton {
     id: root
 
-    readonly property string tabsFilePath: `${Directories.stateUserPath}/notepad-tabs.json`
+    property string tabsFilePath: Directories.nexusQuickNotesPath
+    readonly property string legacyTabsFilePath: `${Directories.stateUserPath}/notepad-tabs.json`
     readonly property string legacyFilePath: Directories.notepadPath
+    property bool _initialLoadDispatched: false
+    property bool _legacyTabsChecked: false
 
     // Current tab state
     property int currentTab: 0
@@ -207,16 +210,54 @@ Singleton {
         return true
     }
 
+    function _ensureParentDirAndSave(copyLegacyAttachments = false): void {
+        root._storageInitializing = true
+        const parentDir = root.tabsFilePath.substring(0, root.tabsFilePath.lastIndexOf('/'))
+        if (!createStorageDirProc.running) {
+            if (copyLegacyAttachments) {
+                const legacyAttachDir = `${Directories.stateUserPath}/notepad-attachments`
+                const targetAttachDir = Directories.nexusQuickNotesAttachmentsPath
+                createStorageDirProc.command = [
+                    "/usr/bin/bash", "-c",
+                    "mkdir -p -- \"$1\" && if [ -d \"$2\" ] && [ \"$2\" != \"$3\" ]; then mkdir -p -- \"$3\" && cp -rn -- \"$2\"/. \"$3\"/ 2>/dev/null || true; fi",
+                    "_", parentDir, legacyAttachDir, targetAttachDir
+                ]
+            } else {
+                createStorageDirProc.command = ["/usr/bin/mkdir", "-p", parentDir]
+            }
+            createStorageDirProc.running = true
+        }
+    }
+
     function refresh() {
+        if (!root._initialLoadDispatched)
+            return
         tabsFileView.reload()
     }
 
-    Component.onCompleted: refresh()
+    onTabsFilePathChanged: {
+        root._legacyTabsChecked = false
+        if (root._initialLoadDispatched)
+            tabsFileView.reload()
+    }
 
-    // Tabs JSON storage
+    Component.onCompleted: {
+        if (Config.ready && !root._initialLoadDispatched)
+            root._initialLoadDispatched = true
+    }
+
+    Connections {
+        target: Config
+        function onReadyChanged(): void {
+            if (Config.ready && !root._initialLoadDispatched)
+                root._initialLoadDispatched = true
+        }
+    }
+
+    // Tabs JSON storage (consolidated inside Nexus database)
     FileView {
         id: tabsFileView
-        path: Qt.resolvedUrl(root.tabsFilePath)
+        path: root._initialLoadDispatched ? Qt.resolvedUrl(root.tabsFilePath) : ""
         printErrors: false
 
         onLoaded: {
@@ -252,19 +293,65 @@ Singleton {
 
         onLoadFailed: (error) => {
             if (error === FileViewError.FileNotFound) {
+                if (!root._legacyTabsChecked && root.legacyTabsFilePath !== root.tabsFilePath) {
+                    root._legacyTabsChecked = true
+                    const legacyTabsUrl = Qt.resolvedUrl(root.legacyTabsFilePath)
+                    if (legacyTabsFileView.path === legacyTabsUrl)
+                        legacyTabsFileView.reload()
+                    else
+                        legacyTabsFileView.path = legacyTabsUrl
+                    return
+                }
                 // Try migrating from legacy notepad.txt
-                legacyFileView.path = Qt.resolvedUrl(root.legacyFilePath)
+                const legacyTxtUrl = Qt.resolvedUrl(root.legacyFilePath)
+                if (legacyFileView.path === legacyTxtUrl)
+                    legacyFileView.reload()
+                else
+                    legacyFileView.path = legacyTxtUrl
             } else {
                 console.log("[Notepad] Error loading tabs file:", error)
             }
         }
     }
 
-    // Legacy notepad.txt migration. No declarative `path`: if set eagerly the
-    // FileView auto-loads on startup, races the tabs JSON load, and its onLoaded
-    // unconditionally resets tabs to a single legacy note and saves — wiping every
-    // extra tab on every restart. Only load it on demand when the tabs file is
-    // genuinely missing; malformed existing multi-tab storage is preserved.
+    // One-time read-only migration from legacy ~/.local/state/quickshell/user/notepad-tabs.json
+    // into Nexus database (<nexusVault>/.nexus/db/quick-notes.json).
+    FileView {
+        id: legacyTabsFileView
+        printErrors: false
+
+        onLoaded: {
+            try {
+                const data = JSON.parse(legacyTabsFileView.text())
+                const loadedTabs = root._normalizeTabs(data?.tabs)
+                if (loadedTabs.length > 0) {
+                    const requestedIndex = Number(data?.currentTab)
+                    const index = Number.isInteger(requestedIndex) ? requestedIndex : 0
+                    root.tabs = loadedTabs
+                    root.currentTab = Math.max(0, Math.min(index, loadedTabs.length - 1))
+                    root._ensureParentDirAndSave(true)
+                    return
+                }
+            } catch (e) {
+                console.warn("[Notepad] Invalid legacy notepad-tabs.json during Nexus DB migration:", e)
+            }
+            const legacyTxtUrl = Qt.resolvedUrl(root.legacyFilePath)
+            if (legacyFileView.path === legacyTxtUrl)
+                legacyFileView.reload()
+            else
+                legacyFileView.path = legacyTxtUrl
+        }
+
+        onLoadFailed: {
+            const legacyTxtUrl = Qt.resolvedUrl(root.legacyFilePath)
+            if (legacyFileView.path === legacyTxtUrl)
+                legacyFileView.reload()
+            else
+                legacyFileView.path = legacyTxtUrl
+        }
+    }
+
+    // Legacy notepad.txt migration. Only loaded on demand when both Nexus DB and legacy tabs JSON are missing.
     FileView {
         id: legacyFileView
         printErrors: false
@@ -273,8 +360,7 @@ Singleton {
             const content = legacyFileView.text()
             root.tabs = [root._makeTab("Note 1", String(content ?? ""))]
             root.currentTab = 0
-            root.ready = true
-            root._save()
+            root._ensureParentDirAndSave()
         }
 
         onLoadFailed: {
@@ -282,9 +368,7 @@ Singleton {
             // first FileView write so the marker cannot race its parent directory.
             root.tabs = [root._makeTab("Note 1", "")]
             root.currentTab = 0
-            root._storageInitializing = true
-            if (!createStorageDirProc.running)
-                createStorageDirProc.running = true
+            root._ensureParentDirAndSave()
         }
     }
 

@@ -43,7 +43,8 @@ assert "Process {" not in service and "Timer {" not in service
 
 for token in (
     'Translation.tr("Quick Notes")',
-    'Translation.tr("Zettelkasten capture")',
+    'text: "note_add"',
+    'Translation.tr("Create a %1 Zettelkasten note while keeping the Notepad draft unchanged.")',
     'Translation.tr("%1 note · draft stays in Notepad")',
     ".arg(Zettelkasten.defaultType)",
     "Zettelkasten.errorMessage.length > 0",
@@ -87,12 +88,14 @@ assert "draft clears after verified save" not in dash
 assert 'text: Translation.tr("Capture")' not in dash
 
 # Generic shared-vault resolution and optional routing remain host-owned.
-assert "readonly property string sharedVaultPath:" in todo_service
-assert 'Config.options?.todo?.nexus?.vaultPath ?? ""' in todo_service
-assert 'Config.options?.notes?.zettelkasten?.vaultPath ?? ""' in todo_service
+directories = (ROOT / "modules/common/Directories.qml").read_text(encoding="utf-8")
+assert "readonly property string sharedVaultPath: Directories.nexusVaultPath" in todo_service
+assert 'Config.options?.todo?.nexus?.vaultPath ?? ""' in directories
+assert 'Config.options?.notes?.zettelkasten?.vaultPath ?? ""' in directories
 assert todo_service.count("vaultPath: root.sharedVaultPath") == 2
 assert "notes.zettelkasten.vaultPath" not in service
-assert 'GlobalStates.openSettingsSection(7, "To-do & Quick Notes")' in quick_notes
+assert 'SettingsPageRegistry.pageIndexForKey("integrations")' in quick_notes
+assert 'GlobalStates.openSettingsSection(idx >= 0 ? idx : 38, "To-do & Quick Notes")' in quick_notes
 
 # The optional package owns the shared Nexus path editor. Core owns only
 # navigation metadata and a selected/disposable settings loader.

@@ -91,9 +91,19 @@ check('ScriptModel uses stable unique notification ID on live/snapshot swap',()=
 });
 check('zero-end-speed retract is notification-only and never double-fades',()=>{
  assert.ok(perimeter.includes('monotonicNotificationReveal: true'));
- assert.ok(host.includes('root.monotonicNotificationReveal && availabilityMotion.targetValue <= 0'));
- assert.ok(host.includes('? Easing.InOutSine'));
- assert.ok(host.includes('availabilityMotion.targetValue > 0 ? Easing.OutCubic : Easing.InCubic'));
+ const availStart=host.indexOf('Behavior on availabilityProgress {');
+ const availEnd=host.indexOf('\n    }',availStart);
+ assert.ok(availStart>=0 && availEnd>availStart,'availabilityProgress Behavior missing');
+ const avail=host.slice(availStart,availEnd);
+ const easingMatch=avail.match(/easing\.type:\s*([\s\S]*?)\n            \}/);
+ assert.ok(easingMatch,'primary easing.type missing in availabilityMotion');
+ const Easing={InOutSine:'InOutSine',OutCubic:'OutCubic',InCubic:'InCubic',InOutCubic:'InOutCubic'};
+ const evalEasing=(root,targetValue)=>new Function('root','availabilityMotion','Easing',
+  'return ('+easingMatch[1].trim()+');')(root,{targetValue},Easing);
+ assert.equal(evalEasing({monotonicNotificationReveal:true,floatingPopup:false,symmetricSlideMotion:false},0),Easing.InOutSine);
+ assert.equal(evalEasing({monotonicNotificationReveal:true,floatingPopup:false,symmetricSlideMotion:false},1),Easing.OutCubic);
+ assert.equal(evalEasing({monotonicNotificationReveal:false,floatingPopup:false,symmetricSlideMotion:false},1),Easing.OutCubic);
+ assert.equal(evalEasing({monotonicNotificationReveal:false,floatingPopup:false,symmetricSlideMotion:false},0),Easing.InCubic);
  assert.ok(host.includes('root.pyramidPresentationActive || root.monotonicNotificationReveal'));
  const oldSpeedEnd=3; // normalized slope of InCubic at t=1
  const sineSpeedEnd=Math.PI/2*Math.sin(Math.PI); // InOutSine derivative

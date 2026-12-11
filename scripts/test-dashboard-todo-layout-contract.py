@@ -49,11 +49,11 @@ for token in (
     "readonly property int actionButtonSize:",
     "Layout.leftMargin: root.safeEdgeInset",
     "Layout.rightMargin: root.safeEdgeInset",
-    'Translation.tr("Prepare Nexus")',
     'Translation.tr("Edit task source")',
     'Translation.tr("Add task")',
 ):
     assert token in todo, f"Dashboard Todo adaptive UI contract lost: {token}"
+assert 'Translation.tr("Prepare Nexus")' not in todo, "Retired manual Nexus link button must remain removed"
 
 # Only one inactive path is maintained; right-side presentation is a mirror of
 # the same canonical geometry. Both convex and concave ends use the same R and
@@ -85,7 +85,7 @@ assert "tabSurfaceWidth" not in todo
 assert "implicitHeight: root.tabControlHeight" in todo
 assert "root.veryShallowLayout ? 28 : (root.narrowLayout ? 30 : 32)" in todo
 assert "Layout.minimumHeight: root.veryShallowLayout" in todo
-assert todo.count("Layout.preferredWidth: root.actionButtonSize") == 3
+assert todo.count("Layout.preferredWidth: root.actionButtonSize") == 2
 assert "id: setupRow" not in todo
 assert "id: editRow" not in todo
 assert "id: addRow" not in todo

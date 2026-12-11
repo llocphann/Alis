@@ -119,7 +119,10 @@ Singleton {
             }
         } else {
             const byMonitorMap = {}
-            const entries = Array.isArray(wallpapersByMonitorRef) ? wallpapersByMonitorRef : []
+            const entries = Array.isArray(wallpapersByMonitorRef)
+                ? wallpapersByMonitorRef
+                : (wallpapersByMonitorRef && typeof wallpapersByMonitorRef === "object" && typeof wallpapersByMonitorRef.length === "number" && wallpapersByMonitorRef.objectName === undefined
+                    ? Array.from(wallpapersByMonitorRef) : [])
             for (const entry of entries) {
                 if (entry && entry.monitor) {
                     const p = entry.path ?? ""

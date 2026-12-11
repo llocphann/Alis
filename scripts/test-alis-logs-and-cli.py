@@ -230,6 +230,12 @@ def test_modern_parsers_and_diagnose() -> None:
     assert rearr_grp is not None and "Layout.fillWidth" in rearr_grp["hint"], ls_diag
     assert svg_grp is not None and "IconImage.implicitSize" in svg_grp["hint"] and "feGaussianBlur" in svg_grp["hint"], ls_diag
 
+    # ShaderEffect uniform mismatch stays actionable with dedicated .qsb uniform alignment hint
+    shader_log = "2026-12-01T15:35:00+07:00 thinkpadt14 alis[1596]:   WARN scene: @modules/common/widgets/FluidRipple.qml[70:5]: ShaderEffect: 'u_missing' does not have a matching property\n"
+    sh_diag = json.loads(run_logs(["--diagnose", "--json"], stdin_text=shader_log).stdout)
+    assert sh_diag["healthy"] is False and sh_diag["actionableGroups"] == 1, sh_diag
+    assert ".qsb" in sh_diag["actionable"][0]["hint"] and "ShaderEffect" in sh_diag["actionable"][0]["hint"], sh_diag
+
 
 def test_alis_cli_subcommands() -> None:
     # 1. Per-subcommand --help

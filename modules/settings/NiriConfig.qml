@@ -93,7 +93,11 @@ ContentPage {
 
     function configuredSurfaceScreens(path: string): var {
         const val = root.getConfigValue(path, [])
-        return Array.isArray(val) ? val.map(v => String(v)) : []
+        const list = Array.isArray(val)
+            ? val
+            : (val && typeof val === "object" && typeof val.length === "number" && val.objectName === undefined
+                ? Array.from(val) : [])
+        return list.map(v => String(v))
     }
 
     function surfaceAllScreensEnabled(path: string): bool {
@@ -635,6 +639,16 @@ ContentPage {
         { displayName: Translation.tr("Default"), icon: "trip_origin", value: "all" },
         { displayName: Translation.tr("Custom"), icon: "tune", value: "custom" }
     ]
+    readonly property var windowTransitionOptions: {
+        const opts = [
+            { displayName: Translation.tr("Standard"), icon: "crop_square", value: "standard" },
+            { displayName: Translation.tr("Abyss Liquid"), icon: "water_drop", value: "abyss-liquid" }
+        ]
+        if (String(root.animationsData?.window_transition ?? "standard") === "custom") {
+            opts.push({ displayName: Translation.tr("Custom"), icon: "code", value: "custom" })
+        }
+        return opts
+    }
     readonly property var hotCornerItems: [
         { value: "top-left", label: Translation.tr("Top-left") },
         { value: "top-right", label: Translation.tr("Top-right") },
@@ -1188,11 +1202,18 @@ ContentPage {
         root.refreshInitial()
     }
 
+    property bool _windowsSectionLoaded: activeSection === "windows"
+    property bool _inputSectionLoaded: activeSection === "input"
+
     onActiveSectionChanged: {
         if (root.activeSection === "layout" || root.activeSection === "animations" || root.activeSection === "rules") {
             root.activeSection = "windows"
             return
         }
+        if (root.activeSection === "windows")
+            root._windowsSectionLoaded = true
+        else if (root.activeSection === "input")
+            root._inputSectionLoaded = true
         if (root.pageReady)
             root.refreshActiveSection()
     }
@@ -1222,46 +1243,11 @@ ContentPage {
 
     function resyncStudioControls() {
         const g = root.studioGeneral ?? ({})
-        const le = root.studioLayoutExtra ?? ({})
-        const gd = root.studioGlobalDefaults ?? ({})
-        const ti = le.tab_indicator ?? ({})
-        const rw = g.recent_windows ?? ({})
-        const dcw = le.default_column_width ?? ({ mode: "proportion", value: 0.5 })
-
         root.draftScreenshotPath = String(g.screenshot_path ?? "")
-        if (typeof screenshotPathField !== "undefined" && !screenshotPathField.activeFocus && screenshotPathField.text !== root.draftScreenshotPath)
-            screenshotPathField.text = root.draftScreenshotPath
-
-        if (typeof globalOpenMaximizedCombo !== "undefined")
-            globalOpenMaximizedCombo.currentIndex = Math.max(0, root.choiceIndex(root.studioTriStateOptions, gd.open_maximized ?? "unset"))
-        if (typeof globalOpenFocusedCombo !== "undefined")
-            globalOpenFocusedCombo.currentIndex = Math.max(0, root.choiceIndex(root.studioTriStateOptions, gd.open_focused ?? "unset"))
-        if (typeof globalOpenFloatingCombo !== "undefined")
-            globalOpenFloatingCombo.currentIndex = Math.max(0, root.choiceIndex(root.studioTriStateOptions, gd.open_floating ?? "unset"))
-        if (typeof defaultColWidthModeCombo !== "undefined")
-            defaultColWidthModeCombo.currentIndex = Math.max(0, root.choiceIndex(root.defaultColumnWidthModeOptions, dcw.mode ?? "proportion"))
-        if (typeof defaultColWidthPropSpin !== "undefined")
-            defaultColWidthPropSpin.value = dcw.mode === "proportion" ? Math.round(Number(dcw.value ?? 0.5) * 100) : 50
-        if (typeof defaultColWidthFixedSpin !== "undefined")
-            defaultColWidthFixedSpin.value = dcw.mode === "fixed" ? Math.round(Number(dcw.value ?? 960)) : 960
-        if (typeof tabIndicatorPositionCombo !== "undefined")
-            tabIndicatorPositionCombo.currentIndex = Math.max(0, root.choiceIndex(root.tabPositionOptions, ti.position ?? "left"))
-        if (typeof tabIndicatorWidthSpin !== "undefined")
-            tabIndicatorWidthSpin.value = Number(ti.width ?? 4)
-        if (typeof tabIndicatorGapSpin !== "undefined")
-            tabIndicatorGapSpin.value = Number(ti.gap ?? 4)
-        if (typeof tabIndicatorRadiusSpin !== "undefined")
-            tabIndicatorRadiusSpin.value = Number(ti.corner_radius ?? 0)
-        if (typeof recentWinOpenDelaySpin !== "undefined")
-            recentWinOpenDelaySpin.value = Number(rw.open_delay_ms ?? 150)
-        if (typeof recentWinDebounceSpin !== "undefined")
-            recentWinDebounceSpin.value = Number(rw.debounce_ms ?? 750)
-        if (typeof recentWinMaxHeightSpin !== "undefined")
-            recentWinMaxHeightSpin.value = Number(rw.max_height ?? 520)
-        if (typeof recentWinMaxScaleSpin !== "undefined")
-            recentWinMaxScaleSpin.value = Math.round(Number(rw.max_scale ?? 0.55) * 100)
-        if (typeof cursorHideInactiveSpin !== "undefined")
-            cursorHideInactiveSpin.value = Number(g.cursor_hide_after_inactive_ms ?? 0)
+        if (windowsSectionLoader.item && typeof windowsSectionLoader.item.resyncStudioControls === "function")
+            windowsSectionLoader.item.resyncStudioControls()
+        if (inputSectionLoader.item && typeof inputSectionLoader.item.resyncStudioControls === "function")
+            inputSectionLoader.item.resyncStudioControls()
     }
 
     // =====================
@@ -1311,156 +1297,23 @@ ContentPage {
     }
 
     function resyncAnimationsControls() {
-        if (typeof animationsEnabledSwitch !== "undefined")
-            animationsEnabledSwitch.checked = Qt.binding(() => root.animationsData?.enabled ?? true)
-        if (typeof animWorkspaceSwitch !== "undefined")
-            animWorkspaceSwitch.checked = Qt.binding(() => !(root.animationsData?.types?.["workspace-switch"]?.off ?? false))
-        if (typeof animOverviewSwitch !== "undefined")
-            animOverviewSwitch.checked = Qt.binding(() => !(root.animationsData?.types?.["overview-open-close"]?.off ?? false))
-        if (typeof animWindowOpenSwitch !== "undefined")
-            animWindowOpenSwitch.checked = Qt.binding(() => !(root.animationsData?.types?.["window-open"]?.off ?? false))
-        if (typeof animWindowCloseSwitch !== "undefined")
-            animWindowCloseSwitch.checked = Qt.binding(() => !(root.animationsData?.types?.["window-close"]?.off ?? false))
-        if (typeof animHorizontalScrollSwitch !== "undefined")
-            animHorizontalScrollSwitch.checked = Qt.binding(() => !(root.animationsData?.types?.["horizontal-view-movement"]?.off ?? false))
-        if (typeof animWindowResizeSwitch !== "undefined")
-            animWindowResizeSwitch.checked = Qt.binding(() => !(root.animationsData?.types?.["window-resize"]?.off ?? false))
+        if (windowsSectionLoader.item && typeof windowsSectionLoader.item.resyncAnimationsControls === "function")
+            windowsSectionLoader.item.resyncAnimationsControls()
     }
 
     function resyncWindowRulesControls() {
-        if (typeof clipToGeometrySwitch !== "undefined")
-            clipToGeometrySwitch.checked = Qt.binding(() => root.windowRulesData?.clip_to_geometry ?? true)
+        if (windowsSectionLoader.item && typeof windowsSectionLoader.item.resyncWindowRulesControls === "function")
+            windowsSectionLoader.item.resyncWindowRulesControls()
     }
 
     function resyncLayoutControls() {
-        const ld = root.layoutData ?? {}
-        if (typeof layoutGapsSpin !== "undefined")
-            layoutGapsSpin.value = ld.gaps ?? 25
-        if (typeof alwaysCenterSingleColumnSwitch !== "undefined")
-            alwaysCenterSingleColumnSwitch.checked = Qt.binding(() => root.layoutData?.always_center_single_column ?? false)
-        if (typeof emptyWorkspaceAboveFirstSwitch !== "undefined")
-            emptyWorkspaceAboveFirstSwitch.checked = Qt.binding(() => root.layoutData?.empty_workspace_above_first ?? false)
-        if (typeof defaultColumnDisplayCombo !== "undefined")
-            defaultColumnDisplayCombo.currentIndex = root.choiceIndex(root.defaultColumnDisplayOptions, ld.default_column_display ?? "normal")
-        if (typeof borderEnabledSwitch !== "undefined")
-            borderEnabledSwitch.checked = Qt.binding(() => root.layoutData?.border?.enabled ?? false)
-        if (typeof borderWidthSpin !== "undefined")
-            borderWidthSpin.value = ld.border?.width ?? 4
-        if (typeof focusRingEnabledSwitch !== "undefined")
-            focusRingEnabledSwitch.checked = Qt.binding(() => root.layoutData?.focus_ring?.enabled ?? false)
-        if (typeof focusRingWidthSpin !== "undefined")
-            focusRingWidthSpin.value = ld.focus_ring?.width ?? 1
-        if (typeof shadowEnabledSwitch !== "undefined")
-            shadowEnabledSwitch.checked = Qt.binding(() => root.layoutData?.shadow?.enabled ?? true)
-        if (typeof shadowSoftnessSpin !== "undefined")
-            shadowSoftnessSpin.value = ld.shadow?.softness ?? 30
-        if (typeof shadowSpreadSpin !== "undefined")
-            shadowSpreadSpin.value = ld.shadow?.spread ?? 5
-        if (typeof shadowOffsetXSpin !== "undefined")
-            shadowOffsetXSpin.value = ld.shadow?.offset_x ?? 0
-        if (typeof shadowOffsetYSpin !== "undefined")
-            shadowOffsetYSpin.value = ld.shadow?.offset_y ?? 5
-        if (typeof strutLeftSpin !== "undefined")
-            strutLeftSpin.value = ld.struts?.left ?? 0
-        if (typeof strutRightSpin !== "undefined")
-            strutRightSpin.value = ld.struts?.right ?? 0
-        if (typeof strutTopSpin !== "undefined")
-            strutTopSpin.value = ld.struts?.top ?? 0
-        if (typeof strutBottomSpin !== "undefined")
-            strutBottomSpin.value = ld.struts?.bottom ?? 0
-        if (typeof overviewZoomSpin !== "undefined")
-            overviewZoomSpin.value = Math.round((ld.overview_zoom ?? 0.75) * 100)
+        if (windowsSectionLoader.item && typeof windowsSectionLoader.item.resyncLayoutControls === "function")
+            windowsSectionLoader.item.resyncLayoutControls()
     }
 
     function resyncInputControls() {
-        const kb = root.keyboardData ?? {}
-        const tp = root.touchpadData ?? {}
-        const tk = root.trackpointData ?? {}
-        const cr = root.cursorData ?? {}
-        const gn = root.generalInputData ?? {}
-        if (typeof cursorHideWhenTypingSwitch !== "undefined")
-            cursorHideWhenTypingSwitch.checked = Qt.binding(() => root.cursorData?.hide_when_typing ?? true)
-        if (typeof cursorThemeCombo !== "undefined") {
-            cursorThemeCombo.currentIndex = root.cursorThemes.length > 0
-                ? Math.max(0, root.cursorThemes.indexOf(cr.theme ?? ""))
-                : 0
-        }
-        if (typeof keyboardNumlockSwitch !== "undefined")
-            keyboardNumlockSwitch.checked = Qt.binding(() => root.keyboardData?.numlock ?? false)
-        if (typeof keyboardLayoutCombo !== "undefined") {
-            const kbIdx = root.choiceIndex(root.keyboardLayoutOptions, kb.layout ?? "us")
-            keyboardLayoutCombo.currentIndex = kbIdx >= 0 ? kbIdx : (root.keyboardLayoutOptions.length - 1)
-        }
-        if (typeof keyboardTrackLayoutCombo !== "undefined")
-            keyboardTrackLayoutCombo.currentIndex = Math.max(0, root.choiceIndex(root.trackLayoutOptions, kb.track_layout ?? "global"))
-        if (typeof keyboardRepeatDelaySpin !== "undefined")
-            keyboardRepeatDelaySpin.value = kb.repeat_delay ?? 250
-        if (typeof keyboardRepeatRateSpin !== "undefined")
-            keyboardRepeatRateSpin.value = kb.repeat_rate ?? 50
-        if (typeof disablePowerKeySwitch !== "undefined")
-            disablePowerKeySwitch.checked = Qt.binding(() => root.generalInputData?.disable_power_key_handling ?? false)
-        if (typeof workspaceAutoBackAndForthSwitch !== "undefined")
-            workspaceAutoBackAndForthSwitch.checked = Qt.binding(() => root.generalInputData?.workspace_auto_back_and_forth ?? false)
-        if (typeof touchpadScrollMethodCombo !== "undefined")
-            touchpadScrollMethodCombo.currentIndex = Math.max(0, root.choiceIndex(root.touchpadScrollMethodOptions, tp.scroll_method ?? "two-finger"))
-        if (typeof touchpadClickMethodCombo !== "undefined")
-            touchpadClickMethodCombo.currentIndex = Math.max(0, root.choiceIndex(root.clickMethodOptions, tp.click_method ?? "button-areas"))
-        if (typeof touchpadTapButtonMapCombo !== "undefined")
-            touchpadTapButtonMapCombo.currentIndex = Math.max(0, root.choiceIndex(root.tapButtonMapOptions, tp.tap_button_map ?? "left-right-middle"))
-        if (typeof modKeyCombo !== "undefined") {
-            const mkIdx = root.modKeyOptions.indexOf(gn.mod_key || "Super")
-            modKeyCombo.currentIndex = mkIdx >= 0 ? mkIdx : 0
-        }
-        if (typeof modKeyNestedCombo !== "undefined") {
-            const mknIdx = root.modKeyOptions.indexOf(gn.mod_key_nested || "Alt")
-            modKeyNestedCombo.currentIndex = mknIdx >= 0 ? mknIdx : 1
-        }
-        if (typeof warpMouseToFocusSwitch !== "undefined")
-            warpMouseToFocusSwitch.checked = Qt.binding(() => root.generalInputData?.warp_mouse_to_focus ?? false)
-        if (typeof warpMouseModeCombo !== "undefined")
-            warpMouseModeCombo.currentIndex = Math.max(0, root.choiceIndex(root.warpMouseModeOptions, gn.warp_mouse_to_focus_mode ?? "separate"))
-        if (typeof focusFollowsMouseSwitch !== "undefined")
-            focusFollowsMouseSwitch.checked = Qt.binding(() => root.generalInputData?.focus_follows_mouse ?? false)
-        if (typeof focusFollowsMouseMaxScrollSpin !== "undefined")
-            focusFollowsMouseMaxScrollSpin.value = gn.focus_follows_mouse_max_scroll ?? 0
-        if (typeof mouseNaturalScrollSwitch !== "undefined")
-            mouseNaturalScrollSwitch.checked = Qt.binding(() => root.mouseData?.natural_scroll ?? false)
-        if (typeof mouseLeftHandedSwitch !== "undefined")
-            mouseLeftHandedSwitch.checked = Qt.binding(() => root.mouseData?.left_handed ?? false)
-        if (typeof mouseMiddleEmulationSwitch !== "undefined")
-            mouseMiddleEmulationSwitch.checked = Qt.binding(() => root.mouseData?.middle_emulation ?? false)
-        if (typeof mouseScrollButtonLockSwitch !== "undefined")
-            mouseScrollButtonLockSwitch.checked = Qt.binding(() => root.mouseData?.scroll_button_lock ?? false)
-        if (typeof touchpadEnabledSwitch !== "undefined")
-            touchpadEnabledSwitch.checked = Qt.binding(() => !(root.touchpadData?.off ?? false))
-        if (typeof touchpadTapSwitch !== "undefined")
-            touchpadTapSwitch.checked = Qt.binding(() => root.touchpadData?.tap ?? true)
-        if (typeof touchpadNaturalScrollSwitch !== "undefined")
-            touchpadNaturalScrollSwitch.checked = Qt.binding(() => root.touchpadData?.natural_scroll ?? false)
-        if (typeof touchpadDwtSwitch !== "undefined")
-            touchpadDwtSwitch.checked = Qt.binding(() => root.touchpadData?.dwt ?? false)
-        if (typeof touchpadDwtpSwitch !== "undefined")
-            touchpadDwtpSwitch.checked = Qt.binding(() => root.touchpadData?.dwtp ?? false)
-        if (typeof touchpadDisableExternalMouseSwitch !== "undefined")
-            touchpadDisableExternalMouseSwitch.checked = Qt.binding(() => root.touchpadData?.disabled_on_external_mouse ?? false)
-        if (typeof touchpadLeftHandedSwitch !== "undefined")
-            touchpadLeftHandedSwitch.checked = Qt.binding(() => root.touchpadData?.left_handed ?? false)
-        if (typeof touchpadMiddleEmulationSwitch !== "undefined")
-            touchpadMiddleEmulationSwitch.checked = Qt.binding(() => root.touchpadData?.middle_emulation ?? false)
-        if (typeof touchpadDragLockSwitch !== "undefined")
-            touchpadDragLockSwitch.checked = Qt.binding(() => root.touchpadData?.drag_lock ?? false)
-        if (typeof touchpadScrollButtonLockSwitch !== "undefined")
-            touchpadScrollButtonLockSwitch.checked = Qt.binding(() => root.touchpadData?.scroll_button_lock ?? false)
-        if (typeof trackpointNaturalScrollSwitch !== "undefined")
-            trackpointNaturalScrollSwitch.checked = Qt.binding(() => root.trackpointData?.natural_scroll ?? false)
-        if (typeof trackpointLeftHandedSwitch !== "undefined")
-            trackpointLeftHandedSwitch.checked = Qt.binding(() => root.trackpointData?.left_handed ?? false)
-        if (typeof trackpointMiddleEmulationSwitch !== "undefined")
-            trackpointMiddleEmulationSwitch.checked = Qt.binding(() => root.trackpointData?.middle_emulation ?? false)
-        if (typeof trackpointScrollButtonLockSwitch !== "undefined")
-            trackpointScrollButtonLockSwitch.checked = Qt.binding(() => root.trackpointData?.scroll_button_lock ?? false)
-        if (typeof trackpointScrollMethodCombo !== "undefined")
-            trackpointScrollMethodCombo.currentIndex = Math.max(0, root.choiceIndex(root.pointerScrollMethodOptions, tk.scroll_method ?? "on-button-down"))
+        if (inputSectionLoader.item && typeof inputSectionLoader.item.resyncInputControls === "function")
+            inputSectionLoader.item.resyncInputControls()
     }
 
     // =====================
@@ -2092,6 +1945,7 @@ ContentPage {
                 root.loadLayout()
             } else if (root.pendingSetSection === "animations") {
                 root.loadAnimations()
+                NiriService.refreshAnimationState()
             } else if (root.pendingSetSection === "window-rules") {
                 root.loadWindowRules()
             }
@@ -2206,8 +2060,8 @@ ContentPage {
                 } catch (_) {}
                 root.lastActionError = errText
                 root.pendingActionLabel = ""
-                if (finishedCmd === "save-window-rule" && typeof windowRulesEditor !== "undefined")
-                    windowRulesEditor.notifySaveFailed(errText)
+                if (finishedCmd === "save-window-rule" && windowsSectionLoader.item?.windowRulesEditor)
+                    windowsSectionLoader.item.windowRulesEditor.notifySaveFailed(errText)
                 if (root.studioActionQueue.length > 0) {
                     Qt.callLater(root.drainNextNiriWrite)
                 } else {
@@ -2220,8 +2074,8 @@ ContentPage {
             }
             root.lastActionError = ""
             root.pendingActionLabel = ""
-            if (finishedCmd === "save-window-rule" && typeof windowRulesEditor !== "undefined")
-                windowRulesEditor.notifySaveSucceeded()
+            if (finishedCmd === "save-window-rule" && windowsSectionLoader.item?.windowRulesEditor)
+                windowsSectionLoader.item.windowRulesEditor.notifySaveSucceeded()
             if (root.studioActionQueue.length > 0) {
                 Qt.callLater(root.drainNextNiriWrite)
                 return
@@ -3556,6 +3410,134 @@ ContentPage {
     }
 }
 
+    Loader {
+        id: windowsSectionLoader
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        active: root._windowsSectionLoaded || root.activeSection === "windows"
+        visible: active && status === Loader.Ready && root.activeSection === "windows"
+        Layout.preferredHeight: visible ? implicitHeight : 0
+        Layout.maximumHeight: visible ? 16777215 : 0
+        onLoaded: {
+            if (typeof root.notifyCardEligibilityChanged === "function")
+                root.notifyCardEligibilityChanged()
+        }
+        sourceComponent: Component {
+            ColumnLayout {
+                id: windowsSectionColumn
+                width: windowsSectionLoader.width
+                spacing: SettingsMaterialPreset.pageSpacing
+                readonly property alias windowRulesEditor: windowRulesEditor
+
+                function resyncStudioControls() {
+                    const g = root.studioGeneral ?? ({})
+                    const le = root.studioLayoutExtra ?? ({})
+                    const gd = root.studioGlobalDefaults ?? ({})
+                    const ti = le.tab_indicator ?? ({})
+                    const rw = g.recent_windows ?? ({})
+                    const dcw = le.default_column_width ?? ({ mode: "proportion", value: 0.5 })
+
+                    if (typeof screenshotPathField !== "undefined" && !screenshotPathField.activeFocus && screenshotPathField.text !== root.draftScreenshotPath)
+                        screenshotPathField.text = root.draftScreenshotPath
+                    if (typeof globalOpenMaximizedCombo !== "undefined")
+                        globalOpenMaximizedCombo.currentIndex = Math.max(0, root.choiceIndex(root.studioTriStateOptions, gd.open_maximized ?? "unset"))
+                    if (typeof globalOpenFocusedCombo !== "undefined")
+                        globalOpenFocusedCombo.currentIndex = Math.max(0, root.choiceIndex(root.studioTriStateOptions, gd.open_focused ?? "unset"))
+                    if (typeof globalOpenFloatingCombo !== "undefined")
+                        globalOpenFloatingCombo.currentIndex = Math.max(0, root.choiceIndex(root.studioTriStateOptions, gd.open_floating ?? "unset"))
+                    if (typeof defaultColWidthModeCombo !== "undefined")
+                        defaultColWidthModeCombo.currentIndex = Math.max(0, root.choiceIndex(root.defaultColumnWidthModeOptions, dcw.mode ?? "proportion"))
+                    if (typeof defaultColWidthPropSpin !== "undefined")
+                        defaultColWidthPropSpin.value = dcw.mode === "proportion" ? Math.round(Number(dcw.value ?? 0.5) * 100) : 50
+                    if (typeof defaultColWidthFixedSpin !== "undefined")
+                        defaultColWidthFixedSpin.value = dcw.mode === "fixed" ? Math.round(Number(dcw.value ?? 960)) : 960
+                    if (typeof tabIndicatorPositionCombo !== "undefined")
+                        tabIndicatorPositionCombo.currentIndex = Math.max(0, root.choiceIndex(root.tabPositionOptions, ti.position ?? "left"))
+                    if (typeof tabIndicatorWidthSpin !== "undefined")
+                        tabIndicatorWidthSpin.value = Number(ti.width ?? 4)
+                    if (typeof tabIndicatorGapSpin !== "undefined")
+                        tabIndicatorGapSpin.value = Number(ti.gap ?? 4)
+                    if (typeof tabIndicatorRadiusSpin !== "undefined")
+                        tabIndicatorRadiusSpin.value = Number(ti.corner_radius ?? 0)
+                    if (typeof recentWinOpenDelaySpin !== "undefined")
+                        recentWinOpenDelaySpin.value = Number(rw.open_delay_ms ?? 150)
+                    if (typeof recentWinDebounceSpin !== "undefined")
+                        recentWinDebounceSpin.value = Number(rw.debounce_ms ?? 750)
+                    if (typeof recentWinMaxHeightSpin !== "undefined")
+                        recentWinMaxHeightSpin.value = Number(rw.max_height ?? 520)
+                    if (typeof recentWinMaxScaleSpin !== "undefined")
+                        recentWinMaxScaleSpin.value = Math.round(Number(rw.max_scale ?? 0.55) * 100)
+                }
+
+                function resyncAnimationsControls() {
+                    if (typeof animationsEnabledSwitch !== "undefined")
+                        animationsEnabledSwitch.checked = Qt.binding(() => root.animationsData?.enabled ?? true)
+                    if (typeof animWorkspaceSwitch !== "undefined")
+                        animWorkspaceSwitch.checked = Qt.binding(() => !(root.animationsData?.types?.["workspace-switch"]?.off ?? false))
+                    if (typeof animOverviewSwitch !== "undefined")
+                        animOverviewSwitch.checked = Qt.binding(() => !(root.animationsData?.types?.["overview-open-close"]?.off ?? false))
+                    if (typeof animWindowOpenSwitch !== "undefined")
+                        animWindowOpenSwitch.checked = Qt.binding(() => !(root.animationsData?.types?.["window-open"]?.off ?? false))
+                    if (typeof animWindowCloseSwitch !== "undefined")
+                        animWindowCloseSwitch.checked = Qt.binding(() => !(root.animationsData?.types?.["window-close"]?.off ?? false))
+                    if (typeof animHorizontalScrollSwitch !== "undefined")
+                        animHorizontalScrollSwitch.checked = Qt.binding(() => !(root.animationsData?.types?.["horizontal-view-movement"]?.off ?? false))
+                    if (typeof animWindowResizeSwitch !== "undefined")
+                        animWindowResizeSwitch.checked = Qt.binding(() => !(root.animationsData?.types?.["window-resize"]?.off ?? false))
+                }
+
+                function resyncWindowRulesControls() {
+                    if (typeof clipToGeometrySwitch !== "undefined")
+                        clipToGeometrySwitch.checked = Qt.binding(() => root.windowRulesData?.clip_to_geometry ?? true)
+                }
+
+                function resyncLayoutControls() {
+                    const ld = root.layoutData ?? {}
+                    if (typeof layoutGapsSpin !== "undefined")
+                        layoutGapsSpin.value = ld.gaps ?? 25
+                    if (typeof alwaysCenterSingleColumnSwitch !== "undefined")
+                        alwaysCenterSingleColumnSwitch.checked = Qt.binding(() => root.layoutData?.always_center_single_column ?? false)
+                    if (typeof emptyWorkspaceAboveFirstSwitch !== "undefined")
+                        emptyWorkspaceAboveFirstSwitch.checked = Qt.binding(() => root.layoutData?.empty_workspace_above_first ?? false)
+                    if (typeof defaultColumnDisplayCombo !== "undefined")
+                        defaultColumnDisplayCombo.currentIndex = root.choiceIndex(root.defaultColumnDisplayOptions, ld.default_column_display ?? "normal")
+                    if (typeof borderEnabledSwitch !== "undefined")
+                        borderEnabledSwitch.checked = Qt.binding(() => root.layoutData?.border?.enabled ?? false)
+                    if (typeof borderWidthSpin !== "undefined")
+                        borderWidthSpin.value = ld.border?.width ?? 4
+                    if (typeof focusRingEnabledSwitch !== "undefined")
+                        focusRingEnabledSwitch.checked = Qt.binding(() => root.layoutData?.focus_ring?.enabled ?? false)
+                    if (typeof focusRingWidthSpin !== "undefined")
+                        focusRingWidthSpin.value = ld.focus_ring?.width ?? 1
+                    if (typeof shadowEnabledSwitch !== "undefined")
+                        shadowEnabledSwitch.checked = Qt.binding(() => root.layoutData?.shadow?.enabled ?? true)
+                    if (typeof shadowSoftnessSpin !== "undefined")
+                        shadowSoftnessSpin.value = ld.shadow?.softness ?? 30
+                    if (typeof shadowSpreadSpin !== "undefined")
+                        shadowSpreadSpin.value = ld.shadow?.spread ?? 5
+                    if (typeof shadowOffsetXSpin !== "undefined")
+                        shadowOffsetXSpin.value = ld.shadow?.offset_x ?? 0
+                    if (typeof shadowOffsetYSpin !== "undefined")
+                        shadowOffsetYSpin.value = ld.shadow?.offset_y ?? 5
+                    if (typeof strutLeftSpin !== "undefined")
+                        strutLeftSpin.value = ld.struts?.left ?? 0
+                    if (typeof strutRightSpin !== "undefined")
+                        strutRightSpin.value = ld.struts?.right ?? 0
+                    if (typeof strutTopSpin !== "undefined")
+                        strutTopSpin.value = ld.struts?.top ?? 0
+                    if (typeof strutBottomSpin !== "undefined")
+                        strutBottomSpin.value = ld.struts?.bottom ?? 0
+                    if (typeof overviewZoomSpin !== "undefined")
+                        overviewZoomSpin.value = Math.round((ld.overview_zoom ?? 0.75) * 100)
+                }
+
+                Component.onCompleted: {
+                    resyncStudioControls()
+                    resyncAnimationsControls()
+                    resyncWindowRulesControls()
+                    resyncLayoutControls()
+                }
+
     SettingsCardSection {
         Layout.alignment: Qt.AlignTop
         Layout.fillWidth: true
@@ -3906,6 +3888,25 @@ ContentPage {
                     { label: "2.0×", value: 200 }
                 ]
                 onMoved: nextVal => root.setConfig("animations", "slowdown", (nextVal / 100.0).toFixed(2))
+            }
+        }
+
+        ContentSubsection {
+            title: Translation.tr("Window open & close style")
+            tooltip: Translation.tr("Morph windows into Abyss droplets rising from and falling into the bottom screen edge.")
+
+            ConfigSelectionArray {
+                id: windowTransitionArray
+                objectName: "niriWindowTransitionArray"
+                enabled: animationsEnabledSwitch.checked
+                fillWidthSegments: true
+                currentValue: String(root.animationsData?.window_transition ?? "standard")
+                options: root.windowTransitionOptions
+                onSelected: newValue => {
+                    const current = String(root.animationsData?.window_transition ?? "standard")
+                    if (!root.animationsReady || newValue === "custom" || newValue === current) return
+                    root.setConfig("animations", "window-transition", newValue)
+                }
             }
         }
 
@@ -5223,6 +5224,129 @@ ContentPage {
             }
         }
     }
+            }
+        }
+    }
+
+    Loader {
+        id: inputSectionLoader
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        active: root._inputSectionLoaded || root.activeSection === "input"
+        visible: active && status === Loader.Ready && root.activeSection === "input"
+        Layout.preferredHeight: visible ? implicitHeight : 0
+        Layout.maximumHeight: visible ? 16777215 : 0
+        onLoaded: {
+            if (typeof root.notifyCardEligibilityChanged === "function")
+                root.notifyCardEligibilityChanged()
+        }
+        sourceComponent: Component {
+            ColumnLayout {
+                id: inputSectionColumn
+                width: inputSectionLoader.width
+                spacing: SettingsMaterialPreset.pageSpacing
+
+                function resyncStudioControls() {
+                    const g = root.studioGeneral ?? ({})
+                    if (typeof cursorHideInactiveSpin !== "undefined")
+                        cursorHideInactiveSpin.value = Number(g.cursor_hide_after_inactive_ms ?? 0)
+                }
+
+                function resyncInputControls() {
+                    const kb = root.keyboardData ?? {}
+                    const tp = root.touchpadData ?? {}
+                    const tk = root.trackpointData ?? {}
+                    const cr = root.cursorData ?? {}
+                    const gn = root.generalInputData ?? {}
+                    if (typeof cursorHideWhenTypingSwitch !== "undefined")
+                        cursorHideWhenTypingSwitch.checked = Qt.binding(() => root.cursorData?.hide_when_typing ?? true)
+                    if (typeof cursorThemeCombo !== "undefined") {
+                        cursorThemeCombo.currentIndex = root.cursorThemes.length > 0
+                            ? Math.max(0, root.cursorThemes.indexOf(cr.theme ?? ""))
+                            : 0
+                    }
+                    if (typeof keyboardNumlockSwitch !== "undefined")
+                        keyboardNumlockSwitch.checked = Qt.binding(() => root.keyboardData?.numlock ?? false)
+                    if (typeof keyboardLayoutCombo !== "undefined") {
+                        const kbIdx = root.choiceIndex(root.keyboardLayoutOptions, kb.layout ?? "us")
+                        keyboardLayoutCombo.currentIndex = kbIdx >= 0 ? kbIdx : (root.keyboardLayoutOptions.length - 1)
+                    }
+                    if (typeof keyboardTrackLayoutCombo !== "undefined")
+                        keyboardTrackLayoutCombo.currentIndex = Math.max(0, root.choiceIndex(root.trackLayoutOptions, kb.track_layout ?? "global"))
+                    if (typeof keyboardRepeatDelaySpin !== "undefined")
+                        keyboardRepeatDelaySpin.value = kb.repeat_delay ?? 250
+                    if (typeof keyboardRepeatRateSpin !== "undefined")
+                        keyboardRepeatRateSpin.value = kb.repeat_rate ?? 50
+                    if (typeof disablePowerKeySwitch !== "undefined")
+                        disablePowerKeySwitch.checked = Qt.binding(() => root.generalInputData?.disable_power_key_handling ?? false)
+                    if (typeof workspaceAutoBackAndForthSwitch !== "undefined")
+                        workspaceAutoBackAndForthSwitch.checked = Qt.binding(() => root.generalInputData?.workspace_auto_back_and_forth ?? false)
+                    if (typeof touchpadScrollMethodCombo !== "undefined")
+                        touchpadScrollMethodCombo.currentIndex = Math.max(0, root.choiceIndex(root.touchpadScrollMethodOptions, tp.scroll_method ?? "two-finger"))
+                    if (typeof touchpadClickMethodCombo !== "undefined")
+                        touchpadClickMethodCombo.currentIndex = Math.max(0, root.choiceIndex(root.clickMethodOptions, tp.click_method ?? "button-areas"))
+                    if (typeof touchpadTapButtonMapCombo !== "undefined")
+                        touchpadTapButtonMapCombo.currentIndex = Math.max(0, root.choiceIndex(root.tapButtonMapOptions, tp.tap_button_map ?? "left-right-middle"))
+                    if (typeof modKeyCombo !== "undefined") {
+                        const mkIdx = root.modKeyOptions.indexOf(gn.mod_key || "Super")
+                        modKeyCombo.currentIndex = mkIdx >= 0 ? mkIdx : 0
+                    }
+                    if (typeof modKeyNestedCombo !== "undefined") {
+                        const mknIdx = root.modKeyOptions.indexOf(gn.mod_key_nested || "Alt")
+                        modKeyNestedCombo.currentIndex = mknIdx >= 0 ? mknIdx : 1
+                    }
+                    if (typeof warpMouseToFocusSwitch !== "undefined")
+                        warpMouseToFocusSwitch.checked = Qt.binding(() => root.generalInputData?.warp_mouse_to_focus ?? false)
+                    if (typeof warpMouseModeCombo !== "undefined")
+                        warpMouseModeCombo.currentIndex = Math.max(0, root.choiceIndex(root.warpMouseModeOptions, gn.warp_mouse_to_focus_mode ?? "separate"))
+                    if (typeof focusFollowsMouseSwitch !== "undefined")
+                        focusFollowsMouseSwitch.checked = Qt.binding(() => root.generalInputData?.focus_follows_mouse ?? false)
+                    if (typeof focusFollowsMouseMaxScrollSpin !== "undefined")
+                        focusFollowsMouseMaxScrollSpin.value = gn.focus_follows_mouse_max_scroll ?? 0
+                    if (typeof mouseNaturalScrollSwitch !== "undefined")
+                        mouseNaturalScrollSwitch.checked = Qt.binding(() => root.mouseData?.natural_scroll ?? false)
+                    if (typeof mouseLeftHandedSwitch !== "undefined")
+                        mouseLeftHandedSwitch.checked = Qt.binding(() => root.mouseData?.left_handed ?? false)
+                    if (typeof mouseMiddleEmulationSwitch !== "undefined")
+                        mouseMiddleEmulationSwitch.checked = Qt.binding(() => root.mouseData?.middle_emulation ?? false)
+                    if (typeof mouseScrollButtonLockSwitch !== "undefined")
+                        mouseScrollButtonLockSwitch.checked = Qt.binding(() => root.mouseData?.scroll_button_lock ?? false)
+                    if (typeof touchpadEnabledSwitch !== "undefined")
+                        touchpadEnabledSwitch.checked = Qt.binding(() => !(root.touchpadData?.off ?? false))
+                    if (typeof touchpadTapSwitch !== "undefined")
+                        touchpadTapSwitch.checked = Qt.binding(() => root.touchpadData?.tap ?? true)
+                    if (typeof touchpadNaturalScrollSwitch !== "undefined")
+                        touchpadNaturalScrollSwitch.checked = Qt.binding(() => root.touchpadData?.natural_scroll ?? false)
+                    if (typeof touchpadDwtSwitch !== "undefined")
+                        touchpadDwtSwitch.checked = Qt.binding(() => root.touchpadData?.dwt ?? false)
+                    if (typeof touchpadDwtpSwitch !== "undefined")
+                        touchpadDwtpSwitch.checked = Qt.binding(() => root.touchpadData?.dwtp ?? false)
+                    if (typeof touchpadDisableExternalMouseSwitch !== "undefined")
+                        touchpadDisableExternalMouseSwitch.checked = Qt.binding(() => root.touchpadData?.disabled_on_external_mouse ?? false)
+                    if (typeof touchpadLeftHandedSwitch !== "undefined")
+                        touchpadLeftHandedSwitch.checked = Qt.binding(() => root.touchpadData?.left_handed ?? false)
+                    if (typeof touchpadMiddleEmulationSwitch !== "undefined")
+                        touchpadMiddleEmulationSwitch.checked = Qt.binding(() => root.touchpadData?.middle_emulation ?? false)
+                    if (typeof touchpadDragLockSwitch !== "undefined")
+                        touchpadDragLockSwitch.checked = Qt.binding(() => root.touchpadData?.drag_lock ?? false)
+                    if (typeof touchpadScrollButtonLockSwitch !== "undefined")
+                        touchpadScrollButtonLockSwitch.checked = Qt.binding(() => root.touchpadData?.scroll_button_lock ?? false)
+                    if (typeof trackpointNaturalScrollSwitch !== "undefined")
+                        trackpointNaturalScrollSwitch.checked = Qt.binding(() => root.trackpointData?.natural_scroll ?? false)
+                    if (typeof trackpointLeftHandedSwitch !== "undefined")
+                        trackpointLeftHandedSwitch.checked = Qt.binding(() => root.trackpointData?.left_handed ?? false)
+                    if (typeof trackpointMiddleEmulationSwitch !== "undefined")
+                        trackpointMiddleEmulationSwitch.checked = Qt.binding(() => root.trackpointData?.middle_emulation ?? false)
+                    if (typeof trackpointScrollButtonLockSwitch !== "undefined")
+                        trackpointScrollButtonLockSwitch.checked = Qt.binding(() => root.trackpointData?.scroll_button_lock ?? false)
+                    if (typeof trackpointScrollMethodCombo !== "undefined")
+                        trackpointScrollMethodCombo.currentIndex = Math.max(0, root.choiceIndex(root.pointerScrollMethodOptions, tk.scroll_method ?? "on-button-down"))
+                }
+
+                Component.onCompleted: {
+                    resyncStudioControls()
+                    resyncInputControls()
+                }
 
     SettingsCardSection {
         Layout.alignment: Qt.AlignTop
@@ -6196,6 +6320,9 @@ ContentPage {
                     stepSize: 15
                     onValueModified: value => Config.setNestedValue("interactions.scrolling.mouseScrollDeltaThreshold", value)
                 }
+            }
+        }
+    }
             }
         }
     }

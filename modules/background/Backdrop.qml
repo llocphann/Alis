@@ -9,7 +9,6 @@ import qs.modules.common.models
 import QtQuick
 import QtQuick.Effects
 import QtMultimedia
-import Qt5Compat.GraphicalEffects as GE
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland

@@ -453,7 +453,7 @@ MouseArea {
 
                         readonly property int columns: root.columns
                         readonly property int rows: Math.max(1, Math.ceil(count / columns))
-                        property int currentIndex: 0
+                        currentIndex: 0
 
                         anchors.fill: parent
                         cellWidth: width / root.columns

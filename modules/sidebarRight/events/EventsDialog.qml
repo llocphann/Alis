@@ -9,11 +9,18 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "EventDateSelection.js" as DateSelection
 import "../../../services/EventRepeatPolicy.js" as RepeatPolicy
+import "../../common/functions/MarkdownUtils.js" as MarkdownUtils
 import Quickshell
 
 WindowDialog {
     id: root
-    backgroundHeight: 600
+    property var screen: root.QsWindow.window?.screen
+    readonly property bool _liquidDialogMode: (root.liquidHosted || root.liquidRetaining)
+        && !root.plannerPresentation && !root.embeddedPresentation
+    readonly property real _liquidViewportHeight: Number(root.liquidOwner?.outputHeight || root.screen?.height || 1080)
+    backgroundHeight: root._liquidDialogMode
+        ? Math.max(420, Math.min(560, Math.round(root._liquidViewportHeight * 0.68)))
+        : 600
     property bool hideEmbeddedScrollBar: false
     // The roomy Dashboard Weekly Planner uses the same embedded dialog
     // lifecycle as Calendar, but owns an intentionally expanded form layout.
@@ -320,11 +327,13 @@ WindowDialog {
     readonly property bool compactEditor: embeddedPresentation && !plannerPresentation
     contentSpacing: root.plannerPresentation ? 12
         : (root.compactEditor ? 4 : 16)
-    embeddedBackgroundColor: Appearance.angelEverywhere
-        ? Appearance.angel.colGlassPopup
-        : Appearance.alisEverywhere ? Appearance.alis.colLayer1
-        : Appearance.auroraEverywhere ? Appearance.aurora.colDialogSurface
-        : Appearance.colors.colSurfaceContainerHigh
+    embeddedBackgroundColor: root._liquidDialogMode
+        ? "transparent"
+        : Appearance.angelEverywhere
+            ? Appearance.angel.colGlassPopup
+            : Appearance.alisEverywhere ? Appearance.alis.colLayer1
+            : Appearance.auroraEverywhere ? Appearance.aurora.colDialogSurface
+            : Appearance.colors.colSurfaceContainerHigh
 
     component EventSectionHeader: WindowDialogSectionHeader {
         color: Appearance.colors.colOnSurfaceVariant
@@ -335,7 +344,7 @@ WindowDialog {
     }
 
     component EventTextField: MaterialTextField {
-        enabled: root.show
+        enabled: root.show || root.liquidRetaining
         // Material's floating-label padding leaves too little room in the
         // compact editor. Keep a single line and size it for the actual font.
         implicitHeight: Math.max(root.compactEditor ? 40 : 52,
@@ -543,6 +552,7 @@ WindowDialog {
     // Form state
     property string eventTitle: ""
     property string eventDescription: ""
+    property bool descriptionEditMode: true
     property date eventDate: new Date()
     // eventTime remains the start-time compatibility property.
     property string eventTime: "12:00"
@@ -729,6 +739,7 @@ WindowDialog {
         root.duplicatePromptHighlighted = false
         root.eventTitle = ""
         root.eventDescription = ""
+        root.descriptionEditMode = true
         root.eventDate = new Date()
         root.eventTime = "12:00"
         root.eventEndTime = "13:00"
@@ -775,6 +786,7 @@ WindowDialog {
         root._syncingSlots=true
         root.eventTitle=canonical.title || ""
         root.eventDescription=canonical.description || ""
+        root.descriptionEditMode = String(canonical.description || "").trim().length === 0
         root.eventDate=safeStart
         root.plannerSelectedDateKeys=selectedKeys.length
             ? selectedKeys : [DateSelection.key(safeStart)]
@@ -1023,6 +1035,8 @@ WindowDialog {
 
     WindowDialogSeparator {
         visible: !root.compactEditor
+        Layout.leftMargin: root._liquidDialogMode ? 0 : -Appearance.rounding.large
+        Layout.rightMargin: root._liquidDialogMode ? 0 : -Appearance.rounding.large
     }
 
     StyledText {
@@ -1145,13 +1159,215 @@ WindowDialog {
                 }
 
                 EventTextField {
-                    width: parent.width - (root.compactEditor ? 8 : 16)
+                    visible: root.compactEditor
+                    width: parent.width - 8
                     anchors.horizontalCenter: parent.horizontalCenter
-                    placeholderText: root.embeddedPresentation
-                        ? Translation.tr("Note (opt)")
-                        : Translation.tr("Description (optional)")
+                    placeholderText: Translation.tr("Note (opt)")
                     text: root.eventDescription
                     onTextChanged: root.eventDescription = text
+                }
+
+                // Rich Markdown Note viewer & multiline editor for Planner / full dialog
+                Loader {
+                    id: plannerNotesLoader
+                    active: !root.compactEditor
+                    visible: active
+                    asynchronous: false
+                    width: parent.width - (root.plannerPresentation ? 0 : 16)
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    height: active ? implicitHeight : 0
+                    sourceComponent: Component {
+                        Rectangle {
+                            id: plannerNotesCard
+                            objectName: "plannerMarkdownNotesCard"
+                            width: plannerNotesLoader.width
+                            readonly property bool showingPreview: !root.descriptionEditMode
+                                && String(root.eventDescription || "").trim().length > 0
+                            readonly property color _cardBase: Appearance.colors.colLayer1Base
+                            readonly property real _tDir: _cardBase.hslLightness > 0.86 ? -1.0 : 1.0
+                            readonly property color _cardBg: ColorUtils.tonalStep(_cardBase, _tDir * 0.022)
+                            readonly property color _pillBg: ColorUtils.tonalStep(_cardBase, _tDir * 0.044)
+                            implicitHeight: plannerNotesCol.implicitHeight + 14
+                            radius: Appearance.rounding.small
+                            color: _cardBg
+                            border.width: (!showingPreview && plannerNotesEditArea.activeFocus) ? 1.5 : 1
+                            border.color: (!showingPreview && plannerNotesEditArea.activeFocus)
+                                ? Appearance.colors.colPrimary
+                                : Qt.alpha(Appearance.colors.colOutline, 0.22)
+
+                            ColumnLayout {
+                                id: plannerNotesCol
+                                anchors {
+                                    left: parent.left
+                                    right: parent.right
+                                    top: parent.top
+                                    margins: 7
+                                }
+                                spacing: 6
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 6
+
+                                    MaterialSymbol {
+                                        text: plannerNotesCard.showingPreview ? "article" : "edit_note"
+                                        iconSize: 15
+                                        color: Appearance.colors.colPrimary
+                                    }
+
+                                    StyledText {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: plannerNotesCard.showingPreview
+                                            ? Translation.tr("Notes (Markdown)")
+                                            : Translation.tr("Notes")
+                                        font.pixelSize: Appearance.font.pixelSize.smallest
+                                        font.weight: Font.Medium
+                                        color: Appearance.colors.colSubtext
+                                        elide: Text.ElideRight
+                                    }
+
+                                    RippleButton {
+                                        objectName: "plannerNotesModeToggle"
+                                        visible: String(root.eventDescription || "").trim().length > 0
+                                        implicitHeight: 22
+                                        implicitWidth: notesToggleRow.implicitWidth + 14
+                                        buttonRadius: 11
+                                        toggled: plannerNotesCard.showingPreview
+                                        colBackground: plannerNotesCard._pillBg
+                                        colBackgroundHover: Appearance.colors.colLayer2Hover
+                                        colBackgroundToggled: Appearance.colors.colSecondaryContainer
+                                        colBackgroundToggledHover: Appearance.colors.colSecondaryContainerHover
+                                        onClicked: {
+                                            root.descriptionEditMode = !root.descriptionEditMode
+                                            if (root.descriptionEditMode)
+                                                Qt.callLater(() => plannerNotesEditArea.forceActiveFocus())
+                                        }
+                                        contentItem: Item {
+                                            Row {
+                                                id: notesToggleRow
+                                                anchors.centerIn: parent
+                                                spacing: 4
+                                                MaterialSymbol {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    text: plannerNotesCard.showingPreview ? "edit" : "visibility"
+                                                    iconSize: 13
+                                                    color: plannerNotesCard.showingPreview
+                                                        ? Appearance.colors.colOnSecondaryContainer
+                                                        : Appearance.colors.colOnSurface
+                                                }
+                                                StyledText {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    text: plannerNotesCard.showingPreview
+                                                        ? Translation.tr("Edit")
+                                                        : Translation.tr("Preview")
+                                                    font.pixelSize: Math.max(10, Appearance.font.pixelSize.smallest)
+                                                    font.weight: Font.Medium
+                                                    color: plannerNotesCard.showingPreview
+                                                        ? Appearance.colors.colOnSecondaryContainer
+                                                        : Appearance.colors.colOnSurface
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Rendered Markdown Preview (interactive checkboxes!)
+                                Flickable {
+                                    id: markdownPreviewFlick
+                                    visible: plannerNotesCard.showingPreview
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: Math.max(36, Math.min(180, markdownPreviewText.implicitHeight + 4))
+                                    clip: true
+                                    contentWidth: width
+                                    contentHeight: markdownPreviewText.implicitHeight
+                                    boundsBehavior: Flickable.StopAtBounds
+
+                                    StyledText {
+                                        id: markdownPreviewText
+                                        objectName: "plannerNotesMarkdownPreview"
+                                        width: markdownPreviewFlick.width
+                                        textFormat: Text.RichText
+                                        wrapMode: Text.WordWrap
+                                        lineHeight: 1.32
+                                        font.pixelSize: Appearance.font.pixelSize.small
+                                        color: Appearance.colors.colOnSurface
+                                        text: MarkdownUtils.renderMarkdownHtml(root.eventDescription, {
+                                            accentColor: String(Appearance.colors.colPrimary),
+                                            mutedColor: String(Appearance.colors.colSubtext),
+                                            codeBgColor: String(ColorUtils.transparentize(Appearance.colors.colOnSurface, 0.88)),
+                                            interactiveCheckboxes: true,
+                                            hideMetaFooter: true
+                                        })
+                                        onLinkActivated: link => {
+                                            const s = String(link || "")
+                                            if (s.startsWith("checkbox:")) {
+                                                const idx = parseInt(s.slice(9), 10)
+                                                if (Number.isInteger(idx)) {
+                                                    root.eventDescription = MarkdownUtils.toggleCheckboxLine(root.eventDescription, idx)
+                                                    if (root.editingEvent && Number(root.editingEvent.id) > 0) {
+                                                        Events.updateEvent(Number(root.editingEvent.id), {
+                                                            description: root.eventDescription
+                                                        })
+                                                        root.captureFormBaseline()
+                                                    }
+                                                }
+                                                return
+                                            }
+                                            if (/^https?:\/\//i.test(s))
+                                                Qt.openUrlExternally(s)
+                                        }
+
+                                        TapHandler {
+                                            acceptedButtons: Qt.LeftButton
+                                            gesturePolicy: TapHandler.ReleaseWithinBounds
+                                            onDoubleTapped: {
+                                                if (String(markdownPreviewText.hoveredLink || "").length > 0)
+                                                    return
+                                                root.descriptionEditMode = true
+                                                Qt.callLater(() => plannerNotesEditArea.forceActiveFocus())
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Multiline Markdown TextArea editor
+                                Flickable {
+                                    id: markdownEditFlick
+                                    visible: !plannerNotesCard.showingPreview
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: Math.max(58, Math.min(170, plannerNotesEditArea.contentHeight + 16))
+                                    clip: true
+                                    contentWidth: width
+                                    contentHeight: Math.max(height, plannerNotesEditArea.implicitHeight)
+                                    boundsBehavior: Flickable.StopAtBounds
+
+                                    TextArea {
+                                        id: plannerNotesEditArea
+                                        objectName: "plannerNotesMarkdownInput"
+                                        width: markdownEditFlick.width
+                                        height: Math.max(markdownEditFlick.height, implicitHeight)
+                                        enabled: root.show || root.liquidRetaining
+                                        wrapMode: TextArea.Wrap
+                                        selectByMouse: true
+                                        padding: 4
+                                        font.pixelSize: Appearance.font.pixelSize.small
+                                        font.family: Appearance.font.family.main
+                                        color: Appearance.colors.colOnSurface
+                                        placeholderText: Translation.tr("Notes (supports Markdown: **bold**, - [ ] checklist…)")
+                                        placeholderTextColor: Appearance.colors.colSubtext
+                                        background: null
+                                        text: root.eventDescription
+                                        onTextChanged: {
+                                            if (root.eventDescription !== text)
+                                                root.eventDescription = text
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1269,8 +1485,8 @@ WindowDialog {
                             toggled: root.duplicateResolution === "merge"
                             colBackground: Appearance.colors.colLayer1
                             colBackgroundHover: Appearance.colors.colLayer2Hover
-                            colBackgroundToggled: Appearance.colors.colPrimary
-                            colBackgroundToggledHover: Qt.lighter(Appearance.colors.colPrimary, 1.08)
+                            colBackgroundToggled: Appearance.colors.colPrimaryContainer
+                            colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover ?? Appearance.colors.colPrimaryContainer
                             onClicked: {
                                 if (root.duplicatePromptHighlighted)
                                     root.commitWithDuplicateChoice("merge")
@@ -1285,14 +1501,14 @@ WindowDialog {
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: "call_merge"
                                         iconSize: 13
-                                        color: dupMergeBtn.toggled ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimary, Appearance.colors.colPrimary, 5.5) : Appearance.colors.colPrimary
+                                        color: dupMergeBtn.toggled ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.5) : Appearance.colors.colPrimary
                                     }
                                     StyledText {
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: root.duplicatePromptHighlighted ? Translation.tr("Merge now") : Translation.tr("Merge schedule")
                                         font.pixelSize: 10
                                         font.weight: Font.DemiBold
-                                        color: dupMergeBtn.toggled ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimary, Appearance.colors.colPrimary, 5.5) : Appearance.colors.colOnSurface
+                                        color: dupMergeBtn.toggled ? ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, Appearance.colors.colPrimaryContainer, 5.5) : Appearance.colors.colOnSurface
                                     }
                                 }
                             }
@@ -2143,17 +2359,19 @@ WindowDialog {
 
     WindowDialogSeparator {
         visible: !root.compactEditor
+        Layout.leftMargin: root._liquidDialogMode ? 0 : -Appearance.rounding.large
+        Layout.rightMargin: root._liquidDialogMode ? 0 : -Appearance.rounding.large
     }
 
     WindowDialogButtonRow {
         // WindowDialogButtonRow defaults to -8 px horizontal margins, which
-        // clips the corner buttons inside the narrow embedded Planner pane.
-        // Use symmetric, positive insets only for this embedded presentation;
-        // keep the Calendar Popup and standalone modal geometry unchanged.
+        // clips the corner buttons inside the narrow embedded Planner pane and
+        // inside Abyss dialogBody's content clip. Keep the Calendar Popup and
+        // standalone modal geometry unchanged.
         spacing: root.compactEditor ? 6 : 8
         Layout.fillWidth: true
-        Layout.leftMargin: root.plannerPresentation ? 12 : (root.compactEditor ? 6 : -8)
-        Layout.rightMargin: root.plannerPresentation ? 12 : (root.compactEditor ? 6 : -8)
+        Layout.leftMargin: root.plannerPresentation ? 12 : (root.compactEditor ? 6 : (root._liquidDialogMode ? 0 : -8))
+        Layout.rightMargin: root.plannerPresentation ? 12 : (root.compactEditor ? 6 : (root._liquidDialogMode ? 0 : -8))
         Layout.topMargin: root.plannerPresentation ? 6 : 0
         Layout.bottomMargin: root.plannerPresentation ? 12 : (root.compactEditor ? 2 : 0)
 

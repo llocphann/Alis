@@ -764,7 +764,7 @@ Scope {
                                             StyledText {
                                                 id: instHashLabel
                                                 anchors.centerIn: parent
-                                                text: ShellUpdates.installedCommit
+                                                text: ShellUpdates.installedCommit.slice(0, 9)
                                                 font {
                                                     pixelSize: Appearance.font.pixelSize.smaller
                                                     family: Appearance.font.family.monospace

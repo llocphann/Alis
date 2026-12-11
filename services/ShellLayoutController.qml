@@ -208,12 +208,16 @@ Singleton {
     }
 
     function _outputEnabled(configuredOutputs: var, outputName: string): bool {
-        if (!Array.isArray(configuredOutputs) || configuredOutputs.length === 0)
+        const outputs = Array.isArray(configuredOutputs)
+            ? configuredOutputs
+            : (configuredOutputs && typeof configuredOutputs === "object" && typeof configuredOutputs.length === "number" && configuredOutputs.objectName === undefined
+                ? Array.from(configuredOutputs) : [])
+        if (outputs.length === 0)
             return true
-        if (outputName.length > 0 && configuredOutputs.includes(outputName))
+        if (outputName.length > 0 && outputs.includes(outputName))
             return true
         const currentNames = Quickshell.screens.map(screen => screen?.name ?? "")
-        return !configuredOutputs.some(name => currentNames.includes(name))
+        return !outputs.some(name => currentNames.includes(name))
     }
 
     function _applyInset(insets: var, edge: string, thickness: real): void {

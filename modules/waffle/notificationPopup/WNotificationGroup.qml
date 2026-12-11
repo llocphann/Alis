@@ -263,10 +263,13 @@ Item {
                 visible: !root.expanded && !root.multipleNotifications
                 opacity: visible ? 1 : 0
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: {
-                    const body = root.notifications[0]?.body ?? ""
-                    const appName = root.notifications[0]?.appName ?? root.notifications[0]?.summary ?? ""
-                    return NotificationUtils.processNotificationBody(body, appName).replace(/\n/g, " ")
+                    const first = root.notifications[0]
+                    const body = first?.body ?? ""
+                    const summary = first?.summary ?? ""
+                    const appName = first?.appName ?? summary
+                    return NotificationUtils.compactNotificationPreview(body, summary, appName)
                 }
                 font.pixelSize: Looks.font.pixelSize.normal
                 color: Looks.colors.subfg

@@ -210,9 +210,17 @@ Item {
         Config.setNestedValue("background.widgets.editGrid.size", next);
     }
 
+    function _toArray(v): var {
+        if (Array.isArray(v))
+            return v;
+        if (v && typeof v === "object" && typeof v.length === "number" && v.objectName === undefined)
+            return Array.from(v);
+        return [];
+    }
+
     function toggleWidgetScreen(screenName: string): void {
         const current = Config.getNestedValue("background.widgets.screenList", []) ?? [];
-        const list = Array.isArray(current) ? current.slice() : [];
+        const list = editControlsBar._toArray(current).slice();
         const idx = list.indexOf(screenName);
         if (idx === -1)
             list.push(screenName);
@@ -1811,8 +1819,8 @@ Item {
                                 label: Translation.tr("All monitors")
                                 activeState: {
                                     void Config.revision;
-                                    const list = Config.getNestedValue("background.widgets.screenList", []);
-                                    return !Array.isArray(list) || list.length === 0;
+                                    const list = editControlsBar._toArray(Config.getNestedValue("background.widgets.screenList", []));
+                                    return list.length === 0;
                                 }
                                 tooltipText: Translation.tr("Show widgets on all connected displays")
                                 onClicked: Config.setNestedValue("background.widgets.screenList", [])
@@ -1826,8 +1834,8 @@ Item {
                                     label: scrName
                                     activeState: {
                                         void Config.revision;
-                                        const list = Config.getNestedValue("background.widgets.screenList", []);
-                                        return Array.isArray(list) && list.indexOf(scrName) !== -1;
+                                        const list = editControlsBar._toArray(Config.getNestedValue("background.widgets.screenList", []));
+                                        return list.indexOf(scrName) !== -1;
                                     }
                                     tooltipText: Translation.tr("Toggle widgets on %1").arg(scrName)
                                     onClicked: editControlsBar.toggleWidgetScreen(scrName)

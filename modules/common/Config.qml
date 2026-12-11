@@ -46,41 +46,75 @@ Singleton {
         root._writeMirrorToDisk();
     }
 
-    function _applyNestedKey(nestedKey, value) {
+    function _normalizeKeys(nestedKey): var {
         let keys = [];
         if (Array.isArray(nestedKey)) {
-            keys = nestedKey;
+            keys = nestedKey.map(k => String(k));
         } else if (typeof nestedKey === "string") {
+            if (nestedKey.length === 0)
+                return null;
             keys = nestedKey.split(".");
         } else {
-            console.warn("[Config] setNestedValue called with invalid nestedKey:", nestedKey);
-            return;
+            return null;
         }
-
-        if (keys.length === 0) {
-            console.warn("[Config] setNestedValue called with empty key");
-            return;
-        }
+        if (keys.length === 0)
+            return null;
         const _legKey = "ob" + "sidian";
-        keys = keys.map(k => k === (_legKey + "Enabled") ? "nexusEnabled" : (k === _legKey ? "nexus" : k));
+        return keys.map(k => k === (_legKey + "Enabled") ? "nexusEnabled" : (k === _legKey ? "nexus" : k));
+    }
 
-        let convertedValue = value;
-        if (typeof value === "string") {
-            let trimmed = value.trim();
-            if (trimmed === "true" || trimmed === "false" || !isNaN(Number(trimmed))) {
-                try {
-                    convertedValue = JSON.parse(trimmed);
-                } catch (e) {
-                    convertedValue = value;
-                }
+    function _resolveSchemaParent(keys) {
+        if (!keys || keys.length === 0)
+            return undefined;
+        let schema = root.options;
+        for (let i = 0; i < keys.length - 1; ++i) {
+            if (schema === null || schema === undefined || typeof schema !== "object")
+                return undefined;
+            schema = schema[keys[i]];
+        }
+        return schema;
+    }
+
+    function _coerceForSchema(value, schemaNode, key) {
+        if (typeof value !== "string")
+            return value;
+        const targetType = (schemaNode !== null && schemaNode !== undefined && typeof schemaNode === "object")
+            ? typeof schemaNode[key]
+            : "undefined";
+        const trimmed = value.trim();
+        if (targetType === "boolean") {
+            if (trimmed === "true")
+                return true;
+            if (trimmed === "false")
+                return false;
+            return schemaNode[key];
+        }
+        if (targetType === "number") {
+            if (trimmed.length > 0) {
+                const parsed = Number(trimmed);
+                if (Number.isFinite(parsed))
+                    return parsed;
             }
+            return schemaNode[key];
+        }
+        return value;
+    }
+
+    function _applyNestedKey(nestedKey, value) {
+        const keys = root._normalizeKeys(nestedKey);
+        if (!keys) {
+            if (Array.isArray(nestedKey) || typeof nestedKey === "string")
+                console.warn("[Config] setNestedValue called with empty key");
+            else
+                console.warn("[Config] setNestedValue called with invalid nestedKey:", nestedKey);
+            return;
         }
 
         // Route custom widget paths to standalone property (outside adapter)
         if (keys.length >= 3 && keys[0] === "background" && keys[1] === "widgets" && keys[2] === "custom") {
             const subKeys = keys.slice(3);
             if (subKeys.length === 0) {
-                root.customWidgetData = (typeof convertedValue === "object" && convertedValue !== null) ? convertedValue : {};
+                root.customWidgetData = (typeof value === "object" && value !== null) ? value : {};
                 root._customSnapshotForInject = root._cloneObject(root.customWidgetData);
                 root._pendingCustomInject = root._hasObjectKeys(root._customSnapshotForInject);
                 return;
@@ -97,7 +131,7 @@ Singleton {
                     obj[subKeys[i]] = {};
                 obj = obj[subKeys[i]];
             }
-            obj[subKeys[subKeys.length - 1]] = convertedValue;
+            obj[subKeys[subKeys.length - 1]] = value;
             root.customWidgetData = data;
             root._customSnapshotForInject = root._cloneObject(data);
             root._pendingCustomInject = root._hasObjectKeys(root._customSnapshotForInject);
@@ -113,6 +147,7 @@ Singleton {
         }
 
         const lastKey = keys[keys.length - 1];
+        const convertedValue = root._coerceForSchema(value, obj, lastKey);
         const isPlainObject = convertedValue !== null && typeof convertedValue === "object" && !Array.isArray(convertedValue);
         if (isPlainObject && root._isQtObject(obj[lastKey])) {
             root._assignObjectInto(obj[lastKey], convertedValue);
@@ -129,7 +164,7 @@ Singleton {
         const ks = Object.keys(value);
         for (let i = 0; i < ks.length; ++i) {
             const k = ks[i];
-            const v = value[k];
+            const v = root._coerceForSchema(value[k], target, k);
             if (v !== null && typeof v === "object" && !Array.isArray(v) && root._isQtObject(target[k])) {
                 root._assignObjectInto(target[k], v);
             } else {
@@ -140,7 +175,9 @@ Singleton {
 
     function hasPersistedKey(nestedKey): bool {
         void root.revision;
-        const keys = Array.isArray(nestedKey) ? nestedKey : String(nestedKey ?? "").split(".");
+        const keys = root._normalizeKeys(nestedKey);
+        if (!keys)
+            return false;
         let cursor = root._jsonMirror;
         for (let i = 0; i < keys.length; ++i) {
             if (!cursor || typeof cursor !== "object" || !Object.prototype.hasOwnProperty.call(cursor, keys[i]))
@@ -153,15 +190,19 @@ Singleton {
     function _recordPendingMutation(nestedKey, value): void {
         if (!root._reloadInFlight && !root._writeInFlight && root._rawWriteView === null)
             return;
-        const path = Array.isArray(nestedKey) ? nestedKey.join(".") : String(nestedKey);
+        const keys = root._normalizeKeys(nestedKey);
+        const path = keys ? keys.join(".") : String(nestedKey);
+        const storedValue = keys
+            ? root._coerceForSchema(value, root._resolveSchemaParent(keys), keys[keys.length - 1])
+            : value;
         if (root._reloadInFlight) {
             let overlay = root._cloneObject(root._reloadOverlay);
-            overlay[path] = value;
+            overlay[path] = storedValue;
             root._reloadOverlay = overlay;
         }
         if (root._writeInFlight || root._rawWriteView !== null) {
             let overlay = root._cloneObject(root._writeOverlay);
-            overlay[path] = value;
+            overlay[path] = storedValue;
             root._writeOverlay = overlay;
         }
     }
@@ -191,40 +232,11 @@ Singleton {
     function _isPrimitiveNoOp(nestedKey, value): bool {
         if (!root.ready || root._reloadInFlight)
             return false;
-        let keys = [];
-        if (Array.isArray(nestedKey)) {
-            keys = nestedKey;
-        } else if (typeof nestedKey === "string") {
-            keys = nestedKey.split(".");
-        } else {
+        const keys = root._normalizeKeys(nestedKey);
+        if (!keys)
             return false;
-        }
-        if (keys.length === 0)
-            return false;
-        const _legKey = "ob" + "sidian";
-        keys = keys.map(k => k === (_legKey + "Enabled") ? "nexusEnabled" : (k === _legKey ? "nexus" : k));
         if (keys.length >= 3 && keys[0] === "background" && keys[1] === "widgets" && keys[2] === "custom")
             return false;
-        let convertedValue = value;
-        if (typeof value === "string") {
-            const trimmed = value.trim();
-            if (trimmed.length > 0 && (trimmed === "true" || trimmed === "false" || !isNaN(Number(trimmed)))) {
-                try {
-                    convertedValue = JSON.parse(trimmed);
-                } catch (e) {
-                    convertedValue = value;
-                }
-            }
-        }
-        if (convertedValue === undefined || (convertedValue !== null && typeof convertedValue === "object"))
-            return false;
-        const canonicalPath = keys.join(".");
-        if ((root._writeInFlight || root._rawWriteView !== null)
-                && root._writeOverlay
-                && Object.prototype.hasOwnProperty.call(root._writeOverlay, canonicalPath)
-                && root._writeOverlay[canonicalPath] !== convertedValue) {
-            return false;
-        }
         let optObj = root.options;
         let mirObj = root._jsonMirror;
         for (let i = 0; i < keys.length - 1; ++i) {
@@ -236,6 +248,16 @@ Singleton {
         if (!optObj || typeof optObj !== "object" || !mirObj || typeof mirObj !== "object")
             return false;
         const lastKey = keys[keys.length - 1];
+        const convertedValue = root._coerceForSchema(value, optObj, lastKey);
+        if (convertedValue === undefined || (convertedValue !== null && typeof convertedValue === "object"))
+            return false;
+        const canonicalPath = keys.join(".");
+        if ((root._writeInFlight || root._rawWriteView !== null)
+                && root._writeOverlay
+                && Object.prototype.hasOwnProperty.call(root._writeOverlay, canonicalPath)
+                && root._writeOverlay[canonicalPath] !== convertedValue) {
+            return false;
+        }
         return optObj[lastKey] === convertedValue && mirObj[lastKey] === convertedValue;
     }
 
@@ -271,8 +293,8 @@ Singleton {
     }
 
     function _applyToMirror(nestedKey, value): void {
-        let keys = Array.isArray(nestedKey) ? nestedKey : String(nestedKey).split(".");
-        if (keys.length === 0) return;
+        const keys = root._normalizeKeys(nestedKey);
+        if (!keys) return;
         if (keys.length >= 3 && keys[0] === "background" && keys[1] === "widgets" && keys[2] === "custom") return;
         let obj = root._jsonMirror;
         let schema = root.options;
@@ -284,13 +306,14 @@ Singleton {
         }
 
         const lastKey = keys[keys.length - 1];
-        const isPlainObject = value !== null && typeof value === "object" && !Array.isArray(value);
+        const convertedValue = root._coerceForSchema(value, schema, lastKey);
+        const isPlainObject = convertedValue !== null && typeof convertedValue === "object" && !Array.isArray(convertedValue);
         if (isPlainObject && root._isQtObject(schema?.[lastKey])) {
             if (!obj[lastKey] || typeof obj[lastKey] !== "object" || Array.isArray(obj[lastKey]))
                 obj[lastKey] = {};
-            root._mergeIntoMirror(obj[lastKey], value, schema[lastKey]);
+            root._mergeIntoMirror(obj[lastKey], convertedValue, schema[lastKey]);
         } else {
-            obj[lastKey] = value;
+            obj[lastKey] = convertedValue;
         }
     }
 
@@ -298,7 +321,7 @@ Singleton {
         const ks = Object.keys(value);
         for (let i = 0; i < ks.length; ++i) {
             const k = ks[i];
-            const v = value[k];
+            const v = root._coerceForSchema(value[k], schemaNode, k);
             const isPlainObject = v !== null && typeof v === "object" && !Array.isArray(v);
             if (isPlainObject && root._isQtObject(schemaNode?.[k])) {
                 if (!target[k] || typeof target[k] !== "object" || Array.isArray(target[k]))
@@ -311,16 +334,8 @@ Singleton {
     }
 
     function getNestedValue(nestedKey, fallback) {
-        let keys = [];
-        if (Array.isArray(nestedKey)) {
-            keys = nestedKey;
-        } else if (typeof nestedKey === "string") {
-            keys = nestedKey.split(".");
-        } else {
-            return fallback;
-        }
-
-        if (keys.length === 0)
+        const keys = root._normalizeKeys(nestedKey);
+        if (!keys)
             return fallback;
 
         root.revision;
@@ -1213,6 +1228,7 @@ Singleton {
                     property bool enableOpenCode: false
                     property bool enableCodex: true
                     property bool enableClaude: true
+                    property bool enableLmStudio: true
                     property bool enableNeovim: false
                     property bool enableCava: false
                     property real colorStrength: 1.0
@@ -2138,6 +2154,7 @@ Singleton {
                     property int intervalMinutes: 30
                     property bool generateColors: true
                     property string folder: ""
+                    property string source: ""
                 }
                 property JsonObject pan: JsonObject {
                     property real x: 0.0
@@ -3330,7 +3347,7 @@ Singleton {
             }
 
             property JsonObject todo: JsonObject {
-                property string backend: "internal"
+                property string backend: "nexus"
                 property bool autoLinkNexus: true
                 property JsonObject nexus: JsonObject {
                     property string vaultPath: ""

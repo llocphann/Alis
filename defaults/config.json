@@ -272,6 +272,7 @@
             "enableOpenCode": false,
             "enableCodex": true,
             "enableClaude": true,
+            "enableLmStudio": true,
             "vscodeEditors": {
                 "code": true,
                 "codium": true,
@@ -433,7 +434,8 @@
             "enable": false,
             "intervalMinutes": 30,
             "generateColors": true,
-            "folder": ""
+            "folder": "",
+            "source": ""
         },
         "backend": {
             "provider": "internal",
@@ -2404,7 +2406,7 @@
         }
     },
     "todo": {
-        "backend": "internal",
+        "backend": "nexus",
         "autoLinkNexus": true,
         "nexus": {
             "vaultPath": "",

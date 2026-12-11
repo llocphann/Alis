@@ -14,6 +14,8 @@ StyledImage {
     id: root
 
     property bool generateThumbnail: true
+    property bool _live: true
+    Component.onDestruction: root._live = false
     required property string sourcePath
     property string thumbnailSizeName: Images.thumbnailSizeNameForDimensions(sourceSize.width, sourceSize.height)
     property bool isVideo: Images.isValidVideoByName(sourcePath)
@@ -135,14 +137,18 @@ StyledImage {
             if (root.thumbnailAvailable)
                 Wallpapers.rememberThumbnail(root.thumbnailPath)
         } else if (status === Image.Error && root.resolvedThumbnailSource.length > 0) {
-            if (root.thumbnailAvailable) {
-                Wallpapers.forgetThumbnail(root.thumbnailPath)
-                root.thumbnailAvailable = false
-                const directUrl = root._fallbackDirectSource()
-                root.resolvedThumbnailSource = directUrl
-            } else {
-                root._clearResolvedThumbnail()
-            }
+            Qt.callLater(() => {
+                if (!root._live || root.status !== Image.Error || root.resolvedThumbnailSource.length === 0)
+                    return
+                if (root.thumbnailAvailable) {
+                    Wallpapers.forgetThumbnail(root.thumbnailPath)
+                    root.thumbnailAvailable = false
+                    const directUrl = root._fallbackDirectSource()
+                    root.resolvedThumbnailSource = directUrl
+                } else {
+                    root._clearResolvedThumbnail()
+                }
+            })
         }
     }
 

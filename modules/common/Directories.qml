@@ -39,6 +39,49 @@ Singleton {
     property string stateUserPath: `${Directories.statePath}/user`
     property string wallpapersPath: Config.options?.wallpapers?.directory || `${Directories.picturesPath}/Wallpapers`
     property string screenshotsPath: Config.options?.regionSelector?.savePath || `${Directories.picturesPath}/Screenshots`
+    function expandHome(rawPath: string): string {
+        const trimmed = FileUtils.trimFileProtocol(String(rawPath ?? "")).trim()
+        if (!trimmed.length)
+            return ""
+        let expanded = trimmed
+        if (expanded === "~")
+            expanded = root.homePath
+        else if (expanded.startsWith("~/"))
+            expanded = root.homePath + expanded.slice(1)
+        return expanded.replace(/\/+$/, "")
+    }
+
+    // Unified Nexus Vault & Primary Plugin Database (<nexusVault>/.nexus/db)
+    readonly property string defaultNexusVaultPath: `${Directories.stateUserPath}/nexus/vault`
+    readonly property string nexusVaultPath: {
+        void Config.ready
+        void Config.revision
+        const canonical = root.expandHome(Config.options?.todo?.nexus?.vaultPath ?? "")
+        if (canonical.length > 0)
+            return canonical
+        const legacyZk = root.expandHome(Config.options?.notes?.zettelkasten?.vaultPath ?? "")
+        if (legacyZk.length > 0)
+            return legacyZk
+        const legacyObs = root.expandHome(Config.options?.todo?.obsidian?.vaultPath ?? "")
+        if (legacyObs.length > 0)
+            return legacyObs
+        const cfgDir = root.expandHome(
+            String(Config.options?.integrations?.nexus?.configPath ?? "").trim().replace(/\/+\.(obsidian|nexus)\/?$/, "")
+        )
+        if (cfgDir.length > 0)
+            return cfgDir
+        return root.defaultNexusVaultPath
+    }
+    readonly property string nexusDbPath: `${Directories.nexusVaultPath}/.nexus/db`
+    readonly property string nexusEventsPath: `${Directories.nexusDbPath}/planner-events.json`
+    readonly property string nexusSpacedRepetitionPath: `${Directories.nexusDbPath}/spaced-repetition.json`
+    readonly property string nexusExercisesTrackerPath: `${Directories.nexusDbPath}/exercises-tracker.json`
+    readonly property string nexusExercisesPhotosPath: `${Directories.nexusDbPath}/exercises-photos`
+    readonly property string nexusQuickNotesPath: `${Directories.nexusDbPath}/quick-notes.json`
+    readonly property string nexusQuickNotesAttachmentsPath: `${Directories.nexusDbPath}/quick-notes-attachments`
+    readonly property string nexusTodoPath: `${Directories.nexusDbPath}/todo.json`
+
+    // Legacy read-only migration paths (no longer written to; data lives in Nexus DB)
     property string persistentStatesPath: `${Directories.statePath}/states.json`
     property string eventsPath: `${Directories.stateUserPath}/events.json`
     property string screenTimePath: `${Directories.stateUserPath}/screentime`
@@ -122,7 +165,7 @@ Singleton {
         Quickshell.execDetached([
             "/usr/bin/bash", "-c",
             "rm -rf -- \"$1\" \"$2\" \"$3\"; " +
-            "mkdir -p -- \"$4\" \"$5\" \"$6\" \"$7\" \"$8\" \"$9\" \"${10}\" \"${11}\" \"${12}\"",
+            "mkdir -p -- \"$4\" \"$5\" \"$6\" \"$7\" \"$8\" \"$9\" \"${10}\" \"${11}\" \"${12}\" \"${13}\" \"${14}\"",
             "_",
             latexOutput,
             cliphistDecode,
@@ -135,7 +178,9 @@ Singleton {
             cliphistDecode,
             aiChats,
             screenTimePath,
-            userActions
+            userActions,
+            defaultNexusVaultPath,
+            `${defaultNexusVaultPath}/.nexus/db`
         ])
     }
 }

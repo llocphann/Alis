@@ -123,10 +123,10 @@ BarPopup {
 
                         onDismiss: root.close()
                         onOpenSubmenu: handle => {
-                            stackView.push(subMenuComponent.createObject(null, {
+                            stackView.push(subMenuComponent, {
                                 handle: handle,
                                 isSubMenu: true
-                            }));
+                            });
                         }
                     }
                 }

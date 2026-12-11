@@ -615,10 +615,9 @@ ContentPage {
                             onCancelled: root.confirmingRollback = false
                         }
 
-                        // Recovery banner: preserve user's option to restore Alis internal Todo
-                        // whenever Nexus backend was selected but Nexus is uninstalled or disabled.
+                        // Notice banner when built-in Nexus database plugin is disabled.
                         Rectangle {
-                            visible: Todo.backend === "nexus" && !AlisIntergration.nexusEnabled
+                            visible: AlisIntergration.isPluginInstalled("nexus") && !AlisIntergration.nexusEnabled
                             Layout.fillWidth: true
                             implicitHeight: recoveryRow.implicitHeight + 16
                             radius: Appearance.rounding.small
@@ -643,14 +642,14 @@ ContentPage {
                                     wrapMode: Text.WordWrap
                                     font.pixelSize: Appearance.font.pixelSize.smallest
                                     color: Appearance.colors.colOnLayer1
-                                    text: Translation.tr("To-do backend is set to Nexus, but the Nexus plugin is not active.")
+                                    text: Translation.tr("Nexus is the built-in primary database for Alis plugins, but it is currently disabled.")
                                 }
 
                                 IntegrationActionButton {
-                                    objectName: "integrationRestoreInternalTodos"
-                                    iconName: "restore"
-                                    buttonText: Translation.tr("Restore internal Todo")
-                                    onClicked: Todo.reactivateInternal()
+                                    objectName: "integrationEnableNexusButton"
+                                    iconName: "hub"
+                                    buttonText: Translation.tr("Enable Nexus")
+                                    onClicked: AlisIntergration.setPluginEnabled("nexus", true)
                                 }
                             }
                         }
@@ -1126,16 +1125,54 @@ ContentPage {
                                     }
                                 }
 
+                                Rectangle {
+                                    objectName: "integrationBuiltInBadge"
+                                    visible: root.detailOpen && !AlisIntergration.isPluginRemovable(root.selectedPluginId)
+                                    implicitHeight: 28
+                                    implicitWidth: builtInBadgeRow.implicitWidth + 16
+                                    radius: 14
+                                    color: Appearance.colors.colSecondaryContainer
+
+                                    HoverHandler {
+                                        id: builtInBadgeHover
+                                    }
+
+                                    Row {
+                                        id: builtInBadgeRow
+                                        anchors.centerIn: parent
+                                        spacing: 4
+                                        MaterialSymbol {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: "lock"
+                                            iconSize: 13
+                                            color: Appearance.colors.colOnSecondaryContainer
+                                        }
+                                        StyledText {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: Translation.tr("Built-in")
+                                            font.pixelSize: Appearance.font.pixelSize.smallest
+                                            font.weight: Font.DemiBold
+                                            color: Appearance.colors.colOnSecondaryContainer
+                                        }
+                                    }
+
+                                    StyledToolTip {
+                                        useParentHover: false
+                                        extraVisibleCondition: builtInBadgeHover.hovered
+                                        text: Translation.tr("Built-in primary database plugin (cannot be uninstalled; can be disabled)")
+                                    }
+                                }
+
                                 IntegrationActionButton {
                                     objectName: "integrationUninstallPluginButton"
-                                    visible: root.detailOpen
+                                    visible: root.detailOpen && AlisIntergration.isPluginRemovable(root.selectedPluginId)
                                     destructive: true
                                     iconName: "delete"
                                     buttonText: Translation.tr("Uninstall")
                                     enabled: !AlisIntergration.managerBusy
                                     onClicked: {
                                         const targetId = root.selectedPluginId
-                                        if (!targetId) return
+                                        if (!targetId || !AlisIntergration.isPluginRemovable(targetId)) return
                                         root.confirmingUninstallPluginId = (root.confirmingUninstallPluginId === targetId)
                                             ? ""
                                             : targetId
@@ -1147,6 +1184,7 @@ ContentPage {
                         ConfirmActionBar {
                             objectName: "integrationUninstallConfirmBar"
                             visible: root.detailOpen
+                                && AlisIntergration.isPluginRemovable(root.selectedPluginId)
                                 && root.confirmingUninstallPluginId.length > 0
                                 && root.confirmingUninstallPluginId === root.selectedPluginId
                             promptText: Translation.tr("Uninstall \"%1\" plugin?").arg(root.pluginDisplayName(root.selectedCatalogPlugin))

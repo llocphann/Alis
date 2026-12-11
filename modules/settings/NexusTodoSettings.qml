@@ -29,11 +29,5 @@ Item {
             color: Appearance.colors.colSubtext
             text: Translation.tr("Install Alis-Intergration; enable Nexus in Settings → Integrations.")
         }
-        DialogButton {
-            objectName: "alisTodoFallbackRestore"
-            visible: Todo.backend === "nexus"
-            buttonText: Translation.tr("Use Alis")
-            onClicked: Todo.reactivateInternal()
-        }
     }
 }

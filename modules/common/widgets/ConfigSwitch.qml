@@ -105,7 +105,6 @@ RippleButton {
             id: iconWidget
             Layout.fillWidth: false
             icon: root.buttonIcon
-            opacity: root.enabled ? 1 : 0.4
             iconSize: Appearance.font.pixelSize.large
         }
         ColumnLayout {
@@ -123,7 +122,6 @@ RippleButton {
                 marquee: true
                 maximumLineCount: 1
                 color: SettingsMaterialPreset.waffle ? SettingsMaterialPreset.textColor : Appearance.colors.colOnSurface
-                opacity: root.enabled ? 1 : 0.4
             }
 
             StyledText {
@@ -133,7 +131,7 @@ RippleButton {
                 text: root.description
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 color: SettingsMaterialPreset.secondaryTextColor
-                opacity: root.enabled ? 0.9 : 0.4
+                opacity: 0.9
                 wrapMode: Text.WordWrap
             }
         }

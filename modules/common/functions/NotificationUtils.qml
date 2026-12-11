@@ -1,5 +1,6 @@
 pragma Singleton
 import Quickshell
+import "MarkdownUtils.js" as MarkdownUtils
 
 Singleton {
     id: root
@@ -85,18 +86,25 @@ Singleton {
         return Qt.formatDateTime(messageTime, "MMMM dd");
     }
 
+    function _containsRawHtml(text) {
+        const stripped = String(text ?? "")
+            .replace(/```[\s\S]*?```/g, "")
+            .replace(/`[^`\n]+`/g, "")
+        return /<(?:a|b|i|u|br|p|div|span|img|ul|ol|li|code|pre|strong|em|s)\b/i.test(stripped)
+    }
+
     function processNotificationBody(body, appName) {
-        let processedBody = body
+        let processedBody = String(body ?? "")
         
         // Clean Chromium-based browsers notifications - remove first line
         if (appName) {
-            const lowerApp = appName.toLowerCase()
+            const lowerApp = String(appName).toLowerCase()
             const chromiumBrowsers = [
                 "brave", "chrome", "chromium", "vivaldi", "opera", "microsoft edge"
             ]
 
             if (chromiumBrowsers.some(name => lowerApp.includes(name))) {
-                const lines = body.split('\n\n')
+                const lines = processedBody.split('\n\n')
 
                 if (lines.length > 1 && lines[0].startsWith('<a')) {
                     processedBody = lines.slice(1).join('\n\n')
@@ -104,25 +112,53 @@ Singleton {
             }
         }
 
-        processedBody = processedBody.replace(/<img/gi, '\n\n<img');
+        const hasHtml = root._containsRawHtml(processedBody)
+        if (!hasHtml) {
+            const isAlisEvent = String(appName ?? "").toLowerCase().includes("alis events")
+            const boldFirst = isAlisEvent && processedBody.indexOf("\n") !== -1
+            if (MarkdownUtils.hasMarkdownSyntax(processedBody)) {
+                processedBody = MarkdownUtils.formatNotificationMarkdown(processedBody, {
+                    maxLines: 6,
+                    boldFirstLine: boldFirst
+                })
+            } else {
+                processedBody = MarkdownUtils.formatPlainNotificationHtml(processedBody, {
+                    maxLines: 6,
+                    boldFirstLine: boldFirst
+                })
+            }
+        } else {
+            processedBody = processedBody.replace(/<img/gi, '\n\n<img')
+        }
         
         return processedBody
     }
 
     function compactNotificationPreview(body, summary = "", appName = "") {
-        let raw = String(processNotificationBody(String(body ?? ""), String(appName ?? "")) ?? "")
+        const rawInput = String(body ?? "")
+        const hasHtml = root._containsRawHtml(rawInput)
+        const isMarkdownPlain = !hasHtml && MarkdownUtils.hasMarkdownSyntax(rawInput)
+        let raw = isMarkdownPlain
+            ? MarkdownUtils.stripMarkdownToPlain(rawInput, { maxLines: 3, joiner: " · " })
+            : String(processNotificationBody(rawInput, String(appName ?? "")) ?? "")
         if (!raw)
             return ""
+        if (!isMarkdownPlain) {
+            raw = raw
+                .replace(/<\/(?:p|div|li)>/gi, " · ")
+                .replace(/(?:<br\s*\/?>|\r?\n)+/gi, " · ")
+                .replace(/<[^>]*>/g, " ")
+                .replace(/&nbsp;/gi, " ")
+                .replace(/&amp;/gi, "&")
+                .replace(/&lt;/gi, "<")
+                .replace(/&gt;/gi, ">")
+                .replace(/&quot;/gi, "\"")
+                .replace(/&#39;|&#x27;|&apos;/gi, "'")
+        }
         raw = raw
-            .replace(/<br\s*\/?>/gi, " ")
-            .replace(/<[^>]*>/g, " ")
-            .replace(/&nbsp;/gi, " ")
-            .replace(/&amp;/gi, "&")
-            .replace(/&lt;/gi, "<")
-            .replace(/&gt;/gi, ">")
-            .replace(/&quot;/gi, "\"")
-            .replace(/&#39;|&#x27;|&apos;/gi, "'")
             .replace(/\s+/g, " ")
+            .replace(/(?:\s*·\s*){2,}/g, " · ")
+            .replace(/^\s*(?:·\s*)+|(?:\s*·)+\s*$/g, "")
             .trim()
         if (!raw)
             return ""
@@ -137,9 +173,12 @@ Singleton {
             if (lowerRaw === lowerSum)
                 return ""
             if (lowerRaw.startsWith(lowerSum)) {
-                const rest = raw.slice(cleanSummary.length).replace(/^[\s:–—\-·•|]+/, "").trim()
-                if (rest.length > 0)
-                    raw = rest
+                const afterSum = raw.slice(cleanSummary.length)
+                if (/^\s*[:–—\-·•|]+\s*/.test(afterSum)) {
+                    const rest = afterSum.replace(/^\s*[:–—\-·•|]+\s*/, "").trim()
+                    if (rest.length > 0)
+                        raw = rest
+                }
             }
         }
         return raw.trim()

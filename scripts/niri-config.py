@@ -29,6 +29,7 @@ Commands:
 from difflib import unified_diff
 import glob
 import json
+import math
 import os
 import re
 import shlex
@@ -147,12 +148,21 @@ def read_vrr_modes():
         return {}
 
     modes = {}
-    for match in re.finditer(r'output\s+"([^"]+)"\s*\{(.*?)\}', content, re.DOTALL):
-        name, block = match.group(1), match.group(2)
-        vrr = re.search(r"^\s*variable-refresh-rate([^\n]*)", block, re.MULTILINE)
+    vrr_pattern = re.compile(r"(?m)^([ \t]*)variable-refresh-rate([^\n]*)")
+    for name, block in _iter_output_blocks(content):
+        structure = _kdl_structural_view(block)
+        vrr = None
+        for m in vrr_pattern.finditer(block):
+            if structure[: m.start()].count("{") - structure[: m.start()].count("}") != 0:
+                continue
+            key_start = m.start() + len(m.group(1))
+            if structure[key_start : key_start + len("variable-refresh-rate")] != "variable-refresh-rate":
+                continue
+            vrr = m
+            break
         if not vrr:
             modes[name] = "off"
-        elif "on-demand=true" in vrr.group(1):
+        elif "on-demand=true" in vrr.group(2):
             modes[name] = "on-demand"
         else:
             modes[name] = "on"
@@ -338,13 +348,13 @@ def cmd_persist_output(args):
 
     existing = outputs_file.read_text() if outputs_file.exists() else ""
 
-    # Find existing output block for this name
-    pattern = rf'(output\s+"{re.escape(output_name)}"\s*\{{)(.*?)(\}})'
-    match = re.search(pattern, existing, re.DOTALL)
+    # Find existing output block for this name using brace-balanced scanning
+    bounds = _find_output_block_bounds(existing, output_name)
 
-    if match:
-        # Surgical edit within existing block
-        block_content = match.group(2)
+    if bounds:
+        # Surgical edit within existing block (preserves nested blocks like hot-corners/layout)
+        _, inner_start, inner_end, _ = bounds
+        block_content = existing[inner_start:inner_end]
 
         for key, value in changes.items():
             if key == "mode":
@@ -355,10 +365,20 @@ def cmd_persist_output(args):
                 block_content = _set_in_block(block_content, "transform", f'"{value}"')
             elif key == "vrr":
                 if value == "off":
-                    # Remove variable-refresh-rate line
-                    block_content = re.sub(
-                        r"\n?\s*variable-refresh-rate[^\n]*", "", block_content
-                    )
+                    # Remove top-level variable-refresh-rate line(s), leaving nested blocks/strings untouched
+                    structure = _kdl_structural_view(block_content)
+                    vrr_rm = re.compile(r"(?m)\n?([ \t]*)variable-refresh-rate[^\n]*")
+                    spans = []
+                    for m in vrr_rm.finditer(block_content):
+                        if structure[: m.start()].count("{") - structure[: m.start()].count("}") != 0:
+                            continue
+                        lead_nl = 1 if block_content[m.start() : m.start() + 1] == "\n" else 0
+                        key_start = m.start() + lead_nl + len(m.group(1))
+                        if structure[key_start : key_start + len("variable-refresh-rate")] != "variable-refresh-rate":
+                            continue
+                        spans.append((m.start(), m.end()))
+                    for start, end in reversed(spans):
+                        block_content = block_content[:start] + block_content[end:]
                 elif value == "on-demand":
                     block_content = _set_in_block(
                         block_content, "variable-refresh-rate", "on-demand=true"
@@ -374,13 +394,7 @@ def cmd_persist_output(args):
                         block_content, "position", f"x={parts[0]} y={parts[1]}"
                     )
 
-        result = (
-            existing[: match.start()]
-            + match.group(1)
-            + block_content
-            + match.group(3)
-            + existing[match.end() :]
-        )
+        result = existing[:inner_start] + block_content + existing[inner_end:]
     else:
         # Create new output block
         lines = []
@@ -522,26 +536,29 @@ def cmd_ensure_mirror_rule():
 
 
 def _set_in_block(block_content, key, value):
-    """Set a key=value inside a KDL block, preserving other content.
-    If key exists, replace the line. If not, append it."""
-    # Escape key for regex (handles hyphens). Anchored to line start so
-    # commented example lines mentioning the key are never edited.
+    """Set a top-level key=value inside a KDL block, preserving nested blocks and other content.
+    If a depth-0 key exists, replace that line. If not, append it."""
+    # Escape key for regex (handles hyphens). Anchored to line start and gated
+    # on _kdl_structural_view depth-0 so nested blocks, comments, and strings
+    # mentioning the key are never edited.
     escaped = re.escape(key)
-    # Try to replace existing line
-    pattern = rf"(?m)^([ \t]*){escaped}\b[^\n]*"
-    if re.search(pattern, block_content):
-        if value:
-            return re.sub(pattern, rf"\g<1>{key} {value}", block_content, count=1)
-        else:
-            # Flag-style (no value) like variable-refresh-rate
-            return re.sub(pattern, rf"\g<1>{key}", block_content, count=1)
+    pattern = re.compile(rf"(?m)^([ \t]*){escaped}\b[^\n]*")
+    structure = _kdl_structural_view(block_content)
+    for m in pattern.finditer(block_content):
+        if structure[: m.start()].count("{") - structure[: m.start()].count("}") != 0:
+            continue
+        key_start = m.start() + len(m.group(1))
+        if structure[key_start : key_start + len(key)] != key:
+            continue
+        replacement = f"{m.group(1)}{key} {value}" if value else f"{m.group(1)}{key}"
+        return block_content[: m.start()] + replacement + block_content[m.end() :]
+
+    # Append
+    indent = "    "
+    if value:
+        return block_content.rstrip() + f"\n{indent}{key} {value}\n"
     else:
-        # Append
-        indent = "    "
-        if value:
-            return block_content.rstrip() + f"\n{indent}{key} {value}\n"
-        else:
-            return block_content.rstrip() + f"\n{indent}{key}\n"
+        return block_content.rstrip() + f"\n{indent}{key}\n"
 
 
 # ─── Input ────────────────────────────────────────────────────────────
@@ -849,18 +866,47 @@ def _brace_depth_before(content, pos):
     return structure[:pos].count("{") - structure[:pos].count("}")
 
 
+def _raw_string_start(content, index):
+    """If content[index:] starts a KDL raw string (r"...", r#"..."#, ...),
+    return (hash_count, after_opening_quote_index); otherwise None."""
+    if content[index] != "r":
+        return None
+    if index > 0 and (content[index - 1].isalnum() or content[index - 1] in ("_", "-")):
+        return None
+    j = index + 1
+    while j < len(content) and content[j] == "#":
+        j += 1
+    if j < len(content) and content[j] == '"':
+        return j - (index + 1), j + 1
+    return None
+
+
 def _kdl_structural_view(content):
-    """Keep structural braces and line positions, masking strings and // comments."""
+    """Keep structural braces and line positions, masking strings, raw strings, and // comments."""
     view = []
     in_string = False
     escaped = False
+    raw_hashes = -1
     in_comment = False
-    for index, char in enumerate(content):
-        if char == "\n":
-            in_comment = False
-            view.append(char)
-        elif in_comment:
-            view.append(" ")
+    i = 0
+    length = len(content)
+    while i < length:
+        char = content[i]
+        if in_comment:
+            if char == "\n":
+                in_comment = False
+                view.append("\n")
+            else:
+                view.append(" ")
+            i += 1
+        elif raw_hashes >= 0:
+            if char == '"' and content[i + 1 : i + 1 + raw_hashes] == "#" * raw_hashes:
+                view.extend(" " * (1 + raw_hashes))
+                i += 1 + raw_hashes
+                raw_hashes = -1
+            else:
+                view.append("\n" if char == "\n" else " ")
+                i += 1
         elif in_string:
             if escaped:
                 escaped = False
@@ -868,53 +914,113 @@ def _kdl_structural_view(content):
                 escaped = True
             elif char == '"':
                 in_string = False
-            view.append(" ")
-        elif char == '"':
-            in_string = True
-            view.append(" ")
-        elif char == "/" and content[index:index + 2] == "//":
-            in_comment = True
-            view.append(" ")
+            view.append("\n" if char == "\n" else " ")
+            i += 1
         else:
-            view.append(char)
+            raw = _raw_string_start(content, i)
+            if raw is not None:
+                raw_hashes, next_i = raw
+                view.extend(" " * (next_i - i))
+                i = next_i
+            elif char == '"':
+                in_string = True
+                view.append(" ")
+                i += 1
+            elif char == "/" and i + 1 < length and content[i + 1] == "/":
+                in_comment = True
+                view.append(" ")
+                i += 1
+            else:
+                view.append(char)
+                i += 1
     return "".join(view)
 
 
-def _has_top_level_flag(block_content, flag_name):
+def _kdl_top_level_statements(block_content):
+    """Yield trimmed top-level KDL statements (depth 0), splitting on newlines and semicolons."""
+    view = _kdl_structural_view(block_content)
     depth = 0
-    for raw_line in _kdl_structural_view(block_content).splitlines():
-        stripped = raw_line.strip()
-        if depth == 0 and stripped == flag_name:
+    buf = []
+    for ch in view:
+        if ch == "{":
+            if depth == 0:
+                stmt = "".join(buf).strip()
+                if stmt:
+                    yield stmt
+                buf = []
+            depth += 1
+        elif ch == "}":
+            depth = max(0, depth - 1)
+        elif depth == 0 and ch in ("\n", ";"):
+            stmt = "".join(buf).strip()
+            if stmt:
+                yield stmt
+            buf = []
+        elif depth == 0:
+            buf.append(ch)
+    if depth == 0:
+        stmt = "".join(buf).strip()
+        if stmt:
+            yield stmt
+
+
+def _has_top_level_flag(block_content, flag_name):
+    for stmt in _kdl_top_level_statements(block_content):
+        if stmt == flag_name or stmt == f"{flag_name} true":
             return True
-        depth += raw_line.count("{") - raw_line.count("}")
     return False
 
 
 def _strip_kdl_line_comments(content):
-    """Remove // comments while preserving quoted strings and line structure."""
-    cleaned = []
-    for line in content.splitlines(keepends=True):
-        in_string = False
-        escaped = False
-        cut = None
-        i = 0
-        while i < len(line):
-            ch = line[i]
+    """Remove // comments while preserving quoted strings, KDL raw strings, and line structure."""
+    out = []
+    in_string = False
+    escaped = False
+    raw_hashes = -1
+    in_comment = False
+    i = 0
+    length = len(content)
+    while i < length:
+        ch = content[i]
+        if in_comment:
+            if ch == "\n":
+                in_comment = False
+                out.append("\n")
+            i += 1
+        elif raw_hashes >= 0:
+            if ch == '"' and content[i + 1 : i + 1 + raw_hashes] == "#" * raw_hashes:
+                out.append(content[i : i + 1 + raw_hashes])
+                i += 1 + raw_hashes
+                raw_hashes = -1
+            else:
+                out.append(ch)
+                i += 1
+        elif in_string:
+            out.append(ch)
             if escaped:
                 escaped = False
-            elif ch == "\\" and in_string:
+            elif ch == "\\":
                 escaped = True
             elif ch == '"':
-                in_string = not in_string
-            elif ch == "/" and not in_string and i + 1 < len(line) and line[i + 1] == "/":
-                cut = i
-                break
+                in_string = False
             i += 1
-        if cut is None:
-            cleaned.append(line)
         else:
-            cleaned.append(line[:cut] + ("\n" if line.endswith("\n") else ""))
-    return "".join(cleaned)
+            raw = _raw_string_start(content, i)
+            if raw is not None:
+                raw_hashes, next_i = raw
+                out.append(content[i:next_i])
+                i = next_i
+            elif ch == '"':
+                in_string = True
+                out.append(ch)
+                i += 1
+            elif ch == "/" and i + 1 < length and content[i + 1] == "/":
+                in_comment = True
+                i += 2
+            else:
+                out.append(ch)
+                i += 1
+    return "".join(out)
 
 
 def _flatten_niri_config(path, seen=None):
@@ -956,17 +1062,22 @@ def _flatten_niri_config(path, seen=None):
 
 
 def _iter_output_blocks(content):
-    pattern = re.compile(r'(?:^|\n)\s*output\s+"([^"]+)"\s*\{')
+    structure = _kdl_structural_view(content)
+    pattern = re.compile(r'(?m)^[ \t]*output\s+"([^"]+)"\s*\{')
     for match in pattern.finditer(content):
-        if _brace_depth_before(content, match.start()) != 0:
+        if structure[match.end() - 1] != "{":
+            continue
+        if not structure[match.start() : match.end()].lstrip().startswith("output"):
+            continue
+        if structure[: match.start()].count("{") - structure[: match.start()].count("}") != 0:
             continue
         inner_start = match.end()
         depth = 1
         i = inner_start
-        while i < len(content) and depth > 0:
-            if content[i] == "{":
+        while i < len(structure) and depth > 0:
+            if structure[i] == "{":
                 depth += 1
-            elif content[i] == "}":
+            elif structure[i] == "}":
                 depth -= 1
             i += 1
         if depth == 0:
@@ -979,19 +1090,24 @@ def _find_output_block_bounds(content, output_name):
     Unlike the legacy regex-only output writer this keeps nested per-output blocks
     (hot-corners, layout, etc.) intact while changing the outer position.
     """
+    structure = _kdl_structural_view(content)
     pattern = re.compile(
         rf'(?m)^[ \t]*output\s+"{re.escape(output_name)}"\s*\{{'
     )
     for match in pattern.finditer(content):
-        if _brace_depth_before(content, match.start()) != 0:
+        if structure[match.end() - 1] != "{":
+            continue
+        if not structure[match.start() : match.end()].lstrip().startswith("output"):
+            continue
+        if structure[: match.start()].count("{") - structure[: match.start()].count("}") != 0:
             continue
         inner_start = match.end()
         depth = 1
         i = inner_start
-        while i < len(content) and depth > 0:
-            if content[i] == "{":
+        while i < len(structure) and depth > 0:
+            if structure[i] == "{":
                 depth += 1
-            elif content[i] == "}":
+            elif structure[i] == "}":
                 depth -= 1
             i += 1
         if depth == 0:
@@ -1285,10 +1401,327 @@ ANIMATION_DEFAULTS = {
 }
 
 
+ABYSS_LIQUID_TRANSITION_MARKER = "alis:window-transition=abyss-liquid"
+ABYSS_LIQUID_SHADER_DIR = Path(__file__).resolve().parents[1] / "defaults" / "niri" / "shaders"
+_OPEN_SCREEN_WIDTH_RE = re.compile(
+    r"(float[ \t]+abyss_open_screen_width[ \t]*\([ \t]*\)[ \t]*\{[ \t]*return[ \t]+)"
+    r"([0-9]+(?:\.[0-9]+)?)"
+    r"([ \t]*;[ \t]*\})"
+)
+_LIQUID_SURFACE_RE = re.compile(
+    r"(vec3[ \t]+abyss_theme_surface[ \t]*\([ \t]*\)[ \t]*\{[ \t]*return[ \t]+vec3\([ \t]*)"
+    r"([0-9]+(?:\.[0-9]+)?)[ \t]*,[ \t]*([0-9]+(?:\.[0-9]+)?)[ \t]*,[ \t]*([0-9]+(?:\.[0-9]+)?)"
+    r"([ \t]*\)[ \t]*;[ \t]*\})"
+)
+_LIQUID_ACCENT_RE = re.compile(
+    r"(vec3[ \t]+abyss_theme_accent[ \t]*\([ \t]*\)[ \t]*\{[ \t]*return[ \t]+vec3\([ \t]*)"
+    r"([0-9]+(?:\.[0-9]+)?)[ \t]*,[ \t]*([0-9]+(?:\.[0-9]+)?)[ \t]*,[ \t]*([0-9]+(?:\.[0-9]+)?)"
+    r"([ \t]*\)[ \t]*;[ \t]*\})"
+)
+
+
+def _load_abyss_liquid_shader(anim_type):
+    filename = "abyss-liquid-open.glsl" if anim_type == "window-open" else "abyss-liquid-close.glsl"
+    return (ABYSS_LIQUID_SHADER_DIR / filename).read_text(encoding="utf-8").strip("\n")
+
+
+def _validate_open_screen_width_value(value):
+    text = str(value).strip()
+    if not text or "_" in text:
+        return None
+    try:
+        val = float(text)
+    except ValueError:
+        return None
+    if not math.isfinite(val):
+        return None
+    if val == 0.0:
+        return 0.0
+    if 320.0 <= val <= 16384.0:
+        return val
+    return None
+
+
+def _parse_open_screen_width(open_block):
+    if not open_block:
+        return 0.0
+    m = _OPEN_SCREEN_WIDTH_RE.search(open_block)
+    if not m:
+        return 0.0
+    parsed = _validate_open_screen_width_value(m.group(2))
+    return parsed if parsed is not None else 0.0
+
+
+def _apply_open_screen_width_to_shader(shader, width):
+    clean = 0.0 if width == 0.0 else width
+    literal = f"{clean:.1f}"
+    return _OPEN_SCREEN_WIDTH_RE.sub(
+        lambda m: f"{m.group(1)}{literal}{m.group(3)}",
+        shader,
+        count=1,
+    )
+
+
+def _parse_hex6_color(token):
+    s = str(token).strip()
+    if s.startswith("#"):
+        s = s[1:]
+    if len(s) != 6 or any(ch not in "0123456789abcdefABCDEF" for ch in s):
+        return None
+    return "#" + s.lower()
+
+
+def _validate_liquid_theme_value(value):
+    parts = str(value).split(",")
+    if len(parts) != 2:
+        return None
+    surface_hex = _parse_hex6_color(parts[0])
+    accent_hex = _parse_hex6_color(parts[1])
+    if not surface_hex or not accent_hex:
+        return None
+    return (surface_hex, accent_hex)
+
+
+def _hex_to_vec3_literal(hex6):
+    raw = hex6[1:]
+    r = int(raw[0:2], 16) / 255.0
+    g = int(raw[2:4], 16) / 255.0
+    b = int(raw[4:6], 16) / 255.0
+    return f"{r:.3f}, {g:.3f}, {b:.3f}"
+
+
+def _vec3_to_hex(r_str, g_str, b_str):
+    vals = []
+    for tok in (r_str, g_str, b_str):
+        try:
+            v = float(tok)
+        except ValueError:
+            return None
+        if not math.isfinite(v) or v < 0.0 or v > 1.0:
+            return None
+        byte_val = max(0, min(255, int(math.floor(v * 255.0 + 0.5))))
+        vals.append(byte_val)
+    return f"#{vals[0]:02x}{vals[1]:02x}{vals[2]:02x}"
+
+
+def _parse_liquid_theme_colors(open_block, close_block):
+    surface_hex = ""
+    accent_hex = ""
+    for block in (open_block, close_block):
+        if not block:
+            continue
+        if not surface_hex:
+            sm = _LIQUID_SURFACE_RE.search(block)
+            if sm:
+                parsed = _vec3_to_hex(sm.group(2), sm.group(3), sm.group(4))
+                if parsed:
+                    surface_hex = parsed
+        if not accent_hex:
+            am = _LIQUID_ACCENT_RE.search(block)
+            if am:
+                parsed = _vec3_to_hex(am.group(2), am.group(3), am.group(4))
+                if parsed:
+                    accent_hex = parsed
+    return (surface_hex, accent_hex)
+
+
+def _apply_liquid_theme_to_shader(shader, surface_hex="", accent_hex=""):
+    out = shader
+    if surface_hex:
+        surf_lit = _hex_to_vec3_literal(surface_hex)
+        out = _LIQUID_SURFACE_RE.sub(lambda m: f"{m.group(1)}{surf_lit}{m.group(5)}", out, count=1)
+    if accent_hex:
+        acc_lit = _hex_to_vec3_literal(accent_hex)
+        out = _LIQUID_ACCENT_RE.sub(lambda m: f"{m.group(1)}{acc_lit}{m.group(5)}", out, count=1)
+    return out
+
+
+def _preceded_by_keyword(content, quote_index, keyword):
+    j = quote_index - 1
+    while j >= 0 and content[j] in (" ", "\t"):
+        j -= 1
+    end = j + 1
+    start = end - len(keyword)
+    if start < 0 or content[start:end] != keyword:
+        return False
+    if start > 0 and (content[start - 1].isalnum() or content[start - 1] in ("_", "-", "/")):
+        return False
+    return True
+
+
+def _mask_kdl_shader_strings(content):
+    """Mask raw strings, multiline quoted strings, and custom-shader quoted payloads while preserving normal single-line values."""
+    out = []
+    raw_hashes = -1
+    i = 0
+    length = len(content)
+    while i < length:
+        ch = content[i]
+        if raw_hashes >= 0:
+            if ch == '"' and content[i + 1 : i + 1 + raw_hashes] == "#" * raw_hashes:
+                out.extend(" " * (1 + raw_hashes))
+                i += 1 + raw_hashes
+                raw_hashes = -1
+            else:
+                out.append("\n" if ch == "\n" else " ")
+                i += 1
+        else:
+            raw = _raw_string_start(content, i)
+            if raw is not None:
+                raw_hashes, next_i = raw
+                out.extend(" " * (next_i - i))
+                i = next_i
+            elif ch == '"':
+                j = i + 1
+                escaped = False
+                has_newline = False
+                while j < length:
+                    c2 = content[j]
+                    if escaped:
+                        escaped = False
+                    elif c2 == "\\":
+                        escaped = True
+                    elif c2 == '"':
+                        j += 1
+                        break
+                    elif c2 == "\n":
+                        has_newline = True
+                    j += 1
+                if has_newline or _preceded_by_keyword(content, i, "custom-shader"):
+                    for c2 in content[i:j]:
+                        out.append("\n" if c2 == "\n" else " ")
+                else:
+                    out.append(content[i:j])
+                i = j
+            else:
+                out.append(ch)
+                i += 1
+    return "".join(out)
+
+
+def _split_kdl_header_statements(header_block):
+    """Split top-level KDL statements on newlines/semicolons while preserving single-line quoted values."""
+    stmts = []
+    buf = []
+    depth = 0
+    in_string = False
+    escaped = False
+    for ch in header_block:
+        if in_string:
+            if depth == 0:
+                buf.append(ch)
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+        elif ch == '"':
+            in_string = True
+            if depth == 0:
+                buf.append(ch)
+        elif ch == "{":
+            if depth == 0:
+                stmt = "".join(buf).strip()
+                if stmt:
+                    stmts.append(stmt)
+                buf = []
+            depth += 1
+        elif ch == "}":
+            depth = max(0, depth - 1)
+        elif depth == 0 and ch in ("\n", ";"):
+            stmt = "".join(buf).strip()
+            if stmt:
+                stmts.append(stmt)
+            buf = []
+        elif depth == 0:
+            buf.append(ch)
+    if depth == 0:
+        stmt = "".join(buf).strip()
+        if stmt:
+            stmts.append(stmt)
+    return stmts
+
+
+def _has_custom_shader(type_block):
+    if not type_block:
+        return False
+    for stmt in _kdl_top_level_statements(type_block):
+        if stmt == "custom-shader" or stmt.startswith("custom-shader ") or stmt.startswith("custom-shader\t"):
+            return True
+    return False
+
+
+def _detect_window_transition(open_block, close_block):
+    open_has = _has_custom_shader(open_block)
+    close_has = _has_custom_shader(close_block)
+    if not open_has and not close_has:
+        return "standard"
+    if (
+        open_has
+        and close_has
+        and ABYSS_LIQUID_TRANSITION_MARKER in (open_block or "")
+        and ABYSS_LIQUID_TRANSITION_MARKER in (close_block or "")
+    ):
+        return "abyss-liquid"
+    return "custom"
+
+
+def _render_window_transition_body(anim_type, style, open_screen_width=0.0, surface_hex="", accent_hex=""):
+    if style == "abyss-liquid":
+        duration = 360 if anim_type == "window-open" else 330
+        shader = _load_abyss_liquid_shader(anim_type)
+        if anim_type == "window-open":
+            shader = _apply_open_screen_width_to_shader(shader, open_screen_width)
+        shader = _apply_liquid_theme_to_shader(shader, surface_hex, accent_hex)
+        indented = "\n".join(
+            ("            " + line) if line else "" for line in shader.splitlines()
+        )
+        return (
+            f"        duration-ms {duration}\n"
+            f'        curve "linear"\n'
+            f'        custom-shader r#"\n'
+            f"{indented}\n"
+            f'        "#\n'
+        )
+    duration = 200 if anim_type == "window-open" else 175
+    return f'        duration-ms {duration}\n        curve "ease-out-quad"\n'
+
+
+def _replace_animation_type_block(content, anim_type, body):
+    anim_bounds = _find_block_bounds(content, "animations", top_level=True)
+    if anim_bounds is None:
+        trimmed = content.rstrip("\n")
+        prefix = f"{trimmed}\n\n" if trimmed else ""
+        return f"{prefix}animations {{\n    {anim_type} {{\n{body}    }}\n}}\n"
+    _, anim_start, anim_end, _ = anim_bounds
+    anim_inner = content[anim_start:anim_end]
+    sub_bounds = _find_block_bounds(anim_inner, anim_type, top_level=True)
+    if sub_bounds is not None:
+        _, sub_start, sub_end, _ = sub_bounds
+        existing_clean = _strip_kdl_line_comments(anim_inner[sub_start:sub_end])
+        has_off = _has_top_level_flag(existing_clean, "off")
+        off_line = "        off\n" if has_off else ""
+        next_sub = f"\n{off_line}{body}    "
+        next_anim = anim_inner[:sub_start] + next_sub + anim_inner[sub_end:]
+    else:
+        trimmed = anim_inner.rstrip(" \t\n\r")
+        next_anim = f"{trimmed}\n    {anim_type} {{\n{body}    }}\n"
+    return content[:anim_start] + next_anim + content[anim_end:]
+
+
 def cmd_get_animations():
     anim_file = resolve_niri_section_file("config.d/60-animations.kdl")
 
-    result = {"enabled": True, "slowdown": 1.0, "types": {}}
+    result = {
+        "enabled": True,
+        "slowdown": 1.0,
+        "window_transition": "standard",
+        "open_screen_width": 0.0,
+        "liquid_surface_color": "",
+        "liquid_accent_color": "",
+        "types": {},
+    }
 
     if not anim_file.exists():
         for t in ANIMATION_TYPES:
@@ -1301,47 +1734,74 @@ def cmd_get_animations():
 
     if anim_block:
         result["enabled"] = not _has_top_level_flag(anim_block, "off")
-        m = re.search(r"slowdown\s+([\d.]+)", anim_block)
-        if m:
-            result["slowdown"] = float(m.group(1))
+        for stmt in _split_kdl_header_statements(_mask_kdl_shader_strings(anim_block)):
+            m = re.match(r"^slowdown[ \t]+([\d.]+)", stmt)
+            if m:
+                result["slowdown"] = float(m.group(1))
+                break
 
+        extracted_blocks = {}
         for anim_type in ANIMATION_TYPES:
             anim_settings = dict(ANIMATION_DEFAULTS[anim_type])
-            type_block = _extract_block(anim_block, anim_type)
+            type_block = _extract_block(anim_block, anim_type, top_level=True)
+            extracted_blocks[anim_type] = type_block
             if type_block:
-                spring_match = re.search(r"spring\s+(.*)", type_block)
-                if spring_match:
+                header_stmts = _split_kdl_header_statements(_mask_kdl_shader_strings(type_block))
+                spring_params = None
+                duration_val = None
+                curve_name = None
+                curve_args = ""
+                for stmt in header_stmts:
+                    sm = re.match(r"^spring[ \t]+(.*)", stmt)
+                    if sm and spring_params is None:
+                        spring_params = sm.group(1)
+                    dm = re.match(r"^duration-ms[ \t]+(\d+)", stmt)
+                    if dm and duration_val is None:
+                        duration_val = int(dm.group(1))
+                    cm = re.match(r'^curve[ \t]+"([^"]*)"(.*)', stmt)
+                    if cm and curve_name is None:
+                        curve_name = cm.group(1)
+                        curve_args = cm.group(2).strip()
+
+                if spring_params is not None:
                     anim_settings["mode"] = "spring"
-                    params = spring_match.group(1)
                     for param, py_key in [
                         ("damping-ratio", "damping_ratio"),
                         ("stiffness", "stiffness"),
                         ("epsilon", "epsilon"),
                     ]:
-                        m = re.search(rf"{param}=([\d.]+)", params)
+                        m = re.search(rf"{param}=([\d.]+)", spring_params)
                         if m:
                             anim_settings[py_key] = float(m.group(1))
-                else:
-                    duration_match = re.search(r"duration-ms\s+(\d+)", type_block)
-                    curve_match = re.search(r'curve\s+"([^"]*)"(.*)', type_block)
-                    if duration_match or curve_match:
-                        anim_settings = {
-                            "mode": "easing",
-                            "duration_ms": int(duration_match.group(1))
-                            if duration_match
-                            else 150,
-                            "curve": curve_match.group(1)
-                            if curve_match
-                            else "ease-out-expo",
-                            "curve_args": curve_match.group(2).strip()
-                            if curve_match
-                            else "",
-                        }
+                elif duration_val is not None or curve_name is not None:
+                    anim_settings = {
+                        "mode": "easing",
+                        "duration_ms": duration_val if duration_val is not None else 150,
+                        "curve": curve_name if curve_name is not None else "ease-out-expo",
+                        "curve_args": curve_args,
+                    }
 
-                has_off = bool(re.search(r"^\s*off\s*$", type_block, re.MULTILINE))
-                if has_off:
+                if _has_top_level_flag(type_block, "off"):
                     anim_settings["off"] = True
             result["types"][anim_type] = anim_settings
+
+        transition = _detect_window_transition(
+            extracted_blocks.get("window-open"),
+            extracted_blocks.get("window-close"),
+        )
+        result["window_transition"] = transition
+        result["open_screen_width"] = (
+            _parse_open_screen_width(extracted_blocks.get("window-open"))
+            if transition == "abyss-liquid"
+            else 0.0
+        )
+        if transition == "abyss-liquid":
+            liq_surface, liq_accent = _parse_liquid_theme_colors(
+                extracted_blocks.get("window-open"),
+                extracted_blocks.get("window-close"),
+            )
+            result["liquid_surface_color"] = liq_surface
+            result["liquid_accent_color"] = liq_accent
     else:
         for t in ANIMATION_TYPES:
             result["types"][t] = dict(ANIMATION_DEFAULTS[t])
@@ -1813,15 +2273,23 @@ def _sync_cursor_env(theme=None, size=None):
 
     # Sync to gsettings (GTK apps)
     if theme is not None:
-        subprocess.run(
-            ["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", theme],
-            capture_output=True,
-        )
+        try:
+            subprocess.run(
+                ["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", theme],
+                capture_output=True,
+                timeout=5,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
     if size is not None:
-        subprocess.run(
-            ["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", str(size)],
-            capture_output=True,
-        )
+        try:
+            subprocess.run(
+                ["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", str(size)],
+                capture_output=True,
+                timeout=5,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
 
     # Update running session env so new processes pick it up immediately
     env_vars = []
@@ -1830,10 +2298,14 @@ def _sync_cursor_env(theme=None, size=None):
     if size is not None:
         env_vars.append(f"XCURSOR_SIZE={size}")
     if env_vars:
-        subprocess.run(
-            ["systemctl", "--user", "set-environment"] + env_vars,
-            capture_output=True,
-        )
+        try:
+            subprocess.run(
+                ["systemctl", "--user", "set-environment"] + env_vars,
+                capture_output=True,
+                timeout=5,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
 
     # Materialize the libXcursor "default" fallback. XWayland apps (Spotify and
     # other X11/Electron clients) that request the X "core" cursor never read
@@ -2185,6 +2657,157 @@ def _set_animations(config_dir, key, value):
                 content,
                 count=1,
             )
+
+    elif key == "window-transition":
+        if value not in ("standard", "abyss-liquid"):
+            print(json.dumps({"error": f"Unknown window transition style: {value}"}))
+            return 1
+        clean = _strip_kdl_line_comments(content)
+        anim_block = _extract_block(clean, "animations", top_level=True)
+        open_block = _extract_block(anim_block, "window-open", top_level=True) if anim_block else None
+        close_block = _extract_block(anim_block, "window-close", top_level=True) if anim_block else None
+        preserved_width = _parse_open_screen_width(open_block) if value == "abyss-liquid" else 0.0
+        preserved_surface, preserved_accent = (
+            _parse_liquid_theme_colors(open_block, close_block)
+            if value == "abyss-liquid"
+            else ("", "")
+        )
+        for anim_type in ("window-open", "window-close"):
+            updated = _replace_animation_type_block(
+                content,
+                anim_type,
+                _render_window_transition_body(
+                    anim_type,
+                    value,
+                    preserved_width if anim_type == "window-open" else 0.0,
+                    preserved_surface,
+                    preserved_accent,
+                ),
+            )
+            if updated is None:
+                print(json.dumps({"error": "animations block not found"}))
+                return 1
+            content = updated
+
+    elif key == "open-screen-width":
+        parsed_width = _validate_open_screen_width_value(value)
+        if parsed_width is None:
+            print(json.dumps({"error": f"Invalid open screen width: {value}"}))
+            return 1
+        clean = _strip_kdl_line_comments(content)
+        anim_block = _extract_block(clean, "animations", top_level=True)
+        open_block = _extract_block(anim_block, "window-open", top_level=True) if anim_block else None
+        close_block = _extract_block(anim_block, "window-close", top_level=True) if anim_block else None
+        if _detect_window_transition(open_block, close_block) != "abyss-liquid":
+            print(json.dumps({"success": True, "changed": False, "skipped": True}))
+            return 0
+
+        next_content = content
+        if open_block and _OPEN_SCREEN_WIDTH_RE.search(open_block):
+            anim_bounds = _find_block_bounds(content, "animations", top_level=True)
+            open_bounds = (
+                _find_block_bounds(content[anim_bounds[1] : anim_bounds[2]], "window-open", top_level=True)
+                if anim_bounds is not None
+                else None
+            )
+            if anim_bounds is not None and open_bounds is not None:
+                abs_start = anim_bounds[1] + open_bounds[1]
+                abs_end = anim_bounds[1] + open_bounds[2]
+                updated_open = _apply_open_screen_width_to_shader(
+                    content[abs_start:abs_end], parsed_width
+                )
+                next_content = content[:abs_start] + updated_open + content[abs_end:]
+        else:
+            preserved_surface, preserved_accent = _parse_liquid_theme_colors(open_block, close_block)
+            for anim_type in ("window-open", "window-close"):
+                updated = _replace_animation_type_block(
+                    next_content,
+                    anim_type,
+                    _render_window_transition_body(
+                        anim_type,
+                        "abyss-liquid",
+                        parsed_width if anim_type == "window-open" else 0.0,
+                        preserved_surface,
+                        preserved_accent,
+                    ),
+                )
+                if updated is None:
+                    print(json.dumps({"error": "animations block not found"}))
+                    return 1
+                next_content = updated
+
+        if next_content == content:
+            print(json.dumps({"success": True, "changed": False}))
+            return 0
+        content = next_content
+
+    elif key == "liquid-theme":
+        parsed_theme = _validate_liquid_theme_value(value)
+        if parsed_theme is None:
+            print(json.dumps({"error": f"Invalid liquid theme colors: {value}"}))
+            return 1
+        surface_hex, accent_hex = parsed_theme
+        clean = _strip_kdl_line_comments(content)
+        anim_block = _extract_block(clean, "animations", top_level=True)
+        open_block = _extract_block(anim_block, "window-open", top_level=True) if anim_block else None
+        close_block = _extract_block(anim_block, "window-close", top_level=True) if anim_block else None
+        if _detect_window_transition(open_block, close_block) != "abyss-liquid":
+            print(json.dumps({"success": True, "changed": False, "skipped": True}))
+            return 0
+
+        has_helpers = bool(
+            open_block
+            and close_block
+            and _LIQUID_SURFACE_RE.search(open_block)
+            and _LIQUID_ACCENT_RE.search(open_block)
+            and _LIQUID_SURFACE_RE.search(close_block)
+            and _LIQUID_ACCENT_RE.search(close_block)
+        )
+        next_content = content
+        if has_helpers:
+            for anim_type in ("window-open", "window-close"):
+                anim_bounds = _find_block_bounds(next_content, "animations", top_level=True)
+                sub_bounds = (
+                    _find_block_bounds(
+                        next_content[anim_bounds[1] : anim_bounds[2]],
+                        anim_type,
+                        top_level=True,
+                    )
+                    if anim_bounds is not None
+                    else None
+                )
+                if anim_bounds is not None and sub_bounds is not None:
+                    abs_start = anim_bounds[1] + sub_bounds[1]
+                    abs_end = anim_bounds[1] + sub_bounds[2]
+                    updated_sub = _apply_liquid_theme_to_shader(
+                        next_content[abs_start:abs_end], surface_hex, accent_hex
+                    )
+                    next_content = (
+                        next_content[:abs_start] + updated_sub + next_content[abs_end:]
+                    )
+        else:
+            preserved_width = _parse_open_screen_width(open_block)
+            for anim_type in ("window-open", "window-close"):
+                updated = _replace_animation_type_block(
+                    next_content,
+                    anim_type,
+                    _render_window_transition_body(
+                        anim_type,
+                        "abyss-liquid",
+                        preserved_width if anim_type == "window-open" else 0.0,
+                        surface_hex,
+                        accent_hex,
+                    ),
+                )
+                if updated is None:
+                    print(json.dumps({"error": "animations block not found"}))
+                    return 1
+                next_content = updated
+
+        if next_content == content:
+            print(json.dumps({"success": True, "changed": False}))
+            return 0
+        content = next_content
 
     elif "." in key:
         # Per-type spring param: e.g. "window-open.damping-ratio" "0.98"

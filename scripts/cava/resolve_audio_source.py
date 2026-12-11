@@ -11,7 +11,6 @@ import argparse
 import os
 import re
 import subprocess
-import sys
 from dataclasses import dataclass
 
 
@@ -118,8 +117,8 @@ class PulseClient:
 
 def _run(cmd: list[str]) -> str:
     try:
-        return subprocess.check_output(cmd, stderr=subprocess.DEVNULL, text=True)
-    except (subprocess.CalledProcessError, FileNotFoundError):
+        return subprocess.check_output(cmd, stderr=subprocess.DEVNULL, text=True, timeout=10)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError):
         return ""
 
 

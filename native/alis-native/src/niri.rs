@@ -2,12 +2,20 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 use anyhow::{Context, Result, anyhow, bail};
 use clap::Subcommand;
 use kdl::KdlDocument;
 use regex::Regex;
 use serde_json::{Map, Value, json};
+
+macro_rules! cached_regex {
+    ($pattern:expr) => {{
+        static RE: OnceLock<Regex> = OnceLock::new();
+        RE.get_or_init(|| Regex::new($pattern).expect("valid static regex"))
+    }};
+}
 
 const DEFAULT_NIRI_FILES: &[&str] = &[
     "config.kdl",
@@ -24,6 +32,11 @@ const DEFAULT_NIRI_FILES: &[&str] = &[
 
 const BACKDROP_SHADOW_OVERRIDE_START: &str = "// >>> alis-backdrop-only >>>";
 const BACKDROP_SHADOW_OVERRIDE_END: &str = "// <<< alis-backdrop-only <<<";
+const ABYSS_LIQUID_TRANSITION_MARKER: &str = "alis:window-transition=abyss-liquid";
+const ABYSS_LIQUID_OPEN_SHADER: &str =
+    include_str!("../../../defaults/niri/shaders/abyss-liquid-open.glsl");
+const ABYSS_LIQUID_CLOSE_SHADER: &str =
+    include_str!("../../../defaults/niri/shaders/abyss-liquid-close.glsl");
 
 const ANIMATION_TYPES: &[&str] = &[
     "workspace-switch",
@@ -74,6 +87,7 @@ pub enum NiriCommand {
     Set {
         section: String,
         key: String,
+        #[arg(allow_hyphen_values = true)]
         value: String,
     },
     GetBinds,
@@ -202,11 +216,313 @@ fn run_niri(args: &[&str]) -> Result<(String, i32)> {
     )
 }
 
+fn raw_string_start(bytes: &[u8], i: usize) -> Option<(usize, usize)> {
+    if bytes.get(i).copied() != Some(b'r') {
+        return None;
+    }
+    if i > 0 {
+        let prev = bytes[i - 1];
+        if prev.is_ascii_alphanumeric() || prev == b'_' || prev == b'-' {
+            return None;
+        }
+    }
+    let mut j = i + 1;
+    while j < bytes.len() && bytes[j] == b'#' {
+        j += 1;
+    }
+    if j < bytes.len() && bytes[j] == b'"' {
+        Some((j - (i + 1), j + 1))
+    } else {
+        None
+    }
+}
+
+fn raw_string_end(bytes: &[u8], i: usize, hashes: usize) -> bool {
+    if bytes.get(i).copied() != Some(b'"') || i + 1 + hashes > bytes.len() {
+        return false;
+    }
+    bytes[i + 1..i + 1 + hashes].iter().all(|b| *b == b'#')
+}
+
+fn kdl_structural_view(content: &str) -> String {
+    let bytes = content.as_bytes();
+    let mut out = String::with_capacity(content.len());
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut raw_hashes: Option<usize> = None;
+    let mut line_comment = false;
+    let mut i = 0usize;
+
+    while i < bytes.len() {
+        let byte = bytes[i];
+        if line_comment {
+            if byte == b'\n' {
+                line_comment = false;
+                out.push('\n');
+            } else {
+                out.push(' ');
+            }
+            i += 1;
+        } else if let Some(hashes) = raw_hashes {
+            if raw_string_end(bytes, i, hashes) {
+                for _ in 0..1 + hashes {
+                    out.push(' ');
+                }
+                i += 1 + hashes;
+                raw_hashes = None;
+            } else {
+                out.push(if byte == b'\n' { '\n' } else { ' ' });
+                i += 1;
+            }
+        } else if quoted {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                quoted = false;
+            }
+            out.push(if byte == b'\n' { '\n' } else { ' ' });
+            i += 1;
+        } else if let Some((hashes, next_i)) = raw_string_start(bytes, i) {
+            raw_hashes = Some(hashes);
+            for _ in i..next_i {
+                out.push(' ');
+            }
+            i = next_i;
+        } else if byte == b'"' {
+            quoted = true;
+            out.push(' ');
+            i += 1;
+        } else if byte == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            line_comment = true;
+            out.push(' ');
+            i += 1;
+        } else {
+            let ch = content[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
+fn preceded_by_keyword(content: &str, quote_index: usize, keyword: &str) -> bool {
+    let bytes = content.as_bytes();
+    let mut j = quote_index;
+    while j > 0 && (bytes[j - 1] == b' ' || bytes[j - 1] == b'\t') {
+        j -= 1;
+    }
+    let end = j;
+    if end < keyword.len() {
+        return false;
+    }
+    let start = end - keyword.len();
+    if &bytes[start..end] != keyword.as_bytes() {
+        return false;
+    }
+    if start > 0 {
+        let prev = bytes[start - 1];
+        if prev.is_ascii_alphanumeric() || prev == b'_' || prev == b'-' || prev == b'/' {
+            return false;
+        }
+    }
+    true
+}
+
+fn mask_kdl_shader_strings(content: &str) -> String {
+    let bytes = content.as_bytes();
+    let mut out = String::with_capacity(content.len());
+    let mut raw_hashes: Option<usize> = None;
+    let mut line_comment = false;
+    let mut i = 0usize;
+
+    while i < bytes.len() {
+        let byte = bytes[i];
+        if line_comment {
+            if byte == b'\n' {
+                line_comment = false;
+                out.push('\n');
+            } else {
+                out.push(' ');
+            }
+            i += 1;
+        } else if let Some(hashes) = raw_hashes {
+            if raw_string_end(bytes, i, hashes) {
+                for _ in 0..1 + hashes {
+                    out.push(' ');
+                }
+                i += 1 + hashes;
+                raw_hashes = None;
+            } else {
+                out.push(if byte == b'\n' { '\n' } else { ' ' });
+                i += 1;
+            }
+        } else if byte == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            line_comment = true;
+            out.push(' ');
+            out.push(' ');
+            i += 2;
+        } else if let Some((hashes, next_i)) = raw_string_start(bytes, i) {
+            raw_hashes = Some(hashes);
+            for _ in i..next_i {
+                out.push(' ');
+            }
+            i = next_i;
+        } else if byte == b'"' {
+            let mut j = i + 1;
+            let mut escaped = false;
+            let mut has_newline = false;
+            while j < bytes.len() {
+                let c2 = bytes[j];
+                if escaped {
+                    escaped = false;
+                    if c2 == b'\n' {
+                        has_newline = true;
+                    }
+                    j += content[j..].chars().next().map_or(1, char::len_utf8);
+                } else if c2 == b'\\' {
+                    escaped = true;
+                    j += 1;
+                } else if c2 == b'"' {
+                    j += 1;
+                    break;
+                } else {
+                    if c2 == b'\n' {
+                        has_newline = true;
+                    }
+                    let ch = content[j..].chars().next().unwrap();
+                    j += ch.len_utf8();
+                }
+            }
+            if has_newline || preceded_by_keyword(content, i, "custom-shader") {
+                for &b in &bytes[i..j] {
+                    out.push(if b == b'\n' { '\n' } else { ' ' });
+                }
+            } else {
+                out.push_str(&content[i..j]);
+            }
+            i = j;
+        } else {
+            let ch = content[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
+fn format_kdl_string(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len() + 2);
+    escaped.push('"');
+    for ch in value.chars() {
+        match ch {
+            '\\' => escaped.push_str("\\\\"),
+            '"' => escaped.push_str("\\\""),
+            '\n' => escaped.push_str("\\n"),
+            '\r' => escaped.push_str("\\r"),
+            _ => escaped.push(ch),
+        }
+    }
+    escaped.push('"');
+    escaped
+}
+
+fn kdl_top_level_statements(block: &str) -> Vec<String> {
+    let view = kdl_structural_view(block);
+    let mut out = Vec::new();
+    let mut buf = String::new();
+    let mut depth = 0i32;
+    for ch in view.chars() {
+        if ch == '{' {
+            if depth == 0 {
+                let stmt = buf.trim();
+                if !stmt.is_empty() {
+                    out.push(stmt.to_owned());
+                }
+                buf.clear();
+            }
+            depth += 1;
+        } else if ch == '}' {
+            depth = (depth - 1).max(0);
+        } else if depth == 0 && (ch == '\n' || ch == ';') {
+            let stmt = buf.trim();
+            if !stmt.is_empty() {
+                out.push(stmt.to_owned());
+            }
+            buf.clear();
+        } else if depth == 0 {
+            buf.push(ch);
+        }
+    }
+    if depth == 0 {
+        let stmt = buf.trim();
+        if !stmt.is_empty() {
+            out.push(stmt.to_owned());
+        }
+    }
+    out
+}
+
+fn split_kdl_header_statements(header_block: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut buf = String::new();
+    let mut depth = 0i32;
+    let mut in_string = false;
+    let mut escaped = false;
+    for ch in header_block.chars() {
+        if in_string {
+            if depth == 0 {
+                buf.push(ch);
+            }
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+        } else if ch == '"' {
+            in_string = true;
+            if depth == 0 {
+                buf.push(ch);
+            }
+        } else if ch == '{' {
+            if depth == 0 {
+                let stmt = buf.trim();
+                if !stmt.is_empty() {
+                    out.push(stmt.to_owned());
+                }
+                buf.clear();
+            }
+            depth += 1;
+        } else if ch == '}' {
+            depth = (depth - 1).max(0);
+        } else if depth == 0 && (ch == '\n' || ch == ';') {
+            let stmt = buf.trim();
+            if !stmt.is_empty() {
+                out.push(stmt.to_owned());
+            }
+            buf.clear();
+        } else if depth == 0 {
+            buf.push(ch);
+        }
+    }
+    if depth == 0 {
+        let stmt = buf.trim();
+        if !stmt.is_empty() {
+            out.push(stmt.to_owned());
+        }
+    }
+    out
+}
+
 fn brace_depth_before(content: &str, end: usize) -> i32 {
     let bytes = content.as_bytes();
     let mut depth = 0i32;
     let mut quoted = false;
     let mut escaped = false;
+    let mut raw_hashes: Option<usize> = None;
     let mut line_comment = false;
     let mut i = 0usize;
 
@@ -219,6 +535,15 @@ fn brace_depth_before(content: &str, end: usize) -> i32 {
             i += 1;
             continue;
         }
+        if let Some(hashes) = raw_hashes {
+            if raw_string_end(bytes, i, hashes) {
+                i += 1 + hashes;
+                raw_hashes = None;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
         if quoted {
             if escaped {
                 escaped = false;
@@ -228,6 +553,11 @@ fn brace_depth_before(content: &str, end: usize) -> i32 {
                 quoted = false;
             }
             i += 1;
+            continue;
+        }
+        if let Some((hashes, next_i)) = raw_string_start(bytes, i) {
+            raw_hashes = Some(hashes);
+            i = next_i;
             continue;
         }
         if byte == b'/' && i + 1 < end && bytes[i + 1] == b'/' {
@@ -252,6 +582,7 @@ fn matching_brace(content: &str, opening: usize) -> Option<usize> {
     let mut depth = 0i32;
     let mut quoted = false;
     let mut escaped = false;
+    let mut raw_hashes: Option<usize> = None;
     let mut line_comment = false;
     let mut i = opening;
 
@@ -264,6 +595,15 @@ fn matching_brace(content: &str, opening: usize) -> Option<usize> {
             i += 1;
             continue;
         }
+        if let Some(hashes) = raw_hashes {
+            if raw_string_end(bytes, i, hashes) {
+                i += 1 + hashes;
+                raw_hashes = None;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
         if quoted {
             if escaped {
                 escaped = false;
@@ -273,6 +613,11 @@ fn matching_brace(content: &str, opening: usize) -> Option<usize> {
                 quoted = false;
             }
             i += 1;
+            continue;
+        }
+        if let Some((hashes, next_i)) = raw_string_start(bytes, i) {
+            raw_hashes = Some(hashes);
+            i = next_i;
             continue;
         }
         if byte == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
@@ -343,7 +688,7 @@ fn indentation_at(content: &str, block_start: usize) -> String {
     let line_start = content[..block_start]
         .rfind('\n')
         .map_or(0, |index| index + 1);
-    content[line_start..block_start]
+    content[line_start..]
         .chars()
         .take_while(|value| *value == ' ' || *value == '\t')
         .collect()
@@ -590,7 +935,7 @@ fn vrr_modes() -> BTreeMap<String, String> {
         return BTreeMap::new();
     };
     let mut modes = BTreeMap::new();
-    let output_re = Regex::new(r#"(?m)^[ \t]*output[ \t]+"([^"]+)"[ \t]*\{"#).unwrap();
+    let output_re = cached_regex!(r#"(?m)^[ \t]*output[ \t]+"([^"]+)"[ \t]*\{"#);
     for caps in output_re.captures_iter(&content) {
         let Some(full) = caps.get(0) else { continue };
         let Some(name) = caps.get(1) else { continue };
@@ -857,7 +1202,7 @@ window-rule {
 
     let path = resolve_section_file("config.d/30-window-rules.kdl");
     let content = fs::read_to_string(&path).unwrap_or_default();
-    let configured = Regex::new(r"(?m)^[ \t]*variable-refresh-rate\b")?;
+    let configured = cached_regex!(r"(?m)^[ \t]*variable-refresh-rate\b");
     if configured.is_match(&content) {
         return Ok(());
     }
@@ -892,7 +1237,7 @@ window-rule {
 "####;
 
     let rules_file = resolve_section_file("config.d/30-window-rules.kdl");
-    let has_rule = Regex::new(r"(?m)^[ \t]*match\b[^\n]*wl_mirror")?;
+    let has_rule = cached_regex!(r"(?m)^[ \t]*match\b[^\n]*wl_mirror");
     for candidate in [
         rules_file.clone(),
         root_config(),
@@ -960,7 +1305,7 @@ fn persist_output(name: &str, changes: &[String]) -> Result<Outcome> {
             "{}    ",
             indentation_at(&content, inner_start.saturating_sub(1))
         );
-        let vrr_line_re = Regex::new(r"(?m)^[ \t]*variable-refresh-rate[^\n]*\n?")?;
+        let vrr_line_re = cached_regex!(r"(?m)^[ \t]*variable-refresh-rate[^\n]*\n?");
         for (key, value) in &parsed {
             match key.as_str() {
                 "mode" => {
@@ -1122,15 +1467,10 @@ fn has_flag(block: &str, key: &str) -> bool {
 }
 
 fn has_top_level_flag(block: &str, key: &str) -> bool {
-    let Ok(regex) = Regex::new(&format!(
-        r"(?m)^[ \t]*{}(?:[ \t]+true)?[ \t]*$",
-        regex::escape(key)
-    )) else {
-        return false;
-    };
-    regex
-        .find_iter(block)
-        .any(|matched| brace_depth_before(block, matched.start()) == 0)
+    let key_true = format!("{key} true");
+    kdl_top_level_statements(block)
+        .iter()
+        .any(|stmt| stmt == key || stmt == &key_true)
 }
 
 fn get_input() -> Result<Outcome> {
@@ -1253,7 +1593,7 @@ fn get_input() -> Result<Outcome> {
         result["general"]["mod_key_nested"] = json!(value);
     }
 
-    let warp_re = Regex::new(r#"(?m)^[ \t]*warp-mouse-to-focus(?:[ \t]+mode="([^"]+)")?"#)?;
+    let warp_re = cached_regex!(r#"(?m)^[ \t]*warp-mouse-to-focus(?:[ \t]+mode="([^"]+)")?"#);
     if let Some(caps) = warp_re.captures(&input) {
         result["general"]["warp_mouse_to_focus"] = json!(true);
         if let Some(mode) = caps.get(1) {
@@ -1261,7 +1601,7 @@ fn get_input() -> Result<Outcome> {
         }
     }
     let focus_re =
-        Regex::new(r#"(?m)^[ \t]*focus-follows-mouse(?:[ \t]+max-scroll-amount="?([^" \n]+)"?)?"#)?;
+        cached_regex!(r#"(?m)^[ \t]*focus-follows-mouse(?:[ \t]+max-scroll-amount="?([^" \n]+)"?)?"#);
     if let Some(caps) = focus_re.captures(&input) {
         result["general"]["focus_follows_mouse"] = json!(true);
         if let Some(value) = caps.get(1) {
@@ -1286,7 +1626,7 @@ fn flatten_config(path: &Path, seen: &mut HashSet<PathBuf>) -> String {
         return String::new();
     }
     let content = fs::read_to_string(&canonical).unwrap_or_default();
-    let include_re = Regex::new(r#"(?m)^[ \t]*include[ \t]+"([^"]+)"[ \t]*$"#).unwrap();
+    let include_re = cached_regex!(r#"(?m)^[ \t]*include[ \t]+"([^"]+)"[ \t]*$"#);
     let base = canonical.parent().unwrap_or_else(|| Path::new("."));
     include_re
         .replace_all(&content, |caps: &regex::Captures<'_>| {
@@ -1296,11 +1636,61 @@ fn flatten_config(path: &Path, seen: &mut HashSet<PathBuf>) -> String {
 }
 
 fn strip_line_comments(content: &str) -> String {
-    content
-        .lines()
-        .map(|line| line.split("//").next().unwrap_or_default())
-        .collect::<Vec<_>>()
-        .join("\n")
+    let bytes = content.as_bytes();
+    let mut out = String::with_capacity(content.len());
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut raw_hashes: Option<usize> = None;
+    let mut line_comment = false;
+    let mut i = 0usize;
+
+    while i < bytes.len() {
+        let byte = bytes[i];
+        if line_comment {
+            if byte == b'\n' {
+                line_comment = false;
+                out.push('\n');
+            }
+            i += 1;
+        } else if let Some(hashes) = raw_hashes {
+            if raw_string_end(bytes, i, hashes) {
+                out.push_str(&content[i..i + 1 + hashes]);
+                i += 1 + hashes;
+                raw_hashes = None;
+            } else {
+                let ch = content[i..].chars().next().unwrap();
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+        } else if quoted {
+            let ch = content[i..].chars().next().unwrap();
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                quoted = false;
+            }
+            i += ch.len_utf8();
+        } else if let Some((hashes, next_i)) = raw_string_start(bytes, i) {
+            raw_hashes = Some(hashes);
+            out.push_str(&content[i..next_i]);
+            i = next_i;
+        } else if byte == b'"' {
+            quoted = true;
+            out.push('"');
+            i += 1;
+        } else if byte == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            line_comment = true;
+            i += 2;
+        } else {
+            let ch = content[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
 }
 
 fn parse_hot_corners(block: Option<String>) -> Option<Vec<String>> {
@@ -1328,7 +1718,7 @@ fn parse_hot_corners(block: Option<String>) -> Option<Vec<String>> {
 }
 
 fn iter_output_blocks(content: &str) -> Vec<(String, String)> {
-    let regex = Regex::new(r#"(?m)^[ \t]*output[ \t]+"([^"]+)"[ \t]*\{"#).unwrap();
+    let regex = cached_regex!(r#"(?m)^[ \t]*output[ \t]+"([^"]+)"[ \t]*\{"#);
     let mut result = Vec::new();
     for caps in regex.captures_iter(content) {
         let Some(full) = caps.get(0) else { continue };
@@ -1424,7 +1814,7 @@ fn get_layout() -> Result<Outcome> {
         result["empty_workspace_above_first"] =
             json!(has_flag(&layout, "empty-workspace-above-first"));
 
-        let offset_re = Regex::new(r"(?m)^[ \t]*offset[ \t]+x=([-0-9.]+)[ \t]+y=([-0-9.]+)")?;
+        let offset_re = cached_regex!(r"(?m)^[ \t]*offset[ \t]+x=([-0-9.]+)[ \t]+y=([-0-9.]+)");
         for (section, key) in [
             ("border", "border"),
             ("focus-ring", "focus_ring"),
@@ -1493,12 +1883,278 @@ fn animation_defaults(kind: &str) -> Value {
     json!({"mode": "spring", "damping_ratio": damping, "stiffness": stiffness, "epsilon": epsilon})
 }
 
+fn has_custom_shader(type_block: Option<&str>) -> bool {
+    let Some(block) = type_block else {
+        return false;
+    };
+    kdl_top_level_statements(block).iter().any(|stmt| {
+        stmt == "custom-shader"
+            || stmt.starts_with("custom-shader ")
+            || stmt.starts_with("custom-shader\t")
+    })
+}
+
+fn detect_window_transition(open_block: Option<&str>, close_block: Option<&str>) -> &'static str {
+    let open_has = has_custom_shader(open_block);
+    let close_has = has_custom_shader(close_block);
+    if !open_has && !close_has {
+        return "standard";
+    }
+    if open_has
+        && close_has
+        && open_block.is_some_and(|block| block.contains(ABYSS_LIQUID_TRANSITION_MARKER))
+        && close_block.is_some_and(|block| block.contains(ABYSS_LIQUID_TRANSITION_MARKER))
+    {
+        return "abyss-liquid";
+    }
+    "custom"
+}
+
+fn open_screen_width_regex() -> &'static Regex {
+    cached_regex!(
+        r"(float[ \t]+abyss_open_screen_width[ \t]*\([ \t]*\)[ \t]*\{[ \t]*return[ \t]+)([0-9]+(?:\.[0-9]+)?)([ \t]*;[ \t]*\})"
+    )
+}
+
+fn validate_open_screen_width_value(value: &str) -> Option<f64> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.contains('_') {
+        return None;
+    }
+    let parsed = trimmed.parse::<f64>().ok()?;
+    if !parsed.is_finite() {
+        return None;
+    }
+    if parsed == 0.0 {
+        return Some(0.0);
+    }
+    if (320.0..=16384.0).contains(&parsed) {
+        Some(parsed)
+    } else {
+        None
+    }
+}
+
+fn parse_open_screen_width(open_block: Option<&str>) -> f64 {
+    let Some(block) = open_block else {
+        return 0.0;
+    };
+    let Some(caps) = open_screen_width_regex().captures(block) else {
+        return 0.0;
+    };
+    validate_open_screen_width_value(&caps[2]).unwrap_or(0.0)
+}
+
+fn apply_open_screen_width_to_shader(shader: &str, width: f64) -> String {
+    let re = open_screen_width_regex();
+    let clean = if width == 0.0 { 0.0 } else { width };
+    let literal = format!("{clean:.1}");
+    re.replace(shader, |caps: &regex::Captures| {
+        format!("{}{}{}", &caps[1], literal, &caps[3])
+    })
+    .into_owned()
+}
+
+fn liquid_surface_regex() -> &'static Regex {
+    cached_regex!(
+        r"(vec3[ \t]+abyss_theme_surface[ \t]*\([ \t]*\)[ \t]*\{[ \t]*return[ \t]+vec3\([ \t]*)([0-9]+(?:\.[0-9]+)?)[ \t]*,[ \t]*([0-9]+(?:\.[0-9]+)?)[ \t]*,[ \t]*([0-9]+(?:\.[0-9]+)?)([ \t]*\)[ \t]*;[ \t]*\})"
+    )
+}
+
+fn liquid_accent_regex() -> &'static Regex {
+    cached_regex!(
+        r"(vec3[ \t]+abyss_theme_accent[ \t]*\([ \t]*\)[ \t]*\{[ \t]*return[ \t]+vec3\([ \t]*)([0-9]+(?:\.[0-9]+)?)[ \t]*,[ \t]*([0-9]+(?:\.[0-9]+)?)[ \t]*,[ \t]*([0-9]+(?:\.[0-9]+)?)([ \t]*\)[ \t]*;[ \t]*\})"
+    )
+}
+
+fn parse_hex6_color(token: &str) -> Option<String> {
+    let trimmed = token.trim();
+    let hex = trimmed.strip_prefix('#').unwrap_or(trimmed);
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(format!("#{}", hex.to_ascii_lowercase()))
+}
+
+fn validate_liquid_theme_value(value: &str) -> Option<(String, String)> {
+    let parts: Vec<&str> = value.split(',').collect();
+    if parts.len() != 2 {
+        return None;
+    }
+    let surface_hex = parse_hex6_color(parts[0])?;
+    let accent_hex = parse_hex6_color(parts[1])?;
+    Some((surface_hex, accent_hex))
+}
+
+fn hex_to_vec3_literal(hex6: &str) -> String {
+    let trimmed = hex6.trim();
+    let raw = trimmed.strip_prefix('#').unwrap_or(trimmed);
+    let Some(bytes) = (raw.len() == 6 && raw.is_ascii()).then_some(raw.as_bytes()) else {
+        return "0.000, 0.000, 0.000".to_owned();
+    };
+    let parse_channel = |pair: &[u8]| -> f64 {
+        std::str::from_utf8(pair)
+            .ok()
+            .and_then(|s| u8::from_str_radix(s, 16).ok())
+            .map_or(0.0, |v| f64::from(v) / 255.0)
+    };
+    let r = parse_channel(&bytes[0..2]);
+    let g = parse_channel(&bytes[2..4]);
+    let b = parse_channel(&bytes[4..6]);
+    format!("{r:.3}, {g:.3}, {b:.3}")
+}
+
+fn vec3_to_hex(r_str: &str, g_str: &str, b_str: &str) -> Option<String> {
+    let mut vals = [0u8; 3];
+    for (idx, tok) in [r_str, g_str, b_str].into_iter().enumerate() {
+        let parsed = tok.parse::<f64>().ok()?;
+        if !parsed.is_finite() || !(0.0..=1.0).contains(&parsed) {
+            return None;
+        }
+        vals[idx] = (parsed * 255.0 + 0.5).floor().clamp(0.0, 255.0) as u8;
+    }
+    Some(format!("#{:02x}{:02x}{:02x}", vals[0], vals[1], vals[2]))
+}
+
+fn parse_liquid_theme_colors(open_block: Option<&str>, close_block: Option<&str>) -> (String, String) {
+    let mut surface_hex = String::new();
+    let mut accent_hex = String::new();
+    let surf_re = liquid_surface_regex();
+    let acc_re = liquid_accent_regex();
+    for block in [open_block, close_block].into_iter().flatten() {
+        if surface_hex.is_empty()
+            && let Some(caps) = surf_re.captures(block)
+            && let Some(parsed) = vec3_to_hex(&caps[2], &caps[3], &caps[4])
+        {
+            surface_hex = parsed;
+        }
+        if accent_hex.is_empty()
+            && let Some(caps) = acc_re.captures(block)
+            && let Some(parsed) = vec3_to_hex(&caps[2], &caps[3], &caps[4])
+        {
+            accent_hex = parsed;
+        }
+    }
+    (surface_hex, accent_hex)
+}
+
+fn apply_liquid_theme_to_shader(shader: &str, surface_hex: &str, accent_hex: &str) -> String {
+    let mut out = shader.to_owned();
+    if !surface_hex.is_empty() {
+        let re = liquid_surface_regex();
+        let lit = hex_to_vec3_literal(surface_hex);
+        out = re
+            .replace(&out, |caps: &regex::Captures| {
+                format!("{}{}{}", &caps[1], lit, &caps[5])
+            })
+            .into_owned();
+    }
+    if !accent_hex.is_empty() {
+        let re = liquid_accent_regex();
+        let lit = hex_to_vec3_literal(accent_hex);
+        out = re
+            .replace(&out, |caps: &regex::Captures| {
+                format!("{}{}{}", &caps[1], lit, &caps[5])
+            })
+            .into_owned();
+    }
+    out
+}
+
+fn render_window_transition_body(
+    anim_type: &str,
+    style: &str,
+    open_screen_width: f64,
+    surface_hex: &str,
+    accent_hex: &str,
+) -> String {
+    if style == "abyss-liquid" {
+        let (duration, raw_shader) = if anim_type == "window-open" {
+            (
+                360,
+                apply_open_screen_width_to_shader(
+                    ABYSS_LIQUID_OPEN_SHADER.trim_matches('\n'),
+                    open_screen_width,
+                ),
+            )
+        } else {
+            (330, ABYSS_LIQUID_CLOSE_SHADER.trim_matches('\n').to_owned())
+        };
+        let shader = apply_liquid_theme_to_shader(&raw_shader, surface_hex, accent_hex);
+        let indented = shader
+            .split('\n')
+            .map(|line| {
+                if line.is_empty() {
+                    String::new()
+                } else {
+                    format!("            {line}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        return format!(
+            "        duration-ms {duration}\n        curve \"linear\"\n        custom-shader r#\"\n{indented}\n        \"#\n"
+        );
+    }
+    let duration = if anim_type == "window-open" { 200 } else { 175 };
+    format!("        duration-ms {duration}\n        curve \"ease-out-quad\"\n")
+}
+
+fn replace_animation_type_block(content: &str, anim_type: &str, body: &str) -> Result<String> {
+    let Some((_, anim_start, anim_end, _)) = find_block_bounds(content, "animations", true) else {
+        let trimmed = content.trim_end_matches('\n');
+        let prefix = if trimmed.is_empty() {
+            String::new()
+        } else {
+            format!("{trimmed}\n\n")
+        };
+        return Ok(format!(
+            "{prefix}animations {{\n    {anim_type} {{\n{body}    }}\n}}\n"
+        ));
+    };
+    let anim_inner = &content[anim_start..anim_end];
+    let next_anim = if let Some((_, sub_start, sub_end, _)) =
+        find_block_bounds(anim_inner, anim_type, true)
+    {
+        let existing_clean = strip_line_comments(&anim_inner[sub_start..sub_end]);
+        let off_line = if has_top_level_flag(&existing_clean, "off") {
+            "        off\n"
+        } else {
+            ""
+        };
+        let next_sub = format!("\n{off_line}{body}    ");
+        format!(
+            "{}{}{}",
+            &anim_inner[..sub_start],
+            next_sub,
+            &anim_inner[sub_end..]
+        )
+    } else {
+        let trimmed = anim_inner.trim_end_matches([' ', '\t', '\n', '\r']);
+        format!("{trimmed}\n    {anim_type} {{\n{body}    }}\n")
+    };
+    Ok(format!(
+        "{}{}{}",
+        &content[..anim_start],
+        next_anim,
+        &content[anim_end..]
+    ))
+}
+
 fn get_animations() -> Result<Outcome> {
     let mut types = Map::new();
     for kind in ANIMATION_TYPES {
         types.insert((*kind).into(), animation_defaults(kind));
     }
-    let mut result = json!({"enabled": true, "slowdown": 1.0, "types": types});
+    let mut result = json!({
+        "enabled": true,
+        "slowdown": 1.0,
+        "window_transition": "standard",
+        "open_screen_width": 0.0,
+        "liquid_surface_color": "",
+        "liquid_accent_color": "",
+        "types": types
+    });
     let path = resolve_section_file("config.d/60-animations.kdl");
     let Ok(content) = fs::read_to_string(path) else {
         return Ok(Outcome::ok(result));
@@ -1508,20 +2164,57 @@ fn get_animations() -> Result<Outcome> {
         return Ok(Outcome::ok(result));
     };
     result["enabled"] = json!(!has_top_level_flag(&block, "off"));
-    if let Some(value) = numeric_value(&block, "slowdown") {
-        result["slowdown"] = json!(value);
+    let slowdown_re = cached_regex!(r"^slowdown[ \t]+([\d.]+)");
+    for stmt in split_kdl_header_statements(&mask_kdl_shader_strings(&block)) {
+        if let Some(caps) = slowdown_re.captures(&stmt)
+            && let Ok(value) = caps[1].parse::<f64>()
+        {
+            result["slowdown"] = json!(value);
+            break;
+        }
     }
+    let spring_re = cached_regex!(r"^spring[ \t]+(.*)");
+    let duration_re = cached_regex!(r"^duration-ms[ \t]+(\d+)");
+    let curve_re = cached_regex!(r#"^curve[ \t]+"([^"]*)"(.*)"#);
+    let mut open_block: Option<String> = None;
+    let mut close_block: Option<String> = None;
     for kind in ANIMATION_TYPES {
         let Some(type_block) = extract_block(&block, kind, true) else {
             continue;
         };
+        if *kind == "window-open" {
+            open_block = Some(type_block.clone());
+        } else if *kind == "window-close" {
+            close_block = Some(type_block.clone());
+        }
+        let header_stmts = split_kdl_header_statements(&mask_kdl_shader_strings(&type_block));
+        let mut spring_params: Option<String> = None;
+        let mut duration_val: Option<i64> = None;
+        let mut curve_name: Option<String> = None;
+        let mut curve_args = String::new();
+        for stmt in &header_stmts {
+            if spring_params.is_none()
+                && let Some(caps) = spring_re.captures(stmt)
+            {
+                spring_params = Some(caps[1].to_owned());
+            }
+            if duration_val.is_none()
+                && let Some(caps) = duration_re.captures(stmt)
+                && let Ok(parsed) = caps[1].parse::<i64>()
+            {
+                duration_val = Some(parsed);
+            }
+            if curve_name.is_none()
+                && let Some(caps) = curve_re.captures(stmt)
+            {
+                curve_name = Some(caps[1].to_owned());
+                curve_args = caps[2].trim().to_owned();
+            }
+        }
         let mut settings = animation_defaults(kind);
-        if let Some(line) = type_block
-            .lines()
-            .map(str::trim)
-            .find(|line| line.starts_with("spring "))
-        {
-            for token in line.split_whitespace().skip(1) {
+        if let Some(params) = spring_params {
+            settings["mode"] = json!("spring");
+            for token in params.split_whitespace() {
                 let Some((parameter, raw_value)) = token.split_once('=') else {
                     continue;
                 };
@@ -1535,29 +2228,38 @@ fn get_animations() -> Result<Outcome> {
                     settings[key] = json!(value);
                 }
             }
-        } else if numeric_value(&type_block, "duration-ms").is_some()
-            || quoted_value(&type_block, "curve").is_some()
-        {
+        } else if duration_val.is_some() || curve_name.is_some() {
             settings = json!({
                 "mode": "easing",
-                "duration_ms": numeric_value(&type_block, "duration-ms").unwrap_or(150.0) as i64,
-                "curve": quoted_value(&type_block, "curve").unwrap_or_else(|| "ease-out-expo".into()),
-                "curve_args": ""
+                "duration_ms": duration_val.unwrap_or(150),
+                "curve": curve_name.unwrap_or_else(|| "ease-out-expo".into()),
+                "curve_args": curve_args
             });
         }
-        if has_flag(&type_block, "off") {
+        if has_top_level_flag(&type_block, "off") {
             settings["off"] = json!(true);
         }
         result["types"][*kind] = settings;
+    }
+    let transition = detect_window_transition(open_block.as_deref(), close_block.as_deref());
+    result["window_transition"] = json!(transition);
+    result["open_screen_width"] = json!(if transition == "abyss-liquid" {
+        parse_open_screen_width(open_block.as_deref())
+    } else {
+        0.0
+    });
+    if transition == "abyss-liquid" {
+        let (liq_surface, liq_accent) =
+            parse_liquid_theme_colors(open_block.as_deref(), close_block.as_deref());
+        result["liquid_surface_color"] = json!(liq_surface);
+        result["liquid_accent_color"] = json!(liq_accent);
     }
     Ok(Outcome::ok(result))
 }
 
 fn is_global_window_rule_block(block: &str) -> bool {
     let clean = strip_line_comments(block);
-    let Ok(match_re) = Regex::new(r"(?m)^[ \t]*(?:match|exclude)\b") else {
-        return false;
-    };
+    let match_re = cached_regex!(r"(?m)^[ \t]*(?:match|exclude)\b");
     !match_re.is_match(&clean)
 }
 
@@ -1570,7 +2272,7 @@ fn get_window_rules() -> Result<Outcome> {
     if extra != primary && extra.exists() && root_includes("config.d/90-user-extra.kdl") {
         paths.push(extra);
     }
-    let regex = Regex::new(r"(?m)^[ \t]*window-rule[ \t]*\{")?;
+    let regex = cached_regex!(r"(?m)^[ \t]*window-rule[ \t]*\{");
     for path in paths {
         let Ok(content) = fs::read_to_string(path) else {
             continue;
@@ -2048,24 +2750,32 @@ fn set_input(key: &str, value: &str) -> Result<Outcome> {
             }
             "focus-follows-mouse" => set_line_in_block(&content, "input", key, value, true)?,
             "mod-key" | "mod-key-nested" => {
-                set_line_in_block(&content, "input", key, &format!("\"{value}\""), true)?
+                set_line_in_block(&content, "input", key, &format_kdl_string(value), true)?
             }
             _ => bail!("unknown_input_key:{key}"),
         };
     } else {
-        let (section, property) = key.split_once('.').unwrap();
+        let (section, property) = key
+            .split_once('.')
+            .ok_or_else(|| anyhow!("unknown_input_key:{key}"))?;
         match section {
             "keyboard" if ["layout", "variant", "options"].contains(&property) => {
                 content = ensure_subsection(&content, "input", "keyboard", true)?;
-                let (_, input_start, input_end, _) =
-                    find_block_bounds(&content, "input", true).unwrap();
+                let (_, input_start, input_end, _) = find_block_bounds(&content, "input", true)
+                    .ok_or_else(|| anyhow!("input_block_not_found"))?;
                 let input_inner = &content[input_start..input_end];
                 let keyboard_with_xkb = ensure_subsection(input_inner, "keyboard", "xkb", true)?;
                 let (_, kb_start, kb_end, _) =
-                    find_block_bounds(&keyboard_with_xkb, "keyboard", true).unwrap();
+                    find_block_bounds(&keyboard_with_xkb, "keyboard", true)
+                        .ok_or_else(|| anyhow!("keyboard_block_not_found"))?;
                 let kb_inner = &keyboard_with_xkb[kb_start..kb_end];
-                let next_kb =
-                    set_line_in_block(kb_inner, "xkb", property, &format!("\"{value}\""), true)?;
+                let next_kb = set_line_in_block(
+                    kb_inner,
+                    "xkb",
+                    property,
+                    &format_kdl_string(value),
+                    true,
+                )?;
                 let next_input = format!(
                     "{}{}{}",
                     &keyboard_with_xkb[..kb_start],
@@ -2088,7 +2798,7 @@ fn set_input(key: &str, value: &str) -> Result<Outcome> {
                     "input",
                     "keyboard",
                     property,
-                    &format!("\"{value}\""),
+                    &format_kdl_string(value),
                     true,
                 )?;
             }
@@ -2152,7 +2862,7 @@ fn set_input(key: &str, value: &str) -> Result<Outcome> {
                             "input",
                             section,
                             property,
-                            &format!("\"{value}\""),
+                            &format_kdl_string(value),
                             true,
                         )?;
                     } else if property == "accel-speed" {
@@ -2171,7 +2881,7 @@ fn set_input(key: &str, value: &str) -> Result<Outcome> {
                             &content,
                             "cursor",
                             property,
-                            &format!("\"{value}\""),
+                            &format_kdl_string(value),
                             true,
                         )?
                     }
@@ -2277,6 +2987,196 @@ fn set_animations(key: &str, value: &str) -> Result<Outcome> {
         content = toggle_flag(&content, "animations", "off", value != "on", true)?;
     } else if key == "slowdown" {
         content = set_line_in_block(&content, "animations", "slowdown", value, true)?;
+    } else if key == "window-transition" {
+        if !["standard", "abyss-liquid"].contains(&value) {
+            bail!("unknown_window_transition:{value}");
+        }
+        let clean = strip_line_comments(&content);
+        let anim_block = extract_block(&clean, "animations", true);
+        let open_block = anim_block
+            .as_deref()
+            .and_then(|anim| extract_block(anim, "window-open", true));
+        let close_block = anim_block
+            .as_deref()
+            .and_then(|anim| extract_block(anim, "window-close", true));
+        let preserved_width = if value == "abyss-liquid" {
+            parse_open_screen_width(open_block.as_deref())
+        } else {
+            0.0
+        };
+        let (preserved_surface, preserved_accent) = if value == "abyss-liquid" {
+            parse_liquid_theme_colors(open_block.as_deref(), close_block.as_deref())
+        } else {
+            (String::new(), String::new())
+        };
+        for anim_type in ["window-open", "window-close"] {
+            let body = render_window_transition_body(
+                anim_type,
+                value,
+                if anim_type == "window-open" {
+                    preserved_width
+                } else {
+                    0.0
+                },
+                &preserved_surface,
+                &preserved_accent,
+            );
+            content = replace_animation_type_block(&content, anim_type, &body)?;
+        }
+    } else if key == "open-screen-width" {
+        let Some(parsed_width) = validate_open_screen_width_value(value) else {
+            return Ok(Outcome::code(
+                json!({"error": format!("Invalid open screen width: {value}")}),
+                1,
+            ));
+        };
+        let clean = strip_line_comments(&content);
+        let anim_block = extract_block(&clean, "animations", true);
+        let open_block = anim_block
+            .as_deref()
+            .and_then(|anim| extract_block(anim, "window-open", true));
+        let close_block = anim_block
+            .as_deref()
+            .and_then(|anim| extract_block(anim, "window-close", true));
+        if detect_window_transition(open_block.as_deref(), close_block.as_deref())
+            != "abyss-liquid"
+        {
+            return Ok(Outcome::ok(
+                json!({"success": true, "changed": false, "skipped": true}),
+            ));
+        }
+
+        let mut next_content = content.clone();
+        let has_helper = open_block
+            .as_deref()
+            .is_some_and(|blk| open_screen_width_regex().is_match(blk));
+        if has_helper {
+            if let Some((_, anim_start, anim_end, _)) =
+                find_block_bounds(&content, "animations", true)
+            {
+                let anim_inner = &content[anim_start..anim_end];
+                if let Some((_, open_start, open_end, _)) =
+                    find_block_bounds(anim_inner, "window-open", true)
+                {
+                    let abs_start = anim_start + open_start;
+                    let abs_end = anim_start + open_end;
+                    let updated_open = apply_open_screen_width_to_shader(
+                        &content[abs_start..abs_end],
+                        parsed_width,
+                    );
+                    next_content = format!(
+                        "{}{}{}",
+                        &content[..abs_start],
+                        updated_open,
+                        &content[abs_end..]
+                    );
+                }
+            }
+        } else {
+            let (preserved_surface, preserved_accent) =
+                parse_liquid_theme_colors(open_block.as_deref(), close_block.as_deref());
+            for anim_type in ["window-open", "window-close"] {
+                let body = render_window_transition_body(
+                    anim_type,
+                    "abyss-liquid",
+                    if anim_type == "window-open" {
+                        parsed_width
+                    } else {
+                        0.0
+                    },
+                    &preserved_surface,
+                    &preserved_accent,
+                );
+                next_content = replace_animation_type_block(&next_content, anim_type, &body)?;
+            }
+        }
+
+        if next_content == content {
+            return Ok(Outcome::ok(json!({"success": true, "changed": false})));
+        }
+        content = next_content;
+    } else if key == "liquid-theme" {
+        let Some((surface_hex, accent_hex)) = validate_liquid_theme_value(value) else {
+            return Ok(Outcome::code(
+                json!({"error": format!("Invalid liquid theme colors: {value}")}),
+                1,
+            ));
+        };
+        let clean = strip_line_comments(&content);
+        let anim_block = extract_block(&clean, "animations", true);
+        let open_block = anim_block
+            .as_deref()
+            .and_then(|anim| extract_block(anim, "window-open", true));
+        let close_block = anim_block
+            .as_deref()
+            .and_then(|anim| extract_block(anim, "window-close", true));
+        if detect_window_transition(open_block.as_deref(), close_block.as_deref())
+            != "abyss-liquid"
+        {
+            return Ok(Outcome::ok(
+                json!({"success": true, "changed": false, "skipped": true}),
+            ));
+        }
+
+        let surf_re = liquid_surface_regex();
+        let acc_re = liquid_accent_regex();
+        let has_helpers = open_block
+            .as_deref()
+            .is_some_and(|blk| surf_re.is_match(blk) && acc_re.is_match(blk))
+            && close_block
+                .as_deref()
+                .is_some_and(|blk| surf_re.is_match(blk) && acc_re.is_match(blk));
+
+        let mut next_content = content.clone();
+        if has_helpers {
+            for anim_type in ["window-open", "window-close"] {
+                if let Some((_, anim_start, anim_end, _)) =
+                    find_block_bounds(&next_content, "animations", true)
+                {
+                    let sub_bounds = find_block_bounds(
+                        &next_content[anim_start..anim_end],
+                        anim_type,
+                        true,
+                    );
+                    if let Some((_, sub_start, sub_end, _)) = sub_bounds {
+                        let abs_start = anim_start + sub_start;
+                        let abs_end = anim_start + sub_end;
+                        let updated_sub = apply_liquid_theme_to_shader(
+                            &next_content[abs_start..abs_end],
+                            &surface_hex,
+                            &accent_hex,
+                        );
+                        next_content = format!(
+                            "{}{}{}",
+                            &next_content[..abs_start],
+                            updated_sub,
+                            &next_content[abs_end..]
+                        );
+                    }
+                }
+            }
+        } else {
+            let preserved_width = parse_open_screen_width(open_block.as_deref());
+            for anim_type in ["window-open", "window-close"] {
+                let body = render_window_transition_body(
+                    anim_type,
+                    "abyss-liquid",
+                    if anim_type == "window-open" {
+                        preserved_width
+                    } else {
+                        0.0
+                    },
+                    &surface_hex,
+                    &accent_hex,
+                );
+                next_content = replace_animation_type_block(&next_content, anim_type, &body)?;
+            }
+        }
+
+        if next_content == content {
+            return Ok(Outcome::ok(json!({"success": true, "changed": false})));
+        }
+        content = next_content;
     } else {
         let (kind, property) = key
             .split_once('.')
@@ -2288,27 +3188,30 @@ fn set_animations(key: &str, value: &str) -> Result<Outcome> {
             content = toggle_nested_flag(&content, "animations", kind, "off", value != "on", true)?;
         } else if ["damping-ratio", "stiffness", "epsilon"].contains(&property) {
             content = ensure_subsection(&content, "animations", kind, true)?;
-            let (_, anim_start, anim_end, _) =
-                find_block_bounds(&content, "animations", true).unwrap();
+            let (_, anim_start, anim_end, _) = find_block_bounds(&content, "animations", true)
+                .ok_or_else(|| anyhow!("animations_block_not_found"))?;
             let anim_inner = &content[anim_start..anim_end];
-            let (_, type_start, type_end, _) = find_block_bounds(anim_inner, kind, true).unwrap();
+            let (_, type_start, type_end, _) = find_block_bounds(anim_inner, kind, true)
+                .ok_or_else(|| anyhow!("animation_block_not_found:{kind}"))?;
             let type_inner = &anim_inner[type_start..type_end];
-            let spring_re = Regex::new(r"(?m)^([ \t]*)spring(?:[ \t]+([^\n]*))?$")?;
+            let spring_re = cached_regex!(r"(?m)^([ \t]*)spring(?:[ \t]+([^\n]*))?$");
             let next_type = if let Some(caps) = spring_re.captures(type_inner) {
                 let indent = caps.get(1).map(|value| value.as_str()).unwrap_or("");
                 let params = caps.get(2).map(|value| value.as_str()).unwrap_or("");
-                let param_re = Regex::new(&format!(r"{}=[0-9.]+", regex::escape(property)))?;
+                let param_re = Regex::new(&format!(r"{}=[0-9eE.+-]+", regex::escape(property)))?;
                 let next_params = if param_re.is_match(params) {
+                    let replacement = format!("{property}={value}");
                     param_re
-                        .replace(params, format!("{property}={value}"))
+                        .replace(params, regex::NoExpand(&replacement))
                         .into_owned()
                 } else if params.trim().is_empty() {
                     format!("{property}={value}")
                 } else {
                     format!("{} {property}={value}", params.trim())
                 };
+                let replacement_line = format!("{indent}spring {next_params}");
                 spring_re
-                    .replace(type_inner, format!("{indent}spring {next_params}"))
+                    .replace(type_inner, regex::NoExpand(&replacement_line))
                     .into_owned()
             } else {
                 let defaults = animation_defaults(kind);
@@ -2356,7 +3259,7 @@ fn update_global_window_rule(
     value: &str,
     create_if_missing: bool,
 ) -> Result<(String, bool)> {
-    let rule_re = Regex::new(r"(?m)^[ \t]*window-rule[ \t]*\{")?;
+    let rule_re = cached_regex!(r"(?m)^[ \t]*window-rule[ \t]*\{");
     let mut first_rule_start = None;
     for matched in rule_re.find_iter(content).collect::<Vec<_>>() {
         if brace_depth_before(content, matched.start()) != 0 {
@@ -2409,7 +3312,7 @@ fn update_inactive_opacity_rule(
     value: &str,
     create_if_missing: bool,
 ) -> Result<(String, bool)> {
-    let rule_re = Regex::new(r"(?m)^[ \t]*window-rule[ \t]*\{")?;
+    let rule_re = cached_regex!(r"(?m)^[ \t]*window-rule[ \t]*\{");
     for matched in rule_re.find_iter(content).collect::<Vec<_>>() {
         if brace_depth_before(content, matched.start()) != 0 {
             continue;
@@ -2521,8 +3424,8 @@ fn normalize_combo(combo: &str) -> String {
 
 fn parse_binds_block(block: &str, base_line: usize) -> Result<Vec<Value>> {
     let lines = block.lines().collect::<Vec<_>>();
-    let bind_re = Regex::new(r"^([A-Za-z0-9_][A-Za-z0-9+_]*)\s*(.*?)\{(.*)$")?;
-    let title_re = Regex::new(r#"\s*hotkey-overlay-title="[^"]+""#)?;
+    let bind_re = cached_regex!(r"^([A-Za-z0-9_][A-Za-z0-9+_]*)\s*(.*?)\{(.*)$");
+    let title_re = cached_regex!(r#"\s*hotkey-overlay-title="[^"]+""#);
     let mut binds = Vec::new();
     let mut i = 0usize;
 
@@ -2991,7 +3894,83 @@ fn remove_bind(key_combo: &str) -> Result<Outcome> {
 
 #[cfg(test)]
 mod tests {
-    use super::{extract_block, find_block_bounds, parse_hot_corners, set_line_in_block};
+    use super::{
+        extract_block, find_block_bounds, format_kdl_string, hex_to_vec3_literal,
+        mask_kdl_shader_strings, parse_hot_corners, preceded_by_keyword, set_line_in_block,
+    };
+
+    #[test]
+    fn preceded_by_keyword_handles_multibyte_utf8_prefix_without_panicking() {
+        let text = "🦀🦀🦀🦀 \"hello\"";
+        let quote_idx = text.find('"').unwrap();
+        assert!(!preceded_by_keyword(text, quote_idx, "custom-shader"));
+
+        let text2 = "ééééééé \"hello\"";
+        let quote_idx2 = text2.find('"').unwrap();
+        assert!(!preceded_by_keyword(text2, quote_idx2, "custom-shader"));
+
+        let valid = "    custom-shader \"vec4 x() { return vec4(0); }\"";
+        let quote_idx3 = valid.find('"').unwrap();
+        assert!(preceded_by_keyword(valid, quote_idx3, "custom-shader"));
+    }
+
+    #[test]
+    fn mask_kdl_shader_strings_handles_escaped_utf8_comments_and_byte_length() {
+        // Escaped multi-byte UTF-8 inside a string must not panic
+        let escaped_utf8 = "custom-shader \"\\é🦀\nline2\"";
+        let masked = mask_kdl_shader_strings(escaped_utf8);
+        assert_eq!(masked.len(), escaped_utf8.len());
+        assert!(masked.contains('\n'));
+        assert!(!masked.contains("line2"));
+
+        // Line comment with stray quote must not swallow subsequent statements
+        let with_comment = "// don't \"break parsing\nslowdown 1.5\n";
+        let masked_comment = mask_kdl_shader_strings(with_comment);
+        assert_eq!(masked_comment.len(), with_comment.len());
+        assert!(masked_comment.contains("slowdown 1.5"));
+
+        // Multi-byte UTF-8 inside multiline masked string preserves exact byte length
+        let multi = "custom-shader \"tiếng việt 🦀\nfoo\"";
+        let masked_multi = mask_kdl_shader_strings(multi);
+        assert_eq!(masked_multi.len(), multi.len());
+    }
+
+    #[test]
+    fn format_kdl_string_escapes_quotes_and_backslashes() {
+        assert_eq!(format_kdl_string("us"), "\"us\"");
+        assert_eq!(
+            format_kdl_string(r#"foo\"bar"#),
+            r#""foo\\\"bar""#
+        );
+        assert_eq!(format_kdl_string("a\nb"), "\"a\\nb\"");
+    }
+
+    #[test]
+    fn spring_param_regex_replaces_scientific_notation_with_no_expand() {
+        let params = "damping-ratio=1.0 stiffness=800 epsilon=1e-4";
+        let param_re = regex::Regex::new(r"epsilon=[0-9eE.+-]+").unwrap();
+        let replacement = "epsilon=0.0005";
+        let replaced = param_re
+            .replace(params, regex::NoExpand(replacement))
+            .into_owned();
+        assert_eq!(replaced, "damping-ratio=1.0 stiffness=800 epsilon=0.0005");
+
+        let dollar_val = "epsilon=$1";
+        let replaced_dollar = param_re
+            .replace(params, regex::NoExpand(dollar_val))
+            .into_owned();
+        assert_eq!(replaced_dollar, "damping-ratio=1.0 stiffness=800 epsilon=$1");
+    }
+
+    #[test]
+    fn hex_to_vec3_literal_handles_malformed_and_utf8_without_panicking() {
+        assert_eq!(hex_to_vec3_literal("#ff0080"), "1.000, 0.000, 0.502");
+        assert_eq!(hex_to_vec3_literal("00ff00"), "0.000, 1.000, 0.000");
+        assert_eq!(hex_to_vec3_literal(""), "0.000, 0.000, 0.000");
+        assert_eq!(hex_to_vec3_literal("#"), "0.000, 0.000, 0.000");
+        assert_eq!(hex_to_vec3_literal("#é12345"), "0.000, 0.000, 0.000");
+        assert_eq!(hex_to_vec3_literal("🦀🦀"), "0.000, 0.000, 0.000");
+    }
 
     #[test]
     fn brace_scanner_ignores_comments_and_strings() {

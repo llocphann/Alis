@@ -8,6 +8,7 @@ import "EventOccurrences.js" as Occurrences
 import "EventBatchPolicy.js" as EventBatch
 import "EventRepeatPolicy.js" as RepeatPolicy
 import "EventFutureSchedule.js" as FutureSchedule
+import "../modules/common/functions/MarkdownUtils.js" as MarkdownUtils
 
 Singleton {
     id: root
@@ -16,7 +17,11 @@ Singleton {
         if (Quickshell.env("QS_DEBUG") === "1") console.log(...args);
     }
 
-    property string filePath: Directories.eventsPath
+    property string filePath: Directories.nexusEventsPath
+    readonly property string legacyFilePath: Directories.eventsPath
+    property bool _usingCustomPath: false
+    property bool _initialLoadDispatched: false
+    property bool _legacyMigrationChecked: false
     property var list: []
     property var todoUnlinks: []
     // Retain unknown top-level keys from existing Events files untouched.
@@ -90,9 +95,29 @@ Singleton {
     signal eventUpdated(var event)
     signal eventTriggered(var event)
 
+    onFilePathChanged: {
+        if (root.filePath !== Directories.nexusEventsPath)
+            root._usingCustomPath = true
+        root._legacyMigrationChecked = false
+        if (root._initialLoadDispatched) {
+            root.loadFromFile()
+        } else if (root._usingCustomPath) {
+            root._initialLoadDispatched = true
+        }
+    }
+
     Component.onCompleted: {
-        loadFromFile()
+        if ((root._usingCustomPath || Config.ready) && !root._initialLoadDispatched)
+            root._initialLoadDispatched = true
         checkTimer.start()
+    }
+
+    Connections {
+        target: Config
+        function onReadyChanged(): void {
+            if (Config.ready && !root._initialLoadDispatched)
+                root._initialLoadDispatched = true
+        }
     }
 
     function _ensureStorageDirectory(): void {
@@ -111,7 +136,7 @@ Singleton {
 
     FileView {
         id: eventsFileView
-        path: Qt.resolvedUrl(root.filePath)
+        path: root._initialLoadDispatched ? Qt.resolvedUrl(root.filePath) : ""
         watchChanges: true
         printErrors: false
         onLoaded: {
@@ -197,15 +222,83 @@ Singleton {
                 return
             }
             if (error === FileViewError.FileNotFound) {
-                console.log("[Events] File not found, creating new file.")
+                if (!root._usingCustomPath && !root._legacyMigrationChecked
+                        && root.legacyFilePath.length > 0 && root.legacyFilePath !== root.filePath) {
+                    root._legacyMigrationChecked = true
+                    const legacyUrl = Qt.resolvedUrl(root.legacyFilePath)
+                    if (legacyEventsFileView.path === legacyUrl)
+                        legacyEventsFileView.reload()
+                    else
+                        legacyEventsFileView.path = legacyUrl
+                    return
+                }
+                console.log("[Events] File not found, creating new Nexus DB store.")
                 root.list = []
                 root.nextId = 1
                 root._ensureStorageDirectory()
             } else {
-                console.log("[Events] Error loading file:", error)
-                root.list = []
-                root.nextId = 1
+                console.warn("[Events] Error loading file:", error)
+                // Preserve the last usable snapshot rather than wiping Agenda state on a transient/permission read error.
+                root.errorMessage = Translation.tr("Could not read Agenda. Restore the file and retry.")
+                root.ready = false
             }
+        }
+    }
+
+    // One-time read-only migration from legacy ~/.local/state/quickshell/user/events.json
+    // into Nexus database (<nexusVault>/.nexus/db/planner-events.json).
+    FileView {
+        id: legacyEventsFileView
+        printErrors: false
+        onLoaded: {
+            const raw = legacyEventsFileView.text()
+            if (raw && raw.trim().length > 0) {
+                try {
+                    const data = JSON.parse(raw)
+                    const events = []
+                    let maxId = 0
+                    if (Array.isArray(data?.events)) {
+                        for (let i = 0; i < data.events.length; i++) {
+                            const ev = data.events[i]
+                            if (ev && typeof ev === "object" && !Array.isArray(ev)) {
+                                events.push(ev)
+                                const id = Number(ev.id)
+                                if (Number.isInteger(id) && id > maxId)
+                                    maxId = id
+                            }
+                        }
+                    }
+                    const storedNextId = Number(data?.nextId)
+                    const nextId = Number.isInteger(storedNextId) && storedNextId > maxId
+                        ? storedNextId : maxId + 1
+                    const unlinks = Array.isArray(data?.todoUnlinks) ? data.todoUnlinks : []
+                    const retained = ({})
+                    for (const key of Object.keys(data)) {
+                        if (key !== "schemaVersion" && key !== "nextId"
+                                && key !== "events" && key !== "todoUnlinks")
+                            Object.defineProperty(retained, key, {
+                                value: data[key], enumerable: true, writable: true, configurable: true
+                            })
+                    }
+                    root.retainedStorageFields = retained
+                    root.list = events
+                    root.todoUnlinks = unlinks
+                    root.nextId = nextId
+                    root.errorMessage = ""
+                    root._ensureStorageDirectory()
+                    return
+                } catch (e) {
+                    console.warn("[Events] Legacy events.json invalid during Nexus DB migration:", e)
+                }
+            }
+            root.list = []
+            root.nextId = 1
+            root._ensureStorageDirectory()
+        }
+        onLoadFailed: {
+            root.list = []
+            root.nextId = 1
+            root._ensureStorageDirectory()
         }
     }
 
@@ -268,16 +361,26 @@ Singleton {
         const urgency = event.priority === "high" ? "critical" : (event.priority === "low" ? "low" : "normal")
         const timeout = event.priority === "high" ? 0 : 10000
         const startDt = new Date(event.startDate || event.dateTime)
-        const timePrefix = (event.allDay !== true && Number.isFinite(startDt.getTime()))
-            ? (String(startDt.getHours()).padStart(2, "0") + ":" + String(startDt.getMinutes()).padStart(2, "0") + " · ")
+        const timeStr = (event.allDay !== true && Number.isFinite(startDt.getTime()))
+            ? (String(startDt.getHours()).padStart(2, "0") + ":" + String(startDt.getMinutes()).padStart(2, "0"))
             : ""
+        const headerLine = timeStr.length > 0
+            ? (timeStr + " · " + Translation.tr("Starting now"))
+            : Translation.tr("Event is now!")
+        const cleanTitle = String(event.title || "").replace(/^\[Workout\]\s*/i, "").trim() || Translation.tr("Event")
+        const formattedBody = MarkdownUtils.formatEventNotificationBody(
+            headerLine,
+            event.description || "",
+            4,
+            cleanTitle
+        )
         Notifications.sendInternal({
             appName: "Alis Events",
             urgency: urgency,
             timeout: timeout,
             appIcon: root.getCategoryIcon(event.category),
-            summary: String(event.title || Translation.tr("Event")),
-            body: timePrefix + String(event.description || Translation.tr("Event is now!")),
+            summary: cleanTitle,
+            body: formattedBody,
         })
     }
 
@@ -289,16 +392,24 @@ Singleton {
                 ? Translation.tr("In %1 hour(s)").arg(Math.floor(minutesBefore / 60))
                 : Translation.tr("In %1 minutes").arg(minutesBefore)
         const startDt = new Date(event.startDate || event.dateTime)
-        const timePrefix = (event.allDay !== true && Number.isFinite(startDt.getTime()))
-            ? (String(startDt.getHours()).padStart(2, "0") + ":" + String(startDt.getMinutes()).padStart(2, "0") + " · ")
+        const timeStr = (event.allDay !== true && Number.isFinite(startDt.getTime()))
+            ? (String(startDt.getHours()).padStart(2, "0") + ":" + String(startDt.getMinutes()).padStart(2, "0"))
             : ""
+        const headerLine = timeStr.length > 0 ? (timeStr + " · " + reminderText) : reminderText
+        const cleanTitle = String(event.title || "").replace(/^\[Workout\]\s*/i, "").trim() || Translation.tr("Event")
+        const formattedBody = MarkdownUtils.formatEventNotificationBody(
+            headerLine,
+            event.description || "",
+            4,
+            cleanTitle
+        )
         Notifications.sendInternal({
             appName: "Alis Events",
             urgency: "normal",
             timeout: 8000,
             appIcon: "alarm",
-            summary: Translation.tr("Upcoming: %1").arg(event.title),
-            body: timePrefix + reminderText + (event.description ? " — " + event.description : ""),
+            summary: Translation.tr("Upcoming: %1").arg(cleanTitle),
+            body: formattedBody,
         })
     }
 

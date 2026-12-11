@@ -9,6 +9,7 @@ import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.abyss.looks
 import "YearlyPlannerPolicy.js" as YearlyPolicy
+import "../common/functions/MarkdownUtils.js" as MarkdownUtils
 import "PlannerEventPalette.js" as EventPalette
 import "../../services/EventFutureSchedule.js" as FutureSchedule
 
@@ -95,6 +96,7 @@ Item {
     property string draftEndIso: ""
     property string draftPlace: ""
     property string draftNotes: ""
+    property bool yearlyNotesEditMode: true
     property string draftColor: ""
     property var draftChecklist: []
     property var selectedDayItems: []
@@ -145,7 +147,7 @@ Item {
         "#18B4C4"
     ]
 
-    readonly property string todayIso: YearlyPolicy.toIsoDate(new Date())
+    readonly property string todayIso: YearlyPolicy.toIsoDate(DateTime.todayDate)
     readonly property var boardData: {
         const _rev = root.eventsRevision + root.externalRevision
         const eventsList = root.localBackend?.list ?? []
@@ -193,6 +195,7 @@ Item {
         endDateInput.text = root.draftEndIso
         placeInput.text = root.draftPlace
         notesInput.text = root.draftNotes
+        root.yearlyNotesEditMode = String(root.draftNotes || "").trim().length === 0
         checklistInput.text = ""
     }
 
@@ -1362,7 +1365,7 @@ Item {
                                         anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
                                         spacing: 6
                                         Rectangle {
-                                            width: 6; height: 6; radius: 3
+                                            Layout.preferredWidth: 6; Layout.preferredHeight: 6; radius: 3
                                             color: root.resolveBarColor(modelData.color, modelData.sourceEvent, modelData.source)
                                         }
                                         StyledText {
@@ -1617,12 +1620,151 @@ Item {
                             onTextChanged: root.draftPlace = text
                         }
 
-                        CompactField {
-                            id: notesInput
-                            objectName: "yearlyNotesInput"
+                        Rectangle {
+                            id: yearlyNotesBox
                             Layout.fillWidth: true
-                            placeholderText: Translation.tr("Notes (optional)")
-                            onTextChanged: root.draftNotes = text
+                            readonly property bool showPreview: !root.yearlyNotesEditMode
+                                && String(root.draftNotes || "").trim().length > 0
+                            implicitHeight: yearlyNotesCol.implicitHeight + 12
+                            radius: 8
+                            color: root.colLayer2
+                            border.width: (!showPreview && notesInput.activeFocus) ? 1.5 : 1
+                            border.color: (!showPreview && notesInput.activeFocus)
+                                ? root.headerAccent
+                                : Qt.alpha(Appearance.colors.colOutline, 0.2)
+
+                            ColumnLayout {
+                                id: yearlyNotesCol
+                                anchors {
+                                    left: parent.left
+                                    right: parent.right
+                                    top: parent.top
+                                    margins: 6
+                                }
+                                spacing: 4
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
+                                    StyledText {
+                                        Layout.fillWidth: true
+                                        text: yearlyNotesBox.showPreview
+                                            ? Translation.tr("Notes (Markdown)")
+                                            : Translation.tr("Notes")
+                                        font.pixelSize: Appearance.font.pixelSize.smallest
+                                        font.weight: Font.Medium
+                                        color: root.mutedInk
+                                    }
+
+                                    RippleButton {
+                                        objectName: "yearlyNotesModeToggle"
+                                        visible: String(root.draftNotes || "").trim().length > 0
+                                        implicitHeight: 20
+                                        implicitWidth: yearlyNotesToggleLbl.implicitWidth + 14
+                                        buttonRadius: 10
+                                        colBackground: root.colLayer3
+                                        colBackgroundHover: Appearance.colors.colLayer2Hover
+                                        onClicked: {
+                                            root.yearlyNotesEditMode = !root.yearlyNotesEditMode
+                                            if (root.yearlyNotesEditMode)
+                                                Qt.callLater(() => notesInput.forceActiveFocus())
+                                        }
+                                        contentItem: StyledText {
+                                            id: yearlyNotesToggleLbl
+                                            anchors.centerIn: parent
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                            text: yearlyNotesBox.showPreview
+                                                ? Translation.tr("Edit")
+                                                : Translation.tr("Preview")
+                                            font.pixelSize: Math.max(9, Appearance.font.pixelSize.smallest)
+                                            font.weight: Font.Medium
+                                            color: root.ink
+                                        }
+                                    }
+                                }
+
+                                Flickable {
+                                    id: yearlyMdPreviewFlick
+                                    visible: yearlyNotesBox.showPreview
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: Math.max(30, Math.min(130, yearlyMdPreviewText.implicitHeight + 4))
+                                    clip: true
+                                    contentWidth: width
+                                    contentHeight: yearlyMdPreviewText.implicitHeight
+                                    boundsBehavior: Flickable.StopAtBounds
+
+                                    StyledText {
+                                        id: yearlyMdPreviewText
+                                        objectName: "yearlyNotesMarkdownPreview"
+                                        width: yearlyMdPreviewFlick.width
+                                        textFormat: Text.RichText
+                                        wrapMode: Text.WordWrap
+                                        lineHeight: 1.3
+                                        font.pixelSize: Appearance.font.pixelSize.smaller
+                                        color: root.ink
+                                        text: MarkdownUtils.renderMarkdownHtml(root.draftNotes, {
+                                            accentColor: String(root.headerAccent),
+                                            mutedColor: String(root.mutedInk),
+                                            codeBgColor: String(ColorUtils.transparentize(root.ink, 0.88)),
+                                            interactiveCheckboxes: true,
+                                            hideMetaFooter: true
+                                        })
+                                        onLinkActivated: link => {
+                                            const s = String(link || "")
+                                            if (s.startsWith("checkbox:")) {
+                                                const idx = parseInt(s.slice(9), 10)
+                                                if (Number.isInteger(idx)) {
+                                                    const toggled = MarkdownUtils.toggleCheckboxLine(root.draftNotes, idx)
+                                                    root.draftNotes = toggled
+                                                    notesInput.text = toggled
+                                                }
+                                                return
+                                            }
+                                            if (/^https?:\/\//i.test(s))
+                                                Qt.openUrlExternally(s)
+                                        }
+                                        TapHandler {
+                                            acceptedButtons: Qt.LeftButton
+                                            gesturePolicy: TapHandler.ReleaseWithinBounds
+                                            onDoubleTapped: {
+                                                if (String(yearlyMdPreviewText.hoveredLink || "").length > 0)
+                                                    return
+                                                root.yearlyNotesEditMode = true
+                                                Qt.callLater(() => notesInput.forceActiveFocus())
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Flickable {
+                                    id: yearlyNotesEditFlick
+                                    visible: !yearlyNotesBox.showPreview
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: Math.max(46, Math.min(130, notesInput.contentHeight + 12))
+                                    clip: true
+                                    contentWidth: width
+                                    contentHeight: Math.max(height, notesInput.implicitHeight)
+                                    boundsBehavior: Flickable.StopAtBounds
+
+                                    TextArea {
+                                        id: notesInput
+                                        objectName: "yearlyNotesInput"
+                                        width: yearlyNotesEditFlick.width
+                                        height: Math.max(yearlyNotesEditFlick.height, implicitHeight)
+                                        wrapMode: TextArea.Wrap
+                                        selectByMouse: true
+                                        padding: 2
+                                        font.pixelSize: Appearance.font.pixelSize.smaller
+                                        color: root.ink
+                                        placeholderText: Translation.tr("Notes (optional, supports Markdown)")
+                                        placeholderTextColor: root.mutedInk
+                                        background: null
+                                        onTextChanged: root.draftNotes = text
+                                    }
+                                }
+                            }
                         }
 
                         // Color swatches

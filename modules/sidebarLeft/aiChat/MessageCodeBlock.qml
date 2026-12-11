@@ -18,6 +18,45 @@ ColumnLayout {
     property bool enableMouseSelection: false
     property var segmentContent: ({})
     property var segmentLang: "txt"
+    property string _draftContent: ""
+    property bool _hasDraft: false
+    property bool _syncingText: false
+
+    function currentSegmentContent(): string {
+        return root._hasDraft ? root._draftContent : String(root.segmentContent ?? "");
+    }
+
+    function _syncCodeTextArea(): void {
+        root._syncingText = true;
+        try {
+            const wantFormat = root.editing ? TextEdit.PlainText : TextEdit.RichText;
+            if (codeTextArea.textFormat !== wantFormat)
+                codeTextArea.textFormat = wantFormat;
+            codeTextArea.text = root.editing
+                ? (root._hasDraft ? root._draftContent : String(root.segmentContent ?? ""))
+                : CodeHighlighter.highlightCode(String(root.segmentContent ?? ""), root.displayLang, codeTextArea.highlightPalette);
+        } finally {
+            root._syncingText = false;
+        }
+    }
+
+    onEditingChanged: {
+        if (root.editing) {
+            root._draftContent = String(root.segmentContent ?? "");
+            root._hasDraft = false;
+        } else {
+            root._hasDraft = false;
+        }
+        root._syncCodeTextArea();
+    }
+    onSegmentContentChanged: {
+        if (!root.editing)
+            root._syncCodeTextArea();
+    }
+    onDisplayLangChanged: {
+        if (!root.editing)
+            root._syncCodeTextArea();
+    }
     property var messageData: {}
     property bool isCommandRequest: segmentLang === "command" || segmentLang === "approval"
     property var displayLang: segmentLang === "command" ? "bash"
@@ -75,7 +114,7 @@ ColumnLayout {
                     buttonIcon: activated ? "inventory" : "content_copy"
 
                     onClicked: {
-                        Quickshell.clipboardText = segmentContent
+                        Quickshell.clipboardText = root.currentSegmentContent()
                         copyCodeButton.activated = true
                         copyIconTimer.restart()
                     }
@@ -98,12 +137,18 @@ ColumnLayout {
 
                     onClicked: {
                         const downloadPath = FileUtils.trimFileProtocol(Directories.downloads)
-                        Quickshell.execDetached(["/usr/bin/bash", "-c",
-                            `echo '${StringUtils.shellSingleQuoteEscape(segmentContent)}' > '${downloadPath}/code.${segmentLang || "txt"}'`
+                        const safeLang = String(root.segmentLang ?? "").replace(/[^A-Za-z0-9._-]/g, "").replace(/^\.+/, "") || "txt"
+                        const targetPath = `${downloadPath}/code.${safeLang}`
+                        Quickshell.execDetached([
+                            "/usr/bin/bash", "-c",
+                            "/usr/bin/mkdir -p -- \"$(/usr/bin/dirname -- \"$2\")\" && printf '%s\\n' \"$1\" > \"$2\"",
+                            "_",
+                            root.currentSegmentContent(),
+                            targetPath
                         ])
                         Quickshell.execDetached(["/usr/bin/notify-send",
                             Translation.tr("Code saved to file"),
-                            Translation.tr("Saved to %1").arg(`${downloadPath}/code.${segmentLang || "txt"}`),
+                            Translation.tr("Saved to %1").arg(targetPath),
                             "-a", "Shell"
                         ])
                         saveCodeButton.activated = true
@@ -155,7 +200,7 @@ ColumnLayout {
                 spacing: 0
 
                 Repeater {
-                    model: String(root.segmentContent ?? "").split("\n").length
+                    model: String(root.editing && root._hasDraft ? root._draftContent : (root.segmentContent ?? "")).split("\n").length
                     Text {
                         required property int index
                         Layout.fillWidth: true
@@ -223,7 +268,7 @@ ColumnLayout {
                         readOnly: !editing
                         selectByMouse: enableMouseSelection || editing
                         renderType: Text.NativeRendering
-                        textFormat: root.editing ? TextEdit.PlainText : TextEdit.RichText
+                        textFormat: TextEdit.RichText
                         font.family: Appearance.font.family.monospace
                         font.hintingPreference: Font.PreferNoHinting // Prevent weird bold text
                         font.pixelSize: Appearance.font.pixelSize.small
@@ -242,12 +287,16 @@ ColumnLayout {
                             normal: String(messageData.thinking ? Appearance.colors.colSubtext : Appearance.colors.colOnLayer1)
                         })
 
-                        text: root.editing
-                            ? String(root.segmentContent ?? "")
-                            : CodeHighlighter.highlightCode(String(root.segmentContent ?? ""), root.displayLang, highlightPalette)
+                        Component.onCompleted: root._syncCodeTextArea()
+                        onHighlightPaletteChanged: {
+                            if (!root.editing)
+                                root._syncCodeTextArea();
+                        }
                         onTextChanged: {
-                            if (root.editing)
-                                segmentContent = text
+                            if (root.editing && !root._syncingText) {
+                                root._draftContent = text;
+                                root._hasDraft = true;
+                            }
                         }
 
                         Keys.onPressed: (event) => {

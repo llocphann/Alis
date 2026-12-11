@@ -1759,30 +1759,42 @@ MouseArea {
                 root.currentView = "clock"
                 root.hasAttemptedUnlock = false
                 GlobalStates.screenUnlockFailed = false
+                focusEnsureTimer.attempts = 0
+                focusEnsureTimer._needsFocusRetry = true
                 // Force focus when lock activates - delayed to ensure visibility
                 Qt.callLater(() => root.forceActiveFocus())
+            } else {
+                focusEnsureTimer._needsFocusRetry = false
             }
         }
     }
+
+    onVisibleChanged: {
+        if (root.visible && GlobalStates.screenLocked) {
+            focusEnsureTimer.attempts = 0
+            focusEnsureTimer._needsFocusRetry = true
+        }
+    }
     
-    // Ensure focus on first show (workaround for focus issues with Loader)
+    // Ensure focus on every lock activation (workaround for focus issues with Loader)
     Timer {
         id: focusEnsureTimer
         interval: 100
-        running: GlobalStates.screenLocked && root.visible
-        repeat: true
+        property bool _needsFocusRetry: true
         property int attempts: 0
+        running: GlobalStates.screenLocked && root.visible && _needsFocusRetry
+        repeat: true
         onTriggered: {
             attempts++
             if (attempts > 30) {  // Stop after 3 seconds
-                repeat = false
+                _needsFocusRetry = false
                 return
             }
             if (!root.activeFocus && !loginPasswordField.activeFocus) {
                 root.forceActiveFocus()
             } else {
                 // Focus acquired, stop retrying
-                repeat = false
+                _needsFocusRetry = false
             }
         }
         onRunningChanged: {

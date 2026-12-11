@@ -86,7 +86,7 @@ with tempfile.TemporaryDirectory(prefix="alis-planner-rollover-") as temporary:
     config = folder / "config/illogical-impulse"
     config.mkdir()
     (config / "config.json").write_bytes((ROOT / "defaults/config.json").read_bytes())
-    storage = folder / "state/quickshell/user/events.json"
+    storage = folder / "state/quickshell/user/nexus/vault/.nexus/db/planner-events.json"
     storage.parent.mkdir(parents=True)
     monday = datetime.now().replace(hour=9, minute=0, second=0, microsecond=0)
     monday -= timedelta(days=monday.weekday() + 14)

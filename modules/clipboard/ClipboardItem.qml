@@ -37,6 +37,17 @@ RippleButton {
     property bool isSelected: false
     property bool isSearchMatch: true
     property bool copiedFromPanel: false
+    readonly property bool hasSecretToken: !root.imageEntry
+        && /(?:\b(?:ghp_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{16,}|sk-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z\-_]{20,}|xox[baprs]-[0-9A-Za-z-]{10,})\b|\bBearer\s+[A-Za-z0-9._~+\/=-]{16,})/i.test(String(root.itemName ?? ""))
+    property bool revealSecret: false
+
+    function maskSecretTokens(content: string): string {
+        if (!content || !root.hasSecretToken || root.revealSecret)
+            return content;
+        return String(content)
+            .replace(/\b(ghp_|github_pat_|sk-|AIza|xox[baprs]-)([A-Za-z0-9_-]+)/g, "$1••••••")
+            .replace(/\b(Bearer\s+)([A-Za-z0-9._~+\/=-]+)/gi, "$1••••••");
+    }
 
     opacity: root.isSearchMatch ? 1.0 : 0.35
     implicitHeight: rowLayout.implicitHeight + root.buttonVerticalPadding * 2
@@ -111,7 +122,7 @@ RippleButton {
 
         return result;
     }
-    property string displayContent: highlightContent(root.itemName, root.query)
+    property string displayContent: highlightContent(maskSecretTokens(root.itemName), root.query)
 
     property list<string> urls: {
         if (!root.itemName) return [];
@@ -308,6 +319,36 @@ RippleButton {
             }
             horizontalAlignment: Text.AlignRight
             text: root.itemClickActionName
+        }
+
+        // Secret visibility toggle (only shown for detected API/auth tokens)
+        RippleButton {
+            visible: root.hasSecretToken
+            Layout.alignment: Qt.AlignVCenter
+            implicitHeight: 32
+            implicitWidth: 32
+            buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius
+                : Appearance.alisEverywhere ? Appearance.alis.roundingSmall : Appearance.rounding.small
+            colBackgroundHover: Appearance.zzzEverywhere ? Appearance.zzz.paperAlt
+                : Appearance.alisEverywhere ? Appearance.alis.colLayer3Hover : Appearance.colors.colLayer4Hover
+            colRipple: Appearance.zzzEverywhere ? ColorUtils.applyAlpha(Appearance.zzz.accent, 0.26)
+                : Appearance.alisEverywhere ? Appearance.alis.colPrimaryActive : Appearance.colors.colLayer4Active
+            onClicked: root.revealSecret = !root.revealSecret
+
+            contentItem: Item {
+                anchors.centerIn: parent
+                MaterialSymbol {
+                    anchors.centerIn: parent
+                    text: root.revealSecret ? "visibility_off" : "visibility"
+                    font.pixelSize: Appearance.font.pixelSize.large
+                    color: Appearance.zzzEverywhere ? Appearance.zzz.ink
+                        : Appearance.alisEverywhere ? Appearance.alis.colText : Appearance.colors.colOnSurface
+                }
+            }
+
+            StyledToolTip {
+                text: root.revealSecret ? Translation.tr("Hide token") : Translation.tr("Reveal token")
+            }
         }
 
         // Action buttons - keep visible to reserve space, only animate opacity

@@ -36,8 +36,8 @@ class CompanionInstallError(RuntimeError):
     pass
 
 
-def run(*command, cwd=None, capture=False):
-    result = subprocess.run(command, cwd=cwd, text=True, check=True,
+def run(*command, cwd=None, capture=False, timeout=300):
+    result = subprocess.run(command, cwd=cwd, text=True, check=True, timeout=timeout,
                             stdout=subprocess.PIPE if capture else None)
     return result.stdout.strip() if capture else ""
 
@@ -73,11 +73,11 @@ def installed_revision(data_home):
 
 def fetch_pinned_revision(target, remote, revision):
     try:
-        run("git", "fetch", "--depth", "1", "origin", revision, cwd=target)
-    except subprocess.CalledProcessError:
+        run("git", "fetch", "--depth", "1", "origin", revision, cwd=target, timeout=180)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         sibling = ALIS_ROOT.parent / "Alis-Companion"
         if remote == CANONICAL_REMOTE and (sibling / ".git").exists():
-            run("git", "fetch", "--depth", "1", str(sibling), revision, cwd=target)
+            run("git", "fetch", "--depth", "1", str(sibling), revision, cwd=target, timeout=120)
         else:
             raise
 
@@ -228,6 +228,6 @@ if __name__ == "__main__":
     try:
         main()
     except (CompanionInstallError, OSError, subprocess.CalledProcessError,
-            ValueError, json.JSONDecodeError) as exc:
+            subprocess.TimeoutExpired, ValueError, json.JSONDecodeError) as exc:
         print("Alis-Companion integration failed: " + str(exc), file=sys.stderr)
         raise SystemExit(1)

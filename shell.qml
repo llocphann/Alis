@@ -19,6 +19,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.services
+import qs.modules.settings
 
 ShellRoot {
     id: root
@@ -563,13 +564,29 @@ ShellRoot {
 
     IpcHandler {
         target: "mediaControls"
+        function _isAbyss(): bool {
+            return (Config.options?.panelFamily ?? "ii") === "abyss"
+        }
         function toggle(): void {
+            if (_isAbyss()) {
+                const opening = GlobalStates.abyssPopupKind !== "media"
+                GlobalStates.abyssPopupKind = opening ? "media" : ""
+                if (opening) Notifications.timeoutAll()
+                return
+            }
             GlobalStates.mediaControlsOpen = !GlobalStates.mediaControlsOpen
             if (GlobalStates.mediaControlsOpen) Notifications.timeoutAll()
         }
-        function close(): void { GlobalStates.mediaControlsOpen = false }
+        function close(): void {
+            if (GlobalStates.abyssPopupKind === "media")
+                GlobalStates.abyssPopupKind = ""
+            GlobalStates.mediaControlsOpen = false
+        }
         function open(): void {
-            GlobalStates.mediaControlsOpen = true
+            if (_isAbyss())
+                GlobalStates.abyssPopupKind = "media"
+            else
+                GlobalStates.mediaControlsOpen = true
             Notifications.timeoutAll()
         }
     }

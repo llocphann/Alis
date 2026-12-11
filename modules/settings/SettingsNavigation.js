@@ -1,5 +1,5 @@
 // One persisted arrangement; no renderer injects a second forced heading.
-var SCHEMA_VERSION = 15;
+var SCHEMA_VERSION = 16;
 
 function arrange(raw, defaults, pageCount, retired) {
     var saved = null;
@@ -7,7 +7,8 @@ function arrange(raw, defaults, pageCount, retired) {
     var hasSavedGroups = Array.isArray(saved) ? saved.length > 0 : (Array.isArray(saved?.groups) && saved.groups.length > 0);
     var savedVersion = Array.isArray(saved) ? 1 : Number(saved?.version || 0);
     var needsV14Migration = !saved || Array.isArray(saved) || savedVersion < 14;
-    var needsV15Migration = !saved || Array.isArray(saved) || savedVersion < SCHEMA_VERSION;
+    var needsV15Migration = !saved || Array.isArray(saved) || savedVersion < 15;
+    var needsV16Migration = !saved || Array.isArray(saved) || savedVersion < SCHEMA_VERSION;
 
     var groups = Array.isArray(saved) ? saved : saved?.groups;
     if (!Array.isArray(groups) || !groups.length) groups = defaults;
@@ -36,6 +37,14 @@ function arrange(raw, defaults, pageCount, retired) {
             target.pages.push(index); seen.add(index);
         });
     });
+    if (needsV16Migration && hasSavedGroups && pageCount > 40 && !seen.has(40)) {
+        var sysTarget = out.find(function(g) { return g.label.toLowerCase() === "system & power"; })
+            || out.find(function(g) { return g.pages.indexOf(1) >= 0 || g.pages.indexOf(7) >= 0; });
+        if (sysTarget) {
+            sysTarget.pages.push(40);
+            seen.add(40);
+        }
+    }
     for (var index = 0; index < pageCount; index++) {
         if (seen.has(index)) continue;
         var home = (defaults || []).find(g => Array.isArray(g.pages) && g.pages.indexOf(index) >= 0);

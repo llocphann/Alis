@@ -8,7 +8,6 @@ import qs.modules.common.widgets
 import qs.modules.overview as OverviewModule
 import QtQuick
 import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects as GE
 import Quickshell
 import Quickshell.Widgets
 import Quickshell.Wayland

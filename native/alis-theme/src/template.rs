@@ -273,7 +273,7 @@ fn token_namespace(
 
 fn rgb_triplet(value: &str) -> Option<String> {
     let value = value.strip_prefix('#')?;
-    if value.len() != 6 {
+    if !value.is_ascii() || value.len() != 6 {
         return None;
     }
     let red = u8::from_str_radix(&value[0..2], 16).ok()?;
@@ -489,5 +489,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(rendered, "#102030|A0B0C0|16, 32, 48|/wall/paper.png");
+    }
+
+    #[test]
+    fn rgb_triplet_rejects_short_and_non_ascii_without_panic() {
+        assert_eq!(rgb_triplet("#fff"), None);
+        assert_eq!(rgb_triplet("#aééx"), None);
+        assert_eq!(rgb_triplet("#ééé"), None);
+        assert_eq!(rgb_triplet("#102030"), Some("16, 32, 48".to_owned()));
     }
 }

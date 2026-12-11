@@ -306,8 +306,8 @@ Item { // Notification item area
                     elide: Text.ElideRight
                     wrapMode: Text.Wrap // Needed for proper eliding????
                     maximumLineCount: 1
-                    textFormat: root.compactUnexpanded ? Text.PlainText : Text.StyledText
-                    text: root.compactUnexpanded ? root.compactPreviewText : root.processedNotificationBodyText
+                    textFormat: Text.PlainText
+                    text: root.compactPreviewText
                 }
 
                 // Inline per-item Copy + Dismiss buttons for multi-notification groups
@@ -401,9 +401,11 @@ Item { // Notification item area
                     }
                     wrapMode: Text.Wrap
                     elide: Text.ElideRight
+                    lineHeight: 1.28
+                    maximumLineCount: root.popup ? 6 : 14
                     textFormat: Text.RichText
                     text: root.notificationObject
-                        ? `<style>img{max-width:100%;}</style>${root.processedNotificationBodyText}`
+                        ? `<style>img{max-width:100%;} code{font-family:monospace;}</style>${root.processedNotificationBodyText}`
                         : ""
 
                     onLinkActivated: (link) => {

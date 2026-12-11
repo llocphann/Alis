@@ -121,14 +121,6 @@ Item {
             cancelPageDrag()
     }
     Keys.onEscapePressed: event => {event.accepted=root.cancelPageDrag()}
-    WheelHandler {
-        target: null
-        orientation: Qt.Horizontal
-        blocking: false
-        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-        enabled: root.navigationAllowed && root.pageCount > 1 && !root.editMode
-        onWheel: event => root.horizontalWheel(event)
-    }
     Keys.onLeftPressed: event => {
         if (root.navigationAllowed && !root.editMode && root.navigationPage > 0) {
             if (event.isAutoRepeat) {

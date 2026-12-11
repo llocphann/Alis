@@ -259,6 +259,21 @@ ContentPage {
                     }
                     SettingsSwitch {
                         Layout.fillWidth: true
+                        buttonIcon: "neurology"
+                        text: Translation.tr("LM Studio")
+                        autoToggle: false
+                        checked: Config.options?.appearance?.wallpaperTheming?.enableLmStudio ?? true
+                        onToggledByUser: nextChecked => {
+                            root.setAppThemingValue("appearance.wallpaperTheming.enableLmStudio", nextChecked)
+                            if (!nextChecked)
+                                Quickshell.execDetached(["/usr/bin/bash", Directories.scriptsPath + "/colors/modules/85-lm-studio.sh", "--disable"])
+                        }
+                        StyledToolTip {
+                            text: Translation.tr("Apply Material You colors to LM Studio desktop app")
+                        }
+                    }
+                    SettingsSwitch {
+                        Layout.fillWidth: true
                         buttonIcon: "language"
                         text: Translation.tr("Web browsers")
                         autoToggle: false

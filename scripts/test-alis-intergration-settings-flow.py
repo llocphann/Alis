@@ -224,18 +224,27 @@ with tempfile.TemporaryDirectory(prefix="alis-plugin-flow-") as tmp:
     insp2 = status_mod.inspect(shell, data_home)
     assert insp2["installedPluginIds"] == ["nexus", "spaced_repetition", "exercises_tracker"]
 
-    # Remove one plugin removes only its isolated dir and keeps the others installed.
-    res3 = manager_mod.operate("remove-plugin", home, shell, plugin_id="nexus")
-    assert res3["installedPluginIds"] == ["spaced_repetition", "exercises_tracker"]
-    assert not (home / "plugins" / "nexus").exists()
-    assert (home / "plugins" / "spaced_repetition").is_dir()
+    # Nexus is a built-in non-removable plugin: remove-plugin must be rejected.
+    try:
+        manager_mod.operate("remove-plugin", home, shell, plugin_id="nexus")
+        raise AssertionError("Built-in nexus plugin removal should have been rejected")
+    except ValueError:
+        pass
+    assert (home / "plugins" / "nexus").is_dir()
+
+    # Remove one removable plugin removes only its isolated dir and keeps the others installed.
+    res3 = manager_mod.operate("remove-plugin", home, shell, plugin_id="spaced_repetition")
+    assert res3["installedPluginIds"] == ["nexus", "exercises_tracker"]
+    assert not (home / "plugins" / "spaced_repetition").exists()
+    assert (home / "plugins" / "nexus").is_dir()
+    assert (home / "plugins" / "exercises_tracker").is_dir()
     insp3 = status_mod.inspect(shell, data_home)
-    assert [p["id"] for p in insp3["plugins"]] == ["spaced_repetition", "exercises_tracker"]
+    assert [p["id"] for p in insp3["plugins"]] == ["nexus", "exercises_tracker"]
 
     # Base-v2 without installed-plugins.json only recognizes plugins actually extracted under plugins/.
     (home / "installed-plugins.json").unlink()
     base_no_list = status_mod.inspect(shell, data_home)
-    assert [p["id"] for p in base_no_list["plugins"]] == ["spaced_repetition", "exercises_tracker"]
+    assert [p["id"] for p in base_no_list["plugins"]] == ["nexus", "exercises_tracker"]
 
     # Monolithic install-all installs all 7 plugins cleanly.
     all_from_partial = manager_mod.operate(
@@ -257,10 +266,12 @@ with tempfile.TemporaryDirectory(prefix="alis-plugin-flow-") as tmp:
     rem_legacy = manager_mod.operate("remove-plugin", home, shell, plugin_id="tlp")
     assert rem_legacy["installedPluginIds"] == all_ids[1:]
 
-    # Empty selection [] while current symlink exists -> install-all restores all 7 plugins.
+    # Removing all removable plugins leaves built-in nexus installed -> install-all restores all 7 plugins.
     for pid in all_ids:
+        if pid == "nexus":
+            continue
         manager_mod.operate("remove-plugin", home, shell, plugin_id=pid)
-    assert status_mod.inspect(shell, data_home)["installedPluginIds"] == []
+    assert status_mod.inspect(shell, data_home)["installedPluginIds"] == ["nexus"]
     all_from_empty = manager_mod.operate(
         "install-all", home, shell,
         revision_fetch=lambda: rev,

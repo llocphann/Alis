@@ -158,7 +158,7 @@ with tempfile.TemporaryDirectory(prefix="alis-planner-multidate-") as temp:
     config=folder/"config/illogical-impulse"
     config.mkdir()
     (config/"config.json").write_bytes((ROOT/"defaults/config.json").read_bytes())
-    storage=folder/"state/quickshell/user/events.json"
+    storage=folder/"state/quickshell/user/nexus/vault/.nexus/db/planner-events.json"
     storage.parent.mkdir(parents=True)
     storage.write_text(json.dumps({"nextId":1,"events":[]}))
     result=run_qs(folder,env,timeout=18)

@@ -16,11 +16,16 @@ Rectangle {
     // Optional semantic role consumed only by Abyss post-allocation vacancy
     // borrowing. Ordinary/modal WindowDialog geometry remains unchanged.
     property string liquidVacancyRole: ""
+    // Content-fitted connectivity dialogs can gate vertical vacancy borrowing
+    // so short/empty lists stay snug instead of stretching into dead space.
+    property bool liquidVacancyExpandable: true
     property var liquidOwner: null
     readonly property bool liquidHosted: liquidOwner?.activeDialog === root
-    readonly property bool effectiveEmbedded: embeddedPresentation || liquidHosted
+    readonly property bool liquidRetaining: liquidOwner?.closingDialog === root
+    readonly property bool effectiveEmbedded: embeddedPresentation || liquidHosted || liquidRetaining
     readonly property real liquidWidth: Math.round(backgroundWidth)
-    readonly property real liquidHeight: dialogBackground.resolvedHeight
+    readonly property real liquidHeight: Math.round(root.backgroundHeight >= 0
+        ? root.backgroundHeight : contentColumn.implicitHeight)
     function syncLiquidHost(): void {
         if (embeddedPresentation) return
         if (show && !liquidOwner) {
@@ -37,6 +42,38 @@ Rectangle {
     }
     Component.onCompleted: Qt.callLater(syncLiquidHost)
     Component.onDestruction: if (liquidOwner) liquidOwner.releaseDialog(root,false)
+
+    // Keep liquid-hosted dialogs locked to their Abyss content canvas even if
+    // the originating ToggleDialog Loader resizes while the sidebar shifts.
+    // QQuickLoader::geometryChange mutates item width/height imperatively, so
+    // guard both bindings and imperative overwrites.
+    function _enforceLiquidContentSize(): void {
+        if (!(root.liquidHosted || root.liquidRetaining))
+            return
+        const cp = root.liquidOwner?.dialogHost?.contentParent
+        if (!cp)
+            return
+        if (Math.abs(root.width - cp.width) > 0.5)
+            root.width = cp.width
+        if (Math.abs(root.height - cp.height) > 0.5)
+            root.height = cp.height
+    }
+    onWidthChanged: _enforceLiquidContentSize()
+    onHeightChanged: _enforceLiquidContentSize()
+    Binding {
+        target: root
+        property: "width"
+        value: root.liquidOwner?.dialogHost?.contentParent?.width ?? root.liquidWidth
+        when: (root.liquidHosted || root.liquidRetaining) && Boolean(root.liquidOwner?.dialogHost?.contentParent)
+        restoreMode: Binding.RestoreNone
+    }
+    Binding {
+        target: root
+        property: "height"
+        value: root.liquidOwner?.dialogHost?.contentParent?.height ?? root.liquidHeight
+        when: (root.liquidHosted || root.liquidRetaining) && Boolean(root.liquidOwner?.dialogHost?.contentParent)
+        restoreMode: Binding.RestoreNone
+    }
     // Embedded owners can lower dialog density without changing modal dialogs.
     property real contentSpacing: 16
     property color embeddedBackgroundColor: "transparent"
@@ -68,11 +105,12 @@ Rectangle {
         : (root.show ? Appearance.colors.colScrim
             : ColorUtils.transparentize(Appearance.colors.colScrim))
     Behavior on color {
+        enabled: Appearance.animationsEnabled
         animation: ColorAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
     }
     visible: root.effectiveEmbedded
-        ? root.show
-        : (root.show || dialogBackground.implicitHeight > 0 || contentColumn.opacity > 0)
+        ? (root.show || root.liquidRetaining)
+        : (root.liquidOwner ? false : (root.show || dialogBackground.implicitHeight > 0 || contentColumn.opacity > 0))
 
     onShowChanged: {
         dialogBackgroundHeightAnimation.easing.bezierCurve = show
@@ -117,6 +155,7 @@ Rectangle {
         readonly property real contentPad: Math.max(radius, Appearance.sizes.spacingLarge)
         implicitHeight: root.show ? resolvedHeight : 0
         Behavior on implicitHeight {
+            enabled: Appearance.animationsEnabled
             NumberAnimation {
                 id: dialogBackgroundHeightAnimation
                 duration: Appearance.animation.elementMoveFast.duration
@@ -125,6 +164,7 @@ Rectangle {
             }
         }
         Behavior on y {
+            enabled: Appearance.animationsEnabled
             NumberAnimation {
                 duration: dialogBackgroundHeightAnimation.duration
                 easing.type: dialogBackgroundHeightAnimation.easing.type
@@ -158,10 +198,11 @@ Rectangle {
             : Math.max(0, dialogBackground.resolvedHeight
                 - dialogBackground.contentPad * 2)
         spacing: root.contentSpacing
-        opacity: root.show ? 1 : 0
+        opacity: (root.effectiveEmbedded || root.liquidOwner) ? 1 : (root.show ? 1 : 0)
         visible: opacity > 0
-        enabled: root.show
+        enabled: root.show || root.liquidRetaining
         Behavior on opacity {
+            enabled: Appearance.animationsEnabled && !root.effectiveEmbedded && !root.liquidOwner
             animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
         }
     }

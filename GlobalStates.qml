@@ -208,8 +208,11 @@ Singleton {
     property string settingsOverlayRequestedSection: "" // Optional deep-link target inside the requested page
     property int settingsOverlayCurrentPage: -1 // Published by whichever overlay chrome is loaded
     property var _settingsNativeDialogs: ({})
+    property bool _settingsNativeDialogHasKeys: false
+    property bool _settingsNativeDialogUpdating: false
+    property bool _settingsNativeDialogSyncQueued: false
     readonly property bool settingsNativeDialogOpen:
-        Object.keys(root._settingsNativeDialogs).length > 0
+        root._settingsNativeDialogHasKeys
         || (NiriService.polkitDialogWindowOpen ?? false)
         || (AlisIntergration.authorizationPending ?? false)
 
@@ -243,6 +246,26 @@ Singleton {
         }
     }
 
+    function _flushSettingsNativeDialogState(): void {
+        if (root._settingsNativeDialogUpdating) {
+            root._settingsNativeDialogSyncQueued = true
+            return
+        }
+        root._settingsNativeDialogUpdating = true
+        try {
+            root._settingsNativeDialogSyncQueued = false
+            const hasKeys = Object.keys(root._settingsNativeDialogs ?? {}).length > 0
+            if (root._settingsNativeDialogHasKeys !== hasKeys)
+                root._settingsNativeDialogHasKeys = hasKeys
+        } finally {
+            root._settingsNativeDialogUpdating = false
+        }
+        if (root._settingsNativeDialogSyncQueued) {
+            root._settingsNativeDialogSyncQueued = false
+            Qt.callLater(root._flushSettingsNativeDialogState)
+        }
+    }
+
     function setSettingsNativeDialogVisible(dialogKey: string, visible: bool): void {
         const key = String(dialogKey ?? "").trim()
         if (!key) return
@@ -252,6 +275,7 @@ Singleton {
         else
             delete next[key]
         root._settingsNativeDialogs = next
+        root._flushSettingsNativeDialogState()
     }
 
     property bool regionSelectorOpen: false
@@ -563,9 +587,13 @@ Singleton {
         const connected = Quickshell.screens
             .map(screen => String(screen?.name ?? ""))
             .filter(name => name.length > 0)
-        if (!Array.isArray(allowedOutputs) || allowedOutputs.length === 0)
+        const allowed = Array.isArray(allowedOutputs)
+            ? allowedOutputs
+            : (allowedOutputs && typeof allowedOutputs === "object" && typeof allowedOutputs.length === "number" && allowedOutputs.objectName === undefined
+                ? Array.from(allowedOutputs) : [])
+        if (allowed.length === 0)
             return connected
-        const enabled = connected.filter(name => allowedOutputs.includes(name))
+        const enabled = connected.filter(name => allowed.includes(name))
         return enabled.length > 0 ? enabled : connected
     }
 

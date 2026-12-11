@@ -106,6 +106,17 @@ Singleton {
         if (!root.localMusicMprisDemanded)
             root.localMusicMprisDemanded = true
     }
+    function demandAlisFiles(): bool {
+        if (root.alisFiles)
+            return true
+        if (!root.alisFilesEnabled || root.loadFailed || worker.status === Loader.Error)
+            return false
+        if (!root.available && !probe.running && !root.initialProbeDone)
+            root.refresh()
+        else if (worker.active)
+            root.syncWorkerSource()
+        return true
+    }
     readonly property bool enabled: tlpEnabled || thinkfanEnabled || nexusEnabled || spacedRepetitionEnabled || exercisesTrackerEnabled || alisFilesEnabled || localMusicEnabled
     readonly property var session: worker.status === Loader.Ready ? worker.item : null
     readonly property var nexus: session?.nexus ?? null
@@ -328,9 +339,27 @@ Singleton {
             return
         _runManager("install-plugin", pluginId)
     }
+    readonly property var nonRemovablePluginIds: ["nexus"]
+
+    function isPluginRemovable(pluginId): bool {
+        if (typeof pluginId !== "string" || pluginId.length === 0)
+            return false
+        if (root.nonRemovablePluginIds.includes(pluginId))
+            return false
+        const entry = root.pluginCatalog.find(p => p && p.id === pluginId)
+            ?? root.installedPlugins.find(p => p && p.id === pluginId)
+        if (entry && entry.removable === false)
+            return false
+        return true
+    }
+
     function removePlugin(pluginId): void {
         if (typeof pluginId !== "string" || pluginId.length === 0)
             return
+        if (!root.isPluginRemovable(pluginId)) {
+            root.managerError = Translation.tr("Nexus is a built-in plugin and cannot be uninstalled. Disable it instead.")
+            return
+        }
         if (Config.ready) {
             if (pluginId === "exercises_tracker")
                 setExercisesTrackerEnabled(false)
@@ -448,24 +477,12 @@ Singleton {
             return packageRoot.length > 0 ? (packageRoot + "/scripts/integrations/exercises_tracker.py") : ""
         return resolveEntryPath("plugins/exercises_tracker/scripts/integrations/exercises_tracker.py")
     }
-    function _writeExercisesPrefs(enabledValue): void {
-        exercisesPrefsDirProc.pendingPayload = JSON.stringify({
-            schemaVersion: 2,
-            enabled: enabledValue === true,
-            migratedToConfig: true
-        }, null, 2) + "\n"
-        const dirPath = `${Directories.stateUserPath}/exercises-tracker`
-        if (!exercisesPrefsDirProc.running) {
-            exercisesPrefsDirProc.command = ["/usr/bin/mkdir", "-p", dirPath]
-            exercisesPrefsDirProc.running = true
-        }
-    }
     function _syncLegacyExercisesPrefs(): void {
         if (!root._pendingLegacyPrefsSync || !Config.ready)
             return
         root._pendingLegacyPrefsSync = false
-        Config.setNestedValue("integrations.alisIntergration.exercises_tracker", root._explicitExercisesTrackerEnabled)
-        root._writeExercisesPrefs(root._explicitExercisesTrackerEnabled)
+        if (!Config.hasPersistedKey("integrations.alisIntergration.exercises_tracker"))
+            Config.setNestedValue("integrations.alisIntergration.exercises_tracker", root._explicitExercisesTrackerEnabled)
     }
     function setExercisesTrackerEnabled(value): void {
         if (managerBusy)
@@ -476,7 +493,6 @@ Singleton {
         Config.setNestedValue("integrations.alisIntergration.exercises_tracker", nextVal)
         if (nextVal && (Config.options?.dashboard?.exercisesTracker?.enable ?? true) === false)
             Config.setNestedValue("dashboard.exercisesTracker.enable", true)
-        root._writeExercisesPrefs(nextVal)
     }
     function backendSource(kind): string {
         if (!nexusEnabled || !available) return ""
@@ -895,7 +911,7 @@ Singleton {
                 return
             }
             const workerErrored = worker.status === Loader.Error || root.loadFailed
-            if (!workerErrored && (!Config.ready || probe.running || (root.exercisesTrackerEnabled && (!worker.active || worker.status === Loader.Loading || Boolean(root.session?.exercisesTrackerLoading) || (root.session === null))))) {
+            if (!workerErrored && (!Config.ready || probe.running || (root.exercisesTrackerEnabled && (!root.exercisesTrackerDemanded || !worker.active || worker.status === Loader.Loading || Boolean(root.session?.exercisesTrackerLoading) || (root.session === null))))) {
                 root._pendingExercisesTrackerOpen = true
                 root.demandExercisesTracker()
                 return
@@ -920,6 +936,7 @@ Singleton {
                 root._syncLegacyExercisesPrefs()
         }
     }
+    // One-time read-only migration from legacy exercises-tracker/prefs.json into Alis Config (no external writes).
     FileView {
         id: exercisesPrefsFileView
         path: "file://" + root.exercisesTrackerPrefsPath
@@ -939,18 +956,6 @@ Singleton {
             } catch (_e) {}
         }
         onLoadFailed: {}
-    }
-    Process {
-        id: exercisesPrefsDirProc
-        property string pendingPayload: ""
-        running: false
-        onExited: {
-            if (exercisesPrefsDirProc.pendingPayload.length > 0) {
-                const payload = exercisesPrefsDirProc.pendingPayload
-                exercisesPrefsDirProc.pendingPayload = ""
-                exercisesPrefsFileView.setText(payload)
-            }
-        }
     }
     Component.onCompleted: {
         root.refresh()

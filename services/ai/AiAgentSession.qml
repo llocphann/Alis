@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "AiReasoning.js" as Reasoning
+import "AiHttpErrorHelper.js" as HttpErrorHelper
 
 // Versioned agent-turn session owned by a consumer of Ai (such as Companion).
 // Supports structured schema tool calls and token usage reporting while keeping
@@ -85,6 +86,7 @@ QtObject {
         toolCalls = []
         tokenUsage = {inputTokens: 0, outputTokens: 0, totalTokens: 0}
         error = ""; httpStatus = 0; cancelled = false; timedOut = false
+        transport.errorBuffer = ""
         token = String(requestToken); busy = true
         const generation = ++serial
         Qt.callLater(() => {
@@ -113,13 +115,14 @@ QtObject {
                         args: fin.functionCall.args ?? ({})
                     }])
                 }
-            } catch (e) { error = "AI reply could not be decoded." }
+            } catch (e) { if (httpStatus < 400) error = "AI reply could not be decoded." }
             if (timedOut) error = "AI request timed out."
-            else if (httpStatus >= 400) error = "AI request failed (HTTP " + httpStatus + "). Check AI settings."
-            else if (exitCode !== 0 && !error) error = "AI request could not finish."
+            else if (httpStatus >= 400) error = HttpErrorHelper.formatHttpError(httpStatus, transport.errorBuffer, error)
+            else if (exitCode !== 0 && !error) error = HttpErrorHelper.formatHttpError(0, transport.errorBuffer, "") || "AI request could not finish."
             else if (!String(message?.content ?? "").trim() && toolCalls.length === 0 && !error)
-                error = "The model returned no text."
+                error = HttpErrorHelper.formatHttpError(0, transport.errorBuffer, "") || "The model returned no text."
         }
+        transport.errorBuffer = ""
         const result = String(message?.content ?? "").slice(0, 6000)
         const requestToken = token
         const currentCalls = toolCalls.slice()
@@ -141,6 +144,7 @@ QtObject {
 
     property Process transport: Process {
         id: transport
+        property string errorBuffer: ""
         stdinEnabled: true
         onStarted: { write(JSON.stringify(root.payload) + "\n"); deadline.restart() }
         stdout: SplitParser {
@@ -154,9 +158,12 @@ QtObject {
                     root.error = "AI reply exceeded the conversation limit."
                     transport.signal(15); return
                 }
+                if (transport.errorBuffer.length < 8192 && (!line.startsWith("data:") || line.includes("\"error\""))) {
+                    transport.errorBuffer += (transport.errorBuffer ? "\n" : "") + line
+                }
                 try {
                     const json = JSON.parse(line.replace(/^data:\s*/, ""))
-                    if (json.error) root.error = "The AI provider rejected this request. Check AI settings."
+                    if (json.error) root.error = HttpErrorHelper.extractProviderError(line) || "The AI provider rejected this request. Check AI settings."
                 } catch (e) {}
                 try {
                     const result = root.strategy.parseResponseLine(line, root.message)

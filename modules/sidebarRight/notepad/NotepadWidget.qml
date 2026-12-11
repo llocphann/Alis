@@ -73,7 +73,7 @@ Item {
     readonly property int wordCount: textArea.text.trim().length > 0
         ? textArea.text.trim().split(/\s+/).length : 0
     readonly property int tabCount: Notepad.tabs.length
-    readonly property string attachmentDirectory: Directories.stateUserPath + "/notepad-attachments"
+    readonly property string attachmentDirectory: Directories.nexusQuickNotesAttachmentsPath
     readonly property var imageUrls:
         MarkdownNote.attachmentUrls(textArea.text, root.attachmentDirectory)
     readonly property bool attachmentBusy: clipboardProc.pending

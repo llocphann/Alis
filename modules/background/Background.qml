@@ -1753,6 +1753,7 @@ Scope {
                                 cache: false
                                 asynchronous: true
                                 smooth: true
+                                sourceSize: wallpaper.sourceSize
                             }
 
                             MultiEffect {

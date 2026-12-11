@@ -24,6 +24,8 @@ StyledFlickable {
     property string searchText: ""
     property string selectedCategory: "all" // "all" | <category name> | "disabled"
     property bool addKeybindExpanded: false
+    property string _pendingAddActionText: ""
+    property bool _pendingAddFocus: false
     property string expandedRowKey: ""
     property string expandedRowMode: "" // "" | "editing" | "confirmDelete"
 
@@ -78,7 +80,8 @@ StyledFlickable {
         "XF86AudioMute": "Mute", "XF86AudioMicMute": "MicMute",
         "XF86AudioPlay": "Play", "XF86AudioPause": "Pause",
         "XF86AudioNext": "Next", "XF86AudioPrev": "Prev",
-        "XF86MonBrightnessUp": "Bright+", "XF86MonBrightnessDown": "Bright-"
+        "XF86MonBrightnessUp": "Bright+", "XF86MonBrightnessDown": "Bright-",
+        "XF86Favorites": "Favorites"
     })
 
     readonly property var quickSystemActions: [
@@ -348,10 +351,14 @@ StyledFlickable {
     }
 
     function focusPrimarySurface(): void {
-        if (root.addKeybindExpanded)
-            addComboInput.focusInput()
-        else
+        if (root.addKeybindExpanded) {
+            if (addDrawerLoader.item)
+                addDrawerLoader.item.comboInput.focusInput()
+            else
+                root._pendingAddFocus = true
+        } else {
             root.forceActiveFocus()
+        }
     }
 
     // ── Pending shortcut handoff from DefaultApps / Autostart ───────────────
@@ -362,8 +369,12 @@ StyledFlickable {
         root.expandedRowKey = ""
         root.expandedRowMode = ""
         root.addKeybindExpanded = true
-        addActionBuilder.actionText = pendingAct
-        addActionBuilder.pickerMode = "app"
+        if (addDrawerLoader.item) {
+            addDrawerLoader.item.actionBuilder.actionText = pendingAct
+            addDrawerLoader.item.actionBuilder.pickerMode = "app"
+        } else {
+            root._pendingAddActionText = pendingAct
+        }
         const label = String(AppLauncher.pendingShortcutLabel ?? "").trim()
         root._statusMsg = label
             ? (Translation.tr("Selected application for shortcut: ") + label + " — " + Translation.tr("enter a key combination below."))
@@ -373,7 +384,12 @@ StyledFlickable {
         statusHideTimer.stop()
         AppLauncher.clearPendingShortcut()
         root.contentY = 0
-        Qt.callLater(() => addComboInput.focusInput())
+        Qt.callLater(() => {
+            if (addDrawerLoader.item)
+                addDrawerLoader.item.comboInput.focusInput()
+            else
+                root._pendingAddFocus = true
+        })
     }
 
     Component.onCompleted: {
@@ -396,10 +412,14 @@ StyledFlickable {
         target: NiriKeybinds
         function onBindSaved(keyCombo): void {
             if (root._pendingFormSource === "add") {
-                addComboInput.comboText = ""
-                addActionBuilder.actionText = ""
-                addActionBuilder.optionsText = ""
-                addActionBuilder.pickerMode = "app"
+                if (addDrawerLoader.item) {
+                    addDrawerLoader.item.comboInput.comboText = ""
+                    addDrawerLoader.item.actionBuilder.actionText = ""
+                    addDrawerLoader.item.actionBuilder.optionsText = ""
+                    addDrawerLoader.item.actionBuilder.pickerMode = "app"
+                }
+                root._pendingAddActionText = ""
+                root._pendingAddFocus = false
                 root.addKeybindExpanded = false
             } else if (root._pendingFormSource === "edit") {
                 root.expandedRowKey = ""
@@ -822,7 +842,12 @@ StyledFlickable {
                             root.cancelRecording()
                         root.addKeybindExpanded = next
                         if (next)
-                            Qt.callLater(() => addComboInput.focusInput())
+                            Qt.callLater(() => {
+                                if (addDrawerLoader.item)
+                                    addDrawerLoader.item.comboInput.focusInput()
+                                else
+                                    root._pendingAddFocus = true
+                            })
                     }
 
                     contentItem: Item {
@@ -938,7 +963,7 @@ StyledFlickable {
             enabled: root.addKeybindExpanded
             visible: height > 0.5 || root.addKeybindExpanded
             implicitHeight: Layout.preferredHeight
-            Layout.preferredHeight: root.addKeybindExpanded ? (addDrawerCard.implicitHeight + 2) : 0
+            Layout.preferredHeight: root.addKeybindExpanded ? ((addDrawerLoader.item?.implicitHeight ?? 0) + 2) : 0
 
             Behavior on Layout.preferredHeight {
                 enabled: Appearance.animationsEnabled
@@ -948,18 +973,44 @@ StyledFlickable {
                 }
             }
 
-            Rectangle {
-                id: addDrawerCard
+            Loader {
+                id: addDrawerLoader
                 anchors {
                     left: parent.left
                     right: parent.right
                     top: parent.top
                 }
-                implicitHeight: addFormColumn.implicitHeight + 24
-                radius: Appearance.rounding.normal
-                color: root.colSurfaceL1
-                border.width: 1
-                border.color: root.colBorderSubtle
+                active: root.addKeybindExpanded || addKeybindDrawer.height > 0.5
+                onLoaded: {
+                    if (!item)
+                        return
+                    if (root._pendingAddActionText.length > 0) {
+                        item.actionBuilder.actionText = root._pendingAddActionText
+                        item.actionBuilder.pickerMode = "app"
+                        root._pendingAddActionText = ""
+                    }
+                    if (root._pendingAddFocus) {
+                        root._pendingAddFocus = false
+                        Qt.callLater(() => {
+                            if (addDrawerLoader.item)
+                                addDrawerLoader.item.comboInput.focusInput()
+                        })
+                    }
+                }
+                sourceComponent: addDrawerCardComponent
+            }
+
+            Component {
+                id: addDrawerCardComponent
+                Rectangle {
+                    id: addDrawerCard
+                    property alias comboInput: addComboInput
+                    property alias actionBuilder: addActionBuilder
+                    implicitHeight: addFormColumn.implicitHeight + 24
+                    radius: Appearance.rounding.normal
+                    color: root.colSurfaceL1
+                    border.width: 1
+                    border.color: root.colBorderSubtle
 
                 ColumnLayout {
                     id: addFormColumn
@@ -1062,6 +1113,7 @@ StyledFlickable {
                         Layout.minimumWidth: 0
                     }
                 }
+            }
             }
         }
 
@@ -1585,10 +1637,22 @@ StyledFlickable {
 
                 Repeater {
                     model: comboInput.parsed.mods
-                    delegate: KeyboardKey {
+                    delegate: RowLayout {
+                        required property int index
                         required property var modelData
+                        spacing: 4
                         Layout.alignment: Qt.AlignVCenter
-                        key: root.keySubstitutions[modelData] ?? modelData
+                        StyledText {
+                            visible: parent.index > 0
+                            Layout.alignment: Qt.AlignVCenter
+                            text: "+"
+                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            color: Appearance.colors.colSubtext
+                        }
+                        KeyboardKey {
+                            Layout.alignment: Qt.AlignVCenter
+                            key: root.keySubstitutions[parent.modelData] ?? parent.modelData
+                        }
                     }
                 }
 
@@ -1838,12 +1902,17 @@ StyledFlickable {
             return Quickshell.iconPath(raw, true)
         }
 
-        IconImage {
+        Image {
             id: sIconImg
             anchors.centerIn: parent
             width: Math.max(14, sAppIcon.boxSize - 6)
             height: width
-            implicitSize: Math.max(14, sAppIcon.boxSize - 6)
+            sourceSize: Qt.size(64, 64)
+            fillMode: Image.PreserveAspectFit
+            smooth: true
+            mipmap: true
+            asynchronous: true
+            cache: true
             source: sAppIcon.resolvedPath
             visible: status === Image.Ready && source.toString() !== ""
         }
@@ -2259,10 +2328,22 @@ StyledFlickable {
 
                     Repeater {
                         model: kbRow.mods
-                        delegate: KeyboardKey {
+                        delegate: RowLayout {
+                            required property int index
                             required property var modelData
+                            spacing: 4
                             Layout.alignment: Qt.AlignVCenter
-                            key: root.keySubstitutions[modelData] ?? modelData
+                            StyledText {
+                                visible: parent.index > 0
+                                Layout.alignment: Qt.AlignVCenter
+                                text: "+"
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                color: Appearance.colors.colSubtext
+                            }
+                            KeyboardKey {
+                                Layout.alignment: Qt.AlignVCenter
+                                key: root.keySubstitutions[parent.modelData] ?? parent.modelData
+                            }
                         }
                     }
 

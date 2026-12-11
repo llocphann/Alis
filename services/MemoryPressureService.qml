@@ -218,6 +218,8 @@ Singleton {
     property int _qsVramScanFd: -1
     readonly property int _qsVramScanMaxFd: 256
     property bool _qsVramScanFromCache: false
+    property int _qsVramMissBackoffTicks: 0
+    readonly property int _qsVramMissBackoffMax: 15
 
     function _parseFdinfoVramKb(rawText: string): real {
         const text = String(rawText ?? "")
@@ -242,6 +244,10 @@ Singleton {
             root._qsVramScanFd = root._qsVramFd
             root._qsVramScanFromCache = true
             root._triggerAsyncFileView(qsFdinfoFile, `/proc/self/fdinfo/${root._qsVramFd}`)
+            return
+        }
+        if (root._qsVramMissBackoffTicks > 0) {
+            root._qsVramMissBackoffTicks--
             return
         }
         root._qsVramScanFromCache = false
@@ -272,6 +278,7 @@ Singleton {
         } else {
             root._qsVramScanFd = -1
             root._qsVramFd = -1
+            root._qsVramMissBackoffTicks = root._qsVramMissBackoffMax
             root.currentQsVramUsedMb = 0
             Qt.callLater(() => {
                 if (root._qsVramScanFd === -1)
@@ -288,6 +295,7 @@ Singleton {
         if (kb >= 0) {
             root._qsVramFd = fd
             root._qsVramScanFromCache = false
+            root._qsVramMissBackoffTicks = 0
             root.currentQsVramUsedMb = Math.round(kb / 1024)
             return
         }

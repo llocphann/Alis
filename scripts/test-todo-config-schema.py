@@ -10,7 +10,7 @@ defaults = json.loads((ROOT / "defaults" / "config.json").read_text(encoding="ut
 
 required_qml = [
     "property JsonObject todo: JsonObject {",
-    'property string backend: "internal"',
+    'property string backend: "nexus"',
     "property bool autoLinkNexus: true",
     "property JsonObject nexus: JsonObject {",
     'property string vaultPath: ""',
@@ -30,7 +30,7 @@ for snippet in required_qml:
     assert snippet in config_qml, f"Todo config schema lost: {snippet}"
 
 expected = {
-    "backend": "internal",
+    "backend": "nexus",
     "autoLinkNexus": True,
     "nexus": {
         "vaultPath": "",
@@ -49,6 +49,6 @@ expected = {
     },
 }
 assert defaults.get("todo") == expected, "defaults/config.json Todo defaults drifted"
-assert defaults["todo"]["backend"] == "internal", "Nexus must remain opt-in"
+assert defaults["todo"]["backend"] == "nexus", "Nexus must be the built-in default Todo backend"
 
 print("Todo backend config schema contract: PASS")

@@ -683,12 +683,43 @@ Singleton {
 
     // Sound names available in the current theme (feeds settings pickers)
     property var themeSounds: []
-    onAudioThemeChanged: themeSoundsProc.running = true
+    function _validSoundToken(val) {
+        const s = String(val ?? "").trim();
+        return /^[A-Za-z0-9._-]+$/.test(s) && !s.includes("..") && !s.startsWith(".") ? s : "";
+    }
+    function _clampedSoundVolume() {
+        const rawVol = Number(Config.options?.sounds?.volume ?? 0.5);
+        return Number.isFinite(rawVol) ? Math.max(0.0, Math.min(1.0, rawVol)) : 0.5;
+    }
+    property int _themeSoundsGeneration: 0
+    function _reloadThemeSounds() {
+        root._themeSoundsGeneration++
+        const theme = root._validSoundToken(root.audioTheme);
+        if (!theme) {
+            themeSoundsProc.running = false;
+            root.themeSounds = [];
+            return;
+        }
+        themeSoundsProc.running = false;
+        themeSoundsProc._requestGeneration = root._themeSoundsGeneration;
+        themeSoundsProc.command = [
+            "/bin/sh", "-c",
+            "ls -1 \"/usr/share/sounds/$1/stereo/\" 2>/dev/null | sed 's/\\.[^.]*$//' | sort -u",
+            "_",
+            theme
+        ];
+        themeSoundsProc.running = true;
+    }
+    onAudioThemeChanged: _reloadThemeSounds()
     Process {
         id: themeSoundsProc
-        command: ["/bin/sh", "-c", `ls /usr/share/sounds/${root.audioTheme}/stereo/ 2>/dev/null | sed 's/\\.[^.]*$//' | sort -u`]
+        property int _requestGeneration: 0
         stdout: StdioCollector {
-            onStreamFinished: root.themeSounds = text.trim().length > 0 ? text.trim().split("\n") : []
+            onStreamFinished: {
+                if (themeSoundsProc._requestGeneration !== root._themeSoundsGeneration)
+                    return;
+                root.themeSounds = text.trim().length > 0 ? text.trim().split("\n") : [];
+            }
         }
     }
 
@@ -698,27 +729,34 @@ Singleton {
     function playEvent(eventId) {
         const override = Config.options?.sounds?.events?.[eventId] ?? "";
         if (override.startsWith("/") || override.startsWith("file://")) {
-            const volume = Config.options?.sounds?.volume ?? 0.5;
+            const volume = root._clampedSoundVolume();
             const path = override.startsWith("file://") ? override.slice(7) : override;
-            Quickshell.execDetached(["/usr/bin/pw-play", "--volume", volume.toString(), path]);
+            Quickshell.execDetached(["/usr/bin/pw-play", "--volume", volume.toString(), "--", path]);
             return;
         }
         playSystemSound(override.length > 0 ? override : (root.soundEvents[eventId] ?? "bell"));
     }
 
     function playSystemSound(soundName) {
-        const volume = Config.options?.sounds?.volume ?? 0.5;
-        const base = `/usr/share/sounds/${root.audioTheme}/stereo/${soundName}`;
-        const q = s => `'${s.replace(/'/g, `'\\''`)}'`;
+        const theme = root._validSoundToken(root.audioTheme);
+        const sound = root._validSoundToken(soundName);
+        if (!theme || !sound) return;
+        const volume = root._clampedSoundVolume();
+        const base = `/usr/share/sounds/${theme}/stereo/${sound}`;
         // pw-play volume range: 0.0 to 1.0. Try .oga then .ogg — firing
         // both blindly double-played on themes shipping both extensions.
-        Quickshell.execDetached(["/bin/sh", "-c",
-            `pw-play --volume ${volume} ${q(base + ".oga")} 2>/dev/null || pw-play --volume ${volume} ${q(base + ".ogg")}`]);
+        Quickshell.execDetached([
+            "/bin/sh", "-c",
+            "pw-play --volume \"$1\" \"$2.oga\" 2>/dev/null || pw-play --volume \"$1\" \"$2.ogg\"",
+            "_",
+            volume.toString(),
+            base
+        ]);
     }
 
     Component.onCompleted: {
         _refreshMicState();
-        themeSoundsProc.running = true;
+        _reloadThemeSounds();
     }
 
     // IPC handlers for external control (keybinds, etc.)

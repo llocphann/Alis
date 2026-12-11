@@ -101,7 +101,10 @@ Item { // Bar content region
 
     function _verticalZone(name, fallback) {
         const a = Config.options?.bar?.verticalLayout?.[name]
-        return (a && a.length >= 0) ? a : fallback
+        if (Array.isArray(a)) return a
+        if (a && typeof a === "object" && typeof a.length === "number" && a.objectName === undefined)
+            return Array.from(a)
+        return fallback
     }
     readonly property var _topIds: root._verticalZone("top", ["leftSidebarButton", "distroIcon", "activeWindow", "spacer"])
     readonly property var _centerTopIds: root._verticalZone("centerTop", ["resources", "media"])
@@ -109,7 +112,13 @@ Item { // Bar content region
     readonly property var _centerBottomIds: root._verticalZone("centerBottom", ["clock", "utilButtons", "battery"])
     readonly property var _bottomIds: root._verticalZone("bottom", ["weather", "tray", "timer", "shellUpdate", "spacer", "rightSidebarButton"])
 
-    function _zoneContains(ids, id) { return Array.isArray(ids) && ids.indexOf(id) >= 0 }
+    function _zoneContains(ids, id) {
+        const list = Array.isArray(ids)
+            ? ids
+            : (ids && typeof ids === "object" && typeof ids.length === "number" && ids.objectName === undefined
+                ? Array.from(ids) : [])
+        return list.indexOf(id) >= 0
+    }
     function _edgeZone(zone) { return zone === "top" || zone === "bottom" }
     function _fillHeight(id, zone) {
         if (id !== "spacer") return false
@@ -503,8 +512,8 @@ Item { // Bar content region
                 Layout.fillWidth: true; Layout.fillHeight: true
                 implicitHeight: topZone.implicitHeight
                 implicitWidth: Appearance.sizes.baseVerticalBarWidth
-                onScrollDown: root.brightnessMonitor.setBrightness(root.brightnessMonitor.brightness - 0.05)
-                onScrollUp: root.brightnessMonitor.setBrightness(root.brightnessMonitor.brightness + 0.05)
+                onScrollDown: if (root.brightnessMonitor) root.brightnessMonitor.setBrightness(root.brightnessMonitor.brightness - 0.05)
+                onScrollUp: if (root.brightnessMonitor) root.brightnessMonitor.setBrightness(root.brightnessMonitor.brightness + 0.05)
                 onMovedAway: GlobalStates.osdBrightnessOpen = false
                 onPressed: event => {
                     if (event.button === Qt.LeftButton) GlobalStates.toggleSidebarLeft(root.screen?.name ?? "")

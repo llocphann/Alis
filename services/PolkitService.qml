@@ -95,10 +95,18 @@ Singleton {
         }
     }
     
-    Component.onCompleted: {
+    property bool _started: false
+
+    function _initPolkit(): void {
+        if (root._started)
+            return
         if (Quickshell.env("QS_DISABLE_POLKIT") === "1") {
+            root._started = true
             return
         }
+        if (!Config.ready)
+            return
+        root._started = true
         if (!(Config.options?.modules?.polkit ?? true)) {
             return
         }
@@ -107,6 +115,16 @@ Singleton {
         // Best-effort detection: if we can see a known agent process, skip our agent.
         polkitAgentCheck.running = true
     }
+
+    Connections {
+        target: Config
+        function onReadyChanged() {
+            if (Config.ready)
+                root._initPolkit()
+        }
+    }
+
+    Component.onCompleted: root._initPolkit()
 
     Process {
         id: polkitAgentCheck

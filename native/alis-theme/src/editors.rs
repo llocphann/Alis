@@ -412,7 +412,7 @@ struct Hsl {
 
 fn hex_to_hsl_deg(hex: &str) -> Hsl {
     let hex = hex.strip_prefix('#').unwrap_or(hex);
-    if hex.len() < 6 {
+    if !hex.is_ascii() || hex.len() < 6 {
         return Hsl {
             h: 0.0,
             s: 0.0,
@@ -490,7 +490,7 @@ fn adjust_lightness_bounds(hex: &str, min_l: f64, max_l: f64) -> String {
 
 fn rel_luminance(hex: &str) -> f64 {
     let h = hex.strip_prefix('#').unwrap_or(hex);
-    if h.len() < 6 {
+    if !h.is_ascii() || h.len() < 6 {
         return 0.0;
     }
     let lin = |v: i32| {
@@ -531,8 +531,22 @@ fn with_contrast(hex: &str, bg: &str, ratio: f64, dark: bool) -> String {
 }
 
 fn muted_ink(fg: &str, bg: &str, alpha: u8, dark: bool) -> String {
-    let fg_clean = format!("#{}", fg.strip_prefix('#').unwrap_or(fg));
-    let bg_clean = format!("#{}", bg.strip_prefix('#').unwrap_or(bg));
+    let fg_clean = {
+        let s = fg.strip_prefix('#').unwrap_or(fg);
+        if s.is_ascii() && s.len() >= 6 {
+            format!("#{}", &s[..6])
+        } else {
+            normalize_hex6(fg)
+        }
+    };
+    let bg_clean = {
+        let s = bg.strip_prefix('#').unwrap_or(bg);
+        if s.is_ascii() && s.len() >= 6 {
+            format!("#{}", &s[..6])
+        } else {
+            normalize_hex6(bg)
+        }
+    };
     let a = alpha as f64 / 255.0;
     let mix = |i: usize| -> i32 {
         let fv = hex_byte(&fg_clean[i..i + 2]) as f64;
@@ -3902,6 +3916,12 @@ command = "demo"
         assert_eq!(hex_to_rgb("ééé"), (0, 0, 0));
         assert_eq!(normalize_hex6("#ééé"), "#000000");
         assert_eq!(normalize_hex6("ééé"), "#000000");
+        assert_eq!(hex_to_hsl_deg("#aééx").l, 0.0);
+        assert_eq!(hex_to_hsl_deg("#fff").l, 0.0);
+        assert_eq!(rel_luminance("#aééx"), 0.0);
+        assert_eq!(rel_luminance("#fff"), 0.0);
+        assert!(!muted_ink("#fff", "#000", 0xaa, true).is_empty());
+        assert!(!muted_ink("#aééx", "🦀🦀", 0xaa, false).is_empty());
     }
 
     #[test]

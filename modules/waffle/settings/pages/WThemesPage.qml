@@ -831,6 +831,18 @@ WSettingsPage {
         }
 
         WSettingsSwitch {
+            label: Translation.tr("LM Studio")
+            icon: "terminal"
+            description: Translation.tr("Apply Material You colors to LM Studio desktop app")
+            checked: Config.options?.appearance?.wallpaperTheming?.enableLmStudio ?? true
+            onCheckedChanged: {
+                Config.setNestedValue("appearance.wallpaperTheming.enableLmStudio", checked)
+                if (!checked)
+                    Quickshell.execDetached(["/usr/bin/bash", Directories.scriptsPath + "/colors/modules/85-lm-studio.sh", "--disable"])
+            }
+        }
+
+        WSettingsSwitch {
             label: Translation.tr("Chrome / Chromium")
             icon: "globe-search"
             description: Translation.tr("Apply wallpaper-derived colors to Chrome and Chromium browser")

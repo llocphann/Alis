@@ -33,17 +33,37 @@ Singleton {
 
         onLoaded: {
             try {
-                root.translations = JSON.parse(text());
+                const parsed = JSON.parse(text());
+                const overrides = {};
+                let overrideCount = 0;
+                if (parsed && typeof parsed === "object") {
+                    const suffix = root.translationKeepSuffix;
+                    for (const key in parsed) {
+                        if (!Object.prototype.hasOwnProperty.call(parsed, key))
+                            continue;
+                        let val = String(parsed[key] ?? "");
+                        if (val.endsWith(suffix))
+                            val = val.substring(0, val.length - suffix.length).trim();
+                        if (val.length > 0 && val !== key) {
+                            overrides[key] = val;
+                            overrideCount++;
+                        }
+                    }
+                }
+                if (overrideCount > 0 || Object.keys(root.translations || {}).length > 0)
+                    root.translations = overrides;
             } catch (e) {
                 console.warn("[Translation] Failed to load English catalog:", e);
-                root.translations = ({});
+                if (Object.keys(root.translations || {}).length > 0)
+                    root.translations = ({});
             }
             loadPending = false;
         }
 
         onLoadFailed: error => {
             console.warn("[Translation] English catalog unavailable; using source strings:", error);
-            root.translations = ({});
+            if (Object.keys(root.translations || {}).length > 0)
+                root.translations = ({});
             loadPending = false;
         }
     }

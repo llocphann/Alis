@@ -583,7 +583,7 @@ Bar.StyledPopup {
         Shortcut {
             sequences: [StandardKey.Cancel]
             context: Qt.WindowShortcut
-            enabled: root.presentationActive
+            enabled: root.presentationActive && !Boolean(root._liquidController?.activeDialog)
             onActivated: {
                 if (root.editorFocused) {
                     root.escapeArmed = true

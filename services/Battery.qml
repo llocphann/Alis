@@ -28,8 +28,97 @@ Singleton {
         return Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : fallback
     }
 
-    property bool available: UPower.displayDevice.isLaptopBattery || root._sysfsPresent
-    property var chargeState: UPower.displayDevice.state
+    // Mirror C++ UPower properties into plain QML values via Connections so
+    // singleton teardown never re-evaluates bindings against destroyed UPower
+    // devices and emits "Unable to assign [undefined]" warnings.
+    property bool _destroying: false
+    property bool _upowerIsLaptopBattery: false
+    property var _upowerState: 0
+    property real _upowerPercentage: NaN
+    property real _upowerChangeRate: NaN
+    property real _upowerTimeToEmpty: 0
+    property real _upowerTimeToFull: 0
+    property real _upowerEnergy: NaN
+    property real _upowerEnergyCapacity: NaN
+    property var _upowerPhysicalBattery: null
+    property string _upowerPhysicalNativePath: ""
+    property real _upowerPhysicalEnergy: NaN
+    property real _upowerPhysicalEnergyCapacity: NaN
+    property bool _upowerPhysicalHealthSupported: false
+    property real _upowerPhysicalHealthPercentage: -1
+
+    function _syncUpowerDisplay(): void {
+        if (root._destroying)
+            return
+        const dev = (typeof UPower !== "undefined" && UPower !== null) ? (UPower.displayDevice ?? null) : null
+        root._upowerIsLaptopBattery = Boolean(dev?.isLaptopBattery)
+        root._upowerState = dev?.state ?? 0
+        root._upowerPercentage = dev ? Number(dev.percentage) : NaN
+        root._upowerChangeRate = dev ? Number(dev.changeRate) : NaN
+        root._upowerTimeToEmpty = dev ? Number(dev.timeToEmpty) : 0
+        root._upowerTimeToFull = dev ? Number(dev.timeToFull) : 0
+        root._upowerEnergy = dev ? Number(dev.energy) : NaN
+        root._upowerEnergyCapacity = dev ? Number(dev.energyCapacity) : NaN
+    }
+
+    function _syncUpowerPhysicalValues(): void {
+        if (root._destroying)
+            return
+        const dev = root._upowerPhysicalBattery
+        root._upowerPhysicalNativePath = String(dev?.nativePath ?? "")
+        root._upowerPhysicalEnergy = dev ? Number(dev.energy) : NaN
+        root._upowerPhysicalEnergyCapacity = dev ? Number(dev.energyCapacity) : NaN
+        root._upowerPhysicalHealthSupported = Boolean(dev?.healthSupported)
+        root._upowerPhysicalHealthPercentage = dev ? Number(dev.healthPercentage) : -1
+    }
+
+    function _syncUpowerDevices(): void {
+        if (root._destroying)
+            return
+        const devices = ((typeof UPower !== "undefined" && UPower !== null) ? UPower.devices?.values : null) ?? []
+        let found = null
+        for (let i = 0; i < devices.length; ++i) {
+            const device = devices[i]
+            if (device?.isLaptopBattery && device?.powerSupply && device?.isPresent) {
+                found = device
+                break
+            }
+        }
+        root._upowerPhysicalBattery = found
+        root._syncUpowerPhysicalValues()
+    }
+
+    Connections {
+        target: root._destroying ? null : ((typeof UPower !== "undefined" && UPower !== null) ? (UPower.displayDevice ?? null) : null)
+        ignoreUnknownSignals: true
+        function onIsLaptopBatteryChanged(): void { root._syncUpowerDisplay() }
+        function onStateChanged(): void { root._syncUpowerDisplay() }
+        function onPercentageChanged(): void { root._syncUpowerDisplay() }
+        function onChangeRateChanged(): void { root._syncUpowerDisplay() }
+        function onTimeToEmptyChanged(): void { root._syncUpowerDisplay() }
+        function onTimeToFullChanged(): void { root._syncUpowerDisplay() }
+        function onEnergyChanged(): void { root._syncUpowerDisplay() }
+        function onEnergyCapacityChanged(): void { root._syncUpowerDisplay() }
+    }
+
+    Connections {
+        target: root._destroying ? null : ((typeof UPower !== "undefined" && UPower !== null) ? (UPower.devices ?? null) : null)
+        ignoreUnknownSignals: true
+        function onValuesChanged(): void { root._syncUpowerDevices() }
+    }
+
+    Connections {
+        target: root._destroying ? null : root._upowerPhysicalBattery
+        ignoreUnknownSignals: true
+        function onNativePathChanged(): void { root._syncUpowerPhysicalValues() }
+        function onEnergyChanged(): void { root._syncUpowerPhysicalValues() }
+        function onEnergyCapacityChanged(): void { root._syncUpowerPhysicalValues() }
+        function onHealthSupportedChanged(): void { root._syncUpowerPhysicalValues() }
+        function onHealthPercentageChanged(): void { root._syncUpowerPhysicalValues() }
+    }
+
+    property bool available: root._upowerIsLaptopBattery || root._sysfsPresent
+    property var chargeState: root._upowerState
     property bool isCharging: chargeState == UPowerDeviceState.Charging
         || (root.sysfsStatus === "Charging" && chargeState != UPowerDeviceState.Discharging)
     readonly property bool isNotCharging: root.sysfsStatus === "Not charging"
@@ -37,18 +126,21 @@ Singleton {
     readonly property bool isFullyCharged: chargeState == UPowerDeviceState.FullyCharged
         || root.sysfsStatus === "Full"
         || (root.isNotCharging && Math.round(root.percentage * 100) >= 99)
+    readonly property bool forceDischargeSupported: Boolean(TlpService?.forceDischargeSupported)
+    readonly property bool isForceDischarging: root.sysfsChargeBehaviour === "force-discharge" || Boolean(TlpService?.dischargingToLimit)
     property bool isPluggedIn: isCharging
         || isNotCharging
         || isFullyCharged
-    // Discharging-based, not !isPluggedIn: FullyCharged / Not charging on AC must not count as "on battery"
-    readonly property bool onBattery: available && (
+        || isForceDischarging
+    // Discharging-based, not !isPluggedIn: FullyCharged / Not charging / supervised AC force-discharge must not count as "on battery"
+    readonly property bool onBattery: available && !root.isForceDischarging && (
         chargeState == UPowerDeviceState.Discharging
         || chargeState == UPowerDeviceState.PendingDischarge
         || (root.sysfsStatus === "Discharging" && !root.isCharging && !root.isNotCharging)
     )
     property real percentage: {
-        const up = Number(UPower.displayDevice?.percentage)
-        if (UPower.displayDevice?.isLaptopBattery && Number.isFinite(up) && (up > 0 || root._sysfsCapacity < 0))
+        const up = root._upowerPercentage
+        if (root._upowerIsLaptopBattery && Number.isFinite(up) && (up > 0 || root._sysfsCapacity < 0))
             return Math.max(0, Math.min(1, up))
         if (root.energyFullWh > 0 && root.energyNowWh >= 0)
             return Math.max(0, Math.min(1, root.energyNowWh / root.energyFullWh))
@@ -81,11 +173,11 @@ Singleton {
     readonly property real energyRate: {
         if (root._sysfsPowerNowW >= 0)
             return root._sysfsPowerNowW
-        const rate = Number(UPower.displayDevice?.changeRate)
+        const rate = root._upowerChangeRate
         return Number.isFinite(rate) && rate >= 0 ? rate : 0
     }
     readonly property real timeToEmpty: {
-        const up = Number(UPower.displayDevice?.timeToEmpty)
+        const up = root._upowerTimeToEmpty
         if (Number.isFinite(up) && up > 0)
             return up
         if (root.onBattery && root.energyNowWh > 0 && root.energyRate >= 0.25)
@@ -93,7 +185,7 @@ Singleton {
         return 0
     }
     readonly property real timeToFull: {
-        const up = Number(UPower.displayDevice?.timeToFull)
+        const up = root._upowerTimeToFull
         if (Number.isFinite(up) && up > 0)
             return up
         if (root.isCharging && root.energyFullWh > 0 && root.energyNowWh >= 0 && root.energyRate >= 0.25) {
@@ -105,24 +197,25 @@ Singleton {
         }
         return 0
     }
+    readonly property real timeToLimit: {
+        if (root.isForceDischarging && root.energyFullWh > 0 && root.energyNowWh >= 0 && root.energyRate >= 0.25
+                && root.effectiveEndThreshold > 0 && root.effectiveEndThreshold < 100) {
+            const targetWh = root.energyFullWh * (root.effectiveEndThreshold / 100)
+            const excessWh = Math.max(0, root.energyNowWh - targetWh)
+            return excessWh > 0.05 ? Math.round((excessWh / root.energyRate) * 3600) : 0
+        }
+        return 0
+    }
 
     // The display device aggregates charge state but does not expose cycle
     // count or full kernel uevent metrics. Use the matching physical UPower
     // battery and its sysfs power_supply directory (falling back to BAT0).
-    readonly property var physicalBattery: {
-        const devices = UPower.devices?.values ?? []
-        for (let i = 0; i < devices.length; ++i) {
-            const device = devices[i]
-            if (device?.isLaptopBattery && device?.powerSupply && device?.isPresent)
-                return device
-        }
-        return null
-    }
+    readonly property var physicalBattery: root._upowerPhysicalBattery
     readonly property string sysfsDeviceName: {
-        const name = String(root.physicalBattery?.nativePath ?? "")
+        const name = root._upowerPhysicalNativePath
         if (/^[A-Za-z0-9_-]+$/.test(name))
             return name
-        return UPower.displayDevice?.isLaptopBattery ? "BAT0" : ""
+        return root._upowerIsLaptopBattery ? "BAT0" : ""
     }
     readonly property string sysfsBasePath: root.sysfsDeviceName.length > 0
         ? `/sys/class/power_supply/${root.sysfsDeviceName}` : ""
@@ -134,12 +227,15 @@ Singleton {
         ? `${root.sysfsBasePath}/charge_control_end_threshold` : ""
     readonly property string startThresholdPath: root.sysfsBasePath.length > 0
         ? `${root.sysfsBasePath}/charge_control_start_threshold` : ""
+    readonly property string chargeBehaviourPath: root.sysfsBasePath.length > 0
+        ? `${root.sysfsBasePath}/charge_behaviour` : ""
 
     // Parsed sysfs hardware state
     property bool _sysfsPresent: false
     property bool _applyingUevent: false
     property string sysfsStatus: ""
     property int _sysfsCapacity: -1
+    property string sysfsChargeBehaviour: ""
     property string capacityLevel: ""
     property real _sysfsEnergyNowWh: -1
     property real _sysfsEnergyFullWh: -1
@@ -171,13 +267,13 @@ Singleton {
     readonly property real energyNowWh: {
         if (root._sysfsEnergyNowWh >= 0)
             return root._sysfsEnergyNowWh
-        const up = Number(root.physicalBattery?.energy ?? UPower.displayDevice?.energy)
+        const up = Number.isFinite(root._upowerPhysicalEnergy) ? root._upowerPhysicalEnergy : root._upowerEnergy
         return Number.isFinite(up) && up >= 0 ? up : -1
     }
     readonly property real energyFullWh: {
         if (root._sysfsEnergyFullWh > 0)
             return root._sysfsEnergyFullWh
-        const up = Number(root.physicalBattery?.energyCapacity ?? UPower.displayDevice?.energyCapacity)
+        const up = Number.isFinite(root._upowerPhysicalEnergyCapacity) ? root._upowerPhysicalEnergyCapacity : root._upowerEnergyCapacity
         return Number.isFinite(up) && up > 0 ? up : -1
     }
     readonly property real energyDesignWh: root._sysfsEnergyDesignWh
@@ -193,9 +289,8 @@ Singleton {
             if (Number.isFinite(ratio) && ratio >= 0)
                 return Math.max(0, Math.min(100, ratio))
         }
-        const device = root.physicalBattery
-        const health = Number(device?.healthPercentage)
-        if (device?.healthSupported && Number.isFinite(health) && health >= 0 && health <= 100)
+        const health = root._upowerPhysicalHealthPercentage
+        if (root._upowerPhysicalHealthSupported && Number.isFinite(health) && health >= 0 && health <= 100)
             return health
         return -1
     }
@@ -211,13 +306,26 @@ Singleton {
         return -1
     }
 
-    readonly property bool isChargeLimited: root.isNotCharging
+    readonly property int _pctRounded: Math.max(0, Math.min(100, Math.round(root.percentage * 100)))
+    readonly property bool isAboveChargeLimit: root.isPluggedIn
+        && !root.isCharging
+        && !root.isForceDischarging
         && root.effectiveEndThreshold > 0 && root.effectiveEndThreshold < 100
-        && Math.round(root.percentage * 100) >= Math.max(1, root.effectiveEndThreshold - 2)
+        && root._pctRounded > root.effectiveEndThreshold + 1
+
+    readonly property bool isChargeLimited: root.isNotCharging
+        && !root.isAboveChargeLimit
+        && !root.isForceDischarging
+        && root.effectiveEndThreshold > 0 && root.effectiveEndThreshold < 100
+        && root._pctRounded >= Math.max(1, root.effectiveEndThreshold - 2)
 
     readonly property string statusText: {
+        if (root.isForceDischarging)
+            return Translation.tr("Discharging to limit")
         if (root.isCharging)
             return Translation.tr("Charging")
+        if (root.isAboveChargeLimit)
+            return Translation.tr("Above limit")
         if (root.isChargeLimited)
             return Translation.tr("Charge limited")
         if (root.isFullyCharged)
@@ -227,6 +335,11 @@ Singleton {
         if (root.onBattery)
             return Translation.tr("Discharging")
         return Translation.tr("Battery")
+    }
+
+    function parseChargeBehaviourText(rawText: string): string {
+        const match = String(rawText ?? "").match(/\[([a-z0-9-]+)\]/i)
+        return match ? match[1].toLowerCase() : ""
     }
 
     function _parseMicro(map, key: string, allowSigned: bool): real {
@@ -346,6 +459,8 @@ Singleton {
             endThresholdFile.reload()
         if (root.startThresholdPath.length > 0)
             startThresholdFile.reload()
+        if (root.chargeBehaviourPath.length > 0)
+            chargeBehaviourFile.reload()
         if (root._ueventCycleCount < 0 && root.cycleCountPath.length > 0)
             cycleCountFile.reload()
     }
@@ -354,6 +469,7 @@ Singleton {
         root._sysfsPresent = false
         root.sysfsStatus = ""
         root._sysfsCapacity = -1
+        root.sysfsChargeBehaviour = ""
         root.capacityLevel = ""
         root._sysfsEnergyNowWh = -1
         root._sysfsEnergyFullWh = -1
@@ -416,9 +532,17 @@ Singleton {
         onLoadFailed: root.sysfsChargeStartThreshold = -1
     }
 
+    FileView {
+        id: chargeBehaviourFile
+        path: root.chargeBehaviourPath
+        printErrors: false
+        onLoaded: root.sysfsChargeBehaviour = root.parseChargeBehaviourText(chargeBehaviourFile.text())
+        onLoadFailed: root.sysfsChargeBehaviour = ""
+    }
+
     Timer {
         id: telemetryPollTimer
-        interval: root.liveTelemetryConsumers > 0
+        interval: (root.liveTelemetryConsumers > 0 || root.isForceDischarging)
             ? 2500
             : (root.onBattery || root.isCharging ? 30000 : 120000)
         running: root.available && root.ueventPath.length > 0
@@ -552,10 +676,22 @@ Singleton {
         )
     }
 
+    function startDischargeToLimit(): void {
+        if (!root.forceDischargeSupported || root.effectiveEndThreshold <= 0 || root.effectiveEndThreshold >= 100)
+            return
+        TlpService.startDischargeToLimit(root.effectiveEndThreshold)
+    }
+
+    function stopDischargeToLimit(): void {
+        TlpService.stopDischargeToLimit()
+    }
+
     function setChargeLimitFromPopup(targetPercent: int): void {
         if (!root.chargeLimitInteractive || root.chargeLimitBusy)
             return
         const clamped = root.normalizeChargeLimit(targetPercent)
+        if (root.isForceDischarging && (clamped >= 100 || clamped >= root._pctRounded))
+            root.stopDischargeToLimit()
         if (clamped >= 100) {
             if (root.chargeLimitEnabled || root.chargeLimitManaged)
                 Config.setNestedValue("battery.chargeLimit.enable", false)
@@ -590,6 +726,9 @@ Singleton {
             }
         }
         function onCurrentLimitChanged(): void {
+            root.refreshTelemetry()
+        }
+        function onDischargingToLimitChanged(): void {
             root.refreshTelemetry()
         }
     }
@@ -796,7 +935,9 @@ Singleton {
             const cyclePart = deltaCycles >= 0
                 ? (" · +" + deltaCycles + " " + (deltaCycles === 1 ? Translation.tr("cycle") : Translation.tr("cycles")))
                 : ""
-            const summaryText = `${deltaText} ${Translation.tr("health")} ${spanPhrase}${cyclePart}`
+            const summaryText = roundedDelta === 0
+                ? `${Translation.tr("Stable")} (0.0% Δ ${spanPhrase})${cyclePart}`
+                : `${deltaText} ${Translation.tr("health")} ${spanPhrase}${cyclePart}`
             return {
                 hasTrend: true,
                 summaryText: summaryText,
@@ -942,8 +1083,15 @@ Singleton {
     }
 
     Component.onCompleted: {
+        root._syncUpowerDisplay()
+        root._syncUpowerDevices()
         if (String(root.historyFilePath ?? "").trim().length > 0)
             batteryHistoryFile.reload()
+    }
+
+    Component.onDestruction: {
+        root._destroying = true
+        root._upowerPhysicalBattery = null
     }
 
     Timer {

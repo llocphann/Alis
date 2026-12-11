@@ -6,6 +6,7 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.settings
 
 // Canonical Quick Notes presentation used by Dashboard and Sidebar Left.
 // NotepadWidget owns all tab/editor/autosave behavior; this component only owns
@@ -55,7 +56,8 @@ Item {
     }
 
     function openZettelkastenSettings(): void {
-        GlobalStates.openSettingsSection(7, "To-do & Quick Notes")
+        const idx = SettingsPageRegistry.pageIndexForKey("integrations")
+        GlobalStates.openSettingsSection(idx >= 0 ? idx : 38, "To-do & Quick Notes")
     }
 
     function focusEditor(): void {
@@ -103,37 +105,6 @@ Item {
                 color: root.colText
                 elide: Text.ElideRight
                 maximumLineCount: 1
-            }
-
-            RippleButton {
-                visible: root.showZettelkastenActions
-                    && !root.narrowHeader
-                implicitWidth: root.constrainedHeight ? 28 : 30
-                implicitHeight: implicitWidth
-                buttonRadius: height / 2
-                colBackground: "transparent"
-                colBackgroundHover: Appearance.colors.colLayer2Hover
-                onClicked: root.openZettelkastenSettings()
-
-                contentItem: MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: Zettelkasten.errorMessage.length > 0
-                        ? "error"
-                        : (Zettelkasten.ready ? "hub" : "link_off")
-                    iconSize: 17
-                    color: Zettelkasten.errorMessage.length > 0
-                        ? Appearance.colors.colError
-                        : (Zettelkasten.ready ? root.colAccent : root.colSubtext)
-                }
-
-                StyledToolTip {
-                    text: Zettelkasten.errorMessage.length > 0
-                        ? root.zettelStatusText
-                        : (Zettelkasten.ready
-                            ? Translation.tr("Zettelkasten capture") + " · "
-                                + root.zettelStatusText
-                            : root.zettelStatusText)
-                }
             }
 
             RippleButton {

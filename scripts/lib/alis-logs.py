@@ -700,7 +700,9 @@ def classify_issue(entry: LogEntry) -> tuple[bool, str, str]:
     elif "Detected recursive rearrange" in msg:
         hint = "Break Qt Quick Layout feedback loop (avoid binding child Layout.preferredWidth/implicitWidth to parent layout width; use Layout.fillWidth + implicitWidth)"
     elif "The requested buffer size is too big" in msg:
-        hint = "Set IconImage.implicitSize or Image.sourceSize to prevent oversized SVG/pixmap rasterization (or inspect third-party icon-theme SVGs with <filter><feGaussianBlur>, e.g. WhiteSur preferences-system.svg)"
+        hint = "Use QtQuick Image with sourceSize >= Qt.size(64, 64) + mipmap (IconImage.implicitSize is ignored when width/height are bound), lazy-load hidden pickers, or inspect third-party SVGs with <filter><feGaussianBlur> (e.g. WhiteSur preferences-system.svg)"
+    elif "ShaderEffect:" in msg and "does not have a matching property" in msg:
+        hint = "Align QML ShaderEffect property names with the compiled .qsb fragment/vertex shader uniform block (or recompile the .qsb shader)"
     elif any(tok in msg for tok in ("ReferenceError", "TypeError", "SyntaxError", "RangeError")):
         hint = "Fix undefined/null property access or invalid import at the reported QML/JS source"
     elif "Window.window only supports types derived from Item" in msg:
@@ -917,28 +919,36 @@ def _resolve_config_dir(explicit: str = "") -> str:
 def _systemd_service_active(unit: str) -> bool:
     if not shutil.which("systemctl"):
         return False
-    r = subprocess.run(
-        ["systemctl", "--user", "is-active", "--quiet", unit],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    try:
+        r = subprocess.run(
+            ["systemctl", "--user", "is-active", "--quiet", unit],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        )
+    except subprocess.TimeoutExpired:
+        return False
     return r.returncode == 0
 
 
 def _service_invocation_info(unit: str = "alis.service") -> dict[str, str]:
     if not shutil.which("systemctl"):
         return {}
-    r = subprocess.run(
-        [
-            "systemctl",
-            "--user",
-            "show",
-            unit,
-            "--property=InvocationID,ActiveEnterTimestamp,ActiveState,MainPID",
-        ],
-        capture_output=True,
-        text=True,
-    )
+    try:
+        r = subprocess.run(
+            [
+                "systemctl",
+                "--user",
+                "show",
+                unit,
+                "--property=InvocationID,ActiveEnterTimestamp,ActiveState,MainPID",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except subprocess.TimeoutExpired:
+        return {}
     if r.returncode != 0:
         return {}
     info: dict[str, str] = {}
@@ -1042,18 +1052,27 @@ def _read_source_lines(
             cmd.extend(["-n", str(args.lines), "-f"])
             return labels[source], [], cmd
         cmd.extend(["-n", str(fetch_lines)])
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"Timed out reading {labels[source]} logs via journalctl") from exc
         lines = res.stdout.splitlines()
         if source in ("service", "tray", "niri") and use_since_restart and not lines and svc_meta.get("active_since"):
             # Fallback if journald did not index _SYSTEMD_INVOCATION_ID for older units
             fb_cmd = ["journalctl", "--user", "-u", meta_unit, "--output=short-iso", "--no-pager", "--since", svc_meta["active_since"], "-n", str(fetch_lines)]
-            lines = subprocess.run(fb_cmd, capture_output=True, text=True).stdout.splitlines()
+            try:
+                lines = subprocess.run(fb_cmd, capture_output=True, text=True, timeout=15).stdout.splitlines()
+            except subprocess.TimeoutExpired:
+                lines = []
         if source == "niri" and not lines:
             fallback = ["journalctl", "--user", "_COMM=niri", "--output=short-iso", "--no-pager", "-n", str(fetch_lines)]
             if args.since:
                 fallback.extend(["--since", args.since])
-            res2 = subprocess.run(fallback, capture_output=True, text=True)
-            lines = res2.stdout.splitlines()
+            try:
+                res2 = subprocess.run(fallback, capture_output=True, text=True, timeout=15)
+                lines = res2.stdout.splitlines()
+            except subprocess.TimeoutExpired:
+                lines = []
             return "niri", lines, None
         return labels[source], lines, None
 
@@ -1068,7 +1087,10 @@ def _read_source_lines(
         if args.follow:
             cmd.append("-f")
             return f"qs log ({Path(cfg).name})", [], cmd
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError("qs log timed out after 15s") from exc
         if res.returncode != 0 and not res.stdout.strip():
             err = res.stderr.strip() or f"qs log exited with {res.returncode}"
             raise RuntimeError(err)

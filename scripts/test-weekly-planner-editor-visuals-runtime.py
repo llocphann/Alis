@@ -152,7 +152,7 @@ with tempfile.TemporaryDirectory(prefix='alis-editor-visuals-') as temporary:
   if not env:print('SKIP: editor visuals require private Niri');raise SystemExit(0)
   config=folder/'config/alis';config.mkdir(parents=True)
   (config/'config.json').write_bytes((ROOT/'defaults/config.json').read_bytes())
-  store=folder/'state/quickshell/user/events.json';store.parent.mkdir(parents=True)
+  store=folder/'state/quickshell/user/nexus/vault/.nexus/db/planner-events.json';store.parent.mkdir(parents=True)
   slots=[slot(d) for d in ['05','07','19','21']]
   events=[dict(id=1,title='Same title',recurrence='weekly',occurrences=slots,
     repeatTemplate=slots[:2],repeatCycleStart=2,ownerExtra={'keep':7}),

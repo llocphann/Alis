@@ -1038,24 +1038,28 @@ Singleton {
                 root._finishHistory(0)
                 return
             }
-            root.list = records.map((notif) => {
-                return notifComponent.createObject(root, {
-                    "notificationId": notif.notificationId,
-                    "actions": [], // Notification actions are meaningless if they're not tracked by the server or the sender is dead
-                    "appIcon": notif.appIcon,
-                    "appName": notif.appName,
-                    "body": notif.body,
-                    "image": notif.image,
-                    "summary": notif.summary,
-                    "time": notif.time,
-                    "urgency": notif.urgency,
-                });
-            }).filter(notif => notif !== null);
+            root.list = records
+                .filter(notif => notif && typeof notif === "object" && !Array.isArray(notif))
+                .map((notif) => {
+                    return notifComponent.createObject(root, {
+                        "notificationId": notif.notificationId,
+                        "actions": [], // Notification actions are meaningless if they're not tracked by the server or the sender is dead
+                        "appIcon": notif.appIcon,
+                        "appName": notif.appName,
+                        "body": notif.body,
+                        "image": notif.image,
+                        "summary": notif.summary,
+                        "time": notif.time,
+                        "urgency": notif.urgency,
+                    });
+                }).filter(notif => notif !== null);
             root._trimNotificationHistory()
             // Find largest notificationId
             let maxId = 0
             root.list.forEach((notif) => {
-                maxId = Math.max(maxId, notif.notificationId)
+                const id = Number(notif?.notificationId)
+                if (Number.isFinite(id))
+                    maxId = Math.max(maxId, id)
             })
 
             _log("[Notifications] File loaded")

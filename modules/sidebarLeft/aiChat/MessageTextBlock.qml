@@ -25,7 +25,14 @@ ColumnLayout {
     property list<string> renderedLatexHashes: []
     property string renderedSegmentContent: ""
     property string shownText: ""
+    property string _draftContent: ""
+    property bool _hasDraft: false
+    property bool _syncingEdit: false
     property bool fadeChunkSplitting: !forceDisableChunkSplitting && !editing && !/\n\|/.test(shownText) && (Config.options?.sidebar?.ai?.textFadeIn ?? false)
+
+    function currentSegmentContent(): string {
+        return root._hasDraft ? root._draftContent : String(root.segmentContent ?? "");
+    }
 
     Layout.fillWidth: true
 
@@ -73,17 +80,25 @@ ColumnLayout {
         renderTimer.restart();
     }
     onEditingChanged: {
-        if (!editing) {
-            renderLatex()
-        } else {
-            // console.log("Editing mode enabled", segmentContent)
-            root.shownText = segmentContent
+        root._syncingEdit = true;
+        try {
+            if (!editing) {
+                root._hasDraft = false;
+                root.shownText = String(renderedSegmentContent ?? "");
+                renderLatex();
+            } else {
+                root._draftContent = String(segmentContent ?? "");
+                root._hasDraft = false;
+                root.shownText = root._draftContent;
+            }
+        } finally {
+            root._syncingEdit = false;
         }
     }
 
     onSegmentContentChanged: {
         // console.log("Segment content changed: " + segmentContent);
-        renderedSegmentContent = segmentContent;
+        renderedSegmentContent = String(segmentContent ?? "");
         if (!root.editing && segmentContent) {
             root.renderLatex();
         }
@@ -91,8 +106,8 @@ ColumnLayout {
 
     onRenderedSegmentContentChanged: {
         // console.log("Rendered segment content changed: " + renderedSegmentContent);
-        if (renderedSegmentContent) {
-            root.shownText = renderedSegmentContent;
+        if (!root.editing) {
+            root.shownText = String(renderedSegmentContent ?? "");
         }
     }
 
@@ -174,12 +189,37 @@ ColumnLayout {
             selectionColor: Appearance.alisEverywhere ? Appearance.alis.colSelection : Appearance.colors.colSecondaryContainer
             wrapMode: TextEdit.Wrap
             color: root.messageData?.thinking ? (Appearance.alisEverywhere ? Appearance.alis.colTextSecondary : Appearance.colors.colSubtext) : (Appearance.alisEverywhere ? Appearance.alis.colText : Appearance.colors.colOnLayer1)
-            textFormat: renderMarkdown ? TextEdit.MarkdownText : TextEdit.PlainText
-            text: modelData
+
+            property bool _syncingText: false
+            function _syncTextArea(): void {
+                textArea._syncingText = true
+                try {
+                    const wantFormat = (root.renderMarkdown && !root.editing) ? TextEdit.MarkdownText : TextEdit.PlainText
+                    if (textArea.textFormat !== wantFormat)
+                        textArea.textFormat = wantFormat
+                    textArea.text = textArea.modelData
+                } finally {
+                    textArea._syncingText = false
+                }
+            }
+
+            Component.onCompleted: textArea._syncTextArea()
+            onModelDataChanged: textArea._syncTextArea()
+            Connections {
+                target: root
+                function onEditingChanged() {
+                    textArea._syncTextArea()
+                }
+                function onRenderMarkdownChanged() {
+                    textArea._syncTextArea()
+                }
+            }
 
             onTextChanged: {
-                if (!root.editing) return
-                segmentContent = text
+                if (!root.editing || root._syncingEdit || textArea._syncingText)
+                    return
+                root._draftContent = text
+                root._hasDraft = true
             }
 
             onLinkActivated: (link) => {

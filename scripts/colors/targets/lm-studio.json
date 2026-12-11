@@ -1,0 +1,9 @@
+{
+  "id": "lm-studio",
+  "label": "LM Studio",
+  "module": "85-lm-studio.sh",
+  "category": "app",
+  "inputs": ["app-palette.json", "palette.json", "colors.json"],
+  "description": "Apply Material You colors to LM Studio desktop app and keep live CSS reload via CDP.",
+  "configKey": "appearance.wallpaperTheming.enableLmStudio"
+}

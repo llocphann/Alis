@@ -104,7 +104,10 @@ Singleton {
         property string wallDir: FileUtils.trimFileProtocol(`${Directories.assetsPath}/wallpapers`)
         property var _candidates: []
         property bool startObserved: false
-        command: ["/bin/sh", "-c", `find "${wallDir}" -maxdepth 1 -type f \\( -name '*.png' -o -name '*.jpg' -o -name '*.jpeg' -o -name '*.webp' \\) 2>/dev/null`]
+        command: [
+            "/usr/bin/find", wallDir, "-maxdepth", "1", "-type", "f",
+            "(", "-name", "*.png", "-o", "-name", "*.jpg", "-o", "-name", "*.jpeg", "-o", "-name", "*.webp", ")"
+        ]
         stdout: SplitParser {
             onRead: (line) => {
                 const trimmed = line.trim()

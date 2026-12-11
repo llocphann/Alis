@@ -90,9 +90,9 @@ ShellRoot {
         data["panelFamily"] = "abyss"
         data["abyss"]["companion"]["enabled"] = False
         (config / "config.json").write_text(json.dumps(data))
-        store = folder / "state/quickshell/user"
+        store = folder / "state/quickshell/user/nexus/vault/.nexus/db"
         store.mkdir(parents=True, exist_ok=True)
-        (store / "notepad-tabs.json").write_text(json.dumps({"currentTab":0,"tabs":[{"id":"first","title":"Note 1","text":"draft\n"}]}))
+        (store / "quick-notes.json").write_text(json.dumps({"currentTab":0,"tabs":[{"id":"first","title":"Note 1","text":"draft\n"}]}))
         bindir = folder / "bin"
         bindir.mkdir()
         fake = bindir / "wl-paste"
@@ -104,9 +104,9 @@ ShellRoot {
         env["NOTES_IMAGE_SOURCE"] = source.as_uri()
         for restart in [False, True]:
             if restart:
-                saved = json.loads((store / "notepad-tabs.json").read_text())
+                saved = json.loads((store / "quick-notes.json").read_text())
                 saved["currentTab"] = 0
-                (store / "notepad-tabs.json").write_text(json.dumps(saved))
+                (store / "quick-notes.json").write_text(json.dumps(saved))
                 env["NOTES_RESTART"] = "1"
             result = run_qs(folder, env, timeout=25)
             marker = "QUICK_NOTES_IMAGE_RESTART_PASS" if restart else "QUICK_NOTES_IMAGE_PASS"
@@ -117,6 +117,6 @@ ShellRoot {
             print(next(line for line in result.stdout.splitlines() if marker in line))
         if source.read_bytes() != PNG:
             raise SystemExit("source image changed")
-        images = list((store / "notepad-attachments").iterdir())
+        images = list((store / "quick-notes-attachments").iterdir())
         if len(images) != 1 or images[0].read_bytes() != PNG:
             raise SystemExit("persistence/deduplication changed the copied image")

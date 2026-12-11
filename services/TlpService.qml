@@ -28,6 +28,10 @@ Singleton {
     readonly property string configBattery: root.implementation?.configBattery ?? ("")
     readonly property string managedBattery: root.implementation?.managedBattery ?? ("")
     readonly property int managedLimit: root.implementation?.managedLimit ?? (-1)
+    readonly property bool forceDischargeSupported: root.implementation?.forceDischargeSupported ?? (false)
+    readonly property bool forceDischargeActive: root.implementation?.forceDischargeActive ?? (false)
+    readonly property bool dischargingToLimit: root.implementation?.dischargingToLimit ?? (false)
+    readonly property int dischargeTarget: root.implementation?.dischargeTarget ?? (-1)
     readonly property bool busy: root.implementation?.busy ?? (false)
     readonly property int requestedLimit: root.implementation?.requestedLimit ?? (80)
     readonly property int effectiveRequestedLimit: root.implementation?.effectiveRequestedLimit ?? (80)
@@ -40,6 +44,16 @@ Singleton {
     }
     function apply(): void {
         if (root.implementation) return root.implementation.apply()
+        root.missingOperationError = "Install and enable the Alis-Intergration integration to use this action"
+    }
+    function startDischargeToLimit(target: int): void {
+        if (root.implementation && typeof root.implementation.startDischargeToLimit === "function")
+            return root.implementation.startDischargeToLimit(target)
+        root.missingOperationError = "Install and enable the Alis-Intergration integration to use this action"
+    }
+    function stopDischargeToLimit(): void {
+        if (root.implementation && typeof root.implementation.stopDischargeToLimit === "function")
+            return root.implementation.stopDischargeToLimit()
         root.missingOperationError = "Install and enable the Alis-Intergration integration to use this action"
     }
 }

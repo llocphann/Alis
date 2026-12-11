@@ -114,14 +114,16 @@ with tempfile.TemporaryDirectory(prefix='alis-events-durable-') as name:
   for kind in ['config','state','cache','data','runtime']:
    path=folder/kind;path.mkdir(mode=0o700);env['XDG_'+kind.upper()+('_DIR' if kind=='runtime' else '_HOME')]=str(path)
   config=folder/'config/alis';config.mkdir();(config/'config.json').write_bytes((ROOT/'defaults/config.json').read_bytes())
-  file=folder/'state/quickshell/user/events.json';file.parent.mkdir(parents=True);file.write_text(json.dumps({'nextId':1,'events':[]},indent=2))
+  legacy_file=folder/'state/quickshell/user/events.json';legacy_file.parent.mkdir(parents=True);legacy_file.write_text(json.dumps({'nextId':1,'events':[]},indent=2))
+  nexus_file=folder/'state/quickshell/user/nexus/vault/.nexus/db/planner-events.json'
   for stage in [action,'restart']:
    expected='Alpha updated|Beta'+('|Denied' if action=='failure' else '')
    result=run_qs(folder,dict(env,EVENTS_ACTION=stage,EVENTS_EXPECTED=expected),timeout=16)
    (evidence/(action+'-'+stage+'.log')).write_text(result.stdout)
    bad=['EVENTS_DURABLE_FAIL','ReferenceError:','TypeError:','Binding loop','Unable to assign','Failed to load configuration']
    if result.returncode or 'EVENTS_DURABLE_PASS' not in result.stdout or any(word in result.stdout for word in bad):print(result.stdout);raise SystemExit(1)
-   disk=json.loads(file.read_text());assert [event['title'] for event in disk['events']]==expected.split('|'),(stage,disk)
+   disk=json.loads(nexus_file.read_text());assert [event['title'] for event in disk['events']]==expected.split('|'),(stage,disk)
+   assert json.loads(legacy_file.read_text())['events']==[],'Events must not write outside Nexus DB'
    (evidence/(action+'-'+stage+'-disk.json')).write_text(json.dumps(disk,indent=2)+'\n')
    for line in result.stdout.splitlines():
     if 'EVENTS_DURABLE_PASS' in line:print(line)

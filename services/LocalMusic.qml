@@ -94,10 +94,18 @@ Singleton {
     readonly property bool canGoNext: Boolean(root._backend?.canGoNext ?? false)
     readonly property int sleepTimerRemainingSec: Number(root._backend?.sleepTimerRemainingSec ?? 0)
     readonly property bool sleepTimerActive: Boolean(root._backend?.sleepTimerActive ?? false)
+    property bool lyricsUiVisible: true
 
     property var _pendingExternalFiles: []
 
+    onLyricsUiVisibleChanged: {
+        if (root._backend && root._backend.lyricsUiVisible !== undefined)
+            root._backend.lyricsUiVisible = root.lyricsUiVisible
+    }
+
     on_BackendChanged: {
+        if (root._backend && root._backend.lyricsUiVisible !== undefined)
+            root._backend.lyricsUiVisible = root.lyricsUiVisible
         if (root._backend && root._pendingExternalFiles.length > 0) {
             const pending = root._pendingExternalFiles
             root._pendingExternalFiles = []

@@ -51,6 +51,7 @@
     "nexus": {
       "userSpace": true,
       "builtIn": true,
+      "removable": false,
       "requiresSystemHelpers": false,
       "packages": [
         "python3"
@@ -61,7 +62,7 @@
       "helpers": [],
       "setupCommand": "",
       "helpersCommand": "",
-      "note": "User-space plugin (requires Python 3; no root helpers needed)."
+      "note": "Built-in primary database plugin for Alis (cannot be uninstalled; can be disabled in Settings)."
     },
     "spaced_repetition": {
       "userSpace": true,
@@ -196,6 +197,8 @@
       "id": "nexus",
       "name": "Nexus",
       "icon": "hub",
+      "builtIn": true,
+      "removable": false,
       "capabilities": [
         {
           "id": "workspace",

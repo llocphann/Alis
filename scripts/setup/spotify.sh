@@ -75,7 +75,7 @@ _download_spicetify_source() {
     local source_dir="$target_base/spicetify-cli-$version"
 
     mkdir -p "$target_base"
-    curl -fsSL \
+    curl -fsSL --connect-timeout 5 --max-time 30 \
         -o "$archive" \
         "https://github.com/spicetify/cli/archive/refs/tags/v$version.tar.gz"
     tar -xzf "$archive" -C "$target_base"
@@ -355,7 +355,7 @@ if is_arch_like; then
     fi
 
     setup_progress 5 $TOTAL "Installing Spicetify Marketplace"
-    if curl -fsSL https://raw.githubusercontent.com/spicetify/marketplace/main/resources/install.sh \
+    if curl -fsSL --connect-timeout 5 --max-time 15 https://raw.githubusercontent.com/spicetify/marketplace/main/resources/install.sh \
         | sh; then
         echo "Marketplace installed."
     else

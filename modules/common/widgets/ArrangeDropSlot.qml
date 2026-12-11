@@ -55,7 +55,7 @@ Rectangle {
         property real alpha: 0.35
     }
     SequentialAnimation {
-        running: root.active && !slotHover.hovered && Appearance.animationsEnabled
+        running: root.active && root.visible && (root.Window.window?.visible ?? true) && !slotHover.hovered && Appearance.animationsEnabled
         loops: Animation.Infinite
         NumberAnimation { target: pulse; property: "alpha"; to: 0.75; duration: 700; easing.type: Easing.InOutQuad }
         NumberAnimation { target: pulse; property: "alpha"; to: 0.35; duration: 700; easing.type: Easing.InOutQuad }

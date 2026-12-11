@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
+import "../../common/functions/MarkdownUtils.js" as MarkdownUtils
 import qs.services
 import QtQuick
 import QtQuick.Layouts
@@ -127,7 +128,10 @@ Item {
                     visible: text !== ""
                     text: {
                         if (root.isExternal) return root.event?.sourceName ?? ""
-                        return root.event?.description ?? ""
+                        return MarkdownUtils.stripMarkdownToPlain(root.event?.description ?? "", {
+                            maxLines: 1,
+                            joiner: " · "
+                        })
                     }
                     font.pixelSize: Appearance.font.pixelSize.smallest
                     color: root.colSubtext

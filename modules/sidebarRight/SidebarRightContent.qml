@@ -592,12 +592,12 @@ Item {
                     Connections {
                         target: sectionLoader.item
                         ignoreUnknownSignals: true
-                        function onOpenAudioOutputDialog() { root.showAudioOutputDialog = true }
-                        function onOpenAudioInputDialog() { root.showAudioInputDialog = true }
-                        function onOpenBluetoothDialog() { root.showBluetoothDialog = true }
-                        function onOpenNightLightDialog() { root.showNightLightDialog = true }
-                        function onOpenHotspotDialog() { root.showHotspotDialog = true }
-                        function onOpenWifiDialog() { root.showWifiDialog = true }
+                        function onOpenAudioOutputDialog() { root.showAudioOutputDialog = !root.showAudioOutputDialog }
+                        function onOpenAudioInputDialog() { root.showAudioInputDialog = !root.showAudioInputDialog }
+                        function onOpenBluetoothDialog() { root.showBluetoothDialog = !root.showBluetoothDialog }
+                        function onOpenNightLightDialog() { root.showNightLightDialog = !root.showNightLightDialog }
+                        function onOpenHotspotDialog() { root.showHotspotDialog = !root.showHotspotDialog }
+                        function onOpenWifiDialog() { root.showWifiDialog = !root.showWifiDialog }
                         function onOpenEventsDialog(editEvent) {
                             root.eventsDialogEditEvent = editEvent
                             root.showEventsDialog = true
@@ -742,7 +742,7 @@ Item {
             }
         }
 
-        onItemChanged: {
+        onLoaded: {
             if (item && shown) {
                 item.show = true;
                 item.forceActiveFocus();

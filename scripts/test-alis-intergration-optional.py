@@ -189,14 +189,10 @@ ShellRoot {
   }
   function checkCoreTodo(){
    const paths=JSON.stringify(Config.options.todo.nexus)
-   Config.setNestedValue("todo.backend","nexus")
    tryCompare(Todo,"backend","nexus",1000)
-   const button=findChild(todoUi,"alisTodoFallbackRestore")
-   tryVerify(()=>button!==null && button.visible && button.enabled,2000)
-   check(button!==null && button.visible && button.enabled,"missing integration trapped the canonical task store "+JSON.stringify({visible:button?.visible,enabled:button?.enabled,busy:Todo.internalPersistenceBusy,parentVisible:todoUi.visible,height:todoUi.height}))
-   button.clicked()
-   tryCompare(Todo,"backend","internal",1000)
-   check(JSON.stringify(Config.options.todo.nexus)===paths,"fallback erased saved vault/source settings")
+   check(findChild(todoUi,"alisTodoFallbackRestore")===null,"retired Use Alis fallback button must be removed")
+   check(!Todo.ready && Todo.errorCode==="nexus-disabled","disabled Nexus must fail Todo closed")
+   check(JSON.stringify(Config.options.todo.nexus)===paths,"disabled Nexus erased saved vault/source settings")
   }
   function runChecks(){try{
    tryCompare(Config,"ready",true,4000)

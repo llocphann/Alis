@@ -192,7 +192,7 @@ with tempfile.TemporaryDirectory(prefix="alis-multidate-gestures-") as temporary
         config = folder / "config/alis"
         config.mkdir(parents=True, exist_ok=True)
         (config / "config.json").write_bytes((ROOT / "defaults/config.json").read_bytes())
-        storage = folder / "state/quickshell/user/events.json"
+        storage = folder / "state/quickshell/user/nexus/vault/.nexus/db/planner-events.json"
         storage.parent.mkdir(parents=True)
         old = {"id": 401, "title": "Synthetic old multi-date", "recurrence": "weekly",
                "occurrences": [dict(slot("19"), ownerSlot={"value": 3}), slot("21")],

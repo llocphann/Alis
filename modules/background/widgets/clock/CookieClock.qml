@@ -6,7 +6,6 @@ import qs.modules.common.widgets
 import qs.modules.common.functions
 import QtQuick
 import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
 import Quickshell.Io
 
 import qs.modules.background.widgets.clock.dateIndicator

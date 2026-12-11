@@ -190,7 +190,7 @@ with tempfile.TemporaryDirectory(prefix='alis-forward-storage-') as temporary:
         cases.append(dict(id=index, index=0, mode=mode, start=iso(changed),
                           end=iso(changed + timedelta(hours=1)), next=iso(advance(changed, mode))))
     fixture = dict(schemaVersion=1, nextId=900, events=events, unknownRoot={'keep': 1}, todoUnlinks=[])
-    store = folder / 'state/quickshell/user/events.json'
+    store = folder / 'state/quickshell/user/nexus/vault/.nexus/db/planner-events.json'
     store.parent.mkdir(parents=True)
     store.write_text(json.dumps(fixture))
     env.update(ALIS_FORWARD_STORE=str(store), ALIS_FORWARD_CASES=json.dumps(cases),

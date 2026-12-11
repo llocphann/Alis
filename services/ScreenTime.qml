@@ -92,7 +92,12 @@ Singleton {
             return
         root._loadingToday = true
         const path = root._todayFilePath()
-        startupReadProc.command = ["/usr/bin/bash", "-c", `test -f "${path}" && cat "${path}" || echo "__NOFILE__"`]
+        startupReadProc.command = [
+            "/usr/bin/bash", "-c",
+            "test -f \"$1\" && cat -- \"$1\" || echo \"__NOFILE__\"",
+            "_",
+            path
+        ]
         startupReadProc.running = true
     }
 
@@ -335,18 +340,25 @@ Singleton {
         const count = queue.shift()
         root._rangeQueue = queue
 
-        let script = ""
+        const paths = []
         const now = new Date()
         for (let i = 1; i < count; i++) {
             const d = new Date(now)
             d.setDate(d.getDate() - i)
-            const path = `${Directories.screenTimePath}/${root._dateString(d)}.json`
-            script += `cat "${path}" 2>/dev/null || echo "{}"; echo "---DELIM---";\n`
+            paths.push(`${Directories.screenTimePath}/${root._dateString(d)}.json`)
         }
         root._activeRangeDays = count
         rangeReadProc._requestedDays = count
         rangeReadProc._generation = root._rangeGeneration
-        rangeReadProc.command = ["/usr/bin/bash", "-c", script]
+        rangeReadProc._exited = false
+        rangeReadProc._stdoutDone = false
+        rangeReadProc._stdoutPayload = ""
+        rangeReadProc.command = [
+            "/usr/bin/bash", "-c",
+            "for f in \"$@\"; do cat -- \"$f\" 2>/dev/null || echo \"{}\"; echo \"---DELIM---\"; done",
+            "_",
+            ...paths
+        ]
         rangeReadProc.running = true
     }
 
@@ -367,6 +379,31 @@ Singleton {
         }
         list.sort((a, b) => b.seconds - a.seconds)
         return list
+    }
+
+    function getDailySeries(days: int): var {
+        const count = Math.max(1, Math.min(30, Number(days) || 7))
+        const today = root.getToday()
+        const cached = count > 1 ? root.getCachedDays(count) : null
+        const byDate = (cached && cached.dailyByDate) ? cached.dailyByDate : ({})
+        const now = new Date()
+        const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        const series = []
+        for (let i = count - 1; i >= 0; i--) {
+            const d = new Date(now)
+            d.setDate(d.getDate() - i)
+            const key = root._dateString(d)
+            const secs = (i === 0)
+                ? Number(today?.totalSeconds ?? 0)
+                : Number(byDate[key] ?? 0)
+            series.push({
+                date: key,
+                label: dayNames[d.getDay()],
+                seconds: Math.max(0, secs),
+                isToday: i === 0
+            })
+        }
+        return series
     }
 
     function formatDuration(totalSeconds: int): string {
@@ -420,8 +457,11 @@ Singleton {
         const result = {
             totalSeconds: todayData.totalSeconds || 0,
             hourly: (todayData.hourly || []).slice(),
-            apps: {}
+            apps: {},
+            dailyByDate: {}
         }
+        if (todayData.date && todayData.date !== "history")
+            result.dailyByDate[todayData.date] = todayData.totalSeconds || 0
         if (!result.hourly.length) result.hourly = new Array(24).fill(0)
 
         const todayApps = todayData.apps || {}
@@ -442,6 +482,8 @@ Singleton {
             try {
                 const dayData = JSON.parse(sections[i].trim())
                 if (!dayData || !dayData.totalSeconds) continue
+                if (dayData.date)
+                    result.dailyByDate[dayData.date] = dayData.totalSeconds || 0
                 result.totalSeconds += dayData.totalSeconds || 0
                 if (dayData.hourly) {
                     for (let h = 0; h < 24; h++)
@@ -478,6 +520,14 @@ Singleton {
             return result
 
         result.totalSeconds += historyData.totalSeconds || 0
+        if (historyData.dailyByDate) {
+            const dKeys = Object.keys(historyData.dailyByDate)
+            for (let di = 0; di < dKeys.length; di++) {
+                const dk = dKeys[di]
+                if (dk !== todayData.date)
+                    result.dailyByDate[dk] = historyData.dailyByDate[dk]
+            }
+        }
         const historyHourly = historyData.hourly || []
         for (let h = 0; h < 24; h++)
             result.hourly[h] = (result.hourly[h] || 0) + (historyHourly[h] || 0)
@@ -542,20 +592,51 @@ Singleton {
             root._todayData = root._emptyDay(root._currentDate)
         } else {
             try {
-                root._todayData = JSON.parse(text.trim())
-                if (root._todayData.apps) {
-                    const keys = Object.keys(root._todayData.apps)
-                    for (let i = 0; i < keys.length; i++) {
-                        const app = root._todayData.apps[keys[i]]
-                        if (!app.originalId) {
-                            const entry = AppSearch.lookupDesktopEntry(app.name || keys[i])
-                            if (entry?.id) {
-                                app.originalId = entry.id.replace(/\.desktop$/, "")
-                                root._dirty = true
+                const parsed = JSON.parse(text.trim())
+                const normalized = root._emptyDay(root._currentDate)
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                    if (typeof parsed.date === "string" && parsed.date.trim().length > 0)
+                        normalized.date = parsed.date
+                    const parsedTotal = Number(parsed.totalSeconds)
+                    if (Number.isFinite(parsedTotal) && parsedTotal >= 0)
+                        normalized.totalSeconds = parsedTotal
+                    if (Array.isArray(parsed.hourly)) {
+                        for (let h = 0; h < 24; h++) {
+                            const hv = Number(parsed.hourly[h])
+                            normalized.hourly[h] = Number.isFinite(hv) && hv >= 0 ? hv : 0
+                        }
+                    }
+                    if (parsed.apps && typeof parsed.apps === "object" && !Array.isArray(parsed.apps)) {
+                        const keys = Object.keys(parsed.apps)
+                        for (let i = 0; i < keys.length; i++) {
+                            const rawApp = parsed.apps[keys[i]]
+                            if (!rawApp || typeof rawApp !== "object" || Array.isArray(rawApp))
+                                continue
+                            const secs = Number(rawApp.seconds)
+                            const appEntry = {
+                                name: typeof rawApp.name === "string" && rawApp.name.length > 0 ? rawApp.name : keys[i],
+                                seconds: Number.isFinite(secs) && secs >= 0 ? secs : 0,
+                                originalId: typeof rawApp.originalId === "string" ? rawApp.originalId : ""
                             }
+                            if (Array.isArray(rawApp.hourly) && rawApp.hourly.length === 24) {
+                                appEntry.hourly = new Array(24)
+                                for (let h = 0; h < 24; h++) {
+                                    const hv = Number(rawApp.hourly[h])
+                                    appEntry.hourly[h] = Number.isFinite(hv) && hv >= 0 ? hv : 0
+                                }
+                            }
+                            if (!appEntry.originalId) {
+                                const entry = AppSearch.lookupDesktopEntry(appEntry.name || keys[i])
+                                if (entry?.id) {
+                                    appEntry.originalId = entry.id.replace(/\.desktop$/, "")
+                                    root._dirty = true
+                                }
+                            }
+                            normalized.apps[keys[i]] = appEntry
                         }
                     }
                 }
+                root._todayData = normalized
             } catch (e) {
                 root._todayData = root._emptyDay(root._currentDate)
             }
@@ -598,22 +679,36 @@ Singleton {
         id: rangeReadProc
         property int _requestedDays: 1
         property int _generation: 0
-        property bool _completed: false
+        property bool _exited: false
+        property bool _stdoutDone: false
+        property string _stdoutPayload: ""
         property bool startObserved: false
         command: ["/usr/bin/bash", "-c", ""]
+        function _tryFinalize(): void {
+            if (!rangeReadProc._exited || !rangeReadProc._stdoutDone)
+                return
+            const days = rangeReadProc._requestedDays
+            const gen = rangeReadProc._generation
+            const payload = rangeReadProc._stdoutPayload
+            rangeReadProc._exited = false
+            rangeReadProc._stdoutDone = false
+            rangeReadProc._stdoutPayload = ""
+            if (gen === root._rangeGeneration) {
+                const history = root._mergeDays(root._emptyDay("history"), payload)
+                const cache = {}
+                cache[days] = history
+                root._rangeHistoryData = Object.assign({}, root._rangeHistoryData, cache)
+                root.rangeLoaded(days,
+                    root._mergeHistoricalData(root.getToday(), history))
+            }
+            root._activeRangeDays = 0
+            Qt.callLater(root._startNextRangeRead)
+        }
         stdout: StdioCollector {
             onStreamFinished: {
-                rangeReadProc._completed = true
-                const days = rangeReadProc._requestedDays
-                if (rangeReadProc._generation === root._rangeGeneration) {
-                    const history = root._mergeDays(root._emptyDay("history"), text)
-                    const cache = {}
-                    cache[days] = history
-                    root._rangeHistoryData = Object.assign({}, root._rangeHistoryData, cache)
-                    root.rangeLoaded(days,
-                        root._mergeHistoricalData(root.getToday(), history))
-                }
-                root._activeRangeDays = 0
+                rangeReadProc._stdoutPayload = text
+                rangeReadProc._stdoutDone = true
+                rangeReadProc._tryFinalize()
             }
         }
         onRunningChanged: {
@@ -625,16 +720,16 @@ Singleton {
                 return
 
             console.warn("[ScreenTime] range history reader failed to start")
+            rangeReadProc._exited = false
+            rangeReadProc._stdoutDone = false
+            rangeReadProc._stdoutPayload = ""
             root._activeRangeDays = 0
-            rangeReadProc._completed = false
             Qt.callLater(root._startNextRangeRead)
         }
         onStarted: rangeReadProc.startObserved = true
         onExited: {
-            if (!rangeReadProc._completed)
-                root._activeRangeDays = 0
-            rangeReadProc._completed = false
-            Qt.callLater(root._startNextRangeRead)
+            rangeReadProc._exited = true
+            rangeReadProc._tryFinalize()
         }
     }
 }

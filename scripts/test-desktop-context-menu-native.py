@@ -206,6 +206,7 @@ def run(scale):
                     assert snapshot()["actions"]==1 and not snapshot()["active"], "menu action failed"
                     click([90,90]);settled([90,90])
                     click([width*.4+40,10],272)
+                    time.sleep(.24)
                     assert snapshot()["moduleClicks"]==1, "menu stole source module input"
                     pointer.escape()
                 subprocess.run(["qs", "-p", str(folder), "ipc", "call",

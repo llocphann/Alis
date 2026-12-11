@@ -1126,25 +1126,84 @@ Singleton {
         return root.extensions.includes(ext)
     }
 
+    function _expandFolderPath(rawPath: string): string {
+        const trimmed = FileUtils.trimFileProtocol(String(rawPath ?? "")).trim()
+        if (!trimmed)
+            return ""
+        const home = FileUtils.trimFileProtocol(String(Directories.homePath ?? ""))
+        if (trimmed === "~")
+            return home
+        if (trimmed.startsWith("~/"))
+            return home + trimmed.slice(1)
+        return trimmed
+    }
+
+    function _resolveCurrentWallpaperDirectory(): string {
+        const home = FileUtils.trimFileProtocol(String(Directories.homePath ?? ""))
+        const candidates = [
+            root._expandFolderPath(Config.options?.wallpapers?.directory ?? ""),
+            root._expandFolderPath(root.effectiveDirectory ?? ""),
+            root._expandFolderPath(Directories.wallpapersPath ?? "")
+        ]
+        for (let i = 0; i < candidates.length; ++i) {
+            const c = candidates[i]
+            if (c.length > 0 && c !== home)
+                return c
+        }
+        const currentWp = FileUtils.trimFileProtocol(String(Config.options?.background?.wallpaperPath ?? ""))
+        if (root._isSupportedMediaFilePath(currentWp)) {
+            const parentDir = FileUtils.parentDirectory(currentWp)
+            if (parentDir && parentDir.length > 0)
+                return parentDir
+        }
+        return ""
+    }
+
+    readonly property string randomWallpaperSource: {
+        const raw = String(Config.options?.background?.autoWallpaper?.source ?? "").trim().toLowerCase()
+        if (raw === "favourites" || raw === "current" || raw === "custom")
+            return raw
+        const customFolder = root._expandFolderPath(Config.options?.background?.autoWallpaper?.folder ?? "")
+        return customFolder.length > 0 ? "custom" : "current"
+    }
+
+    readonly property string randomWallpaperDirectory: {
+        const src = root.randomWallpaperSource
+        if (src === "favourites")
+            return ""
+        if (src === "custom") {
+            const customFolder = root._expandFolderPath(root.autoWallpaperFolder)
+            if (customFolder.length > 0)
+                return customFolder
+        }
+        return root._resolveCurrentWallpaperDirectory()
+    }
+
+    function setRandomWallpaperSource(src: string): void {
+        const raw = String(src ?? "").trim().toLowerCase()
+        const next = (raw === "favourites" || raw === "current" || raw === "custom") ? raw : "current"
+        Config.setNestedValue("background.autoWallpaper.source", next)
+    }
+
     function _collectMediaFilesFromFolderModel(): var {
         const files = []
+        const animOk = Config.options?.background?.enableAnimation ?? true
         for (let i = 0; i < folderModel.count; i++) {
             if (folderModel.isFolder(i) || Boolean(folderModel.get(i, "fileIsDir")))
                 continue
             const fp = folderModel.get(i, "filePath")
-            if (root._isSupportedMediaFilePath(fp))
-                files.push(fp)
+            if (!root._isSupportedMediaFilePath(fp))
+                continue
+            if (!animOk && (root.isVideoFile(fp) || String(fp).toLowerCase().endsWith(".gif")))
+                continue
+            files.push(fp)
         }
         return files
     }
 
-    function select(filePath, darkMode = Appearance.m3colors.darkmode, monitorName = "", target = "") {
-        selectProc.select(filePath, darkMode, monitorName, target)
-    }
-
-    function randomFromCurrentFolder(darkMode = Appearance.m3colors.darkmode, monitorName = "", target = "") {
-        const candidates = root._collectMediaFilesFromFolderModel()
-        if (candidates.length === 0) return
+    function _pickFromCandidateList(candidates: var): string {
+        if (!Array.isArray(candidates) || candidates.length === 0)
+            return ""
         const currentPath = FileUtils.trimFileProtocol(String(Config.options?.background?.wallpaperPath ?? ""))
         let filePath = candidates[Math.floor(Math.random() * candidates.length)]
         if (candidates.length > 1 && filePath === currentPath) {
@@ -1152,7 +1211,149 @@ Singleton {
             if (alt.length > 0)
                 filePath = alt[Math.floor(Math.random() * alt.length)]
         }
-        root.select(filePath, darkMode, monitorName, target)
+        return String(filePath ?? "")
+    }
+
+    function _collectFavouriteCandidatePaths(): var {
+        void root.favouritesRevision
+        const db = root.favouritesDb ?? {}
+        const animOk = Config.options?.background?.enableAnimation ?? true
+        const seen = Object.create(null)
+        const absList = []
+        const baseList = []
+        for (const k of Object.keys(db)) {
+            if (!db[k]) continue
+            const clean = FileUtils.trimFileProtocol(String(k ?? "")).trim()
+            if (!clean || !root._isSupportedMediaFilePath(clean))
+                continue
+            if (!animOk && (root.isVideoFile(clean) || clean.toLowerCase().endsWith(".gif")))
+                continue
+            if (clean.startsWith("/")) {
+                if (!seen[clean]) {
+                    seen[clean] = true
+                    absList.push(clean)
+                }
+            } else {
+                baseList.push(clean)
+            }
+        }
+        if (absList.length > 0)
+            return absList
+        if (baseList.length === 0)
+            return []
+        const baseSet = Object.create(null)
+        for (const b of baseList)
+            baseSet[b] = true
+        return root._collectMediaFilesFromFolderModel().filter(fp => {
+            const base = fp.includes("/") ? fp.substring(fp.lastIndexOf("/") + 1) : fp
+            return Boolean(baseSet[base])
+        })
+    }
+
+    function _applyPickedRandomPath(filePath: string, darkMode: bool, monitorName: string, target: string, isAutoShuffle: bool): void {
+        if (!filePath) return
+        if (isAutoShuffle) {
+            if (root.autoWallpaperGenerateColors)
+                root.apply(filePath, darkMode)
+            else
+                Config.setNestedValue("background.wallpaperPath", filePath)
+        } else {
+            root.select(filePath, darkMode, monitorName, target)
+        }
+    }
+
+    function _triggerRandomWallpaper(darkMode = Appearance.m3colors.darkmode, monitorName = "", target = "", isAutoShuffle = false): void {
+        const src = root.randomWallpaperSource
+        if (src === "favourites") {
+            const favs = root._collectFavouriteCandidatePaths()
+            if (favs.length > 0) {
+                if (_randomPickerProc.running)
+                    _randomPickerProc.running = false
+                const currentPath = FileUtils.trimFileProtocol(String(Config.options?.background?.wallpaperPath ?? ""))
+                _randomPickerProc.darkMode = darkMode
+                _randomPickerProc.monitorName = monitorName
+                _randomPickerProc.target = target
+                _randomPickerProc.isAutoShuffle = isAutoShuffle
+                _randomPickerProc.fallbackDir = ""
+                _randomPickerProc.command = [
+                    "/usr/bin/python3", "-c",
+                    "import os,random,sys\ncur=sys.argv[1]\nfs=[p for p in sys.argv[2:] if os.path.isfile(p)]\nalt=[p for p in fs if p!=cur]\npool=alt if alt else fs\nprint(random.choice(pool) if pool else '')",
+                    currentPath, ...favs
+                ]
+                _randomPickerProc.running = true
+                return
+            }
+        }
+
+        const scanDir = root.randomWallpaperDirectory || root._resolveCurrentWallpaperDirectory()
+        if (scanDir && scanDir.length > 0) {
+            _scanRandomDirectoryAndApply(scanDir, darkMode, monitorName, target, isAutoShuffle)
+            return
+        }
+
+        const direct = root._collectMediaFilesFromFolderModel()
+        if (direct.length > 0) {
+            const chosen = root._pickFromCandidateList(direct)
+            root._applyPickedRandomPath(chosen, darkMode, monitorName, target, isAutoShuffle)
+        }
+    }
+
+    function _scanRandomDirectoryAndApply(dirPath: string, darkMode: bool, monitorName: string, target: string, isAutoShuffle: bool): void {
+        if (!dirPath) return
+        if (_randomPickerProc.running)
+            _randomPickerProc.running = false
+        _randomPickerProc.darkMode = darkMode
+        _randomPickerProc.monitorName = monitorName
+        _randomPickerProc.target = target
+        _randomPickerProc.isAutoShuffle = isAutoShuffle
+        _randomPickerProc.fallbackDir = dirPath
+        _randomPickerProc.command = ["/usr/bin/find", "-L", dirPath, "-maxdepth", "4", "-type", "f"]
+        _randomPickerProc.running = true
+    }
+
+    Process {
+        id: _randomPickerProc
+        property bool darkMode: Appearance.m3colors.darkmode
+        property string monitorName: ""
+        property string target: ""
+        property bool isAutoShuffle: false
+        property string fallbackDir: ""
+        property var _collected: []
+        onStarted: _randomPickerProc._collected = []
+        stdout: SplitParser {
+            onRead: data => {
+                const p = String(data ?? "").trim()
+                if (!p) return
+                const animOk = Config.options?.background?.enableAnimation ?? true
+                if (!root._isSupportedMediaFilePath(p)) return
+                if (!animOk && (root.isVideoFile(p) || p.toLowerCase().endsWith(".gif")))
+                    return
+                _randomPickerProc._collected.push(p)
+            }
+        }
+        onExited: () => {
+            const list = _randomPickerProc._collected ?? []
+            _randomPickerProc._collected = []
+            let chosen = root._pickFromCandidateList(list)
+            if (!chosen) {
+                const direct = root._collectMediaFilesFromFolderModel()
+                chosen = root._pickFromCandidateList(direct)
+            }
+            if (chosen)
+                root._applyPickedRandomPath(chosen, _randomPickerProc.darkMode, _randomPickerProc.monitorName, _randomPickerProc.target, _randomPickerProc.isAutoShuffle)
+        }
+    }
+
+    function select(filePath, darkMode = Appearance.m3colors.darkmode, monitorName = "", target = "") {
+        selectProc.select(filePath, darkMode, monitorName, target)
+    }
+
+    function randomFromCurrentFolder(darkMode = Appearance.m3colors.darkmode, monitorName = "", target = "") {
+        root._triggerRandomWallpaper(darkMode, monitorName, target, false)
+    }
+
+    function randomWallpaper(darkMode = Appearance.m3colors.darkmode, monitorName = "", target = "") {
+        root._triggerRandomWallpaper(darkMode, monitorName, target, false)
     }
 
     // Detect workspace range for a monitor (Niri-specific)
@@ -1446,83 +1647,7 @@ Singleton {
     }
 
     function _cycleAutoWallpaper() {
-        // Use custom folder or current folder
-        const customFolder = root.autoWallpaperFolder
-        if (customFolder && customFolder.length > 0) {
-            // Switch to custom folder temporarily, pick random, then switch back
-            const previousFolder = root.effectiveDirectory
-            _autoPickProc._previousFolder = previousFolder
-            _autoPickProc._targetFolder = customFolder
-            _autoPickProc.command = ["test", "-d", customFolder]
-            _autoPickProc.running = true
-            return
-        }
-        // Pick from current folder only when it contains actual supported media
-        // files (avoid picking directories if folderModel fell back to $HOME).
-        if (root._collectMediaFilesFromFolderModel().length > 0) {
-            _pickRandomAndApply()
-            return
-        }
-        const currentWp = FileUtils.trimFileProtocol(String(Config.options?.background?.wallpaperPath ?? ""))
-        if (root._isSupportedMediaFilePath(currentWp)) {
-            const parentDir = FileUtils.parentDirectory(currentWp)
-            if (parentDir && parentDir.length > 0) {
-                _autoPickProc._previousFolder = root.effectiveDirectory
-                _autoPickProc._targetFolder = parentDir
-                _autoPickProc.command = ["test", "-d", parentDir]
-                _autoPickProc.running = true
-            }
-        }
-    }
-
-    function _pickRandomAndApply() {
-        const candidates = root._collectMediaFilesFromFolderModel()
-        if (candidates.length === 0) return
-        const currentPath = FileUtils.trimFileProtocol(String(Config.options?.background?.wallpaperPath ?? ""))
-        let filePath = candidates[Math.floor(Math.random() * candidates.length)]
-        if (candidates.length > 1 && filePath === currentPath) {
-            const alt = candidates.filter(p => p !== currentPath)
-            if (alt.length > 0)
-                filePath = alt[Math.floor(Math.random() * alt.length)]
-        }
-
-        if (!filePath) return
-
-        if (root.autoWallpaperGenerateColors) {
-            root.apply(filePath, Appearance.m3colors.darkmode)
-        } else {
-            // Just change wallpaper path without running color generation
-            Config.setNestedValue("background.wallpaperPath", filePath)
-        }
-    }
-
-    Process {
-        id: _autoPickProc
-        property string _previousFolder: ""
-        property string _targetFolder: ""
-        onExited: (exitCode) => {
-            if (exitCode === 0) {
-                // Folder exists, temporarily set it and pick random
-                root._setFolderModelDirectory(Qt.resolvedUrl(_autoPickProc._targetFolder))
-                // Wait for folder model to update before picking
-                _autoPickFolderDelay.restart()
-            } else {
-                _autoPickProc._previousFolder = ""
-            }
-        }
-    }
-
-    Timer {
-        id: _autoPickFolderDelay
-        interval: 500
-        onTriggered: {
-            root._pickRandomAndApply()
-            if (_autoPickProc._previousFolder) {
-                const prev = _autoPickProc._previousFolder
-                _autoPickProc._previousFolder = ""
-                root._setFolderModelDirectory(prev.startsWith("file://") ? prev : Qt.resolvedUrl(prev))
-            }
-        }
+        root._triggerRandomWallpaper(Appearance.m3colors.darkmode, "", "", true)
     }
     // ── End auto wallpaper cycling ──────────────────────────────────────
 

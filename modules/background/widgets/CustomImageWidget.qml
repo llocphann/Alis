@@ -359,7 +359,7 @@ AbstractBackgroundWidget {
         interval: root.intervalSeconds * 1000
         repeat: true
         running: root.sourceMode === "folder" && root.mediaPaths.length > 1
-            && !root.rotationPaused && root.powerActive && root.visible
+            && !root.rotationPaused && root.powerActive && root.visible && !GlobalStates.screenLocked
         onTriggered: root.advance(1, root.rotationOrder === "random")
     }
 

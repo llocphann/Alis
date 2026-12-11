@@ -161,7 +161,7 @@ Button {
                     }
 
                     SequentialAnimation on x {
-                        running: shimmerBg.visible && root.visible && Appearance.animationsEnabled
+                        running: shimmerBg.visible && root.visible && (root.Window.window?.visible ?? true) && Appearance.animationsEnabled
                         loops: Animation.Infinite
                         NumberAnimation {
                             from: -shimmer.width

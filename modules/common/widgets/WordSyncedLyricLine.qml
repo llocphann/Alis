@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Window
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
@@ -128,7 +129,7 @@ Item {
         id: frameTimer
         interval: 16
         repeat: true
-        running: root.visible && root.active && root.playing && root.synced
+        running: root.visible && (root.Window.window?.visible ?? true) && root.active && root.playing && root.synced
         onTriggered: {
             if (root._anchorWallMs <= 0) {
                 root._reanchorActiveLine();

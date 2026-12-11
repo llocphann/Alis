@@ -1424,7 +1424,7 @@ Item {
                                                     ? "night_sight_auto" : "bedtime"
                                                 toggled: Hyprsunset.active ?? false
                                                 onClicked: Hyprsunset.toggle()
-                                                altAction: () => { root.showNightLightDialog = true }
+                                                altAction: () => { root.showNightLightDialog = !root.showNightLightDialog }
 
                                                 Component.onCompleted: Hyprsunset.fetchState()
 
@@ -1476,7 +1476,7 @@ Item {
                                                 Layout.minimumWidth: 0
                                                 Layout.preferredWidth: 1
                                                 Layout.preferredHeight: abyssQuickTogglesGrid.tileHeight
-                                                altAction: () => { root.showHotspotDialog = true }
+                                                altAction: () => { root.showHotspotDialog = !root.showHotspotDialog }
                                             }
 
                                             CloudflareWarp {
@@ -1529,12 +1529,12 @@ Item {
                                         Connections {
                                             target: compactAndroidQuickPanelLoader.item
                                             ignoreUnknownSignals: true
-                                            function onOpenAudioOutputDialog() { root.showAudioOutputDialog = true }
-                                            function onOpenAudioInputDialog()  { root.showAudioInputDialog  = true }
-                                            function onOpenBluetoothDialog()   { root.showBluetoothDialog   = true }
-                                            function onOpenNightLightDialog()  { root.showNightLightDialog  = true }
-                                            function onOpenHotspotDialog()     { root.showHotspotDialog     = true }
-                                            function onOpenWifiDialog()        { root.showWifiDialog        = true }
+                                            function onOpenAudioOutputDialog() { root.showAudioOutputDialog = !root.showAudioOutputDialog }
+                                            function onOpenAudioInputDialog()  { root.showAudioInputDialog  = !root.showAudioInputDialog }
+                                            function onOpenBluetoothDialog()   { root.showBluetoothDialog   = !root.showBluetoothDialog }
+                                            function onOpenNightLightDialog()  { root.showNightLightDialog  = !root.showNightLightDialog }
+                                            function onOpenHotspotDialog()     { root.showHotspotDialog     = !root.showHotspotDialog }
+                                            function onOpenWifiDialog()        { root.showWifiDialog        = !root.showWifiDialog }
                                         }
                                     }
                                 }
@@ -1554,10 +1554,10 @@ Item {
                                         columnSpacing: controlsRoot.controlsInlineGap
                                         rowSpacing: controlsRoot.controlsInlineGap
 
-                                        ControlChipButton { Layout.fillWidth: true; chipIcon: "media_output"; chipLabel: Translation.tr("Output"); value: Audio.sink?.description ?? ""; onClicked: root.showAudioOutputDialog = true }
-                                        ControlChipButton { Layout.fillWidth: true; chipIcon: "mic_external_on"; chipLabel: Translation.tr("Input"); value: Audio.source?.description ?? ""; onClicked: root.showAudioInputDialog = true }
-                                        ControlChipButton { Layout.fillWidth: true; chipIcon: "bluetooth"; chipLabel: Translation.tr("Bluetooth"); value: Bluetooth.defaultAdapter?.enabled ? Translation.tr("On") : Translation.tr("Off"); onClicked: root.showBluetoothDialog = true }
-                                        ControlChipButton { Layout.fillWidth: true; chipIcon: Network.materialSymbol; chipLabel: Translation.tr("Wi-Fi"); value: Network.networkName ?? ""; onClicked: root.showWifiDialog = true }
+                                        ControlChipButton { Layout.fillWidth: true; chipIcon: "media_output"; chipLabel: Translation.tr("Output"); value: Audio.sink?.description ?? ""; onClicked: root.showAudioOutputDialog = !root.showAudioOutputDialog }
+                                        ControlChipButton { Layout.fillWidth: true; chipIcon: "mic_external_on"; chipLabel: Translation.tr("Input"); value: Audio.source?.description ?? ""; onClicked: root.showAudioInputDialog = !root.showAudioInputDialog }
+                                        ControlChipButton { Layout.fillWidth: true; chipIcon: "bluetooth"; chipLabel: Translation.tr("Bluetooth"); value: Bluetooth.defaultAdapter?.enabled ? Translation.tr("On") : Translation.tr("Off"); onClicked: root.showBluetoothDialog = !root.showBluetoothDialog }
+                                        ControlChipButton { Layout.fillWidth: true; chipIcon: Network.materialSymbol; chipLabel: Translation.tr("Wi-Fi"); value: Network.networkName ?? ""; onClicked: root.showWifiDialog = !root.showWifiDialog }
                                     }
                                 }
                             }
@@ -1666,15 +1666,44 @@ Item {
         required property string shownPropertyString
         property alias dialog: tdLoader.sourceComponent
         readonly property bool shown: root[shownPropertyString]
+        property bool _keepAlive: false
         anchors.fill: parent
-        active: shown
+        active: shown || _keepAlive
+
+        function _syncUnload(): void {
+            if (!tdLoader.shown && (!tdLoader.item || (!tdLoader.item.liquidRetaining && !tdLoader.item.visible)))
+                tdLoader._keepAlive = false
+        }
+
+        onShownChanged: {
+            if (shown)
+                _keepAlive = true
+            if (item) {
+                item.show = shown
+                if (shown)
+                    item.forceActiveFocus()
+                else
+                    _syncUnload()
+            } else if (!shown) {
+                _keepAlive = false
+            }
+        }
+        onLoaded: {
+            if (item && shown) {
+                item.show = true
+                item.forceActiveFocus()
+            }
+        }
         onItemChanged: {
-            if (item) { item.show = true; item.forceActiveFocus() }
+            if (!item)
+                _keepAlive = false
         }
         Connections {
             target: tdLoader.item
             ignoreUnknownSignals: true
             function onDismiss() { root[tdLoader.shownPropertyString] = false }
+            function onLiquidRetainingChanged() { tdLoader._syncUnload() }
+            function onVisibleChanged() { tdLoader._syncUnload() }
         }
     }
 

@@ -130,8 +130,8 @@ StyledPopup {
     }
 
     readonly property string batteryGlyph: {
+        if (Battery.isForceDischarging || Battery.isAboveChargeLimit || Battery.isChargeLimited) return "battery_saver"
         if (Battery.isCharging) return "battery_charging_full"
-        if (Battery.isChargeLimited) return "battery_saver"
         if (root.pctInt >= 95) return "battery_full"
         if (root.pctInt >= 80) return "battery_6_bar"
         if (root.pctInt >= 65) return "battery_5_bar"
@@ -154,6 +154,14 @@ StyledPopup {
     readonly property string etaText: {
         if (!root.presentationActive)
             return "—"
+        if (Battery.isForceDischarging) {
+            const target = Battery.effectiveEndThreshold > 0 && Battery.effectiveEndThreshold < 100
+                ? Battery.effectiveEndThreshold : root.settledChargeLimit
+            const d = root.formatDuration(Battery.timeToLimit)
+            return d.length > 0
+                ? Translation.tr("%1 to %2%").arg(d).arg(target)
+                : Translation.tr("Discharging to %1%").arg(target)
+        }
         if (Battery.isCharging) {
             const d = root.formatDuration(Battery.timeToFull)
             return d.length > 0 ? Translation.tr("%1 to full").arg(d) : Translation.tr("Charging")
@@ -162,6 +170,8 @@ StyledPopup {
             const d = root.formatDuration(Battery.timeToEmpty)
             return d.length > 0 ? Translation.tr("%1 left").arg(d) : Translation.tr("Estimating")
         }
+        if (Battery.isAboveChargeLimit && Battery.effectiveEndThreshold > 0)
+            return Translation.tr("Holding at %1% · limit %2%").arg(root.pctInt).arg(Battery.effectiveEndThreshold)
         if (Battery.isChargeLimited && Battery.effectiveEndThreshold > 0)
             return Translation.tr("Capped at %1%").arg(Battery.effectiveEndThreshold)
         if (Battery.isFullyCharged)
@@ -173,7 +183,7 @@ StyledPopup {
         const w = Battery.energyRate
         if (!Number.isFinite(w) || w < 0.05)
             return "0.0 W"
-        const sign = Battery.isCharging ? "+" : (Battery.onBattery ? "-" : "")
+        const sign = Battery.isCharging ? "+" : ((Battery.onBattery || Battery.isForceDischarging) ? "-" : "")
         return `${sign}${w.toFixed(1)} W`
     }
 
@@ -339,6 +349,18 @@ StyledPopup {
                             height: chargeTrack.height
                             color: ColorUtils.applyAlpha(root.colBase, 0.34)
                         }
+
+                        // Highlighted excess charge above the active charge limit
+                        Rectangle {
+                            readonly property int limitX: Math.round(root.percentToX(root.displayedChargeLimit, chargeTrack.width))
+                            visible: root.hasActiveChargeLimit
+                                && (Battery.isAboveChargeLimit || Battery.isForceDischarging)
+                                && chargeFill.width > limitX
+                            x: limitX
+                            width: Math.max(0, chargeFill.width - limitX)
+                            height: chargeTrack.height
+                            color: ColorUtils.applyAlpha(Appearance.colors.colTertiary, Battery.isForceDischarging ? 0.72 : 0.48)
+                        }
                     }
 
                     // Preset dots inside the battery bar
@@ -487,6 +509,58 @@ StyledPopup {
                         color: (root.hasActiveChargeLimit || root._draggingLimit || root._hoveredPreset > 0)
                             ? root.accentColor
                             : Appearance.colors.colSubtext
+                    }
+                }
+
+                // Manual discharge action when plugged in above limit (or active cancel)
+                RippleButton {
+                    id: dischargeActionButton
+                    objectName: "batteryDischargeActionButton"
+                    visible: Battery.isForceDischarging
+                        || (Battery.isAboveChargeLimit && Battery.forceDischargeSupported && root.chargeLimitEditable && !Battery.chargeLimitBusy)
+                    Layout.fillWidth: true
+                    implicitHeight: 28
+                    buttonRadius: 8
+                    toggled: Battery.isForceDischarging
+                    colBackground: root.colTier2
+                    colBackgroundHover: ColorUtils.tonalStep(root.colBase, root.tonalDir * 0.066, 1.08)
+                    colBackgroundToggled: Appearance.colors.colPrimaryContainer
+                    colBackgroundToggledHover: Appearance.colors.colPrimaryContainerHover
+                    onClicked: {
+                        if (Battery.isForceDischarging)
+                            Battery.stopDischargeToLimit()
+                        else
+                            Battery.startDischargeToLimit()
+                    }
+
+                    contentItem: Row {
+                        anchors.centerIn: parent
+                        spacing: 5
+                        MaterialSymbol {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Battery.isForceDischarging ? "stop_circle" : "battery_saver"
+                            iconSize: 14
+                            color: Battery.isForceDischarging
+                                ? Appearance.colors.colOnPrimaryContainer
+                                : root.accentColor
+                        }
+                        StyledText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Battery.isForceDischarging
+                                ? Translation.tr("Stop discharging")
+                                : Translation.tr("Discharge to %1%").arg(Battery.effectiveEndThreshold)
+                            font.pixelSize: Appearance.font.pixelSize.smallest
+                            font.weight: Font.DemiBold
+                            color: Battery.isForceDischarging
+                                ? Appearance.colors.colOnPrimaryContainer
+                                : Appearance.colors.colOnLayer0
+                        }
+                    }
+
+                    StyledToolTip {
+                        text: Battery.isForceDischarging
+                            ? Translation.tr("Return to normal AC power immediately")
+                            : Translation.tr("Temporarily draw from the battery while plugged in until it reaches %1%").arg(Battery.effectiveEndThreshold)
                     }
                 }
             }

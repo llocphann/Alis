@@ -10,7 +10,6 @@ import qs.services
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects as GE
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -421,10 +420,13 @@ PanelWindow {
 
     Process {
         id: imageDetectionProcess
-        command: ["/usr/bin/bash", "-c", `${Directories.scriptsPath}/images/find-regions-venv.sh `
-            + `--image '${StringUtils.shellSingleQuoteEscape(root.screenshotPath)}' `
-            + `--max-width ${Math.round(root.screen.width * root.falsePositivePreventionRatio)} `
-            + `--max-height ${Math.round(root.screen.height * root.falsePositivePreventionRatio)} `]
+        command: [
+            "/usr/bin/bash",
+            `${Directories.scriptsPath}/images/find-regions-venv.sh`,
+            "--image", root.screenshotPath,
+            "--max-width", String(Math.round(root.screen.width * root.falsePositivePreventionRatio)),
+            "--max-height", String(Math.round(root.screen.height * root.falsePositivePreventionRatio))
+        ]
         stdout: StdioCollector {
             id: imageDimensionCollector
             onStreamFinished: {

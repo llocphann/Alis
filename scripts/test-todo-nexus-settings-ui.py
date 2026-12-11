@@ -10,14 +10,12 @@ assert 'objectName: "integrationPluginSettings"' in page
 assert 'AlisIntergration.settingsSource(' in page and 'selectedCapability.settings' in page
 assert 'AlisIntergration.pluginEnabled(root.activePlugin)' in page
 assert 'id: todoMarkdownNotePattern' not in page
-assert 'objectName: "integrationRestoreInternalTodos"' in page
-assert 'Todo.backend === "nexus" && !AlisIntergration.nexusEnabled' in page
-assert 'onClicked: Todo.reactivateInternal()' in page
+assert 'objectName: "integrationRestoreInternalTodos"' not in page
 assert 'source: AlisIntergration.settingsSource("nexusTodo")' in wrapper
 assert 'active: AlisIntergration.nexusEnabled && root.visible' in wrapper
 assert 'property string settingsTaskSection: "nexus"' in wrapper
-assert 'onClicked: Todo.reactivateInternal()' in wrapper
-assert 'Config.setNestedValue("todo.backend", "nexus")' in facade
+assert 'Todo.reactivateInternal()' not in wrapper
+assert 'readonly property string backend: "nexus"' in facade
 assert "readonly property bool useLegacyManagedNote:" in facade
 assert "readonly property bool persistenceBusy:" in internal
 print('Optional Todo settings host/store contract: PASS')

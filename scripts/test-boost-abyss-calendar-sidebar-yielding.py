@@ -1577,8 +1577,9 @@ ShellRoot {
                     check(Boolean(pill) && pill.visible, "detached floating island surface visible")
                     check(Qt.colorEqual(pill.resolvedFillColor, AbyssStyle.surface),
                         "detached island rests on AbyssStyle.surface")
-                    check(Boolean(linearFill) && linearFill.border.width === 1,
-                        "detached floating island renders crisp 1px glass rim")
+                    check(Boolean(linearFill) && linearFill.border.width === 0
+                        && Qt.colorEqual(linearFill.border.color, "transparent"),
+                        "detached floating island renders clean borderless surface")
 
                     // --- CalendarSync legacy webcal:// + holiday detection + presets ---
                     check(CalendarSync.normalizeUrl("webcal://example.com/a.ics") === "https://example.com/a.ics",
@@ -2061,13 +2062,18 @@ ShellRoot {
                     check(Math.abs(freezeSidebar.effectivePlacement.span - 700) < 0.5
                             || freezeSidebar.progress <= 0.001,
                         "Case A: Closing Sidebar retracted at non-shrunk snapshot or finished closing")
+                } else if (stage === 32) {
+                    // Wait for Case A's close animations to settle before starting fresh Case B
+                    // (mid-close reversals intentionally preserve prior activationOrder).
+                    if (freezeSidebar.visualResident || freezeEdgebar.visualResident)
+                        return
                     // Case B (hover Sidebar 1st -> hover Edgebar 2nd): Edgebar owns outer edge + stretches upward!
                     freezeCtrl.noteHoverSurfaceActive("leftPanel", true)
                     freezeSidebar.open = true
-                } else if (stage === 32) {
+                } else if (stage === 33) {
                     freezeCtrl.noteHoverSurfaceActive("styledPopup0", true)
                     freezeEdgebar.open = true
-                } else if (stage === 33) {
+                } else if (stage === 34) {
                     check(freezeEdgebar.placement.inward === 0 && freezeEdgebar.placement.vacancyBorrowed === true
                             && freezeEdgebar.placement.vacancyDirection === "top" && freezeEdgebar.placement.span > 430,
                         "Case B: Later Edgebar stays at inward=0 and stretches upward (span="
@@ -2093,7 +2099,7 @@ ShellRoot {
                     check(Math.abs(freezeEdgebar.effectivePlacement.span - stretchedEbSpan) < 0.5,
                         "Case B: Edgebar must NOT shrink back down while closing")
                     freezeEdgebar.open = false
-                } else if (stage === 34) {
+                } else if (stage === 35) {
                     check(warmSidebarHost.backgroundPreload === false && warmSidebarHost.contentItem.item === null
                             && warmSidebarHost.loadingPresentationActive === false,
                         "WarmSidebar: stays unloaded and loading-screen-free before warmup")
@@ -2105,11 +2111,16 @@ ShellRoot {
                         "Case B: Left-edge closing Edgebar must slide contentCanvas rigidly left (x="
                             + (ebCanvas ? ebCanvas.x : "null") + ", expected="
                             + (ebCanvas && ebCanvas.parent ? (ebCanvas.parent.width - ebCanvas.width) : "null") + ")")
+                } else if (stage === 36) {
+                    // Wait for Case B's close animations to settle before starting fresh Case C
+                    // (mid-close reversals intentionally preserve prior activationOrder).
+                    if (freezeSidebar.visualResident || freezeEdgebar.visualResident)
+                        return
                     freezeEdgebar.fifoTestSemanticOpen = true
                     freezeEdgebar.fifoTestProgress = 1
                     freezeEdgebar.open = true
                     freezeSidebar.open = true
-                } else if (stage === 35) {
+                } else if (stage === 37) {
                     if (fifoGateStarted)
                         return
                     fifoGateStarted = true

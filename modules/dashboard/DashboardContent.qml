@@ -243,12 +243,20 @@ Item {
         || root._pendingNewEditId.length > 0
     onEditModeChanged: {
         if (!editMode) {
-            root._navigationDraftOrder = null
+            Qt.callLater(() => {
+                if (!root.editMode)
+                    root._navigationDraftOrder = null
+            })
         } else if (root.currentPageId !== "dashboard"
                 && !root.customTabs.some(tab => tab.id === root.currentPageId)) {
             // Music/Planner use the main canvas for Edit. Show that canvas;
             // a custom tab keeps its own selected, editable canvas instead.
-            root.selectPage("dashboard")
+            Qt.callLater(() => {
+                if (root.editMode && root.currentPageId !== "dashboard"
+                        && !root.customTabs.some(tab => tab.id === root.currentPageId)) {
+                    root.selectPage("dashboard")
+                }
+            })
         }
     }
     Connections {
@@ -433,10 +441,15 @@ Item {
         if (previousId !== id && previousId.startsWith("custom-")
                 && !root._slideHeldCustomIds.includes(previousId))
             root._slideHeldCustomIds = root._slideHeldCustomIds.concat([previousId])
-        GlobalStates.dashboardPageId = id
-        const legacy = PagePolicy.defaultOrder.indexOf(id)
-        if (legacy >= 0 && GlobalStates.dashboardPage !== legacy)
-            GlobalStates.dashboardPage = legacy
+        root._skipSyncOnLegacyPageChange = true
+        try {
+            GlobalStates.dashboardPageId = id
+            const legacy = PagePolicy.defaultOrder.indexOf(id)
+            if (legacy >= 0 && GlobalStates.dashboardPage !== legacy)
+                GlobalStates.dashboardPage = legacy
+        } finally {
+            root._skipSyncOnLegacyPageChange = false
+        }
         root._pendingPageId = ""
     }
     function selectPageAsync(id): void {
@@ -447,11 +460,14 @@ Item {
                 && !root._slideHeldCustomIds.includes(previousId))
             root._slideHeldCustomIds = root._slideHeldCustomIds.concat([previousId])
         root._skipSyncOnLegacyPageChange = true
-        GlobalStates.dashboardPageId = id
-        const legacy = PagePolicy.defaultOrder.indexOf(id)
-        if (legacy >= 0 && GlobalStates.dashboardPage !== legacy)
-            GlobalStates.dashboardPage = legacy
-        root._skipSyncOnLegacyPageChange = false
+        try {
+            GlobalStates.dashboardPageId = id
+            const legacy = PagePolicy.defaultOrder.indexOf(id)
+            if (legacy >= 0 && GlobalStates.dashboardPage !== legacy)
+                GlobalStates.dashboardPage = legacy
+        } finally {
+            root._skipSyncOnLegacyPageChange = false
+        }
         root._pendingPageId = ""
     }
     function requestPage(id): void {
@@ -489,25 +505,10 @@ Item {
             root._navigationDraftOrder = Array.from(controller.effectivePageOrder)
     }
     function handlePageWheel(event, panContent): void {
-        event.accepted = false
-        if (!navigationAllowed) return
-        const movement = PagePolicy.delta(event)
-        if (root.pageSlideInFlight) {
-            if (movement.x && Math.abs(movement.x) > Math.abs(movement.y))
-                event.accepted = true
-            return
-        }
-        const phase = Number(event.phase ?? 0)
-        const contentConsumed = movement.x && Math.abs(movement.x) > Math.abs(movement.y)
-            && panContent && (currentPageId === "music" ? musicPage.item?.panHorizontally(movement.x)
-                : currentPageId === "weeklyPlanner" ? plannerPage.item?.panHorizontally(movement.x) : false)
-        const result = PagePolicy.advance(_pageWheelState, movement, phase, Date.now(), pageIds,
-            root._pendingPageId || currentPageId, contentConsumed)
-        _pageWheelState = result.state
-        event.accepted = result.accepted
-        if (!_pageWheelState.phased && _pageWheelState.direction) pageWheelIdle.restart()
-        else pageWheelIdle.stop()
-        if (result.target) requestPage(result.target)
+        if (event)
+            event.accepted = false
+        // Horizontal-scroll tab switching inside Dashboard is disabled;
+        // horizontal wheel/trackpad gestures pass through to inner widgets.
     }
     onNavigationAllowedChanged: if (!navigationAllowed) {
         resetPageWheel()
@@ -554,11 +555,14 @@ Item {
             return
         const target = root._resolvedDefaultPageId()
         root._skipSyncOnLegacyPageChange = true
-        GlobalStates.dashboardPageId = target
-        const legacy = PagePolicy.defaultOrder.indexOf(target)
-        if (legacy >= 0 && GlobalStates.dashboardPage !== legacy)
-            GlobalStates.dashboardPage = legacy
-        root._skipSyncOnLegacyPageChange = false
+        try {
+            GlobalStates.dashboardPageId = target
+            const legacy = PagePolicy.defaultOrder.indexOf(target)
+            if (legacy >= 0 && GlobalStates.dashboardPage !== legacy)
+                GlobalStates.dashboardPage = legacy
+        } finally {
+            root._skipSyncOnLegacyPageChange = false
+        }
         GlobalStates.dashboardSelectionRestored = true
         if (configured.length > 0 && !root.pageIds.includes(configured))
             Config.setNestedValue("dashboard.defaultTabId", target)
@@ -880,7 +884,6 @@ Item {
                 customTabs: root.customTabs
                 tabIcons: Config.options?.dashboard?.tabIcons ?? []
                 onPageMoveRequested: (id,target) => root.moveTab(id,target)
-                onHorizontalWheel: event => root.handlePageWheel(event, false)
                 onPageRequested: index => {
                     root.resetPageWheel()
                     const targetId = root.pageIds[index]
@@ -1067,8 +1070,13 @@ Item {
                         layer.enabled:visible && Math.abs(pages.pagePosition-root.currentPage)>0.001
                         active:(root.plannerVisited || root._pendingPageId === "weeklyPlanner" || root._bgPreloadTabId === "weeklyPlanner")
                             && (root.presentationActive || root.warmContent)
-                        onActiveChanged: if (active && AlisIntergration.exercisesTrackerEnabled) AlisIntergration.demandExercisesTracker()
-                        Component.onCompleted: if (active && AlisIntergration.exercisesTrackerEnabled) AlisIntergration.demandExercisesTracker()
+                        readonly property bool _needsExercisesTracker: active
+                            && AlisIntergration.exercisesTrackerEnabled
+                            && (root.currentPageId === "weeklyPlanner"
+                                || root._pendingPageId === "weeklyPlanner"
+                                || (Config.options?.performance?.keepPanelsWarm ?? false))
+                        on_NeedsExercisesTrackerChanged: if (_needsExercisesTracker) AlisIntergration.demandExercisesTracker()
+                        Component.onCompleted: if (_needsExercisesTracker) AlisIntergration.demandExercisesTracker()
                         source: active ? Qt.resolvedUrl("DashboardWeeklyPlanner.qml") : ""
                         Binding {
                             target: plannerPage.item
@@ -1216,19 +1224,7 @@ Item {
                         }
                     }
                 }
-                // Pointer handlers leave clicks and vertical scrolling to those widgets.
-                Item {
-                    anchors.fill: parent
-                    z: 100
-                    WheelHandler {
-                        target: null
-                        orientation: Qt.Horizontal
-                        blocking: false
-                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                        enabled: root.navigationAllowed
-                        onWheel: event => root.handlePageWheel(event, true)
-                    }
-                }
+                // Horizontal wheel gestures pass directly to inner widgets rather than switching Dashboard tabs.
 
                 AlisLoadingScreen {
                     id: dashboardTabLoadingScreen

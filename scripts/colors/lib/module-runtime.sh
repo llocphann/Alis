@@ -139,9 +139,9 @@ PY
 venv_python() {
   local venv_path
   if [[ -n "${ALIS_VENV:-}" ]]; then
-    venv_path="$(eval echo "$ALIS_VENV")"
+    venv_path="${ALIS_VENV/#\~/$HOME}"
   elif [[ -n "${ILLOGICAL_IMPULSE_VIRTUAL_ENV:-}" ]]; then
-    venv_path="$(eval echo "$ILLOGICAL_IMPULSE_VIRTUAL_ENV")"
+    venv_path="${ILLOGICAL_IMPULSE_VIRTUAL_ENV/#\~/$HOME}"
   else
     venv_path="$HOME/.local/state/quickshell/.venv"
   fi

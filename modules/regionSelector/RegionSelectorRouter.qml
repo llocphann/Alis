@@ -45,10 +45,14 @@ Scope {
         function recordWithSound(): void { root.recordWithSound() }
         function menu(): void { root.menu() }
         function annotate(imagePath: string): void { root.annotate(imagePath) }
-        function dismiss(): void { GlobalStates.regionSelectorOpen = false }
+        function dismiss(): void {
+            GlobalStates.regionSelectorOpen = false
+            GlobalStates.annotationEditorOpen = false
+        }
         function current(): string {
             return JSON.stringify({
                 open: GlobalStates.regionSelectorOpen,
+                annotationOpen: GlobalStates.annotationEditorOpen,
                 action: GlobalStates.regionSelectorAction,
                 mode: GlobalStates.regionSelectorMode
             })

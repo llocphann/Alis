@@ -2020,27 +2020,80 @@ Singleton {
         root.messageIDs = [...root.messageIDs, id];
         root.messageByID[id] = responseMessage;
 
-        commandExecutionProc.message = responseMessage;
-        commandExecutionProc.baseMessageContent = responseMessage.content;
-        commandExecutionProc.shellCommand = message.functionCall.args.command;
-        commandExecutionProc.running = true;
+        const job = {
+            id: id,
+            message: responseMessage,
+            baseMessageContent: responseMessage.content,
+            shellCommand: String(message.functionCall?.args?.command ?? "")
+        };
+        if (commandExecutionProc.running) {
+            commandExecutionProc.pendingQueue = [...commandExecutionProc.pendingQueue, job];
+        } else {
+            commandExecutionProc._startJob(job);
+        }
     }
 
     Process {
         id: commandExecutionProc
         property string shellCommand: ""
+        property string messageId: ""
         property AiMessageData message
         property string baseMessageContent: ""
+        property var pendingQueue: []
         command: ["/usr/bin/bash", "-c", shellCommand]
+
+        function _isMessageCurrent(): bool {
+            return commandExecutionProc.message !== null
+                && commandExecutionProc.messageId.length > 0
+                && root.messageByID[commandExecutionProc.messageId] === commandExecutionProc.message;
+        }
+
+        function _startJob(job): void {
+            commandExecutionProc.messageId = job.id;
+            commandExecutionProc.message = job.message;
+            commandExecutionProc.baseMessageContent = job.baseMessageContent;
+            commandExecutionProc.shellCommand = job.shellCommand;
+            commandExecutionProc.running = true;
+        }
+
         stdout: SplitParser {
             onRead: output => {
+                if (!commandExecutionProc._isMessageCurrent()) return;
                 commandExecutionProc.message.functionResponse += output + "\n\n";
                 root._log("[Ai] commandExecutionProc output:", output);
             }
         }
+        stderr: SplitParser {
+            onRead: output => {
+                if (!commandExecutionProc._isMessageCurrent()) return;
+                commandExecutionProc.message.functionResponse += output + "\n\n";
+                root._log("[Ai] commandExecutionProc stderr:", output);
+            }
+        }
         onExited: (exitCode, exitStatus) => {
-            commandExecutionProc.message.functionResponse += `[[ Command exited with code ${exitCode} (${exitStatus}) ]]\n`;
-            requester.makeRequest(); // Continue
+            const stillCurrent = commandExecutionProc._isMessageCurrent();
+            if (stillCurrent) {
+                commandExecutionProc.message.functionResponse += `[[ Command exited with code ${exitCode} (${exitStatus}) ]]\n`;
+            }
+            let nextJob = null;
+            let queue = commandExecutionProc.pendingQueue.slice();
+            while (queue.length > 0) {
+                const candidate = queue.shift();
+                if (candidate && root.messageByID[candidate.id] === candidate.message) {
+                    nextJob = candidate;
+                    break;
+                }
+            }
+            commandExecutionProc.pendingQueue = queue;
+            if (nextJob) {
+                commandExecutionProc._startJob(nextJob);
+                return;
+            }
+            commandExecutionProc.message = null;
+            commandExecutionProc.messageId = "";
+            if (stillCurrent) {
+                requester.makeRequest(); // Continue
+            }
         }
     }
 

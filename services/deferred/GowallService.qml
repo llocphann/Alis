@@ -375,8 +375,12 @@ Singleton {
     // Create no-op shims so external gowall fallback can't spawn kitty/xdg-open after processing
     Process {
         id: shimSetupProc
-        command: ["/usr/bin/bash", "-c",
-            `d=${root._shimDir} && mkdir -p "$d" && printf '#!/bin/sh\\nexit 0\\n' > "$d/kitty" && printf '#!/bin/sh\\nexit 0\\n' > "$d/xdg-open" && chmod +x "$d/kitty" "$d/xdg-open"`]
+        command: [
+            "/usr/bin/bash", "-c",
+            "d=\"$1\" && mkdir -p -- \"$d\" && printf '#!/bin/sh\\nexit 0\\n' > \"$d/kitty\" && printf '#!/bin/sh\\nexit 0\\n' > \"$d/xdg-open\" && chmod +x -- \"$d/kitty\" \"$d/xdg-open\"",
+            "_",
+            root._shimDir
+        ]
     }
 
     Process {

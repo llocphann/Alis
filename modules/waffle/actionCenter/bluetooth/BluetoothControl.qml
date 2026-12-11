@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
 import Quickshell
 import Quickshell.Bluetooth
 import qs
@@ -87,9 +86,9 @@ Item {
                     model: ScriptModel {
                         values: [...(Bluetooth.defaultAdapter?.devices.values ?? [])].sort((a, b) => {
                             // Connected -> paired -> others
-                            const conn = (b.connected - a.connected) || (b.paired - a.paired);
+                            const conn = (Boolean(b?.connected) - Boolean(a?.connected)) || (Boolean(b?.paired) - Boolean(a?.paired));
                             if (conn !== 0) return conn;
-                            return a.name.localeCompare(b.name);
+                            return String(a?.name ?? "").localeCompare(String(b?.name ?? ""));
                         })
                     }
                     delegate: BluetoothDeviceItem {

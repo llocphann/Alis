@@ -721,7 +721,8 @@ const staleV5Payload = {
     }]
 };
 const repairedStaleV5 = sandbox.migrateStorage(staleV5Payload, day1MorningMs, baseOpts, sandbox.analyzeTerm);
-assert.strictEqual(repairedStaleV5.retainedStorageFields.lexiconRevision, 2);
+assert.ok(Number(sandbox.CURRENT_LEXICON_REVISION) >= 2, `Expected CURRENT_LEXICON_REVISION >= 2, got ${sandbox.CURRENT_LEXICON_REVISION}`);
+assert.strictEqual(repairedStaleV5.retainedStorageFields.lexiconRevision, sandbox.CURRENT_LEXICON_REVISION);
 assert.strictEqual(sandbox.Prompts.containsAnswerForm(repairedStaleV5.cards[0].definitionEn, { term: "hide" }), false,
     `Stale v5 hide definition must be repaired, got: ${repairedStaleV5.cards[0].definitionEn}`);
 assert.strictEqual(repairedStaleV5.cards[0].reps, 4);

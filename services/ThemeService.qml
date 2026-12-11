@@ -44,6 +44,7 @@ Singleton {
         enableOpenCode: wallpaperThemingCfg?.enableOpenCode ?? false,
         enableCodex: wallpaperThemingCfg?.enableCodex ?? true,
         enableClaude: wallpaperThemingCfg?.enableClaude ?? true,
+        enableLmStudio: wallpaperThemingCfg?.enableLmStudio ?? true,
         enableNeovim: wallpaperThemingCfg?.enableNeovim ?? false,
         useBackdropForColors: wallpaperThemingCfg?.useBackdropForColors ?? false,
         forceTerminalDarkMode: wallpaperThemingCfg?.terminalGenerationProps?.forceDarkMode ?? false,

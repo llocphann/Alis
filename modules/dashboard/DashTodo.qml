@@ -6,6 +6,7 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.settings
 
 /**
  * Dashboard-native Todo presentation.
@@ -49,7 +50,8 @@ DashCard {
         root.currentTab === 0 ? root.unfinishedTasks : root.doneTasks
 
     function openTodoSettings(): void {
-        GlobalStates.openSettingsSection(7, "To-do & Quick Notes")
+        const idx = SettingsPageRegistry.pageIndexForKey("integrations")
+        GlobalStates.openSettingsSection(idx >= 0 ? idx : 38, "To-do & Quick Notes")
     }
 
     function toggleTask(item): void {
@@ -169,7 +171,7 @@ DashCard {
 
                     Rectangle {
                         implicitWidth: Math.min(sourceRow.implicitWidth + 12,
-                            root.narrowLayout ? 110 : 150)
+                            Math.round((root.narrowLayout ? 116 : 164) * Appearance.fontSizeScale))
                         implicitHeight: sourceRow.implicitHeight + 5
                         radius: height / 2
                         color: Appearance.colors.colLayer2
@@ -187,7 +189,7 @@ DashCard {
                             }
 
                             StyledText {
-                                Layout.maximumWidth: root.narrowLayout ? 72 : 112
+                                Layout.maximumWidth: Math.round((root.narrowLayout ? 82 : 132) * Appearance.fontSizeScale)
                                 text: Todo.sourceLabel
                                 font.pixelSize: Appearance.font.pixelSize.smallest
                                 font.weight: Font.Medium
@@ -726,33 +728,6 @@ DashCard {
             Layout.leftMargin: root.safeEdgeInset
             Layout.rightMargin: root.safeEdgeInset
             spacing: root.narrowLayout ? 5 : 7
-
-            RippleButton {
-                visible: Todo.backend !== "nexus"
-                Layout.preferredWidth: root.actionButtonSize
-                Layout.minimumWidth: root.actionButtonSize
-                Layout.maximumWidth: root.actionButtonSize
-                Layout.preferredHeight: root.actionButtonSize
-                Layout.minimumHeight: root.actionButtonSize
-                Layout.alignment: Qt.AlignVCenter
-                implicitWidth: root.actionButtonSize
-                implicitHeight: root.actionButtonSize
-                buttonRadius: root.actionButtonSize / 2
-                colBackground: Appearance.colors.colLayer2
-                colBackgroundHover: Appearance.colors.colLayer2Hover
-                onClicked: root.openTodoSettings()
-
-                contentItem: MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "link"
-                    iconSize: 17
-                    color: root.colAccent
-                }
-
-                StyledToolTip {
-                    text: Translation.tr("Prepare Nexus")
-                }
-            }
 
             Item {
                 Layout.fillWidth: true

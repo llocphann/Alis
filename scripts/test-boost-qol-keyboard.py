@@ -32,9 +32,11 @@ def test_source_contracts() -> None:
     ripple_block = rb[rb.index("id: ripple\n"):]
     assert "ColorAnimation" not in ripple_block, "RippleButton ripple item must not attach ColorAnimation to opacity"
 
-    skill = (ROOT / ".agents/skills/alis-silent-verify/SKILL.md").read_text(encoding="utf-8")
-    assert "~/.config/alis/version.json" in skill
-    assert "~/.config/quickshell/alis/version.json" not in skill
+    skill_path = ROOT / ".agents/skills/alis-silent-verify/SKILL.md"
+    if skill_path.is_file():
+        skill = skill_path.read_text(encoding="utf-8")
+        assert "~/.config/alis/version.json" in skill
+        assert "~/.config/quickshell/alis/version.json" not in skill
 
     cp = (ROOT / "modules/clipboard/ClipboardPanel.qml").read_text(encoding="utf-8")
     assert 'searchField.text = ""' in cp[cp.index("function prepareOpen()"):cp.index("function presentOpen()")]

@@ -40,9 +40,13 @@ Singleton {
     readonly property var defaultTimezones: ["Australia/Sydney", "Asia/Tokyo", "Europe/London", "America/New_York"]
     readonly property var timezones: {
         const configured = Config.options?.background?.widgets?.worldClock?.timezones
-        if (!Array.isArray(configured))
+        const list = Array.isArray(configured)
+            ? configured
+            : (configured && typeof configured === "object" && typeof configured.length === "number" && configured.objectName === undefined
+                ? Array.from(configured) : null)
+        if (!list)
             return root.defaultTimezones
-        return configured.map(tz => String(tz ?? "").trim())
+        return list.map(tz => String(tz ?? "").trim())
             .filter(tz => tz.length > 0)
     }
 

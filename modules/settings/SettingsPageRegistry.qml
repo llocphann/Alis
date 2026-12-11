@@ -425,8 +425,8 @@ Singleton {
                     pageName: Translation.tr("Edit Abyss Layout"),
                     section: Translation.tr("Quick Jump"),
                     label: Translation.tr("Auto-Hide & Arrange Screen Edge Modules"),
-                    description: Translation.tr("Open Edit Abyss Layout to toggle per-module auto-hide, push windows, corner-wrap, and placement"),
-                    keywords: ["auto hide", "auto-hide", "autohide", "bar hide", "hide bar", "hide module", "edit layout", "edit abyss layout", "screen edge", "push windows", "corner wrap", "detached"]
+                    description: Translation.tr("Open Edit Abyss Layout to toggle per-module auto-hide, push windows, corner-wrap, Island Module, and placement"),
+                    keywords: ["auto hide", "auto-hide", "autohide", "bar hide", "hide bar", "hide module", "edit layout", "edit abyss layout", "screen edge", "push windows", "corner wrap", "island", "island module", "detached"]
                 }
             ] : [])
     }

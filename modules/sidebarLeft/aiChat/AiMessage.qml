@@ -33,25 +33,45 @@ Rectangle {
 
     function saveMessage() {
         if (!root.editing) return;
-        // Get all Loader children (each represents a segment)
-        const segments = messageContentColumnLayout.children
-            .map(child => child.segment)
-            .filter(segment => (segment));
+        if (!root.messageData) {
+            root.editing = false;
+            return;
+        }
+        // Collect instantiated block delegates from the Repeater inside messageContentColumnLayout
+        const children = Array.from(messageContentColumnLayout.children);
+        const blocks = children.filter(child => child && child.thisBlock && typeof child.thisBlock.type === "string");
+        if (blocks.length === 0 && root.messageBlocks.length > 0) {
+            root.editing = false;
+            return;
+        }
 
         // Reconstruct markdown
-        const newContent = segments.map(segment => {
-            if (segment.type === "code") {
-                const lang = segment.lang ? segment.lang : "";
+        let newContent = "";
+        for (let i = 0; i < blocks.length; i++) {
+            const child = blocks[i];
+            const blockType = child.thisBlock.type;
+            const rawContent = typeof child.currentSegmentContent === "function"
+                ? String(child.currentSegmentContent())
+                : String(child.segmentContent ?? child.thisBlock.content ?? "");
+            let rendered = "";
+            if (blockType === "code") {
+                const lang = String(child.segmentLang ?? child.thisBlock.lang ?? "");
                 // Remove trailing newlines
-                const code = segment.content.replace(/\n+$/, "");
-                return "```" + lang + "\n" + code + "\n```";
+                const code = rawContent.replace(/\n+$/, "");
+                rendered = "```" + lang + "\n" + code + "\n```";
+            } else if (blockType === "think") {
+                rendered = "<think>" + rawContent + "</think>";
             } else {
-                return segment.content;
+                rendered = rawContent;
             }
-        }).join("");
+            if (i > 0 && !newContent.endsWith("\n") && !rendered.startsWith("\n")) {
+                newContent += "\n";
+            }
+            newContent += rendered;
+        }
 
-        root.editing = false
         root.messageData.content = newContent;
+        root.editing = false;
     }
 
     Keys.onPressed: (event) => {
@@ -93,7 +113,7 @@ Rectangle {
                 CustomIcon {
                     id: modelIcon
                     anchors.centerIn: parent
-                    visible: messageData?.role == 'assistant' && Ai.models[messageData?.model]?.icon
+                    visible: Boolean(messageData?.role == 'assistant' && Ai.models[messageData?.model]?.icon)
                     width: 16
                     height: 16
                     source: (messageData?.role == 'assistant' && Ai.models[messageData?.model])
@@ -186,8 +206,11 @@ Rectangle {
                     enabled: root.messageData?.done ?? false
                     buttonIcon: "edit"
                     onClicked: {
-                        root.editing = !root.editing
-                        if (!root.editing) root.saveMessage()
+                        if (root.editing) {
+                            root.saveMessage()
+                        } else {
+                            root.editing = true
+                        }
                     }
                     StyledToolTip { text: root.editing ? Translation.tr("Save") : Translation.tr("Edit") }
                 }
@@ -263,8 +286,8 @@ Rectangle {
                         editing: root.editing
                         renderMarkdown: root.renderMarkdown
                         enableMouseSelection: root.enableMouseSelection
-                        segmentContent: thisBlock.content
-                        segmentLang: thisBlock.lang
+                        segmentContent: thisBlock?.content ?? ""
+                        segmentLang: thisBlock?.lang ?? ""
                         messageData: root.messageData
                     } }
                     DelegateChoice { roleValue: "think"; MessageThinkBlock {

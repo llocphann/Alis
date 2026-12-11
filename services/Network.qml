@@ -129,6 +129,7 @@ Singleton {
         // changePasswordProc.onExited re-runs connectProc, whose own onExited has
         // already nulled the target — restore it so the retry can report back.
         root.wifiConnectTarget = network;
+        changePasswordProc.targetSsid = network.ssid;
         changePasswordProc.exec({
             "command": ["nmcli", "--", "connection", "modify", "id", network.ssid, "wifi-sec.psk", password]
         })
@@ -177,9 +178,20 @@ Singleton {
 
     Process {
         id: changePasswordProc
-        onExited: { // Re-attempt connection after changing password
-            connectProc.running = false
-            connectProc.running = true
+        property string targetSsid: ""
+        onExited: (exitCode, exitStatus) => { // Re-attempt connection after changing password
+            const ssid = changePasswordProc.targetSsid
+            changePasswordProc.targetSsid = ""
+            if (exitCode !== 0) {
+                if (root.wifiConnectTarget) {
+                    root.wifiConnectTarget.askingPassword = true
+                    root.wifiConnectTarget = null
+                }
+                return
+            }
+            if (ssid.length > 0) {
+                connectProc.exec(["nmcli", "--", "dev", "wifi", "connect", ssid])
+            }
         }
     }
 

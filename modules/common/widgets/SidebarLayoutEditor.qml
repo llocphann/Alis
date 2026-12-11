@@ -51,7 +51,11 @@ ColumnLayout {
 
     function sanitizeOrder(saved, defaults): var {
         const result = []
-        const source = Array.isArray(saved) ? saved : defaults
+        const list = Array.isArray(saved)
+            ? saved
+            : (saved && typeof saved === "object" && typeof saved.length === "number" && saved.objectName === undefined
+                ? Array.from(saved) : null)
+        const source = list ?? defaults
         for (let i = 0; i < source.length; i++) {
             const id = source[i]
             if (defaults.includes(id) && !result.includes(id)) result.push(id)

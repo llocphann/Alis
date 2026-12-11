@@ -20,6 +20,7 @@ Item {
     signal menuOpened(qsWindow: var)
 
     function open() {
+        closeAnimTimer.stop()
         root.closing = false
         root.menuRequestedOpen = true
         root._openedSignaled = false
@@ -126,6 +127,8 @@ Item {
                             && stackView.depth > 1) {
                         stackView.pop()
                         event.accepted = true
+                    } else {
+                        event.accepted = false
                     }
                 }
             }
@@ -239,10 +242,10 @@ Item {
 
                 onDismiss: root.close()
                 onOpenSubmenu: handle => {
-                    stackView.push(subMenuComponent.createObject(null, {
+                    stackView.push(subMenuComponent, {
                         handle: handle,
                         isSubMenu: true
-                    }))
+                    })
                 }
             }
         }

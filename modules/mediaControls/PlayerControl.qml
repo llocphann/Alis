@@ -348,8 +348,8 @@ Item {
             visible: true
             gradient: Gradient {
                 orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: 0.35; color: ColorUtils.transparentize(blendedColors?.colLayer0 ?? Appearance.colors.colLayer0, 0.3) }
+                GradientStop { position: 0.0; color: ColorUtils.transparentize(blendedColors?.colLayer0 ?? Appearance.colors.colLayer0, 0.48) }
+                GradientStop { position: 0.35; color: ColorUtils.transparentize(blendedColors?.colLayer0 ?? Appearance.colors.colLayer0, 0.25) }
                 GradientStop { position: 1.0; color: ColorUtils.transparentize(blendedColors?.colLayer0 ?? Appearance.colors.colLayer0, 0.15) }
             }
         }
@@ -377,8 +377,12 @@ Item {
             // Cover art — direction-aware cross-slide (one leaves, one enters)
             MediaCrossSlideImage {
                 id: coverArtContainer
+                Layout.minimumWidth: root.artworkExtent
                 Layout.preferredWidth: root.artworkExtent
+                Layout.maximumWidth: root.artworkExtent
+                Layout.minimumHeight: root.artworkExtent
                 Layout.preferredHeight: root.artworkExtent
+                Layout.maximumHeight: root.artworkExtent
                 artRadius: Appearance.rounding.small
                 source: root.displayedArtFilePath
                 transitionKey: root.mediaTransitionKey

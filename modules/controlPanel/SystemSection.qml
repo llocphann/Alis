@@ -27,7 +27,7 @@ PanelSurface {
         anchors.rightMargin: root._contentHPad
         anchors.topMargin: root._contentVPad
         anchors.bottomMargin: root._contentVPad
-        spacing: root.compactMode ? 6 : 8
+        spacing: root.compactMode ? 10 : 12
 
         StatBar {
             Layout.fillWidth: true

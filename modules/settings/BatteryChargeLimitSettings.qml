@@ -133,7 +133,11 @@ ColumnLayout {
         text: !Battery.chargeLimitStateKnown
             ? Translation.tr("Charge limit state unavailable")
             : (Battery.chargeLimitAdjustable && Battery.currentChargeLimit > 0 && Battery.currentChargeLimit < 100
-                ? Translation.tr("Current limit: %1%").arg(Battery.currentChargeLimit)
+                ? (Battery.isForceDischarging
+                    ? Translation.tr("Current limit: %1% · Discharging to limit").arg(Battery.currentChargeLimit)
+                    : (Battery.isAboveChargeLimit
+                        ? Translation.tr("Current limit: %1% · Holding at %2% (above limit)").arg(Battery.currentChargeLimit).arg(Math.round(Battery.percentage * 100))
+                        : Translation.tr("Current limit: %1%").arg(Battery.currentChargeLimit)))
                 : Translation.tr("Battery conservation mode active"))
         font.pixelSize: Appearance.font.pixelSize.smaller
         color: Appearance.colors.colSubtext

@@ -81,7 +81,7 @@ Item {
         property real glowIntensity: root.glowIntensity
         property real ringWidth: root.ringWidth
 
-        fragmentShader: "FluidRipple.qsb"
+        fragmentShader: Qt.resolvedUrl("FluidRipple.qsb")
     }
 
     NumberAnimation {

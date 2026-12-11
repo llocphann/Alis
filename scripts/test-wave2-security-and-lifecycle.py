@@ -141,27 +141,39 @@ print(json.dumps({{"ok": True, "hook": "nexus", "uninstall": "--uninstall" in ar
         res = manager._post_install_plugin_hook(home, "nexus", package_dir=bundled)
         assert res and res.get("hook") == "nexus" and res.get("uninstall") is False, res
 
-        # 2. _pre_remove_plugin_hook runs BEFORE shutil.rmtree in remove-plugin
+        # 2. Built-in nexus cannot be removed via remove-plugin; removable plugins run _pre_remove_plugin_hook BEFORE rmtree
         installed_plugin = home / "plugins/nexus/scripts"
         installed_plugin.mkdir(parents=True)
         p_inst = installed_plugin / "install_nexus.py"
         p_inst.write_text(installer_code, encoding="utf-8")
         p_inst.chmod(0o755)
-        manager.discovery.save_installed_plugins(home, ["nexus"])
+        sr_plugin = home / "plugins/spaced_repetition/scripts"
+        sr_plugin.mkdir(parents=True)
+        sr_inst = sr_plugin / "install_spaced_repetition.py"
+        sr_inst.write_text(installer_code.replace('"nexus"', '"spaced_repetition"'), encoding="utf-8")
+        sr_inst.chmod(0o755)
+        manager.discovery.save_installed_plugins(home, ["nexus", "spaced_repetition"])
+
+        try:
+            manager.operate("remove-plugin", home, shell, plugin_id="nexus")
+            raise AssertionError("Built-in nexus plugin removal must be rejected")
+        except ValueError:
+            pass
+        assert (home / "plugins/nexus").exists(), "built-in nexus dir must remain intact"
 
         log_file.unlink(missing_ok=True)
-        rm_res = manager.operate("remove-plugin", home, shell, plugin_id="nexus")
+        rm_res = manager.operate("remove-plugin", home, shell, plugin_id="spaced_repetition")
         assert rm_res["ok"] is True
-        assert not (home / "plugins/nexus").exists(), "plugin dir should be removed"
+        assert not (home / "plugins/spaced_repetition").exists(), "removable plugin dir should be removed"
         events = [json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines() if line.strip()]
         assert len(events) == 1 and "--uninstall" in events[0]["args"] and events[0]["pluginDirExisted"] is True, events
 
         # 3. _pre_remove_plugin_hook runs BEFORE shutil.rmtree in remove (full package)
         #    covering BOTH home/plugins AND release package_dir/plugins
-        installed_plugin.mkdir(parents=True)
-        p_inst = installed_plugin / "install_nexus.py"
-        p_inst.write_text(installer_code, encoding="utf-8")
-        p_inst.chmod(0o755)
+        if not installed_plugin.exists():
+            installed_plugin.mkdir(parents=True)
+            p_inst.write_text(installer_code, encoding="utf-8")
+            p_inst.chmod(0o755)
         fake_sha = "a" * 40
         rel_dir = home / "releases" / fake_sha
         rel_tlp_scripts = rel_dir / "plugins/tlp/scripts"

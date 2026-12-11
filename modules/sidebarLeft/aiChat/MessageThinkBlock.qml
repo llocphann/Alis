@@ -20,6 +20,10 @@ Item {
     property bool done: true
     property bool completed: false
 
+    function currentSegmentContent(): string {
+        return messageTextBlock.currentSegmentContent();
+    }
+
     property real thinkBlockBackgroundRounding: Appearance.rounding.small
     property real thinkBlockHeaderPaddingVertical: 3
     property real thinkBlockHeaderPaddingHorizontal: 10
@@ -157,19 +161,17 @@ Item {
                 color: Appearance.angelEverywhere ? Appearance.angel.colGlassCard
                     : Appearance.alisEverywhere ? Appearance.alis.colLayer2 : Appearance.auroraEverywhere ? Appearance.aurora.colElevatedSurface : Appearance.colors.colLayer2
 
-                // Load data for the message at the correct scope
-                property bool editing: root.editing
-                property bool renderMarkdown: root.renderMarkdown
-                property bool enableMouseSelection: root.enableMouseSelection
-                property string segmentContent: root.segmentContent
-                property var messageData: root.messageData
-                property bool done: root.done
-
                 MessageTextBlock {
                     id: messageTextBlock
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
+                    editing: root.editing
+                    renderMarkdown: root.renderMarkdown
+                    enableMouseSelection: root.enableMouseSelection
+                    segmentContent: String(root.segmentContent ?? "")
+                    messageData: root.messageData
+                    done: root.done
                 }
             }
         }

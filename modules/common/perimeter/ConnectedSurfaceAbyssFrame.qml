@@ -311,7 +311,7 @@ Item {
         sourceItem: shadowMaskField
         sourceRect: root.rawShadowBounds
         hideSource: true
-        live: true
+        live: root.shadowEnabled && root.visible && (root.Window.window?.visible ?? true) && width > 0 && height > 0
         recursive: false
         smooth: true
     }
@@ -322,7 +322,7 @@ Item {
     MultiEffect {
         id: blurredShadow
         z: -99
-        visible: root.shadowEnabled
+        visible: root.shadowEnabled && root.visible && (root.Window.window?.visible ?? true)
         x: root.rawShadowBounds.x
         y: root.rawShadowBounds.y
         width: root.rawShadowBounds.width

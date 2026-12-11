@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Window
 import QtQuick.Layouts
 import qs.modules.common
 import qs.modules.common.widgets
@@ -34,6 +35,13 @@ Item {
             return true
         }
         release: () => LyricsService.unsubscribe()
+    }
+
+    Timer {
+        interval: 450
+        repeat: true
+        running: root.visible && (root.Window.window?.visible ?? true) && root.activeIndex >= 0 && LyricsService.isPlaying
+        onTriggered: LyricsService.activePlayer?.positionChanged()
     }
 
     Item {
@@ -158,13 +166,6 @@ Item {
                         void LyricsService.anchorMs;
                         void LyricsService.anchorPos;
                         return LyricsService.livePosition();
-                    }
-
-                    Timer {
-                        interval: 450
-                        repeat: true
-                        running: root.visible && lyricLine.isActive && LyricsService.isPlaying
-                        onTriggered: LyricsService.activePlayer?.positionChanged()
                     }
 
                     fontPixelSize: root.baseSize

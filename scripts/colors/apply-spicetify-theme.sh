@@ -522,7 +522,7 @@ download_sleek_css() {
   local css_file="$1"
   if [[ ! -f "$css_file" ]]; then
     log "Downloading base CSS from Sleek theme..."
-    if curl -L --create-dirs -o "$css_file" "$SLEEK_CSS_URL" 2>/dev/null; then
+    if curl -L --connect-timeout 5 --max-time 15 --create-dirs -o "$css_file" "$SLEEK_CSS_URL" 2>/dev/null; then
       log "Downloaded base CSS"
       # Fix hard-to-read right-side playback controls (queue, connect, volume).
       # Sleek bases these on selected-row (which is a dark background in Matugen).
@@ -540,7 +540,7 @@ download_text_css() {
   # those files once from upstream so the text theme owns its complete CSS again.
   if [[ ! -f "$css_file" ]] || grep -q 'Alis CSS variable bridge' "$css_file"; then
     log "Downloading current text theme CSS..."
-    if curl -L --fail --create-dirs -o "$css_file" "$TEXT_CSS_URL" 2>/dev/null; then
+    if curl -L --fail --connect-timeout 5 --max-time 15 --create-dirs -o "$css_file" "$TEXT_CSS_URL" 2>/dev/null; then
       log "Downloaded current text base CSS"
     else
       log "Warning: Failed to download text base CSS"

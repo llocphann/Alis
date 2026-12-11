@@ -65,7 +65,7 @@ payload=$(jq -n \
 # echo "$payload" | jq
 
 # Make the request
-response=$(curl "https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent" \
+response=$(curl --connect-timeout 5 --max-time 30 "https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent" \
 -H "x-goog-api-key: $API_KEY" \
 -H 'Content-Type: application/json' \
 -X POST \

@@ -23,10 +23,11 @@ if [ -f scripts/lib/ipc-reference.md ]; then
   done < <(grep -noP '^### \K[a-zA-Z0-9_-]+' scripts/lib/ipc-reference.md 2>/dev/null)
 fi
 
-# 2. Relative Markdown links in active root docs must resolve to repository content.
-echo "[links] relative Markdown targets"
+# 2. Relative Markdown links and HTML <img src="..."> targets in active root docs must resolve to repository content.
+echo "[links] relative Markdown & HTML image targets"
 if command -v python3 >/dev/null 2>&1; then
   if ! python3 - <<'PY'
+from html.parser import HTMLParser
 from pathlib import Path
 import re
 import sys
@@ -45,7 +46,54 @@ documents = [
 ]
 link_re = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 scheme_re = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+inline_code_re = re.compile(r"(`+)([^\n]*?)\1")
+html_comment_re = re.compile(r"<!--.*?-->", re.DOTALL)
+img_tag_re = re.compile(r"<img\b(?:[^\"'>]|\"[^\"]*\"|'[^']*')*>", re.IGNORECASE)
 errors = []
+
+
+class ImgSrcExtractor(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.srcs: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() != "img":
+            return
+        for name, value in attrs:
+            if name.lower() == "src" and value is not None:
+                self.srcs.append(value)
+
+
+def strip_fenced_code_blocks(text: str) -> str:
+    out: list[str] = []
+    fence_char = ""
+    fence_len = 0
+    for line in text.splitlines(keepends=True):
+        m = re.match(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$", line.rstrip("\r\n"))
+        if not fence_char:
+            if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+                fence_char = m.group(1)[0]
+                fence_len = len(m.group(1))
+                continue
+            out.append(line)
+        elif m and m.group(1)[0] == fence_char and len(m.group(1)) >= fence_len and not m.group(2).strip():
+            fence_char = ""
+            fence_len = 0
+    return "".join(out)
+
+
+def extract_html_img_srcs(markdown_text: str) -> list[str]:
+    stripped = strip_fenced_code_blocks(markdown_text)
+    stripped = inline_code_re.sub("", stripped)
+    stripped = html_comment_re.sub("", stripped)
+    srcs: list[str] = []
+    for match in img_tag_re.finditer(stripped):
+        parser = ImgSrcExtractor()
+        parser.feed(match.group(0))
+        parser.close()
+        srcs.extend(parser.srcs)
+    return srcs
 
 
 def inside_repo(path: Path) -> bool:
@@ -71,13 +119,13 @@ for document in documents:
     text = document.read_text(encoding="utf-8")
     for match in link_re.finditer(text):
         raw = match.group(1).strip()
-        if not raw or raw.startswith("#") or scheme_re.match(raw):
+        if not raw or raw.startswith("#") or raw.startswith("//") or scheme_re.match(raw):
             continue
         if raw.startswith("<") and ">" in raw:
             destination = raw[1:raw.index(">")]
         else:
             destination = raw.split(None, 1)[0]
-        path_text = unquote(destination.split("#", 1)[0])
+        path_text = unquote(destination.split("#", 1)[0].split("?", 1)[0])
         if not path_text:
             continue
 
@@ -88,16 +136,31 @@ for document in documents:
         if not any(candidate.exists() for candidate in candidates):
             errors.append(f"{document}: missing link target: {destination}")
 
+    for raw_src in extract_html_img_srcs(text):
+        raw = raw_src.strip()
+        if not raw or raw.startswith("#") or raw.startswith("//") or scheme_re.match(raw):
+            continue
+        path_text = unquote(raw.split("#", 1)[0].split("?", 1)[0])
+        if not path_text:
+            continue
+
+        target = (document.parent / path_text).resolve()
+        if not inside_repo(target):
+            errors.append(f"{document}: HTML image escapes repository: {raw}")
+            continue
+        if not target.is_file():
+            errors.append(f"{document}: missing HTML image target: {raw}")
+
 if errors:
     for error in errors:
         print(f"  - {error}", file=sys.stderr)
     raise SystemExit(1)
 PY
   then
-    note "one or more relative Markdown link targets are missing"
+    note "one or more relative Markdown link or HTML image targets are missing"
   fi
 else
-  note "python3 is required for relative Markdown link validation"
+  note "python3 is required for relative Markdown link and HTML image validation"
 fi
 
 # 3. (local, optional) nested AGENTS.md are gitignored — only checked if present.

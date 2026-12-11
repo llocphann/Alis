@@ -46,7 +46,7 @@ _alis_ensure_utf8_locale
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 for _alis_compat_helper in \
     "$script_dir/lib/brand-env-compat.sh" \
-    "${ALIS_RUNTIME_DIR:-${ALIS_RUNTIME_DIR:-}}/scripts/lib/brand-env-compat.sh" \
+    "${ALIS_RUNTIME_DIR:-}/scripts/lib/brand-env-compat.sh" \
     "$script_dir/../share/quickshell/alis/scripts/lib/brand-env-compat.sh" \
     "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/alis/scripts/lib/brand-env-compat.sh" \
     /usr/local/share/quickshell/alis/scripts/lib/brand-env-compat.sh \
@@ -97,19 +97,19 @@ case "${1:-}:${2:-}" in
             unset _fast_dir
             case "${1}:${2}" in
                 audio:volumeUp)
-                    command -v wpctl >/dev/null 2>&1 && wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 2%+ >/dev/null 2>&1
+                    command -v wpctl >/dev/null 2>&1 && wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 2%+ >/dev/null 2>&1 || true
                     exit 0
                     ;;
                 audio:volumeDown)
-                    command -v wpctl >/dev/null 2>&1 && wpctl set-volume @DEFAULT_AUDIO_SINK@ 2%- >/dev/null 2>&1
+                    command -v wpctl >/dev/null 2>&1 && wpctl set-volume @DEFAULT_AUDIO_SINK@ 2%- >/dev/null 2>&1 || true
                     exit 0
                     ;;
                 audio:mute)
-                    command -v wpctl >/dev/null 2>&1 && wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle >/dev/null 2>&1
+                    command -v wpctl >/dev/null 2>&1 && wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle >/dev/null 2>&1 || true
                     exit 0
                     ;;
                 audio:micMute)
-                    command -v wpctl >/dev/null 2>&1 && wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle >/dev/null 2>&1
+                    command -v wpctl >/dev/null 2>&1 && wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle >/dev/null 2>&1 || true
                     exit 0
                     ;;
                 brightness:increment)
@@ -118,7 +118,7 @@ case "${1:-}:${2:-}" in
                     if [[ -x "$_nd" ]]; then
                         "$_nd" backlight set "+5%" >/dev/null 2>&1 && exit 0
                     fi
-                    command -v brightnessctl >/dev/null 2>&1 && brightnessctl -c backlight set +5% --quiet >/dev/null 2>&1
+                    command -v brightnessctl >/dev/null 2>&1 && brightnessctl -c backlight set +5% --quiet >/dev/null 2>&1 || true
                     exit 0
                     ;;
                 brightness:decrement)
@@ -127,7 +127,7 @@ case "${1:-}:${2:-}" in
                     if [[ -x "$_nd" ]]; then
                         "$_nd" backlight set "-5%" --min-value 1 >/dev/null 2>&1 && exit 0
                     fi
-                    command -v brightnessctl >/dev/null 2>&1 && brightnessctl -c backlight --min-value=1 set 5%- --quiet >/dev/null 2>&1
+                    command -v brightnessctl >/dev/null 2>&1 && brightnessctl -c backlight --min-value=1 set 5%- --quiet >/dev/null 2>&1 || true
                     exit 0
                     ;;
                 mpris:playPause|mpris:next|mpris:previous)
@@ -135,7 +135,7 @@ case "${1:-}:${2:-}" in
                     [[ "$2" == "next" ]] && _mpris_method="Next"
                     [[ "$2" == "previous" ]] && _mpris_method="Previous"
                     if command -v busctl >/dev/null 2>&1; then
-                        _mpris_dest="$(busctl --user list --no-pager --no-legend 2>/dev/null | awk '$1 ~ /^org\.mpris\.MediaPlayer2\./ && $1 !~ /^org\.mpris\.MediaPlayer2\.playerctld/ { print $1; exit }')"
+                        _mpris_dest="$(busctl --user list --no-pager --no-legend 2>/dev/null | awk '$1 ~ /^org\.mpris\.MediaPlayer2\./ && $1 !~ /^org\.mpris\.MediaPlayer2\.playerctld/ { print $1; exit }' || true)"
                         if [[ -n "$_mpris_dest" ]]; then
                             busctl --user call "$_mpris_dest" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player "$_mpris_method" >/dev/null 2>&1 && exit 0
                         fi
@@ -143,7 +143,7 @@ case "${1:-}:${2:-}" in
                     _pctl_cmd="play-pause"
                     [[ "$2" == "next" ]] && _pctl_cmd="next"
                     [[ "$2" == "previous" ]] && _pctl_cmd="previous"
-                    command -v playerctl >/dev/null 2>&1 && playerctl "$_pctl_cmd" >/dev/null 2>&1
+                    command -v playerctl >/dev/null 2>&1 && playerctl "$_pctl_cmd" >/dev/null 2>&1 || true
                     exit 0
                     ;;
             esac

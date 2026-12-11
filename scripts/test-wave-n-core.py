@@ -184,10 +184,10 @@ Window {
             time: Date.now(),
             hasCritical: false,
             notifications: [
-                { notificationId: 101, appName: "Alis", summary: "Screenshot Saved", body: "Saved to /home/llocphann/Pictures/Screenshots/shot_1.png", image: "", actions: [] },
-                { notificationId: 102, appName: "Alis", summary: "Screenshot Saved", body: "Saved to /home/llocphann/Pictures/Screenshots/shot_2.png", image: "", actions: [] },
-                { notificationId: 103, appName: "Alis", summary: "Screenshot Saved", body: "Saved to /home/llocphann/Pictures/Screenshots/shot_3.png", image: "", actions: [] },
-                { notificationId: 104, appName: "Alis", summary: "Screenshot Saved", body: "Saved to /home/llocphann/Pictures/Screenshots/shot_4.png", image: "", actions: [] }
+                { notificationId: 101, appName: "Alis", summary: "Screenshot Saved", body: "Saved to /home/testuser/Pictures/Screenshots/shot_1.png", image: "", actions: [] },
+                { notificationId: 102, appName: "Alis", summary: "Screenshot Saved", body: "Saved to /home/testuser/Pictures/Screenshots/shot_2.png", image: "", actions: [] },
+                { notificationId: 103, appName: "Alis", summary: "Screenshot Saved", body: "Saved to /home/testuser/Pictures/Screenshots/shot_3.png", image: "", actions: [] },
+                { notificationId: 104, appName: "Alis", summary: "Screenshot Saved", body: "Saved to /home/testuser/Pictures/Screenshots/shot_4.png", image: "", actions: [] }
             ]
         })
     }
@@ -504,7 +504,7 @@ Window {
 
                 // ── 7. Notifications Compact Content When Unhovered ──
                 const condensed = NotificationUtils.compactNotificationPreview(
-                    "<b>Saved to</b> /home/llocphann/Pictures/Screenshots/2026-12-03_shot.png &apos;ok&apos;",
+                    "<b>Saved to</b> /home/testuser/Pictures/Screenshots/2026-12-03_shot.png &apos;ok&apos;",
                     "Screenshot Saved",
                     "Alis"
                 )

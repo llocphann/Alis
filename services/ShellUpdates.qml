@@ -265,25 +265,28 @@ Singleton {
         // exit code. Terminal mode pipes through tee so both the user and the log
         // file see everything; detached mode redirects to the log file only.
         // Terminal always stays open with a summary so people can read what happened.
+        const safeLogPath = StringUtils.shellSingleQuoteEscape(logPath)
+        const safeStatusPath = StringUtils.shellSingleQuoteEscape(statusPath)
+        const safeRepoDir = StringUtils.shellSingleQuoteEscape(repoDir)
         const teeCmd = useTerminal
-            ? "./setup -y update 2>&1 | tee '" + logPath + "'; rc=${PIPESTATUS[0]}"
-            : "./setup -y -q update > '" + logPath + "' 2>&1; rc=$?"
+            ? "./setup -y update 2>&1 | tee '" + safeLogPath + "'; rc=${PIPESTATUS[0]}"
+            : "./setup -y -q update > '" + safeLogPath + "' 2>&1; rc=$?"
         const termTail =
             "echo; " +
             "if [ $rc -eq 0 ]; then " +
                 "echo 'All good — Alis updated successfully. The shell will restart on its own.'; " +
                 "echo 'You can close this window whenever you want.'; " +
             "else " +
-                "echo \"failed:$rc\" > '" + statusPath + "'; " +
+                "echo \"failed:$rc\" > '" + safeStatusPath + "'; " +
                 "echo \"Something went wrong (exit $rc). Check the output above for details.\"; " +
                 "echo 'You can close this window whenever you want.'; " +
             "fi; " +
             "read -r _"
         const detachedTail =
-            "if [ $rc -ne 0 ]; then echo \"failed:$rc\" > '" + statusPath + "'; fi"
+            "if [ $rc -ne 0 ]; then echo \"failed:$rc\" > '" + safeStatusPath + "'; fi"
         const tail = useTerminal ? termTail : detachedTail
-        const bashCmd = "echo 'updating' > '" + statusPath + "'; " +
-            "cd '" + repoDir + "' && " + teeCmd + "; " + tail
+        const bashCmd = "echo 'updating' > '" + safeStatusPath + "'; " +
+            "cd '" + safeRepoDir + "' && " + teeCmd + "; " + tail
 
         if (useTerminal) {
             // First token of the configured terminal command (e.g. "kitty -1" -> "kitty").

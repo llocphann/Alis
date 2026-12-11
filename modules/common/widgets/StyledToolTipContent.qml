@@ -17,18 +17,14 @@ Item {
     implicitWidth: tooltipTextObject.implicitWidth + 2 * root.horizontalPadding
     implicitHeight: tooltipTextObject.implicitHeight + 2 * root.verticalPadding
 
-    property bool isVisible: backgroundRectangle.implicitHeight > 0
+    property bool isVisible: root.shown || backgroundRectangle.opacity > 0.01
 
     Rectangle {
         id: backgroundRectangle
         objectName:"styledToolTipSurface"
-        // Grow from the edge nearest to the anchor
-        x: root.position === "left" ? root.implicitWidth - implicitWidth
-         : root.position === "right" ? 0
-         : (root.implicitWidth - implicitWidth) / 2
-        y: root.position === "top" ? root.implicitHeight - implicitHeight
-         : root.position === "bottom" ? 0
-         : (root.implicitHeight - implicitHeight) / 2
+        // Keep full dimensions during opacity/scale transitions so text never clips mid-animation
+        x: 0
+        y: 0
         color: root.abyss ? AbyssStyle.surface : Appearance.colors.colLayer3
         radius: root.abyss ? Math.min(18,implicitHeight/2) : Appearance.rounding.verysmall
         border.width: 1
@@ -39,8 +35,8 @@ Item {
                        : root.position === "left" ? Item.Right
                        : root.position === "right" ? Item.Left
                        : Item.Top
-        implicitWidth: shown ? (tooltipTextObject.implicitWidth + 2 * root.horizontalPadding) : 0
-        implicitHeight: shown ? (tooltipTextObject.implicitHeight + 2 * root.verticalPadding) : 0
+        implicitWidth: tooltipTextObject.implicitWidth + 2 * root.horizontalPadding
+        implicitHeight: tooltipTextObject.implicitHeight + 2 * root.verticalPadding
         clip: true
 
         Behavior on opacity {
@@ -48,14 +44,6 @@ Item {
             NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
         }
         Behavior on scale {
-            enabled: Appearance.animationsEnabled
-            NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
-        }
-        Behavior on implicitWidth {
-            enabled: Appearance.animationsEnabled
-            NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
-        }
-        Behavior on implicitHeight {
             enabled: Appearance.animationsEnabled
             NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
         }

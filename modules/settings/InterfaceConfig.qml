@@ -61,7 +61,7 @@ ContentPage {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     icon: "av_timer"
-                    text: Translation.tr("Timeout (ms)")
+                    text: Translation.tr("Timeout (s)")
                     from: 1000
                     to: 30000
                     stepSize: 500

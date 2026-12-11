@@ -497,13 +497,43 @@ Item {
     // PERSISTENCE — color cache + favourites
     // ═══════════════════════════════════════════════════
 
+    readonly property string _cacheDirPath: `${FileUtils.trimFileProtocol(Directories.stateUserPath)}/wallpaper-selector`
+    property bool _cacheDirReady: false
+    property bool _pendingFavouritesSave: false
+    property bool _pendingColorsSave: false
+    property bool _favouritesSaveRetried: false
+    property bool _colorsSaveRetried: false
+
+    Process {
+        id: _ensureCacheDirProc
+        command: ["/usr/bin/mkdir", "-p", root._cacheDirPath]
+        onExited: (exitCode) => {
+            if (exitCode !== 0) {
+                root._pendingFavouritesSave = false
+                root._pendingColorsSave = false
+                return
+            }
+            root._cacheDirReady = true
+            if (root._pendingFavouritesSave) {
+                root._pendingFavouritesSave = false
+                favouritesFileView.setText(JSON.stringify(root._favouritesDb))
+            }
+            if (root._pendingColorsSave) {
+                root._pendingColorsSave = false
+                colorsFileView.setText(JSON.stringify(root._colorsDb))
+            }
+        }
+    }
+
     // ─── Favourites persistence ───
     FileView {
         id: favouritesFileView
         path: Qt.resolvedUrl("file://" + root._favouritesCachePath)
         watchChanges: false
+        atomicWrites: true
         printErrors: false
         onLoaded: {
+            root._cacheDirReady = true
             try {
                 const text = favouritesFileView.text()
                 if (text && text.trim().length > 0) {
@@ -517,19 +547,31 @@ Item {
         onLoadFailed: {
             root._favouritesLoaded = true
         }
+        onSaved: root._favouritesSaveRetried = false
+        onSaveFailed: {
+            if (root._favouritesSaveRetried)
+                return
+            root._favouritesSaveRetried = true
+            root._cacheDirReady = false
+            root._pendingFavouritesSave = true
+            if (!_ensureCacheDirProc.running)
+                _ensureCacheDirProc.running = true
+        }
     }
 
     Timer {
         id: _saveFavouritesDebounce
         interval: 300
         onTriggered: {
-            _saveFavouritesProc.command = ["bash", "-c", 'printf "%s" "$1" > "$2"', "_", JSON.stringify(root._favouritesDb), root._favouritesCachePath]
-            _saveFavouritesProc.running = true
+            root._favouritesSaveRetried = false
+            if (root._cacheDirReady) {
+                favouritesFileView.setText(JSON.stringify(root._favouritesDb))
+            } else {
+                root._pendingFavouritesSave = true
+                if (!_ensureCacheDirProc.running)
+                    _ensureCacheDirProc.running = true
+            }
         }
-    }
-
-    Process {
-        id: _saveFavouritesProc
     }
 
     // ─── Color cache persistence ───
@@ -537,8 +579,10 @@ Item {
         id: colorsFileView
         path: Qt.resolvedUrl("file://" + root._colorsCachePath)
         watchChanges: false
+        atomicWrites: true
         printErrors: false
         onLoaded: {
+            root._cacheDirReady = true
             try {
                 const text = colorsFileView.text()
                 if (text && text.trim().length > 0) {
@@ -554,19 +598,31 @@ Item {
             root._colorsLoaded = true
             root._analyzeUncachedColors()
         }
+        onSaved: root._colorsSaveRetried = false
+        onSaveFailed: {
+            if (root._colorsSaveRetried)
+                return
+            root._colorsSaveRetried = true
+            root._cacheDirReady = false
+            root._pendingColorsSave = true
+            if (!_ensureCacheDirProc.running)
+                _ensureCacheDirProc.running = true
+        }
     }
 
     Timer {
         id: _saveColorsDebounce
         interval: 500
         onTriggered: {
-            _saveColorsProc.command = ["bash", "-c", 'printf "%s" "$1" > "$2"', "_", JSON.stringify(root._colorsDb), root._colorsCachePath]
-            _saveColorsProc.running = true
+            root._colorsSaveRetried = false
+            if (root._cacheDirReady) {
+                colorsFileView.setText(JSON.stringify(root._colorsDb))
+            } else {
+                root._pendingColorsSave = true
+                if (!_ensureCacheDirProc.running)
+                    _ensureCacheDirProc.running = true
+            }
         }
-    }
-
-    Process {
-        id: _saveColorsProc
     }
 
     // ─── File deletion ───

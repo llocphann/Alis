@@ -408,21 +408,74 @@ Singleton {
 
     function pinEntry(entry): void {
         if (!root.isPinnable(entry)) return
-        pinProc.command = ["/usr/bin/bash", "-c", root.decodeCommand(entry)]
-        pinProc.running = true
+        if (pinProc._busy || pinProc.running) {
+            if (!pinProc.pendingQueue.includes(entry))
+                pinProc.pendingQueue = [...pinProc.pendingQueue, entry]
+            return
+        }
+        pinProc._startNext(entry)
     }
 
     Process {
         id: pinProc
+        property var pendingQueue: []
+        property bool _busy: false
+        property bool _startObserved: false
+        property bool _exited: false
+        property bool _stdoutDone: false
+        property string _stdoutPayload: ""
+        function _drainNext(): void {
+            if (pinProc.pendingQueue.length > 0) {
+                const nextEntry = pinProc.pendingQueue[0]
+                pinProc.pendingQueue = pinProc.pendingQueue.slice(1)
+                pinProc._startNext(nextEntry)
+            } else {
+                pinProc._busy = false
+            }
+        }
+        function _startNext(entry): void {
+            pinProc._busy = true
+            pinProc._startObserved = false
+            pinProc._exited = false
+            pinProc._stdoutDone = false
+            pinProc._stdoutPayload = ""
+            pinProc.command = ["/usr/bin/bash", "-c", root.decodeCommand(entry)]
+            pinProc.running = true
+        }
+        function _tryFinish(): void {
+            if (!pinProc._exited || !pinProc._stdoutDone)
+                return
+            const payload = pinProc._stdoutPayload
+            pinProc._exited = false
+            pinProc._stdoutDone = false
+            pinProc._stdoutPayload = ""
+            // Entries stored before the watcher stripped browser markup still
+            // carry it, and a pin keeps the decoded text forever — so clean it
+            // here too, or pinning an old entry pins the markup with it.
+            const decoded = root.stripBrowserMarkup(payload).slice(0, root.maxPinLength)
+            if (decoded.length > 0 && !root.isPinned(decoded))
+                Config.setNestedValue("clipboard.pinned", [decoded, ...root.pinned])
+            pinProc._drainNext()
+        }
         stdout: StdioCollector {
             onStreamFinished: {
-                // Entries stored before the watcher stripped browser markup still
-                // carry it, and a pin keeps the decoded text forever — so clean it
-                // here too, or pinning an old entry pins the markup with it.
-                const decoded = root.stripBrowserMarkup(text).slice(0, root.maxPinLength)
-                if (decoded.length === 0 || root.isPinned(decoded)) return
-                Config.setNestedValue("clipboard.pinned", [decoded, ...root.pinned])
+                pinProc._stdoutPayload = text
+                pinProc._stdoutDone = true
+                pinProc._tryFinish()
             }
+        }
+        onStarted: pinProc._startObserved = true
+        onRunningChanged: {
+            if (pinProc.running || pinProc._startObserved || !pinProc._busy)
+                return
+            pinProc._exited = false
+            pinProc._stdoutDone = false
+            pinProc._stdoutPayload = ""
+            pinProc._drainNext()
+        }
+        onExited: {
+            pinProc._exited = true
+            pinProc._tryFinish()
         }
     }
 

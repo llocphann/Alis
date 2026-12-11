@@ -9,6 +9,30 @@ import urllib.request
 from local_provider import LocalProviderError, client, headers, origin, verify, verify_reasoning_off
 
 
+def _classify_http_error(code: int, raw_bytes: bytes) -> str:
+    """Map known local provider failures to safe diagnostics without echoing arbitrary prose."""
+    try:
+        text = raw_bytes.decode("utf-8", errors="replace")
+    except Exception:
+        text = ""
+    if re.search(r"insufficient system resources|model loading guardrails|overload your system", text, re.I):
+        mem_match = re.search(r"requires approximately\s+(\d+(?:\.\d+)?\s*[GMK]i?B)", text, re.I)
+        if mem_match:
+            return (
+                f"LM Studio blocked model load (HTTP {code}): needs ~{mem_match.group(1)} "
+                f"memory (guardrail). Choose a smaller model/quant or lower context."
+            )
+        return (
+            f"LM Studio blocked model load (HTTP {code}): insufficient system memory (guardrail). "
+            f"Choose a smaller model/quant or lower context."
+        )
+    if re.search(r"context length|n_ctx|too many tokens|maximum context", text, re.I):
+        return f"Prompt exceeded local model context limit (HTTP {code}). Start a new chat or raise context length in LM Studio."
+    if re.search(r"no models? loaded|failed to load model|model.*not found", text, re.I):
+        return f"Local provider could not load the selected model (HTTP {code}). Load a compatible model in LM Studio or pick another in AI settings."
+    return "Local provider rejected this request."
+
+
 def main():
     try:
         raw = sys.stdin.buffer.readline(128*1024+1)
@@ -41,8 +65,13 @@ def main():
             print('\n__ALIS_HTTP_STATUS__:'+str(response.status), flush=True)
         return 0
     except urllib.error.HTTPError as error:
-        # Preserve status handling without echoing the provider's response body.
-        print(json.dumps({'error': {'message': 'Local provider rejected this request.'}}))
+        # Preserve status handling via allowlisted diagnostics without echoing arbitrary provider prose.
+        raw_err = b''
+        try:
+            raw_err = error.read(16384)
+        except Exception:
+            raw_err = b''
+        print(json.dumps({'error': {'message': _classify_http_error(error.code, raw_err)}}))
         print('__ALIS_HTTP_STATUS__:'+str(error.code), flush=True)
         return 1
     except (LocalProviderError, urllib.error.URLError, OSError, ValueError, TypeError):

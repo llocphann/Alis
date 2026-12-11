@@ -695,13 +695,13 @@ PanelWindow {
                             const r = root.gridRadius
                             const count = r * 2 + 1
                             const cell = width / count
-                            const region = sampler.readRegion(p.x, p.y, r)
+                            const sampledRegion = sampler.readRegion(p.x, p.y, r)
                             ctx.clearRect(0, 0, width, height)
                             ctx.save()
                             ctx.beginPath()
                             ctx.arc(width * 0.5, height * 0.5, width * 0.5 - 1, 0, Math.PI * 2)
                             ctx.clip()
-                            if (region) {
+                            if (sampledRegion) {
                                 for (let yy = -r; yy <= r; ++yy) {
                                     const py0 = Math.floor((yy + r) * cell)
                                     const py1 = Math.floor((yy + r + 1) * cell)
@@ -710,7 +710,7 @@ PanelWindow {
                                         const px0 = Math.floor((xx + r) * cell)
                                         const px1 = Math.floor((xx + r + 1) * cell)
                                         const cw = Math.max(1, px1 - px0)
-                                        const rgb = sampler.regionPixelRgb(region, p.x + xx, p.y + yy)
+                                        const rgb = sampler.regionPixelRgb(sampledRegion, p.x + xx, p.y + yy)
                                         ctx.fillStyle = rgb
                                             ? `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`
                                             : "transparent"

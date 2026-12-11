@@ -235,12 +235,20 @@ AbstractWidget {
             id: leastBusyRegionOutputCollector
             onStreamFinished: {
                 const output = leastBusyRegionOutputCollector.text
-                if (!output || output.length === 0)
+                if (!output || output.trim().length === 0)
                     return
-                const parsedContent = JSON.parse(output)
-                root._dominantColor = parsedContent.dominant_color || Looks.colors.accent
-                root.targetX = parsedContent.center_x * root.wallpaperScale - root.width / 2
-                root.targetY = parsedContent.center_y * root.wallpaperScale - root.height / 2
+                try {
+                    const parsedContent = JSON.parse(output)
+                    if (!parsedContent || typeof parsedContent !== "object")
+                        return
+                    root._dominantColor = parsedContent.dominant_color || Looks.colors.accent
+                    if (Number.isFinite(Number(parsedContent.center_x)) && Number.isFinite(Number(parsedContent.center_y))) {
+                        root.targetX = Number(parsedContent.center_x) * root.wallpaperScale - root.width / 2
+                        root.targetY = Number(parsedContent.center_y) * root.wallpaperScale - root.height / 2
+                    }
+                } catch (e) {
+                    console.warn("[WaffleBackgroundClock] Failed to parse least-busy region output:", e)
+                }
             }
         }
     }

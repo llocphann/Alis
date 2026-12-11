@@ -529,9 +529,10 @@ Singleton {
         swapFree = nextSwapFree
 
         // /proc/net/dev is only reloaded and parsed when a consumer displays throughput.
-        if (networkDemanded) {
+        if (networkDemanded && textNetDev.trim().length > 0) {
             let totalRx = 0;
             let totalTx = 0;
+            let matchedAnyInterface = false;
             // Match one interface row directly instead of splitting the whole
             // file into lines and then allocating a second fields[] array for
             // every interface. Capture RX bytes and TX bytes only.
@@ -540,24 +541,27 @@ Singleton {
             while ((match = netLine.exec(textNetDev)) !== null) {
                 if (match[1] === "lo")
                     continue
+                matchedAnyInterface = true;
                 totalRx += Number(match[2]) || 0
                 totalTx += Number(match[3]) || 0
             }
 
-            const networkNowMs = Date.now();
-            if (root._lastNetworkSampleMs > 0) {
-                const elapsedSeconds = (networkNowMs - root._lastNetworkSampleMs) / 1000;
-                if (elapsedSeconds > 0) {
-                    root.networkRxBytesPerSec = Math.max(
-                        0, (totalRx - root._lastNetworkRxBytes) / elapsedSeconds);
-                    root.networkTxBytesPerSec = Math.max(
-                        0, (totalTx - root._lastNetworkTxBytes) / elapsedSeconds);
-                    root._networkSampleReady = true;
+            if (matchedAnyInterface) {
+                const networkNowMs = Date.now();
+                if (root._lastNetworkSampleMs > 0) {
+                    const elapsedSeconds = (networkNowMs - root._lastNetworkSampleMs) / 1000;
+                    if (elapsedSeconds > 0) {
+                        root.networkRxBytesPerSec = Math.max(
+                            0, (totalRx - root._lastNetworkRxBytes) / elapsedSeconds);
+                        root.networkTxBytesPerSec = Math.max(
+                            0, (totalTx - root._lastNetworkTxBytes) / elapsedSeconds);
+                        root._networkSampleReady = true;
+                    }
                 }
+                root._lastNetworkRxBytes = totalRx;
+                root._lastNetworkTxBytes = totalTx;
+                root._lastNetworkSampleMs = networkNowMs;
             }
-            root._lastNetworkRxBytes = totalRx;
-            root._lastNetworkTxBytes = totalTx;
-            root._lastNetworkSampleMs = networkNowMs;
         }
 
         // Apply completed async /proc/stat snapshot synchronously inside _pollSensors()

@@ -47,6 +47,35 @@ def main() -> None:
     assert 'bgRoot.wallpaperPathRaw.startsWith("/") ? ("file://" + bgRoot.wallpaperPathRaw)' in bg_qml
     assert 'Config.setNestedValue("background.thumbnailPath", resolvedThumbnailPath)' in wallpapers_qml
 
+    # Random Wallpapers source selector contracts (favourites / current / custom)
+    config_qml = (ROOT / "modules/common/Config.qml").read_text(encoding="utf-8")
+    defaults_json = (ROOT / "defaults/config.json").read_text(encoding="utf-8")
+    abyss_wp = (ROOT / "modules/abyss/content/AbyssWallpaperContent.qml").read_text(encoding="utf-8")
+    assert "property string source:" in config_qml
+    assert '"source": ""' in defaults_json
+    assert "randomWallpaperSource" in wallpapers_qml and "randomFromCurrentFolder" in wallpapers_qml
+    assert "randomWallpaperDirectory" in wallpapers_qml and "_resolveCurrentWallpaperDirectory" in wallpapers_qml
+    assert "Shuffle & random source" in bg_config
+    assert 'objectName: "randomWallpaperSourceSelector"' in bg_config
+    assert 'objectName: "randomWallpaperCustomFolderField"' in bg_config
+    assert 'visible: Wallpapers.randomWallpaperSource === "custom"' in bg_config
+    assert "Shuffle folder (optional)" not in bg_config
+    assert "Wallpapers.randomWallpaperSource" in abyss_wp
+
+    # Ensure Favourite Categories & extra multi-model pipeline stay completely undone (Lite only)
+    for checked_text in (config_qml, defaults_json, wallpapers_qml, bg_config, abyss_wp, crossfader, bg_qml, launcher_item):
+        for forbidden in (
+            "wallfxModel",
+            "favouriteCategoriesPath",
+            "wallfxModelSelector",
+            "wallfxFavouriteCategoriesList",
+            "wallpaperCardCategory",
+            "birefnet-massive",
+            "isnet-anime",
+            "depth-anything-v3",
+        ):
+            assert forbidden not in checked_text, f"Unexpected leftover symbol {forbidden}"
+
     with tempfile.TemporaryDirectory(prefix="alis-wallfx-test-") as tmp:
         tmp_path = Path(tmp)
         cache_dir = tmp_path / "cache"

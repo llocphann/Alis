@@ -23,8 +23,8 @@ Item {
     property int sparklineHeight: 42
 
     readonly property bool hasHistoryData: Battery.available
-        && (Battery.healthHistory.length > 0 || Battery.healthPercentage >= 0)
-    readonly property string healthValueText: Battery.healthPercentage >= 0
+        && ((Battery.healthHistory?.length ?? 0) > 0 || (Number.isFinite(Battery.healthPercentage) && Battery.healthPercentage >= 0))
+    readonly property string healthValueText: (Number.isFinite(Battery.healthPercentage) && Battery.healthPercentage >= 0)
         ? `${Math.round(Battery.healthPercentage)}%` : "—"
 
     implicitHeight: root.cardFrame
@@ -96,7 +96,7 @@ Item {
                 font.pixelSize: Appearance.font.pixelSize.normal
                 font.weight: Font.Bold
                 font.family: Appearance.font.family.numbers
-                color: root.accentColor
+                color: ColorUtils.ensureReadable(root.accentColor, root.cardColor, 4.5)
             }
         }
 

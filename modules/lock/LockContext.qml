@@ -37,6 +37,9 @@ Scope {
     }
 
     function reset() {
+        pamTimeoutTimer.stop();
+        if (pam.active)
+            pam.abort();
         root.resetTargetAction();
         root.clearText();
         root.unlockInProgress = false;
@@ -63,10 +66,17 @@ Scope {
     }
 
     function tryUnlock(alsoInhibitIdle = false) {
+        if (pam.active)
+            pam.abort();
         root.alsoInhibitIdle = alsoInhibitIdle;
         root.unlockInProgress = true;
         pamTimeoutTimer.restart();
-        pam.start();
+        if (!pam.start()) {
+            pamTimeoutTimer.stop();
+            root.unlockInProgress = false;
+            root.showFailure = true;
+            GlobalStates.screenUnlockFailed = true;
+        }
     }
 
     // Safety timeout - if PAM doesn't respond in 10 seconds, reset state
@@ -76,6 +86,8 @@ Scope {
         onTriggered: {
             if (root.unlockInProgress) {
                 console.warn("[LockContext] PAM timeout - resetting state");
+                if (pam.active)
+                    pam.abort();
                 root.unlockInProgress = false;
                 root.showFailure = true;
                 GlobalStates.screenUnlockFailed = true;
@@ -143,7 +155,7 @@ Scope {
                 root.unlockInProgress = false;
                 root.unlocked(root.targetAction);
                 stopFingerPam();
-            } else {
+            } else if (root.unlockInProgress && GlobalStates.screenLocked) {
                 root.clearText();
                 root.unlockInProgress = false;
                 GlobalStates.screenUnlockFailed = true;
@@ -161,6 +173,10 @@ Scope {
         onCompleted: result => {
             if (result == PamResult.Success) {
                 fingerprintRetryTimer.stop();
+                pamTimeoutTimer.stop();
+                if (pam.active)
+                    pam.abort();
+                root.unlockInProgress = false;
                 root.unlocked(root.targetAction);
             } else if (GlobalStates.screenLocked && root.fingerprintsConfigured) {
                 // Failed scans, PAM errors and max-tries completions are all

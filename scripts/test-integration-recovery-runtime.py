@@ -45,12 +45,15 @@ ShellRoot {
    check(Config.options.integrations.alisIntergration.nexus===true,"discovery erased the saved plugin choice")
    tryCompare(Todo,"backend","nexus",2000)
    const before=JSON.stringify(Config.options.todo.nexus)
-   const restore=findChild(page,"integrationRestoreInternalTodos")
-   tryVerify(()=>restore!==null && restore.visible && restore.enabled,4000)
-   restore.clicked()
-   tryCompare(Todo,"backend","internal",2000)
-   check(JSON.stringify(Config.options.todo.nexus)===before,"recovery changed saved source paths")
-   check(AlisIntergration.session===null,"recovery activated optional code")
+   // Built-in Nexus is the sole supported Todo backend; when the package is absent,
+   // Todo stays locked to Nexus and fails closed without mutating saved paths or creating external storage.
+   check(Todo.reactivateInternal()===false,"retired internal Todo reactivation unexpectedly succeeded")
+   check(Todo.addTask("should not persist externally")===false,"Todo mutated while Nexus package absent")
+   tryCompare(Todo,"backend","nexus",1000)
+   const enableNexusBtn=findChild(page,"integrationEnableNexusButton")
+   check(enableNexusBtn===null || !enableNexusBtn.visible,"Enable Nexus banner appeared even though Nexus plugin is not installed")
+   check(JSON.stringify(Config.options.todo.nexus)===before,"absent package check changed saved source paths")
+   check(AlisIntergration.session===null,"absent package check activated optional code")
    console.info("INTEGRATION_RECOVERY_RUNTIME_PASS")
   }catch(error){console.error("INTEGRATION_RECOVERY_RUNTIME_FAIL",error.message,error.stack)}Qt.quit()}
  }

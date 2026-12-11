@@ -16,7 +16,7 @@ ThemedIcon {
     implicitWidth: implicitSize
     implicitHeight: implicitSize
 
-    source: icon === "" ? "" : `${Looks.iconsPath}/${root.icon}${effectiveFilled ? "-filled" : ""}.svg`
+    source: (icon === "" || icon.includes("/") || icon.includes(".")) ? icon : `${Looks.iconsPath}/${root.icon}${effectiveFilled ? "-filled" : ""}.svg`
     fallback: root.icon
     roundToIconSize: true
     color: Looks.colors.fg

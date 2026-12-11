@@ -198,7 +198,10 @@ Window {
    mouseWheel(header,header.width/2,header.height/2,0,-120)
    wait(80)
    check(dashboard.currentPageId==="music" && !dashboard._pendingPageId,"vertical wheel changed pages")
-   mouseWheel(header,header.width/2,header.height/2,120,0);settle("dashboard")
+   mouseWheel(header,header.width/2,header.height/2,120,0)
+   wait(80)
+   check(dashboard.currentPageId==="music" && !dashboard._pendingPageId,"horizontal wheel changed pages despite disabled wheel switching")
+   mouseClick(button("dashboard"));settle("dashboard")
 
    root.phase="hidden-cold-custom"
    button("custom-1").click()

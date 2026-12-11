@@ -468,9 +468,7 @@ Item {
             asynchronous: pageIndex !== root._currentIndex || root.backgroundWarmup
                 || ((Quickshell.env("QT_QUICK_BACKEND") !== "software") && status !== Loader.Ready)
             visible: active && ((pageIndex === root._currentIndex && !root.loading) || pageIndex === root._pendingIndex)
-            enabled: pageIndex === root._currentIndex
-                && root._pendingIndex < 0
-                && !root._transitionRunning
+            enabled: pageIndex === root._currentIndex || pageIndex === root._pendingIndex
             z: pageIndex === root._pendingIndex ? 1 : 0
 
             onStatusChanged: root._handleStatus(pageIndex, status)
@@ -516,6 +514,14 @@ Item {
         onItemAdded: (index, item) => {
             root._syncResidency()
         }
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        visible: root._transitionRunning
+        z: 15
+        hoverEnabled: true
+        acceptedButtons: Qt.AllButtons
     }
 
     Rectangle {
@@ -568,32 +574,32 @@ Item {
         }
     }
 
-    ParallelAnimation {
+    SequentialAnimation {
         id: switchAnimation
 
         NumberAnimation {
             id: currentFade
             property: "opacity"
             to: 0
-            duration: Appearance.animation.elementMoveFast.duration
-            easing.type: Appearance.animation.elementMoveFast.type
-            easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
+            duration: Math.min(70, Math.max(40, Math.round(Appearance.animation.elementMoveFast.duration * 0.45)))
+            easing.type: Easing.OutCubic
         }
-        NumberAnimation {
-            id: pendingFade
-            property: "opacity"
-            to: 1
-            duration: Appearance.animation.elementMoveFast.duration
-            easing.type: Appearance.animation.elementMoveFast.type
-            easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
-        }
-        NumberAnimation {
-            id: pendingSlide
-            property: "x"
-            to: 0
-            duration: Appearance.animation.elementMoveFast.duration
-            easing.type: Appearance.animation.elementMoveFast.type
-            easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
+
+        ParallelAnimation {
+            NumberAnimation {
+                id: pendingFade
+                property: "opacity"
+                to: 1
+                duration: Math.min(110, Math.max(60, Math.round(Appearance.animation.elementMoveFast.duration * 0.7)))
+                easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                id: pendingSlide
+                property: "x"
+                to: 0
+                duration: Math.min(110, Math.max(60, Math.round(Appearance.animation.elementMoveFast.duration * 0.7)))
+                easing.type: Easing.OutCubic
+            }
         }
 
         onFinished: root._finishSwap()

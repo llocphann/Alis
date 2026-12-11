@@ -313,7 +313,6 @@ for token in (
     "readonly property bool narrowHeader:",
     "readonly property bool veryNarrowHeader:",
     "spacing: root.veryNarrowHeader ? 4 : 6",
-    "&& !root.narrowHeader",
     "function focusEditor(): void",
     "function flushPendingSave(): void",
     "function releaseEditorFocus(): void",

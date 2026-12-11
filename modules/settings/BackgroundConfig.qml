@@ -608,10 +608,16 @@ ContentPage {
                     Layout.maximumHeight: 44
                     wrapMode: TextEdit.NoWrap
                     placeholderText: "~/Pictures/Wallpapers"
-                    text: Config.options?.wallpapers?.directory ?? ""
+                    text: {
+                        void Config.revision
+                        return Config.options?.wallpapers?.directory ?? ""
+                    }
                     onEditingFinished: {
                         Config.setNestedValue("wallpapers.directory", root.normalizeFolderPath(text))
-                        text = Qt.binding(() => Config.options?.wallpapers?.directory ?? "")
+                        text = Qt.binding(() => {
+                            void Config.revision
+                            return Config.options?.wallpapers?.directory ?? ""
+                        })
                     }
                 }
             }
@@ -681,19 +687,45 @@ ContentPage {
 
             ContentSubsection {
                 Layout.topMargin: 0
-                title: Translation.tr("Shuffle folder (optional)")
+                title: Translation.tr("Shuffle & random source")
+                tooltip: Translation.tr("Applies to both Auto-shuffle and Random wallpaper")
+
+                ConfigSelectionArray {
+                    objectName: "randomWallpaperSourceSelector"
+                    fillWidthSegments: true
+                    currentValue: Wallpapers.randomWallpaperSource
+                    onSelected: newValue => Wallpapers.setRandomWallpaperSource(newValue)
+                    options: [
+                        { displayName: Translation.tr("Favourites"), icon: "favorite", value: "favourites" },
+                        { displayName: Translation.tr("Current folder"), icon: "folder", value: "current" },
+                        { displayName: Translation.tr("Custom folder"), icon: "create_new_folder", value: "custom" }
+                    ]
+                }
+            }
+
+            ContentSubsection {
+                Layout.topMargin: 0
+                visible: Wallpapers.randomWallpaperSource === "custom"
+                title: Translation.tr("Custom folder")
+                tooltip: Translation.tr("Shared directory for Auto-shuffle and Random wallpaper")
 
                 MaterialTextField {
+                    objectName: "randomWallpaperCustomFolderField"
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     Layout.maximumHeight: 44
                     wrapMode: TextEdit.NoWrap
-                    enabled: Config.options?.background?.autoWallpaper?.enable ?? false
                     placeholderText: Translation.tr("Use current wallpapers folder")
-                    text: Config.options?.background?.autoWallpaper?.folder ?? ""
+                    text: {
+                        void Config.revision
+                        return Config.options?.background?.autoWallpaper?.folder ?? ""
+                    }
                     onEditingFinished: {
                         Config.setNestedValue("background.autoWallpaper.folder", root.normalizeFolderPath(text))
-                        text = Qt.binding(() => Config.options?.background?.autoWallpaper?.folder ?? "")
+                        text = Qt.binding(() => {
+                            void Config.revision
+                            return Config.options?.background?.autoWallpaper?.folder ?? ""
+                        })
                     }
                 }
             }
@@ -1873,6 +1905,7 @@ ContentPage {
         Loader {
             id: gowallEditorLoader
             Layout.fillWidth: true
+            asynchronous: status !== Loader.Ready && Quickshell.env("QT_QUICK_BACKEND") !== "software"
             active: root.isIiActive && gowallEditorCard.expanded
             source: "GowallWallpaperEditor.qml"
         }

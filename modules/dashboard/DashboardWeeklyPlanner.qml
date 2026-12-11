@@ -10,6 +10,7 @@ import qs.modules.sidebarRight.events
 import qs.modules.common.functions
 import qs.modules.abyss.looks
 import "WeeklyPlannerPolicy.js" as Planner
+import "../common/functions/MarkdownUtils.js" as MarkdownUtils
 import "PlannerGesture.js" as Gesture
 import "PlannerSelection.js" as Selection
 import "PlannerEventPalette.js" as EventPalette
@@ -1245,6 +1246,30 @@ Item {
                                         color:root.mutedInk
                                         font.pixelSize:Appearance.font.pixelSize.smallest
                                         elide:Text.ElideRight
+                                    }
+                                    StyledText {
+                                        visible: timedButton.height >= 54
+                                            && String(timedButton.modelData.event?.description || "").trim().length > 0
+                                        width: parent.width
+                                        text: MarkdownUtils.stripMarkdownToPlain(
+                                            timedButton.modelData.event?.description || "",
+                                            { maxLines: 2, joiner: " · " })
+                                        color: root.mutedInk
+                                        opacity: 0.88
+                                        font.pixelSize: Math.max(10, Appearance.font.pixelSize.smallest - 1)
+                                        wrapMode: Text.WordWrap
+                                        maximumLineCount: timedButton.height >= 84 ? 2 : 1
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                                StyledToolTip {
+                                    visible: eventMouse.containsMouse && !timedButton.gestureMode
+                                    text: {
+                                        const evTitle = String(timedButton.modelData.event?.title || "")
+                                        const desc = MarkdownUtils.stripMarkdownToPlain(
+                                            timedButton.modelData.event?.description || "",
+                                            { maxLines: 4, joiner: "\n" })
+                                        return desc.length > 0 ? (evTitle + "\n" + desc) : evTitle
                                     }
                                 }
                                 // PROTECTED INTERACTION: Local, one-off timed events keep

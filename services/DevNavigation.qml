@@ -125,7 +125,10 @@ Singleton {
             GlobalStates.dashboardPage = entry.view === "music" ? 1 : 0
             GlobalStates.dashboardOpen = true
             break
-        case "media-controls": GlobalStates.mediaControlsOpen = true; break
+        case "media-controls":
+            if (family === "abyss") GlobalStates.abyssPopupKind = "media"
+            else GlobalStates.mediaControlsOpen = true
+            break
         case "clipboard": GlobalStates.clipboardOpen = true; break
         case "cheatsheet": GlobalStates.cheatsheetOpen = true; break
         case "overview":

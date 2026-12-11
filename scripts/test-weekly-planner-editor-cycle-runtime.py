@@ -96,7 +96,7 @@ with tempfile.TemporaryDirectory(prefix='alis-editor-cycle-') as temporary:
   if not env:print('SKIP: editor cycle requires private Niri');raise SystemExit(0)
   config=folder/'config/alis';config.mkdir(parents=True)
   (config/'config.json').write_bytes((ROOT/'defaults/config.json').read_bytes())
-  store=folder/'state/quickshell/user/events.json';store.parent.mkdir(parents=True)
+  store=folder/'state/quickshell/user/nexus/vault/.nexus/db/planner-events.json';store.parent.mkdir(parents=True)
   slots=[slot(d) for d in ['05','07','19','21']]
   slots[3].update(startDate='2032-10-21T11:30:00.000Z',endDate='2032-10-21T12:30:00.000Z')
   event=dict(id=501,title='Synthetic cycle history',recurrence='weekly',occurrences=slots,

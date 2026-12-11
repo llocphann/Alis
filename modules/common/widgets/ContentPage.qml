@@ -6,8 +6,8 @@ import qs.services
 
 /**
  * Clean, responsive Settings page canvas with centered segmented sub-tabs,
- * smooth horizontal wheel tab switching, section persistence, and natural
- * single-column card layout. Edit Layout / Canvas / Reparenting removed.
+ * section persistence, and natural single-column card layout. Edit Layout /
+ * Canvas / Reparenting removed.
  */
 StyledFlickable {
     id: root
@@ -28,8 +28,6 @@ StyledFlickable {
     property string activeSubViewTitle: ""
     property string activeSubViewIcon: ""
     property string _subViewKind: ""
-    property double _lastSubTabWheelMs: 0
-    property real _wheelDeltaAccum: 0
 
     default property alias contentData: pageBodyColumn.data
     property alias navigatorHeaderHost: navigatorHeaderHost
@@ -437,31 +435,6 @@ StyledFlickable {
         root.activateSubTabItem(items[next])
     }
 
-    function _handleSubTabWheel(wheelEvent, allowVertical: bool) {
-        var items = root._subTabItems || []
-        if (items.length <= 1)
-            return
-        var dx = wheelEvent.angleDelta.x
-        var dy = wheelEvent.angleDelta.y
-        if (Math.abs(dx) < 1 || Math.abs(dx) <= Math.abs(dy)) {
-            root._wheelDeltaAccum = 0
-            return
-        }
-        var now = Date.now()
-        if (now - root._lastSubTabWheelMs < 150) {
-            wheelEvent.accepted = true
-            return
-        }
-        root._wheelDeltaAccum += dx
-        if (Math.abs(root._wheelDeltaAccum) >= 30) {
-            var dir = root._wheelDeltaAccum < 0 ? 1 : -1
-            root._wheelDeltaAccum = 0
-            root._lastSubTabWheelMs = now
-            root.stepSubTab(dir)
-            wheelEvent.accepted = true
-        }
-    }
-
     function syncTaskNavigatorSelection(val) {
         root.activeCardSubTab = ""
         root.contentY = 0
@@ -867,7 +840,6 @@ StyledFlickable {
         && (contentColumn.implicitHeight + root.bottomContentPadding + 20 > root.height + 2)
     interactive: !embedded && pageScrollEnabled && root.overflowsViewport
 
-    property bool _clampingScroll: false
     function _clampScrollPosition() {
         if (root.embedded || root._clampingScroll)
             return
@@ -928,15 +900,6 @@ StyledFlickable {
             return root._horizontalMargin
         const w = root.width
         return Math.max(root._horizontalMargin, Math.round(w - root._horizontalMargin - maxContentWidth))
-    }
-
-    // Horizontal wheel/touchpad scroll anywhere on the page switches sub-tabs
-    WheelHandler {
-        id: pageHorizontalWheelHandler
-        enabled: !root.embedded && root._subTabItems.length > 1
-        orientation: Qt.Horizontal
-        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-        onWheel: event => root._handleSubTabWheel(event, false)
     }
 
     Item {
@@ -1000,13 +963,6 @@ StyledFlickable {
                 color: SettingsMaterialPreset.waffle ? "transparent" : SettingsMaterialPreset.cardColor
                 border.width: SettingsMaterialPreset.waffle ? 0 : 1
                 border.color: SettingsMaterialPreset.cardBorderColor
-
-                WheelHandler {
-                    id: subTabWheelHandler
-                    orientation: Qt.Horizontal
-                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                    onWheel: event => root._handleSubTabWheel(event, false)
-                }
 
                 Flickable {
                     id: subTabFlickable

@@ -49,7 +49,17 @@ def require_binary(name: str) -> str:
 
 
 def run_json(command: list[str]) -> dict:
-    proc = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+    try:
+        proc = subprocess.run(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+    except subprocess.TimeoutExpired:
+        fail(f"{command[0]} timed out")
     if proc.returncode != 0:
         detail = "\n".join(proc.stderr.splitlines()[-8:])
         fail(detail or f"{command[0]} failed")
@@ -154,13 +164,17 @@ def resolve_vaapi_device(requested: str) -> str:
 
 
 def has_ffmpeg_encoder(ffmpeg: str, encoder: str) -> bool:
-    proc = subprocess.run(
-        [ffmpeg, "-hide_banner", "-encoders"],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        text=True,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            [ffmpeg, "-hide_banner", "-encoders"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
     if proc.returncode != 0:
         return False
     for line in proc.stdout.splitlines():
@@ -176,13 +190,17 @@ def ffmpeg_error(stderr: str, fallback: str) -> RuntimeError:
 
 
 def run_ffmpeg(command: list[str], quiet: bool) -> None:
-    proc = subprocess.run(
-        command,
-        stdout=subprocess.DEVNULL if quiet else None,
-        stderr=subprocess.PIPE if quiet else None,
-        text=True,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            command,
+            stdout=subprocess.DEVNULL if quiet else None,
+            stderr=subprocess.PIPE if quiet else None,
+            text=True,
+            check=False,
+            timeout=1800,
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"{command[0]} timed out after 1800s")
     if proc.returncode != 0:
         raise ffmpeg_error(proc.stderr or "", f"{command[0]} failed with exit code {proc.returncode}")
 

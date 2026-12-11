@@ -44,7 +44,12 @@ SettingsGroup {
 
     Process {
         id: listThemesProcess
-        command: ["/usr/bin/bash", "-c", `/usr/bin/ls -1 "${root.themesDir}"/*.json 2>/dev/null | /usr/bin/xargs -I{} /usr/bin/basename {} .json`]
+        command: [
+            "/usr/bin/bash", "-c",
+            "/usr/bin/find \"$1\" -maxdepth 1 -type f -name '*.json' -printf '%f\\n' 2>/dev/null | /usr/bin/sed 's/\\.json$//' | /usr/bin/sort",
+            "_",
+            root.themesDir
+        ]
         stdout: SplitParser {
             onRead: data => {
                 if (data.trim()) {
@@ -61,14 +66,22 @@ SettingsGroup {
         root.pendingDeleteTheme = ""
         root.saveStatus = "saving"
         const jsonStr = JSON.stringify(Config.options.appearance.customTheme, null, 2)
-        const escaped = jsonStr.replace(/'/g, "'\\''")
         const filePath = `${root.themesDir}/${name}.json`
-        saveThemeProcess.command = ["/usr/bin/bash", "-c", `printf '%s' '${escaped}' > "${filePath}"`]
+        saveThemeProcess.command = [
+            "/usr/bin/bash", "-c",
+            "/usr/bin/mkdir -p -- \"$(/usr/bin/dirname -- \"$2\")\" && tmp=$(/usr/bin/mktemp \"${2}.XXXXXX\") && printf '%s' \"$1\" > \"$tmp\" && /usr/bin/mv -f -- \"$tmp\" \"$2\" || { [ -n \"${tmp:-}\" ] && /usr/bin/rm -f -- \"$tmp\"; exit 1; }",
+            "_",
+            jsonStr,
+            filePath
+        ]
         saveThemeProcess.running = true
     }
 
     function normalizedThemeName(name) {
-        const clean = String(name ?? "").trim().replace(/[^a-zA-Z0-9 _.-]/g, "").replace(/^\.+$/, "")
+        const clean = String(name ?? "").trim()
+            .replace(/[^a-zA-Z0-9 _.-]/g, "")
+            .replace(/^[\s.-]+/, "")
+            .trim()
         return clean.substring(0, 64)
     }
 
@@ -128,7 +141,7 @@ SettingsGroup {
         const targetPath = `${root.themesDir}/${name}.json`
         if (loadThemeFileView.path === targetPath)
             loadThemeFileView.path = ""
-        deleteThemeProcess.command = ["/usr/bin/rm", "-f", targetPath]
+        deleteThemeProcess.command = ["/usr/bin/rm", "-f", "--", targetPath]
         deleteThemeProcess.running = true
     }
 

@@ -7,7 +7,6 @@ import qs.services
 import QtQuick
 import QtQuick.Effects
 import QtMultimedia
-import Qt5Compat.GraphicalEffects as GE
 import Quickshell
 import Quickshell.Wayland
 
