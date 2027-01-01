@@ -49,7 +49,7 @@ for (const key of ["showDashboardButton", "showRunningApps", "monochromeIcons", 
     check(defDock[key] === true, `DEFAULT_MODULE_SETTINGS.dock.${key} must default to true`);
 }
 check(Array.isArray(defDock.pinnedApps) && defDock.pinnedApps.length === 0, "new Dock default pinnedApps must start empty []");
-check(Array.isArray(P.BUILT_IN_PRESETS) && P.BUILT_IN_PRESETS.length === 4, "all 4 built-in presets present");
+check(Array.isArray(P.BUILT_IN_PRESETS) && P.BUILT_IN_PRESETS.length === 3, "all 3 built-in presets present");
 for (const preset of P.BUILT_IN_PRESETS) {
     const dockP = (preset.modules?.placements ?? []).find(it => it && it.kind === "dock");
     check(Boolean(dockP), `built-in preset ${preset.id} must include dock placement`);

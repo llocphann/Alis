@@ -75,8 +75,8 @@ assert.equal(LockedPresets.LOCK_BUILT_IN_PRESETS, true, "LOCK_BUILT_IN_PRESETS m
 const Presets = UnlockedPresets;
 
 const samples = Presets.builtInPresets(Placement);
-assert.deepEqual(samples.map(p => p.name), ["Alis", "Caelestia", "End-4", "Island"], "must expose the 4 shipped presets");
-assert.deepEqual(samples.map(p => p.id), ["builtin-main", "builtin-caelestia", "builtin-end4", "builtin-island"]);
+assert.deepEqual(samples.map(p => p.name), ["Alis", "Caelestia", "Island"], "must expose the 3 shipped presets");
+assert.deepEqual(samples.map(p => p.id), ["builtin-main", "builtin-caelestia", "builtin-island"]);
 assert.ok(samples.every(p => p.builtIn === true), "shipped samples must have builtIn === true");
 assert.ok(samples.every(p => p.locked === false), "unlocked mode samples must have locked === false");
 assert.ok(samples.every(p => p.modules.placements.length > 0), "shipped samples must retain module placements");
@@ -84,7 +84,7 @@ assert.ok(samples.every(p => (p.positions || []).every(pos => pos.outputName ===
 
 // Built-in presets work even when builtInPresets() is called without placementHelper
 const rawSamples = Presets.builtInPresets();
-assert.equal(rawSamples.length, 4);
+assert.equal(rawSamples.length, 3);
 assert.ok(Presets.isBuiltInId("builtin-island") && !Presets.isBuiltInId("user-custom"));
 assert.ok(Presets.isBuiltInName("island") && Presets.isBuiltInName("Alis") && !Presets.isBuiltInName("Owner Custom"));
 assert.equal(Presets.isBuiltInLocked("builtin-island"), false, "unlocked mode reports isBuiltInLocked=false");
@@ -92,7 +92,7 @@ assert.equal(Presets.isBuiltInNameLocked("Alis"), false, "unlocked mode reports 
 assert.equal(Presets.builtInIdByName("island"), "builtin-island");
 
 const all0 = Presets.allPresets([], Placement);
-assert.equal(all0.length, 4, "fresh preset list exposes the 4 shipped presets");
+assert.equal(all0.length, 3, "fresh preset list exposes the 3 shipped presets");
 assert.ok(all0.every(p => p.builtIn === true && p.locked === false));
 
 // Legacy built-in entries persisted under unrelated IDs in old configs normalize as unlocked user presets;
@@ -152,7 +152,7 @@ const legacyWithCustom = [
 ];
 const dedupedUsers = Presets.normalizeUserPresets(legacyWithCustom, Placement);
 assert.deepEqual(dedupedUsers.map(p => p.id), [captured.id], "legacy shipped duplicates removed cleanly while custom preset survives");
-assert.equal(Presets.allPresets(legacyWithCustom, Placement).length, 5, "allPresets = 4 shipped + 1 custom preset without duplicates");
+assert.equal(Presets.allPresets(legacyWithCustom, Placement).length, 4, "allPresets = 3 shipped + 1 custom preset without duplicates");
 
 // Unlocked mode: editing/overwriting a shipped preset by ID OR by name persists cleanly and preserves icon without duplicating
 const editedMain = Presets.capturePreset("Alis", { draft: [{ id: "clock", kind: "clock", edge: "bottom", position: 0.5 }], gap: 18 }, Placement, "builtin-main");
@@ -160,31 +160,33 @@ assert.equal(editedMain.id, "builtin-main");
 assert.equal(editedMain.icon, "space_dashboard", "editing builtin-main preserves its icon");
 const afterEditMain = Presets.upsertUserPreset(legacyWithCustom, editedMain, Placement);
 const allAfterEditMain = Presets.allPresets(afterEditMain, Placement);
-assert.equal(allAfterEditMain.length, 5, "editing Alis updates in place with zero duplicate card");
+assert.equal(allAfterEditMain.length, 4, "editing Alis updates in place with zero duplicate card");
 assert.equal(allAfterEditMain.find(p => p.id === "builtin-main").modules.gap, 18, "edited Alis gap persisted");
 assert.equal(allAfterEditMain.find(p => p.id === "builtin-main").icon, "space_dashboard");
 // Saving by name "island" without passing existingId also updates builtin-island in place while unlocked
 const namedIsland = Presets.capturePreset("island", { gap: 22 }, Placement);
 const afterEditIslandByName = Presets.upsertUserPreset(afterEditMain, namedIsland, Placement);
 const allAfterEditIsland = Presets.allPresets(afterEditIslandByName, Placement);
-assert.equal(allAfterEditIsland.length, 5, "saving under unlocked built-in name updates in place");
+assert.equal(allAfterEditIsland.length, 4, "saving under unlocked built-in name updates in place");
 assert.equal(allAfterEditIsland.find(p => p.id === "builtin-island").modules.gap, 22);
 assert.equal(allAfterEditIsland.find(p => p.id === "builtin-island").icon, "widgets");
 
 // Deleting an unlocked built-in preset removes it cleanly (tombstone stays hidden from normalizeUserPresets) and saving revives it
-const afterDeleteEnd4 = Presets.removeUserPreset(afterEditIslandByName, "builtin-end4", Placement);
-assert.equal(Presets.allPresets(afterDeleteEnd4, Placement).length, 4, "deleting unlocked builtin-end4 removes it from allPresets");
-assert.equal(Presets.allPresets(afterDeleteEnd4, Placement).some(p => p.id === "builtin-end4"), false);
-assert.ok(Presets.normalizeUserPresets(afterDeleteEnd4, Placement).every(p => p.name && p.modules), "tombstones never leak into normalizeUserPresets");
+const afterDeleteCael = Presets.removeUserPreset(afterEditIslandByName, "builtin-caelestia", Placement);
+assert.equal(Presets.allPresets(afterDeleteCael, Placement).length, 3, "deleting unlocked builtin-caelestia removes it from allPresets");
+assert.equal(Presets.allPresets(afterDeleteCael, Placement).some(p => p.id === "builtin-caelestia"), false);
+assert.ok(Presets.normalizeUserPresets(afterDeleteCael, Placement).every(p => p.name && p.modules), "tombstones never leak into normalizeUserPresets");
 // Updating desktopWidgets on another preset preserves tombstones and built-in overrides intact
-const afterDwSync = Presets.updateStoredPresetDesktopWidgets(afterDeleteEnd4, "builtin-main", { widgets: { clock: { enable: true } }, custom: {} }, Placement);
+const afterDwSync = Presets.updateStoredPresetDesktopWidgets(afterDeleteCael, "builtin-main", { widgets: { clock: { enable: true } }, custom: {} }, Placement);
 assert.ok(Array.isArray(afterDwSync), "updateStoredPresetDesktopWidgets updates overridden built-in preset");
-assert.equal(Presets.allPresets(afterDwSync, Placement).some(p => p.id === "builtin-end4"), false, "desktopWidgets sync preserves built-in deletion tombstone");
+assert.equal(Presets.allPresets(afterDwSync, Placement).some(p => p.id === "builtin-caelestia"), false, "desktopWidgets sync preserves built-in deletion tombstone");
 assert.equal(Presets.allPresets(afterDwSync, Placement).find(p => p.id === "builtin-main").desktopWidgets.widgets.clock.enable, true);
-// Reviving deleted builtin-end4 by saving "End-4" again works cleanly
-const revivedEnd4 = Presets.upsertUserPreset(afterDwSync, Presets.capturePreset("End-4", { gap: 14 }, Placement, "builtin-end4"), Placement);
-assert.equal(Presets.allPresets(revivedEnd4, Placement).length, 5, "saving deleted End-4 revives it cleanly");
-assert.equal(Presets.allPresets(revivedEnd4, Placement).find(p => p.id === "builtin-end4").modules.gap, 14);
+// Reviving deleted builtin-caelestia by saving "Caelestia" again works cleanly
+const revivedCael = Presets.upsertUserPreset(afterDwSync, Presets.capturePreset("Caelestia", { gap: 14 }, Placement, "builtin-caelestia"), Placement);
+assert.equal(Presets.allPresets(revivedCael, Placement).length, 4, "saving deleted Caelestia revives it cleanly");
+assert.equal(Presets.allPresets(revivedCael, Placement).find(p => p.id === "builtin-caelestia").modules.gap, 14);
+// Retired builtin-end4 entries persisted from older configs are filtered out cleanly
+assert.equal(Presets.allPresets([{ id: "builtin-end4", name: "End-4", modules: { placements: [] } }], Placement).some(p => p.id === "builtin-end4"), false);
 
 // Upsert + case-insensitive overwrite + corrupt legacy resilience for custom presets
 const dirtyLegacy = [null, 42, { id: "", name: "" }, { id: "builtin-classic-top", name: "Old Sample", builtIn: true }, { id: "builtin-main", name: "Tampered" }, captured];
@@ -220,8 +222,8 @@ assert.equal(afterBuiltInNameSave[2].name, "Alis 1", "locked mode saving under a
 const afterAttemptDeleteBuiltIn = LockedPresets.removeUserPreset(afterUpsert, "builtin-main", Placement);
 assert.equal(afterAttemptDeleteBuiltIn.length, 2, "locked mode removeUserPreset must not alter user list for built-in IDs");
 // Prior local-dev overrides/tombstones are ignored once LOCK_BUILT_IN_PRESETS flips to true
-const lockedAllFromDevList = LockedPresets.allPresets(afterDeleteEnd4, Placement);
-assert.equal(lockedAllFromDevList.length, 5, "locked mode ignores dev tombstones/overrides and exposes all 4 locked built-ins + custom");
+const lockedAllFromDevList = LockedPresets.allPresets(afterDeleteCael, Placement);
+assert.equal(lockedAllFromDevList.length, 4, "locked mode ignores dev tombstones/overrides and exposes all 3 locked built-ins + custom");
 assert.equal(lockedAllFromDevList.find(p => p.id === "builtin-main").locked, true);
 assert.notEqual(lockedAllFromDevList.find(p => p.id === "builtin-main").modules.gap, 18, "locked mode restores canonical shipped Alis");
 
@@ -249,7 +251,7 @@ const fs = require("node:fs");
 const defaultCfg = JSON.parse(fs.readFileSync("defaults/config.json", "utf8").replace(/^\.pragma\s+library\s*$/m, ""));
 assert.deepEqual(defaultCfg.abyss?.layoutPresets, [], "defaults/config.json abyss.layoutPresets must be []");
 const finalAll = LockedPresets.allPresets(defaultCfg.abyss?.layoutPresets || [], Placement);
-assert.deepEqual(finalAll.map(p => p.name), ["Alis", "Caelestia", "End-4", "Island"]);
+assert.deepEqual(finalAll.map(p => p.name), ["Alis", "Caelestia", "Island"]);
 assert.ok(finalAll.every(p => p.builtIn === true && p.locked === true), "all default presets must be locked");
 
 console.log("presets unit assertions ok");
@@ -1794,16 +1796,16 @@ ShellRoot {
                         "Cycle 3: Edgebar re-activated cleanly after in-place disarm+leave!")
                     cornerAnchor.containsMouse = false
 
-                    // --- AbyssEdgeEditor Presets (4 locked shipped presets) + Undo + Cancel + Done persistence ---
+                    // --- AbyssEdgeEditor Presets (3 locked shipped presets) + Undo + Cancel + Done persistence ---
                     edgeEditor.visible = true
                     edgeEditor.begin()
                     edgeEditor.editorSection = "presets"
                     const origDraftLen = edgeEditor.draft.length
-                    const shippedNames = ["Alis", "Caelestia", "End-4", "Island"]
+                    const shippedNames = ["Alis", "Caelestia", "Island"]
                     check((Config.options?.abyss?.layoutPresets ?? []).length === 0,
                         "Fresh install keeps user abyss.layoutPresets empty")
                     check(edgeEditor.availablePresets.length === shippedNames.length,
-                        "Fresh install ships the 4 presets (got=" + edgeEditor.availablePresets.length + ")")
+                        "Fresh install ships the 3 presets (got=" + edgeEditor.availablePresets.length + ")")
                     for (let si = 0; si < shippedNames.length; ++si) {
                         const sp = edgeEditor.availablePresets.find(p => p.name === shippedNames[si])
                         check(Boolean(sp) && sp.builtIn === true && sp.locked === true,
@@ -1812,7 +1814,7 @@ ShellRoot {
                     // Locked cards show the lock badge and hide/disable Update, Rename & Delete buttons
                     const presetCards = []
                     findAllByObjectName(edgeEditor, "abyssPresetCard", presetCards)
-                    check(presetCards.length === 4, "4 preset cards rendered (got=" + presetCards.length + ")")
+                    check(presetCards.length === 3, "3 preset cards rendered (got=" + presetCards.length + ")")
                     for (let ci = 0; ci < presetCards.length; ++ci) {
                         const card = presetCards[ci]
                         const lockBadge = findByObjectName(card, "abyssPresetBuiltInBadge")
@@ -1836,7 +1838,7 @@ ShellRoot {
                     edgeEditor.gap = 19
                     edgeEditor.overwriteUserPreset("builtin-island")
                     edgeEditor.deleteUserPreset("builtin-island")
-                    check(edgeEditor.availablePresets.length === 4, "Locked preset overwrite/delete keeps 4 cards")
+                    check(edgeEditor.availablePresets.length === 3, "Locked preset overwrite/delete keeps 3 cards")
                     const checkIslandStillIntact = edgeEditor.availablePresets.find(p => p.id === "builtin-island")
                     check(Boolean(checkIslandStillIntact) && Math.abs(checkIslandStillIntact.modules.gap - origIslandGap) < 0.01,
                         "Locked Island kept original canonical gap despite overwriteUserPreset")
@@ -1848,7 +1850,7 @@ ShellRoot {
                     check(Boolean(disambigAlis) && disambigAlis.locked === false,
                         "Saving under built-in name 'Alis' disambiguates to 'Alis 1' unlocked user preset")
                     edgeEditor.deleteUserPreset(disambigAlis.id)
-                    check(edgeEditor.availablePresets.length === 4, "Deleted disambiguated user preset cleanly")
+                    check(edgeEditor.availablePresets.length === 3, "Deleted disambiguated user preset cleanly")
 
                     // Narrow/side fallback Presets bar (!useHorizontalDock) hides/disables Rename & Delete on locked shipped preset
                     const prevEdge = edgeEditor.toolbarEdge
@@ -1873,7 +1875,7 @@ ShellRoot {
                     edgeEditor.saveCurrentPreset("Owner Dual")
                     const customPreset = edgeEditor.availablePresets.find(p => p.name === "Owner Dual")
                     check(Boolean(customPreset) && customPreset.builtIn === false && customPreset.locked === false, "Saved custom preset is unlocked")
-                    check(edgeEditor.availablePresets.length === 5, "4 shipped + 1 custom preset")
+                    check(edgeEditor.availablePresets.length === 4, "3 shipped + 1 custom preset")
                     const allCardsAfterSave = []
                     findAllByObjectName(edgeEditor, "abyssPresetCard", allCardsAfterSave)
                     const customCard = allCardsAfterSave.find(c => c.modelData?.id === customPreset.id)
@@ -1932,9 +1934,9 @@ ShellRoot {
                         "finish(true) persisted preset draftPositions to Config.options.abyss.positions")
                     edgeEditor.deleteUserPreset(createdId)
                     edgeEditor.deleteUserPreset(customPreset.id)
-                    check(edgeEditor.availablePresets.length === 4
+                    check(edgeEditor.availablePresets.length === 3
                         && edgeEditor.availablePresets.every(p => p.builtIn === true),
-                        "deleteUserPreset removed custom presets while retaining the 4 shipped presets")
+                        "deleteUserPreset removed custom presets while retaining the 3 shipped presets")
 
                     // --- Smart Yielding Eviction Lifecycle (A2 #4) ---
                     genPopup.requestedOpen = true

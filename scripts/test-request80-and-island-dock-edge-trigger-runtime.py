@@ -123,22 +123,22 @@ function loadPragmaLib(relPath) {{
 const eq = (a, b) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b));
 
 const presets = loadPragmaLib({json.dumps(str(ROOT / "modules/abyss/looks/AbyssLayoutPresets.js"))});
-const orig = ["builtin-main", "builtin-caelestia", "builtin-end4", "builtin-island"];
+const orig = ["builtin-main", "builtin-caelestia", "builtin-island"];
 eq(
-    presets.normalizePresetOrder([" builtin-island ", "builtin-main", "builtin-island", ""]),
+    presets.normalizePresetOrder([" builtin-island ", "builtin-main", "builtin-island", "builtin-end4", ""]),
     ["builtin-island", "builtin-main"]
 );
 eq(
     presets.reorderPresetIds(orig, "builtin-island", 0),
-    ["builtin-island", "builtin-main", "builtin-caelestia", "builtin-end4"]
+    ["builtin-island", "builtin-main", "builtin-caelestia"]
 );
 eq(
     presets.reorderPresetIds(orig, "builtin-main", 99),
-    ["builtin-caelestia", "builtin-end4", "builtin-island", "builtin-main"]
+    ["builtin-caelestia", "builtin-island", "builtin-main"]
 );
 eq(
-    presets.reorderPresetIds(orig, "builtin-end4", -3),
-    ["builtin-end4", "builtin-main", "builtin-caelestia", "builtin-island"]
+    presets.reorderPresetIds(orig, "builtin-caelestia", -3),
+    ["builtin-caelestia", "builtin-main", "builtin-island"]
 );
 eq(
     presets.reorderPresetIds(orig, "nonexistent", 1),
@@ -146,7 +146,7 @@ eq(
 );
 eq(
     presets.appendToPresetOrder(["builtin-island", "builtin-main"], "user-custom-1", orig),
-    ["builtin-island", "builtin-main", "builtin-caelestia", "builtin-end4", "user-custom-1"]
+    ["builtin-island", "builtin-main", "builtin-caelestia", "user-custom-1"]
 );
 eq(
     presets.removeFromPresetOrder(["builtin-island", "builtin-main"], "builtin-island"),

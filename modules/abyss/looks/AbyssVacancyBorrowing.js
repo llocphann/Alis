@@ -453,6 +453,9 @@ function resolve(requests,metadata,placements,width,height,insets,gap,externalBl
             var oc=_vacancyCrossSpan(edge,content,width,height);
             var ot=_vacancyTangentSpan(edge,panel);
 
+            var ownerRole=String(metaById[id]?.role ?? "");
+            var ownerCrossAllowed=req?.preserveAspect !== true
+                && req?.floatingPopup !== true && req?.intent !== "modal";
             var deeper=[];
             for (var otherId in working) {
                 if (String(otherId) === id) continue;
@@ -460,11 +463,27 @@ function resolve(requests,metadata,placements,width,height,insets,gap,externalBl
                 if (!op || op.visible === false || !op.content) continue;
                 var oreq=requestById[String(otherId)];
                 if (!oreq || oreq.open !== true) continue;
-                if (String(oreq.record?.edge ?? "") !== edge) continue;
+                var oEdge=String(oreq.record?.edge ?? "");
+                var sameEdge=(oEdge === edge);
+                if (!sameEdge) {
+                    if (!ownerCrossAllowed || !oEdge || _vacancyHorizontal(oEdge) === h)
+                        continue;
+                    if (oreq.floatingPopup === true || oreq.intent === "modal")
+                        continue;
+                    // Leave perpendicular Pass-2 semantic pairs (Sidebar <-> Edgebar / Connectivity)
+                    // to Pass 2's dedicated newest-opened ownership rules.
+                    var otherRole=String(metaById[String(otherId)]?.role ?? "");
+                    var isSemanticPair=(_sidebarRoles.indexOf(ownerRole) >= 0
+                            && (_edgebarRoles.indexOf(otherRole) >= 0 || otherRole === "connectivityDialog"))
+                        || (_edgebarRoles.indexOf(ownerRole) >= 0 && _sidebarRoles.indexOf(otherRole) >= 0)
+                        || (ownerRole === "connectivityDialog" && otherRole === "systemSidebar");
+                    if (isSemanticPair) continue;
+                }
                 var ocontent=_vacancyRect(op.content);
                 var ic=_vacancyCrossSpan(edge,ocontent,width,height);
                 var pairGap=_vacancyGapFor(req,oreq,gap,effSoftness);
                 if (!(ic.start >= oc.end+pairGap-.01 && ic.end > oc.end+.5)) continue;
+                if (!sameEdge && ic.start > oc.end+pairGap+fuseGap) continue;
                 var opanel=_vacancyPanelRect(oreq,op,width,height,insets);
                 var it=_vacancyTangentSpan(edge,opanel);
                 deeper.push({id:String(otherId),start:it.start,end:it.end});
@@ -495,28 +514,88 @@ function resolve(requests,metadata,placements,width,height,insets,gap,externalBl
 
             var minStart=ot.start;
             var maxEnd=ot.end;
+            var clusterMin=Infinity;
+            var clusterMax=-Infinity;
             for (var ck=0;ck<queue.length;ck++) {
                 var member=deeper[queue[ck]];
                 if (member.start < minStart) minStart=member.start;
                 if (member.end > maxEnd) maxEnd=member.end;
+                if (member.start < clusterMin) clusterMin=member.start;
+                if (member.end > clusterMax) clusterMax=member.end;
             }
             var wantStart=Math.max(0,ot.start-minStart);
             var wantEnd=Math.max(0,maxEnd-ot.end);
-            if (wantStart < .5 && wantEnd < .5) return;
 
             var bounds=_vacancySafeBounds(req,width,height,insets);
             var startDir=h ? "left" : "top";
             var endDir=h ? "right" : "bottom";
-            var startRes=_vacancyClampDirection(
-                id,req,content,panel,bounds,startDir,wantStart,
-                working,requestById,externalBlockers,gap,effSoftness,null);
-            var endRes=_vacancyClampDirection(
-                id,req,content,panel,bounds,endDir,wantEnd,
-                working,requestById,externalBlockers,gap,effSoftness,null);
+            var startRes=wantStart >= .5
+                ? _vacancyClampDirection(
+                    id,req,content,panel,bounds,startDir,wantStart,
+                    working,requestById,externalBlockers,gap,effSoftness,null)
+                : { max: 0, baseCollision: false };
+            var endRes=wantEnd >= .5
+                ? _vacancyClampDirection(
+                    id,req,content,panel,bounds,endDir,wantEnd,
+                    working,requestById,externalBlockers,gap,effSoftness,null)
+                : { max: 0, baseCollision: false };
             if (startRes.baseCollision || endRes.baseCollision) return;
             var sd=startRes.max;
             var ed=endRes.max;
-            if (sd < .5 && ed < .5) return;
+
+            // When a preserveAspect body (e.g. Workspaces Overview) was shrunk on its
+            // cross axis while keeping its wider unscaled tangent span, trim any unused
+            // outer overhang that extends past every deeper fused peer (including directly
+            // abutting perpendicular peers like Sidebars beneath Workspaces) without
+            // violating req.minSpan, req.joinedEdge, or its aspect-matched content span.
+            var trimStart=0, trimEnd=0;
+            if (req?.preserveAspect === true && p.shrunk === true
+                    && Number.isFinite(clusterMin) && Number.isFinite(clusterMax)) {
+                var supportMin=clusterMin;
+                var supportMax=clusterMax;
+                for (var perpId in working) {
+                    if (String(perpId) === id) continue;
+                    var pp2=working[perpId];
+                    if (!pp2 || pp2.visible === false || !pp2.content) continue;
+                    var preq2=requestById[String(perpId)];
+                    if (!preq2 || preq2.open !== true) continue;
+                    if (preq2.floatingPopup === true || preq2.intent === "modal") continue;
+                    var pEdge2=String(preq2.record?.edge ?? "");
+                    if (!pEdge2 || _vacancyHorizontal(pEdge2) === h) continue;
+                    var pContent2=_vacancyRect(pp2.content);
+                    var pCross2=_vacancyCrossSpan(edge,pContent2,width,height);
+                    var pGap2=_vacancyGapFor(req,preq2,gap,effSoftness);
+                    if (!(pCross2.start >= oc.end+pGap2-.01 && pCross2.start <= oc.end+pGap2+fuseGap && pCross2.end > oc.end+.5))
+                        continue;
+                    var pPanel2=_vacancyPanelRect(preq2,pp2,width,height,insets);
+                    var pTan2=_vacancyTangentSpan(edge,pPanel2);
+                    if (pTan2.start <= ot.end+fuseGap && pTan2.end >= ot.start-fuseGap) {
+                        if (pTan2.start < supportMin) supportMin=pTan2.start;
+                        if (pTan2.end > supportMax) supportMax=pTan2.end;
+                    }
+                }
+                var fullSpan=_vacancyNumber(req?.record?.span,0);
+                var fullDepth=_vacancyNumber(req?.record?.targetDepth,req?.record?.depth || 0);
+                var curDepth=_vacancyNumber(p.depth,0);
+                var aspectSpan=(fullSpan > 0 && fullDepth > 0 && curDepth > 0 && curDepth < fullDepth - 0.5)
+                    ? Math.ceil(fullSpan * (curDepth / fullDepth))
+                    : fullSpan;
+                var minKeepSpan=Math.max(aspectSpan, _vacancyNumber(req?.minSpan, 0));
+                var actualStart=ot.start - sd;
+                var actualEnd=ot.end + ed;
+                var availExcess=Math.max(0, (actualEnd - actualStart) - minKeepSpan);
+                var je=String(req?.joinedEdge || req?.record?.joinedEdge || "");
+                if (availExcess >= 4) {
+                    if (ed < 0.5 && je !== endDir && ot.end > supportMax + 4) {
+                        trimEnd=Math.min(availExcess, ot.end - supportMax);
+                        availExcess -= trimEnd;
+                    }
+                    if (availExcess >= 4 && sd < 0.5 && je !== startDir && ot.start < supportMin - 4) {
+                        trimStart=Math.min(availExcess, supportMin - ot.start);
+                    }
+                }
+            }
+            if (sd < .5 && ed < .5 && trimStart < 4 && trimEnd < 4) return;
             changed=true;
 
             var prevBorrowed=p.vacancyBorrowed === true;
@@ -529,24 +608,36 @@ function resolve(requests,metadata,placements,width,height,insets,gap,externalBl
                 ? (prevDir === "both" ? Math.max(0,_vacancyNumber(p.endDelta,0))
                     : (prevDir === endDir ? Math.max(0,_vacancyNumber(p.vacancyDelta,0)) : 0))
                 : 0;
-            var totS=prevStart+(sd >= .5 ? sd : 0);
-            var totE=prevEnd+(ed >= .5 ? ed : 0);
-            var nextContent=content;
-            if (sd >= .5) nextContent=_vacancyGrow(nextContent,startDir,sd);
-            if (ed >= .5) nextContent=_vacancyGrow(nextContent,endDir,ed);
-            var nextDir=(totS >= .5 && totE >= .5) ? "both" : (totS >= .5 ? startDir : endDir);
-            var next=Object.assign({},p,{
-                content:nextContent,
-                along:p.along-(sd >= .5 ? sd : 0),
-                span:p.span+(sd >= .5 ? sd : 0)+(ed >= .5 ? ed : 0),
-                vacancyBorrowed:true,
-                vacancyDirection:nextDir,
-                vacancyDelta:totS+totE
-            });
-            if (nextDir === "both") {
-                next.startDelta=totS;
-                next.endDelta=totE;
+            var netStart=(sd >= .5 ? sd : 0) - (trimStart >= 4 ? trimStart : 0);
+            var netEnd=(ed >= .5 ? ed : 0) - (trimEnd >= 4 ? trimEnd : 0);
+            var totS=Math.max(0, prevStart + (sd >= .5 ? sd : 0));
+            var totE=Math.max(0, prevEnd + (ed >= .5 ? ed : 0));
+            var nextContent=_vacancyRect(content);
+            if (h) {
+                nextContent.x -= netStart;
+                nextContent.width = Math.max(1, nextContent.width + netStart + netEnd);
+            } else {
+                nextContent.y -= netStart;
+                nextContent.height = Math.max(1, nextContent.height + netStart + netEnd);
             }
+            var didBorrow=prevBorrowed || sd >= .5 || ed >= .5;
+            var nextDir=(totS >= .5 && totE >= .5) ? "both"
+                : (totS >= .5 ? startDir : (totE >= .5 ? endDir : prevDir));
+            var patch={
+                content:nextContent,
+                along:p.along - netStart,
+                span:Math.max(1, p.span + netStart + netEnd)
+            };
+            if (didBorrow) {
+                patch.vacancyBorrowed=true;
+                patch.vacancyDirection=nextDir;
+                patch.vacancyDelta=totS+totE;
+                if (nextDir === "both") {
+                    patch.startDelta=totS;
+                    patch.endDelta=totE;
+                }
+            }
+            var next=Object.assign({},p,patch);
             commit(id,next);
         });
         return changed;
@@ -594,6 +685,10 @@ function resolve(requests,metadata,placements,width,height,insets,gap,externalBl
             var oc=_vacancyCrossSpan(edge,content,width,height);
             var ot=_vacancyTangentSpan(edge,panel);
             var otLen=Math.max(1,ot.end-ot.start);
+            var ownerRole=String(metaById[id]?.role ?? "");
+            var ownerCrossAllowed=req?.floatingPopup !== true && req?.intent !== "modal";
+            var hEdge=_vacancyHorizontal(edge);
+            var crossSeamCap=Math.max(48,effSoftness*2.5);
             var overlapping=[];
             var minGapToDeeper=Infinity;
             var nearestDeeperStart=Infinity;
@@ -605,16 +700,30 @@ function resolve(requests,metadata,placements,width,height,insets,gap,externalBl
                 if (!op || op.visible === false || !op.content) continue;
                 var oreq=requestById[String(otherId)];
                 if (!oreq || oreq.open !== true) continue;
-                if (String(oreq.record?.edge ?? "") !== edge) continue;
+                var oEdge=String(oreq.record?.edge ?? "");
+                var sameEdge=(oEdge === edge);
+                if (!sameEdge) {
+                    if (!ownerCrossAllowed || !oEdge || _vacancyHorizontal(oEdge) === hEdge)
+                        continue;
+                    if (oreq.floatingPopup === true || oreq.intent === "modal")
+                        continue;
+                    var otherRole=String(metaById[String(otherId)]?.role ?? "");
+                    var isSemanticPair=(_sidebarRoles.indexOf(ownerRole) >= 0
+                            && (_edgebarRoles.indexOf(otherRole) >= 0 || otherRole === "connectivityDialog"))
+                        || (_edgebarRoles.indexOf(ownerRole) >= 0 && _sidebarRoles.indexOf(otherRole) >= 0)
+                        || (ownerRole === "connectivityDialog" && otherRole === "systemSidebar");
+                    if (isSemanticPair) continue;
+                }
                 var ocontent=_vacancyRect(op.content);
                 var ic=_vacancyCrossSpan(edge,ocontent,width,height);
                 var pairGap=_vacancyGapFor(req,oreq,gap,effSoftness);
                 if (!(ic.start >= oc.end+pairGap-.01 && ic.end > oc.end+.5)) continue;
+                var dGap=ic.start-oc.end-pairGap;
+                if (!sameEdge && dGap > crossSeamCap) continue;
                 var opanel=_vacancyPanelRect(oreq,op,width,height,insets);
                 var it=_vacancyTangentSpan(edge,opanel);
                 if (!(it.start < ot.end-.5 && it.end > ot.start+.5)) continue;
                 overlapping.push({start:it.start,end:it.end});
-                var dGap=ic.start-oc.end-pairGap;
                 if (dGap < minGapToDeeper) {
                     minGapToDeeper=dGap;
                     nearestDeeperStart=ic.start;
@@ -668,9 +777,12 @@ function resolve(requests,metadata,placements,width,height,insets,gap,externalBl
         return changed;
     }
 
-    runTangentPass();
-    if (runCrossDepthPass())
+    if (runTangentPass())
         runTangentPass();
+    if (runCrossDepthPass()) {
+        if (runTangentPass())
+            runTangentPass();
+    }
 
     // Pass 2: Cross-edge semantic pairs (connectivityDialog parallelEnvelope &
     // perpendicular Sidebar + Edgebar pairs) evaluated against live `working`.

@@ -89,7 +89,7 @@ assert.equal(normalizeModuleSettings([]), null);
 
 // Built-in presets without moduleSettings preserve absent key cleanly
 const builtIns = builtInPresets(LayoutHelper);
-assert.ok(builtIns.length >= 4);
+assert.ok(builtIns.length >= 3);
 assert.equal(Object.prototype.hasOwnProperty.call(builtIns[0], 'moduleSettings'), false);
 
 // Clamping & boolean sanitization

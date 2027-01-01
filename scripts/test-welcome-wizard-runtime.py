@@ -195,8 +195,8 @@ Scope {
                     check(wiz !== null, "failed to instantiate welcome.qml for " + sz.w + "x" + sz.h)
                     wait(120)
 
-                    check(wiz.builtInDesktopPresets.length === 4,
-                        "expected 4 built-in presets, got " + wiz.builtInDesktopPresets.length)
+                    check(wiz.builtInDesktopPresets.length === 3,
+                        "expected 3 built-in presets, got " + wiz.builtInDesktopPresets.length)
 
                     // Verify footer hint is dead-centered even on Step 0 (no Back button)
                     const fBar = host.findNode(wiz.wizardContentItem, o => o.objectName === "welcomeFooterBar", [])
@@ -359,13 +359,13 @@ Scope {
                     check(remainingLayouts.some(p => p && p.outputName === "HDMI-A-99"),
                         "unrelated output override HDMI-A-99 should remain preserved")
 
-                    // Verify Main vs End-4 are uniquely distinguished by full signature
+                    // Verify Main vs Island are uniquely distinguished by full signature
                     wiz.applyDesktopPreset(wiz.builtInDesktopPresets[0])
                     check(wiz._detectCurrentDesktopPresetId() === "builtin-main",
                         "expected builtin-main after apply, got " + wiz._detectCurrentDesktopPresetId())
                     wiz.applyDesktopPreset(wiz.builtInDesktopPresets[2])
-                    check(wiz._detectCurrentDesktopPresetId() === "builtin-end4",
-                        "expected builtin-end4 after apply, got " + wiz._detectCurrentDesktopPresetId())
+                    check(wiz._detectCurrentDesktopPresetId() === "builtin-island",
+                        "expected builtin-island after apply, got " + wiz._detectCurrentDesktopPresetId())
 
                     // Row 1: Workspaces Style (Default <-> Pacman)
                     check(wiz.handleNavKey(Qt.Key_J, 0) && wiz.focusRow === 1, "J to Workspaces row failed")

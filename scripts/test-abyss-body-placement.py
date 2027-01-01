@@ -12,6 +12,8 @@ if "allowInward:root.placementCanStackInward" not in host_source:
 
 program = ((root / "modules/abyss/looks/AbyssGeometry.js").read_text() + "\n" + (
     root / "modules/abyss/looks/AbyssBodyPlacement.js"
+).read_text() + "\n" + (
+    root / "modules/abyss/looks/AbyssVacancyBorrowing.js"
 ).read_text()).replace(".pragma library", "") + r"""
 const assert=require('node:assert/strict');
 const edgeInsets={left:16,right:16,top:48,bottom:16};
@@ -481,6 +483,172 @@ for (const [vw, vh] of [[1920, 1200], [1920, 1080]]) {
         assert(pTightTray.systray.inward > pTightTray.battery.inward,
             `pTightTray: smaller systray (${pTightTray.systray.inward}) must never invert above battery (${pTightTray.battery.inward})`);
     }
+}
+
+// 7-popup mixed Left-Sidebar + QuickNotes + Top-Edge Pyramid (`media_1798800986721_19600d1d.jpg` regression):
+// 1. Cross-edge fused inward peers close the U-shaped bottom pocket beneath `leftPanel` (flush with `media`).
+// 2. `resources` aligns flush on its right side with `quickNotes` directly below it.
+// 3. Shrunk `preserveAspect` `workspaces` trims unused empty overhang past `weather`'s right edge.
+{
+    const ins={left:10,top:34,right:10,bottom:10};
+    const pad=9;
+    function mkTop7(id,along,span,depth,order,opts={}) {
+        const rec=panel(1920,1200,ins,'top',along,span,depth,1,pad,[],false,opts.joinedEdge ?? '');
+        const baseShift=Math.min(Math.max(240,Math.round(1920*0.24)),Math.max(160,Math.round(span*0.85)));
+        return {
+            id,open:true,order,priority:opts.priority ?? 0,intentWeight:0,padding:pad,
+            allowInward:true,allowLateralShift:true,maxLateralShift:baseShift,
+            stackPolicy:'pyramid',pyramidAnchor:true,floatingPopup:false,edgeInsets:ins,
+            joinedEdge:opts.joinedEdge ?? '',preserveAspect:Boolean(opts.preserveAspect),
+            minSpan:opts.minSpan ?? span,minDepth:opts.minDepth ?? depth,record:rec
+        };
+    }
+    function mkLeft7(id,along,span,depth,order,opts={}) {
+        const p=opts.padding ?? pad;
+        const rec=panel(1920,1200,ins,'left',along,span,depth,1,p,[],false,opts.joinedEdge ?? '',opts.maxCrossRatio ?? 0);
+        return {
+            id,open:true,order,priority:opts.priority ?? 2,intentWeight:0,padding:p,
+            allowInward:true,allowLateralShift:false,allowPerpendicularShift:Boolean(opts.allowPerpendicularShift),
+            maxLateralShift:0,stackPolicy:opts.stackPolicy ?? '',pyramidAnchor:true,floatingPopup:false,
+            edgeInsets:ins,joinedEdge:opts.joinedEdge ?? '',preserveAspect:false,
+            minSpan:opts.minSpan ?? 320,minDepth:opts.minDepth ?? 260,record:rec
+        };
+    }
+    const reqs7=[
+        mkLeft7('leftPanel',206,788,488,1,{priority:2,padding:14,minSpan:320,minDepth:320,allowPerpendicularShift:true,maxCrossRatio:0.80}),
+        mkTop7('workspaces',105,1710,242,2,{priority:1,preserveAspect:true,minSpan:420,minDepth:140}),
+        mkLeft7('quickNotes',742,448,468,3,{priority:2,joinedEdge:'bottom',stackPolicy:'pyramid',minSpan:240,minDepth:180}),
+        mkTop7('resources',10,430,160,4,{priority:0,joinedEdge:'left'}),
+        mkTop7('weather',840,770,320,5,{priority:0}),
+        mkTop7('clock',825,600,300,6,{priority:0}),
+        mkTop7('media',680,400,330,7,{priority:0}),
+    ];
+    const meta7=[
+        {id:'leftPanel',role:'featureSidebar',expandHorizontal:true,expandVertical:true},
+        {id:'workspaces',role:'',expandHorizontal:true,expandVertical:false},
+        {id:'quickNotes',role:'quickNotes',expandHorizontal:true,expandVertical:true},
+        {id:'resources',role:'',expandHorizontal:true,expandVertical:false},
+        {id:'weather',role:'',expandHorizontal:true,expandVertical:true},
+        {id:'clock',role:'',expandHorizontal:true,expandVertical:true},
+        {id:'media',role:'',expandHorizontal:true,expandVertical:true},
+    ];
+    const base7=arrange(reqs7,1920,1200,ins,18,[],16);
+    const fin7=resolve(reqs7,meta7,base7,1920,1200,ins,18,[],16);
+    for (const k of ['workspaces','resources','quickNotes','leftPanel','weather','clock','media']) {
+        assert(fin7[k] && fin7[k].visible && !fin7[k].evicted, `7-popup mixed pyramid: ${k} must remain visible`);
+    }
+    assert.equal(Math.round(fin7.leftPanel.along + fin7.leftPanel.span),
+        Math.round(ins.top + fin7.media.inward + fin7.media.depth),
+        'leftPanel bottom must align flush with adjacent fused media bottom (zero U-pocket)');
+    assert.equal(Math.round(fin7.resources.content.x + fin7.resources.content.width),
+        Math.round(fin7.quickNotes.content.x + fin7.quickNotes.content.width),
+        'resources right edge must align flush with quickNotes below it');
+    assert.equal(Math.round(fin7.workspaces.along + fin7.workspaces.span),
+        Math.round(fin7.weather.along + fin7.weather.span),
+        'shrunk workspaces must trim unused empty overhang past weather right edge');
+
+    // Explicit leftPanel (intentWeight=1) before quickNotes: top-edge resources must
+    // shift laterally onto a supported same-edge tier (e.g. under clock) instead of
+    // plunging past leftPanel to the bottom-left corner of the screen.
+    const reqs7Explicit=[
+        Object.assign(mkLeft7('leftPanel',206,750,450,1,{priority:2,padding:0,minSpan:320,minDepth:320,allowPerpendicularShift:true,maxCrossRatio:0.80}), {intentWeight:1}),
+        mkTop7('workspaces',105,1710,200,2,{priority:2,preserveAspect:true,minSpan:480,minDepth:150}),
+        mkLeft7('quickNotes',751,430,450,3,{priority:1,padding:0,joinedEdge:'bottom',stackPolicy:'pyramid',minSpan:240,minDepth:180}),
+        mkTop7('resources',19,450,140,4,{priority:0,minSpan:340,minDepth:120}),
+        mkTop7('weather',827,790,320,5,{priority:0,minSpan:560,minDepth:260}),
+        mkTop7('clock',838,540,300,6,{priority:0,minSpan:420,minDepth:240}),
+        mkTop7('media',662,405,340,7,{priority:0,minSpan:340,minDepth:260}),
+    ];
+    const base7Exp=arrange(reqs7Explicit,1920,1200,ins,0,[],24);
+    const fin7Exp=resolve(reqs7Explicit,meta7,base7Exp,1920,1200,ins,0,[],24);
+    assert(fin7Exp.resources && fin7Exp.resources.visible && !fin7Exp.resources.evicted,
+        'explicit-leftPanel 7-body: resources must remain visible');
+    assert(fin7Exp.resources.inward < fin7Exp.leftPanel.content.y + fin7Exp.leftPanel.content.height - 100,
+        `resources must stay in the top pyramid (inward=${fin7Exp.resources.inward}), never plunging beneath leftPanel`);
+    assert(Math.round(fin7Exp.leftPanel.content.y + fin7Exp.leftPanel.content.height) >= Math.round(fin7Exp.quickNotes.content.y + fin7Exp.quickNotes.content.height) - 2,
+        'leftPanel must expand downward flush with adjacent quickNotes when resources no longer blocks below it');
+    assert(fin7Exp.workspaces.along <= 115,
+        `workspaces must remain supported over leftPanel without jagged left trim (along=${fin7Exp.workspaces.along})`);
+    assert.equal(Math.round(fin7Exp.media.content.y + fin7Exp.media.content.height),
+        Math.round(fin7Exp.quickNotes.content.y),
+        'media must close the near-seam vertical pocket above overlapping quickNotes');
+    assert.equal(Math.round(fin7Exp.media.along),
+        Math.round(fin7Exp.leftPanel.content.x + fin7Exp.leftPanel.content.width),
+        'media must fuse flush against leftPanel once quickNotes pocket closes');
+    assert.equal(Math.round(fin7Exp.clock.along),
+        Math.round(fin7Exp.leftPanel.content.x + fin7Exp.leftPanel.content.width),
+        'clock must fuse flush against leftPanel above fused media');
+
+    // preserveAspect trim must respect directly abutting perpendicular peers (leftPanel / rightPanel),
+    // req.minSpan, and req.joinedEdge, and never emit bogus vacancyBorrowed metadata on trim-only.
+    const reqsBridge=[
+        mkLeft7('leftPanel',206,788,488,1,{priority:2,padding:14,minSpan:320,minDepth:320,allowPerpendicularShift:true,maxCrossRatio:0.80}),
+        mkTop7('workspaces',105,1710,242,2,{priority:1,preserveAspect:true,minSpan:420,minDepth:140}),
+        mkTop7('weather',1100,770,320,3,{priority:0}),
+        mkTop7('clock',1100,600,300,4,{priority:0}),
+        mkTop7('media',1100,400,330,5,{priority:0}),
+    ];
+    const finBridge=resolve(reqsBridge,meta7,arrange(reqsBridge,1920,1200,ins,18,[],16),1920,1200,ins,18,[],16);
+    assert(finBridge.workspaces.along <= 115,
+        `shrunk workspaces must not detach from perpendicular leftPanel beneath it (along=${finBridge.workspaces.along})`);
+
+    // Right-edge mirror: rightPanel + notificationCenter + 5 top popups must not detach workspaces on right.
+    const mkRight7=(id,along,span,depth,order,opts={}) => {
+        const p=opts.padding ?? pad;
+        const rec=panel(1920,1200,ins,'right',along,span,depth,1,p,[],false,opts.joinedEdge ?? '',opts.maxCrossRatio ?? 0);
+        return {
+            id,open:true,order,priority:opts.priority ?? 2,intentWeight:opts.intentWeight ?? 0,padding:p,
+            allowInward:true,allowLateralShift:false,allowPerpendicularShift:Boolean(opts.allowPerpendicularShift),
+            maxLateralShift:0,stackPolicy:opts.stackPolicy ?? '',pyramidAnchor:true,floatingPopup:false,
+            edgeInsets:ins,joinedEdge:opts.joinedEdge ?? '',preserveAspect:false,
+            minSpan:opts.minSpan ?? 320,minDepth:opts.minDepth ?? 260,record:rec
+        };
+    };
+    const metaRight7=[
+        {id:'rightPanel',role:'systemSidebar',expandHorizontal:true,expandVertical:true},
+        {id:'workspaces',role:'',expandHorizontal:true,expandVertical:false},
+        {id:'notificationCenter',role:'notificationCenter',expandHorizontal:true,expandVertical:true},
+        {id:'battery',role:'',expandHorizontal:true,expandVertical:false},
+        {id:'weather',role:'',expandHorizontal:true,expandVertical:true},
+        {id:'clock',role:'',expandHorizontal:true,expandVertical:true},
+        {id:'media',role:'',expandHorizontal:true,expandVertical:true},
+    ];
+    const reqsRight7=[
+        mkRight7('rightPanel',206,750,450,1,{priority:2,padding:0,minSpan:320,minDepth:320,allowPerpendicularShift:true,maxCrossRatio:0.80,intentWeight:1}),
+        mkTop7('workspaces',105,1710,200,2,{priority:2,preserveAspect:true,minSpan:480,minDepth:150}),
+        mkRight7('notificationCenter',751,430,450,3,{priority:1,padding:0,joinedEdge:'bottom',stackPolicy:'pyramid',minSpan:240,minDepth:180}),
+        mkTop7('battery',1450,450,140,4,{priority:0,minSpan:340,minDepth:120}),
+        mkTop7('weather',300,790,320,5,{priority:0,minSpan:560,minDepth:260}),
+        mkTop7('clock',500,540,300,6,{priority:0,minSpan:420,minDepth:240}),
+        mkTop7('media',850,405,340,7,{priority:0,minSpan:340,minDepth:260}),
+    ];
+    const finRight7=resolve(reqsRight7,metaRight7,arrange(reqsRight7,1920,1200,ins,0,[],24),1920,1200,ins,0,[],24);
+    assert(finRight7.workspaces.along + finRight7.workspaces.span >= 1800,
+        `right-edge mirror: shrunk workspaces must remain bridged over rightPanel (end=${finRight7.workspaces.along + finRight7.workspaces.span})`);
+
+    // Isolated preserveAspect trim invariants: respect minSpan, joinedEdge, and avoid empty vacancyBorrowed.
+    const reqMinSpan=[
+        mkTop7('workspaces',105,1710,242,1,{priority:1,preserveAspect:true,minSpan:1450,minDepth:140}),
+        mkTop7('weather',900,600,320,2),
+    ];
+    const finMinSpan=resolve(reqMinSpan,meta7,{
+        workspaces:{visible:true,evicted:false,along:105,inward:0,span:1710,depth:170,shrunk:true,lateralShift:0,content:{x:114,y:43,width:1692,height:152}},
+        weather:{visible:true,evicted:false,along:900,inward:170,span:600,depth:320,shrunk:false,lateralShift:0,content:{x:909,y:213,width:582,height:302}},
+    },1920,1200,ins,18,[],16);
+    assert.equal(finMinSpan.workspaces.span, 1450, 'preserveAspect trim must never shrink below req.minSpan');
+    assert(!finMinSpan.workspaces.vacancyBorrowed, 'trim-only must not emit vacancyBorrowed=true with empty direction');
+
+    const reqJoined=[
+        mkTop7('workspaces',10,1710,242,1,{priority:1,joinedEdge:'left',preserveAspect:true,minSpan:420,minDepth:140}),
+        mkTop7('weather',900,600,320,2),
+    ];
+    const finJoined=resolve(reqJoined,meta7,{
+        workspaces:{visible:true,evicted:false,along:10,inward:0,span:1710,depth:170,shrunk:true,lateralShift:0,content:{x:10,y:43,width:1701,height:152}},
+        weather:{visible:true,evicted:false,along:900,inward:170,span:600,depth:320,shrunk:false,lateralShift:0,content:{x:909,y:213,width:582,height:302}},
+    },1920,1200,ins,18,[],16);
+    assert.equal(finJoined.workspaces.along, 10, 'preserveAspect trim must never detach joinedEdge="left"');
+    assert.equal(finJoined.workspaces.along + finJoined.workspaces.span, 1500, 'preserveAspect trim must still trim unjoined right overhang');
+    assert(!finJoined.workspaces.vacancyBorrowed, 'trim-only on joinedEdge must not emit vacancyBorrowed=true');
 }
 
 console.log('PASS: anchors retained, inward partitioning, readable reflow, cooperative shrinking, bounded lateral shift, edge-locked Dock eviction/restoration and exact geometry');

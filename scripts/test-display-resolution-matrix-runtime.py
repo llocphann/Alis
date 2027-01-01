@@ -431,7 +431,7 @@ function rectOverlap(a, b) {
         media: 180, workspaces: 182, clock: 78, weather: 54, battery: 52,
         tray: 48, timer: 0, shellUpdate: 0, cava: 120, dock: 160,
     };
-    for (const presetId of ["builtin-main", "builtin-caelestia", "builtin-end4", "builtin-island"]) {
+    for (const presetId of ["builtin-main", "builtin-caelestia", "builtin-island"]) {
         const preset = BUILT_IN_PRESETS.find(p => p.id === presetId);
         const pls = normalize(preset.modules.placements, "top");
         for (const [W, H] of matrix) {
@@ -2588,8 +2588,6 @@ ShellRoot {
                     ["builtin-main", 1080, 1920, true],
                     ["builtin-caelestia", 1280, 720, true],
                     ["builtin-caelestia", 720, 1280, true],
-                    ["builtin-end4", 1280, 720, true],
-                    ["builtin-end4", 720, 1280, false],
                     ["builtin-island", 1280, 720, true],
                     ["builtin-island", 1080, 1920, true],
                 ]) {
@@ -2607,15 +2605,15 @@ ShellRoot {
                             `Live preset ${presetId} ${rec.id} layoutScale < 0.72 on ${W}x${H}: ${rec.layoutScale}`)
                     }
                 }
-                // Editing mode on 720x1280 keeps empty timer/shellUpdate visible (+97.6px) and must reject via capacityConflict instead of dropping below 0.72
-                const end4Preset = AbyssPresetsJS.BUILT_IN_PRESETS.find(p => p.id === "builtin-end4")
+                // Editing mode on 720x1280 keeps empty timer/shellUpdate visible and must reject via capacityConflict instead of dropping below 0.72
+                const islandPreset = AbyssPresetsJS.BUILT_IN_PRESETS.find(p => p.id === "builtin-island")
                 hostPort.barEditing = true
                 hostPort.width = 720; hostPort.height = 1280
-                hostPort.barOpts = AbyssLayoutJS.optionsForOutput(end4Preset.modules, "")
-                hostPort.barDraft = AbyssLayoutJS.normalize(end4Preset.modules.placements, "top")
+                hostPort.barOpts = AbyssLayoutJS.optionsForOutput(islandPreset.modules, "")
+                hostPort.barDraft = AbyssLayoutJS.normalize(islandPreset.modules.placements, "top")
                 tc4.wait(280)
                 check(AbyssLayoutJS.conflicts(barPort.layoutRecords ?? []).length > 0,
-                    "Expected builtin-end4 editing=true on 720x1280 to report capacityConflict rather than scaling below 0.72")
+                    "Expected builtin-island editing=true on 720x1280 to report capacityConflict rather than scaling below 0.72")
 
                 console.info("DISPLAY_RESOLUTION_MATRIX_WAYLAND_STAGE4_PASS")
             } catch (err) {

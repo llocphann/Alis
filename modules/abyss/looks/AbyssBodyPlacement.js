@@ -1417,6 +1417,74 @@ function arrange(requests, width, height, insets, gap, externalBlockers, softnes
                         }
                     }
                 }
+                // Before a Pyramid body plunges into cross-edge inward stacking beneath
+                // a tall perpendicular sidebar (creating a deep cross-edge stalk with no
+                // same-edge upper-tier support), try shifting laterally clear of the
+                // perpendicular blocker on any supported same-edge tier first.
+                if (p === 1 && preferPyramidInward && request.allowLateralShift !== false) {
+                    var pyrPerpH = record.edge === "top" || record.edge === "bottom";
+                    var pyrPerpRev = record.edge === "bottom" || record.edge === "right";
+                    var pyrPerpMaxShift = Math.max(maxShift, (pyrPerpH ? width : height) * 0.55);
+                    for (var pps = 0; pps < sizes.length; pps++) {
+                        var ppSize = sizes[pps];
+                        var ppBase0 = _contentRect(request, ppSize.span, ppSize.depth, 0, width, height, insets, 0);
+                        var ppBaseCS = pyrPerpH ? ppBase0.y : ppBase0.x;
+                        var ppBaseCE = ppBaseCS + (pyrPerpH ? ppBase0.height : ppBase0.width);
+                        var ppTiers = _tiers(request, ppSize.span, ppSize.depth, curBlockers, gap, width, height, insets, true, softness).slice();
+                        for (var bti = 0; bti < curBlockers.length; bti++) {
+                            var btb = curBlockers[bti];
+                            if (!btb || btb.edge !== record.edge || btb.detachedIslandPopup === true || btb.floatingPopup === true)
+                                continue;
+                            var bGap = _pairGap(request, btb, gap, softness);
+                            var bCS = pyrPerpH ? btb.y : btb.x;
+                            var bCE = bCS + (pyrPerpH ? btb.height : btb.width);
+                            var btEdge = pyrPerpRev ? (ppBaseCE - bCS + bGap) : (bCE - ppBaseCS + bGap);
+                            if (btEdge >= minimumInward - 0.5 && !ppTiers.some(function(tv) { return Math.abs(tv - btEdge) < 1; }))
+                                ppTiers.push(btEdge);
+                        }
+                        ppTiers.sort(function(a, b) { return a - b; });
+                        for (var ppt = 0; ppt < ppTiers.length; ppt++) {
+                            var ppTier = ppTiers[ppt];
+                            if (!_perpendicularBlockersOnly(request, ppSize.span, ppSize.depth, ppTier, curBlockers, gap, width, height, insets, softness))
+                                continue;
+                            var ppNeedsSup = !request.floatingPopup && ppTier > minimumInward + 0.5;
+                            var ppShifts = _lateralShifts(request, ppSize.span, ppSize.depth, ppTier, curBlockers, gap, width, height, insets, pyrPerpMaxShift, softness).slice();
+                            var ppBaseRect = _contentRect(request, ppSize.span, ppSize.depth, ppTier, width, height, insets, 0);
+                            var ppBaseStart = pyrPerpH ? ppBaseRect.x : ppBaseRect.y;
+                            for (var sbi = 0; sbi < curBlockers.length; sbi++) {
+                                var sb = curBlockers[sbi];
+                                if (!sb || sb.edge !== record.edge || sb.detachedIslandPopup === true || sb.floatingPopup === true)
+                                    continue;
+                                var sbGap = _pairGap(request, sb, gap, softness);
+                                var sbCS = pyrPerpH ? sb.y : sb.x;
+                                var sbCE = sbCS + (pyrPerpH ? sb.height : sb.width);
+                                var sbTier = pyrPerpRev ? (ppBaseCE - sbCS + sbGap) : (sbCE - ppBaseCS + sbGap);
+                                if (Math.abs(sbTier - ppTier) > 2)
+                                    continue;
+                                var sbStart = pyrPerpH ? sb.x : sb.y;
+                                var sbStop = sbStart + (pyrPerpH ? sb.width : sb.height);
+                                var alignStarts = [sbStart, sbStop - ppSize.span, (sbStart + sbStop - ppSize.span) * 0.5];
+                                for (var ai = 0; ai < alignStarts.length; ai++) {
+                                    var ash = alignStarts[ai] - ppBaseStart;
+                                    if (Math.abs(ash) <= pyrPerpMaxShift + 0.5 && !ppShifts.some(function(sv) { return Math.abs(sv - ash) < 1; }))
+                                        ppShifts.push(ash);
+                                }
+                            }
+                            ppShifts.sort(function(a, b) { return Math.abs(a) - Math.abs(b); });
+                            for (var ppi = 0; ppi < ppShifts.length; ppi++) {
+                                var ppRect = _contentRect(request, ppSize.span, ppSize.depth, ppTier, width, height, insets, ppShifts[ppi]);
+                                if (_within(ppRect, width, height, insets, request)
+                                        && _withinPanelAxis(request, ppSize.span, ppShifts[ppi], width, height, insets)
+                                        && _withinOpposite(ppRect, request, ppSize.depth, width, height, insets)
+                                        && (!ppNeedsSup || _hasUpperTierSupport(request, ppRect, curBlockers, gap, softness))
+                                        && !_violatesPyramidMonotonicity(request, ppRect, curBlockers)
+                                        && !_collides(ppRect, curBlockers, gap, request, softness)) {
+                                    return acceptPlacement(request, ppSize.span, ppSize.depth, ppTier, ppShifts[ppi], fullSpan, fullDepth, ppRect);
+                                }
+                            }
+                        }
+                    }
+                }
                 for (var s = 0; s < sizes.length; s++) {
                     var size = sizes[s];
                     var tiers = _tiers(request, size.span, size.depth, curBlockers, gap, width, height, insets, passes[p], softness);
