@@ -12,6 +12,7 @@ import qs.modules.sidebarLeft.news
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import Quickshell
 import Quickshell.Io
 import QtQuick.Effects
@@ -535,6 +536,12 @@ Item {
         Component { id: newsComp; NewsView {} }
         Component { id: toolsComp; ToolsView {} }
 
+        function _isEditableTextInput(item): bool {
+            if (!item || item.readOnly === true)
+                return false
+            return item.cursorPosition !== undefined && typeof item.select === "function"
+        }
+
         Keys.onPressed: (event) => {
             if (event.key === Qt.Key_Escape) {
                 if (root.handleEscape()) {
@@ -543,8 +550,7 @@ Item {
                 }
                 GlobalStates.sidebarLeftOpen = false
                 event.accepted = true
-            }
-            if (event.modifiers === Qt.ControlModifier) {
+            } else if (event.modifiers === Qt.ControlModifier) {
                 if (event.key === Qt.Key_PageDown) {
                     swipeView.incrementCurrentIndex()
                     event.accepted = true
@@ -561,6 +567,23 @@ Item {
                     GlobalStates.sidebarLeftOpen = false
                     GlobalStates.sidebarLeftExpanded = false
                     GlobalStates.aiChatDetached = true
+                    event.accepted = true
+                }
+            } else if (event.modifiers === Qt.AltModifier) {
+                if (event.key === Qt.Key_H) {
+                    swipeView.decrementCurrentIndex()
+                    event.accepted = true
+                } else if (event.key === Qt.Key_L) {
+                    swipeView.incrementCurrentIndex()
+                    event.accepted = true
+                }
+            } else if (event.modifiers === Qt.NoModifier
+                    && !sidebarLeftBackground._isEditableTextInput(sidebarLeftBackground.Window?.activeFocusItem)) {
+                if (event.key === Qt.Key_H) {
+                    swipeView.decrementCurrentIndex()
+                    event.accepted = true
+                } else if (event.key === Qt.Key_L) {
+                    swipeView.incrementCurrentIndex()
                     event.accepted = true
                 }
             }

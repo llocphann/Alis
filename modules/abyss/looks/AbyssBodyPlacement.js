@@ -438,18 +438,36 @@ function _lateralShifts(request, span, depth, inward, blockers, baseGap, width, 
     var baseEnd = baseStart + baseLen;
     var baseCrossStart = horizontal ? base.y : base.x;
     var baseCrossEnd = baseCrossStart + (horizontal ? base.height : base.width);
+    var reverse = edge === "bottom" || edge === "right";
+    var minimumInward = Math.max(0, _number(request.minimumInward, 0));
+    var rectOuter = horizontal
+        ? (reverse ? base.y + base.height : base.y)
+        : (reverse ? base.x + base.width : base.x);
+    var allowSupportFlush = inward > minimumInward + 0.5 && !request.floatingPopup;
     var raw = [];
     // Include viewport edge clamp shifts if base slightly overhangs a screen edge
     if (baseStart < minBound - .01) raw.push(minBound - baseStart);
     if (baseEnd > maxBound + .01) raw.push(maxBound - baseEnd);
     blockers.forEach(function(other) {
         var gap = _pairGap(request, other, baseGap, softness);
+        var oStart = horizontal ? other.x : other.y;
+        var oEnd = oStart + (horizontal ? other.width : other.height);
+        if (allowSupportFlush && other && other.edge === edge
+                && !other.floatingPopup && !other.detachedIslandPopup) {
+            var otherInner = horizontal
+                ? (reverse ? other.y : other.y + other.height)
+                : (reverse ? other.x : other.x + other.width);
+            var dist = reverse ? (otherInner - rectOuter) : (rectOuter - otherInner);
+            if (dist >= -1 && dist <= gap + 2) {
+                raw.push(oStart - baseStart);
+                raw.push(oEnd - baseEnd);
+                raw.push((oStart + oEnd - baseLen) * 0.5 - baseStart);
+            }
+        }
         var oCrossStart = horizontal ? other.y : other.x;
         var oCrossEnd = oCrossStart + (horizontal ? other.height : other.width);
         if (baseCrossStart >= oCrossEnd + gap || baseCrossEnd + gap <= oCrossStart)
             return;
-        var oStart = horizontal ? other.x : other.y;
-        var oEnd = oStart + (horizontal ? other.width : other.height);
         raw.push((oStart - gap) - baseEnd);
         raw.push((oEnd + gap) - baseStart);
     });
@@ -887,6 +905,94 @@ function _negotiateCooperative(ordered, width, height, insets, gap, extBlockers,
     return { overlayId: overlay.id, entries: overrides };
 }
 
+function _violatesPyramidMonotonicity(request, rect, curBlockers) {
+    if (!_isPyramidInwardCandidate(request) || !curBlockers || !curBlockers.length)
+        return false;
+    var record = request.record;
+    var edge = record.edge;
+    var horizontal = edge === "top" || edge === "bottom";
+    var bStart = horizontal ? rect.x : rect.y;
+    var bLen = horizontal ? rect.width : rect.height;
+    var bEnd = bStart + bLen;
+    var reqJoin = String(request.joinedEdge || "");
+    for (var i = 0; i < curBlockers.length; i++) {
+        var other = curBlockers[i];
+        if (!other || other.edge !== edge || other.stackPolicy !== "pyramid"
+                || other.floatingPopup === true || other.detachedIslandPopup === true)
+            continue;
+        var oStart = horizontal ? other.x : other.y;
+        var oLen = horizontal ? other.width : other.height;
+        var oEnd = oStart + oLen;
+        var sameJoined = Boolean(reqJoin && other.joinedEdge && reqJoin === other.joinedEdge);
+        var tanOverlap = Math.min(bEnd, oEnd) > Math.max(bStart, oStart) + 0.5;
+        if (!sameJoined && !tanOverlap)
+            continue;
+        var strictlyDeeper = horizontal
+            ? (edge === "top"
+                ? other.y > rect.y + 0.5
+                : (other.y + other.height) < (rect.y + rect.height) - 0.5)
+            : (edge === "left"
+                ? other.x > rect.x + 0.5
+                : (other.x + other.width) < (rect.x + rect.width) - 0.5);
+        if (strictlyDeeper)
+            return true;
+    }
+    return false;
+}
+function _solveOrdered1dIntervals(items, gap) {
+    var n = items.length;
+    if (!n) return [];
+    var offsets = new Array(n);
+    var blocks = [];
+    var acc = 0;
+    for (var i = 0; i < n; i++) {
+        offsets[i] = acc;
+        var it = items[i];
+        var t = it.ideal - acc;
+        var lo = it.minPos - acc;
+        var hi = it.maxPos - acc;
+        if (lo > hi + 0.5) return null;
+        if (lo > hi) {
+            var midBound = (lo + hi) * 0.5;
+            lo = midBound;
+            hi = midBound;
+        }
+        var clamped = Math.max(lo, Math.min(hi, t));
+        blocks.push({ sum: t, count: 1, lo: lo, hi: hi, val: clamped });
+        while (blocks.length >= 2) {
+            var last = blocks[blocks.length - 1];
+            var prev = blocks[blocks.length - 2];
+            if (prev.val <= last.val + 1e-6) break;
+            blocks.pop();
+            var mLo = Math.max(prev.lo, last.lo);
+            var mHi = Math.min(prev.hi, last.hi);
+            if (mLo > mHi + 0.5) return null;
+            if (mLo > mHi) {
+                var mMid = (mLo + mHi) * 0.5;
+                mLo = mMid;
+                mHi = mMid;
+            }
+            var mSum = prev.sum + last.sum;
+            var mCount = prev.count + last.count;
+            prev.sum = mSum;
+            prev.count = mCount;
+            prev.lo = mLo;
+            prev.hi = mHi;
+            prev.val = Math.max(mLo, Math.min(mHi, mSum / mCount));
+        }
+        acc += it.len + gap;
+    }
+    var positions = [];
+    for (var bi = 0; bi < blocks.length; bi++) {
+        var blk = blocks[bi];
+        for (var c = 0; c < blk.count; c++) {
+            var idx = positions.length;
+            positions.push(blk.val + offsets[idx]);
+        }
+    }
+    return positions;
+}
+
 function arrange(requests, width, height, insets, gap, externalBlockers, softness) {
     gap = gap === undefined ? 24 : Math.max(0, gap);
     softness = softness === undefined ? gap : Math.max(0, _number(softness, gap));
@@ -905,8 +1011,17 @@ function arrange(requests, width, height, insets, gap, externalBlockers, softnes
     function acceptPlacement(request, span, depth, inward, shift, fullSpan, fullDepth, rect) {
         var anchorCenter = request.record.along + request.record.span / 2 + shift;
         accepted.push({
+            id: request.id,
             x: rect.x, y: rect.y, width: rect.width, height: rect.height,
             edge: request.record.edge,
+            inward: inward,
+            span: span,
+            depth: depth,
+            fullSpan: fullSpan,
+            fullDepth: fullDepth,
+            stackPolicy: String(request.stackPolicy || ""),
+            area: _requestedArea(request),
+            requestRef: request,
             joinedEdge: Math.abs(shift) <= 160 ? String(request.joinedEdge || "") : "",
             padding: _paddingFor(request),
             priority: _number(request.priority, 0),
@@ -928,7 +1043,32 @@ function arrange(requests, width, height, insets, gap, externalBlockers, softnes
         };
     }
 
-    ordered.forEach(function(request) {
+    function cloneAcceptedList() {
+        return accepted.map(function(entry) { return Object.assign({}, entry); });
+    }
+    function cloneResultMap() {
+        var copy = {};
+        Object.keys(result).forEach(function(k) {
+            var p = result[k];
+            if (!p) {
+                copy[k] = p;
+                return;
+            }
+            var pc = Object.assign({}, p);
+            if (p.content) pc.content = Object.assign({}, p.content);
+            copy[k] = pc;
+        });
+        return copy;
+    }
+    function restoreSnapshot(snapAccepted, snapResult) {
+        accepted.length = 0;
+        for (var i = 0; i < snapAccepted.length; i++)
+            accepted.push(snapAccepted[i]);
+        Object.keys(result).forEach(function(k) { delete result[k]; });
+        Object.keys(snapResult).forEach(function(k) { result[k] = snapResult[k]; });
+    }
+
+    function placeSingleRequest(request, allowRepack) {
         var record = request.record;
         var fullSpan = Math.max(0, _number(record.span, 0));
         var fullDepth = Math.max(0, _number(record.targetDepth, record.depth || 0));
@@ -940,6 +1080,277 @@ function arrange(requests, width, height, insets, gap, externalBlockers, softnes
         var preferPyramidInward = _isPyramidInwardCandidate(request);
         var blockers = blockersFor(request);
         var placement = null;
+
+        function tryCoTierPyramidRepack(span, depth, tier) {
+            if (!allowRepack || !preferPyramidInward || !(tier > minimumInward + 0.5))
+                return null;
+            var edge = record.edge;
+            var horizontal = edge === "top" || edge === "bottom";
+            var reverse = edge === "bottom" || edge === "right";
+            var reqInsets = _insetsFor(request, insets);
+            var reqRect0 = _contentRect(request, span, depth, tier, width, height, insets, 0);
+            var reqOuter = horizontal
+                ? (reverse ? reqRect0.y + reqRect0.height : reqRect0.y)
+                : (reverse ? reqRect0.x + reqRect0.width : reqRect0.x);
+
+            // Collect direct upper-tier supports whose inner boundary feeds this tier
+            var rawSupports = [];
+            for (var si = 0; si < accepted.length; si++) {
+                var sb = accepted[si];
+                if (!sb || sb.edge !== edge || sb.floatingPopup === true || sb.detachedIslandPopup === true)
+                    continue;
+                if (!(sb.inward < tier - 0.5))
+                    continue;
+                var sbInner = horizontal
+                    ? (reverse ? sb.y : sb.y + sb.height)
+                    : (reverse ? sb.x : sb.x + sb.width);
+                var sDist = reverse ? (sbInner - reqOuter) : (reqOuter - sbInner);
+                var sGap = _pairGap(request, sb, gap, softness);
+                if (sDist < -1 || sDist > sGap + 2)
+                    continue;
+                var s0 = horizontal ? sb.x : sb.y;
+                var s1 = s0 + (horizontal ? sb.width : sb.height);
+                if (s1 > s0 + 0.5)
+                    rawSupports.push({ start: s0, end: s1 });
+            }
+            if (!rawSupports.length) return null;
+            rawSupports.sort(function(a, b) { return a.start - b.start; });
+            var mergedSupports = [rawSupports[0]];
+            for (var mi = 1; mi < rawSupports.length; mi++) {
+                var cur = rawSupports[mi];
+                var last = mergedSupports[mergedSupports.length - 1];
+                if (cur.start <= last.end + 2.0) {
+                    if (cur.end > last.end) last.end = cur.end;
+                } else {
+                    mergedSupports.push(cur);
+                }
+            }
+
+            // Pick support interval covering request's shifted range
+            var axMin = horizontal ? reqInsets.left : reqInsets.top;
+            var axMax = horizontal ? (width - reqInsets.right) : (height - reqInsets.bottom);
+            var reqC0 = horizontal ? reqRect0.x : reqRect0.y;
+            var reqLen = horizontal ? reqRect0.width : reqRect0.height;
+            var reqMinReach = reqC0 - maxShift;
+            var reqMaxReach = reqC0 + reqLen + maxShift;
+            var chosenSup = null;
+            for (var ci = 0; ci < mergedSupports.length; ci++) {
+                var sup = mergedSupports[ci];
+                var cs = Math.max(axMin, sup.start);
+                var ce = Math.min(axMax, sup.end);
+                if (ce - cs < reqLen - 0.5) continue;
+                if (reqC0 + reqLen * 0.5 >= cs - 1 && reqC0 + reqLen * 0.5 <= ce + 1) {
+                    chosenSup = { start: cs, end: ce };
+                    break;
+                }
+                if (!chosenSup && Math.min(reqMaxReach, ce) > Math.max(reqMinReach, cs))
+                    chosenSup = { start: cs, end: ce };
+            }
+            if (!chosenSup) return null;
+
+            // Collect same-tier Pyramid peers inside this support interval
+            var coTierEntries = [];
+            var fixedObstacles = [];
+            var allBlockers = blockers;
+            var reqCrossStart = horizontal ? reqRect0.y : reqRect0.x;
+            var reqCrossEnd = reqCrossStart + (horizontal ? reqRect0.height : reqRect0.width);
+            for (var bi = 0; bi < allBlockers.length; bi++) {
+                var b = allBlockers[bi];
+                if (!b) continue;
+                var bStart = horizontal ? b.x : b.y;
+                var bLen = horizontal ? b.width : b.height;
+                var bEnd = bStart + bLen;
+                var isSameTierPyr = !b.isExternal && b.edge === edge
+                    && b.stackPolicy === "pyramid" && b.floatingPopup !== true
+                    && b.detachedIslandPopup !== true
+                    && b.inward !== undefined && Math.abs(b.inward - tier) <= 2.0
+                    && b.requestRef
+                    && bStart >= chosenSup.start - gap && bEnd <= chosenSup.end + gap
+                    && _maxLateralShift(b.requestRef, b.fullSpan) > 0.5;
+                if (isSameTierPyr) {
+                    coTierEntries.push(b);
+                    continue;
+                }
+                // Check if blocker overlaps this row/column on the cross axis
+                var bCrossStart = horizontal ? b.y : b.x;
+                var bCrossEnd = bCrossStart + (horizontal ? b.height : b.width);
+                var pGap = _pairGap(request, b, gap, softness);
+                var maxCoCrossEnd = reqCrossEnd;
+                for (var cj = 0; cj < coTierEntries.length; cj++) {
+                    var ceCross = (horizontal ? coTierEntries[cj].y : coTierEntries[cj].x)
+                        + (horizontal ? coTierEntries[cj].height : coTierEntries[cj].width);
+                    if (ceCross > maxCoCrossEnd) maxCoCrossEnd = ceCross;
+                }
+                if (b.edge === edge && b.inward !== undefined && b.inward > tier + 2.0)
+                    continue; // deeper same-edge peers will be re-solved cleanly
+                if (b.edge === edge && b.inward !== undefined && b.inward < tier - 0.5)
+                    continue; // upper supports already bound us from outside
+                if (bCrossStart < maxCoCrossEnd + pGap - 1e-4 && bCrossEnd + pGap > reqCrossStart + 1e-4) {
+                    fixedObstacles.push({ start: bStart - pGap, end: bEnd + pGap });
+                }
+            }
+            if (!coTierEntries.length) return null;
+
+            // Carve usable free slots inside chosenSup subtracting fixedObstacles
+            var slots = [{ start: chosenSup.start, end: chosenSup.end }];
+            fixedObstacles.sort(function(a, b) { return a.start - b.start; });
+            fixedObstacles.forEach(function(obs) {
+                var nextSlots = [];
+                slots.forEach(function(sl) {
+                    if (obs.end <= sl.start + 0.5 || obs.start >= sl.end - 0.5) {
+                        nextSlots.push(sl);
+                        return;
+                    }
+                    if (obs.start > sl.start + 0.5)
+                        nextSlots.push({ start: sl.start, end: obs.start });
+                    if (obs.end < sl.end - 0.5)
+                        nextSlots.push({ start: obs.end, end: sl.end });
+                });
+                slots = nextSlots;
+            });
+            var chosenSlot = null;
+            for (var si2 = 0; si2 < slots.length; si2++) {
+                var sl2 = slots[si2];
+                if (sl2.end - sl2.start < reqLen - 0.5) continue;
+                if (reqC0 + reqLen * 0.5 >= sl2.start - 1 && reqC0 + reqLen * 0.5 <= sl2.end + 1) {
+                    chosenSlot = sl2;
+                    break;
+                }
+                if (!chosenSlot && Math.min(reqMaxReach, sl2.end) > Math.max(reqMinReach, sl2.start))
+                    chosenSlot = sl2;
+            }
+            if (!chosenSlot) return null;
+
+            var movablePeers = coTierEntries.filter(function(b) {
+                var bs = horizontal ? b.x : b.y;
+                var be = bs + (horizontal ? b.width : b.height);
+                return bs >= chosenSlot.start - 0.5 && be <= chosenSlot.end + 0.5;
+            });
+            if (!movablePeers.length) return null;
+
+            function makePackItem(reqObj, mSpan, mDepth, isNew) {
+                var mIn = _insetsFor(reqObj, insets);
+                var mr0 = _contentRect(reqObj, mSpan, mDepth, tier, width, height, insets, 0);
+                var mc0 = horizontal ? mr0.x : mr0.y;
+                var mLen = horizontal ? mr0.width : mr0.height;
+                var mPad = _paddingFor(reqObj);
+                var mMaxShift = _maxLateralShift(reqObj, _number(reqObj.record.span, 0));
+                var mAlongPad = Math.min(mPad, mSpan / 2);
+                var je = String(reqObj.joinedEdge || "");
+                var firstPad = (horizontal ? je === "left" : je === "top") ? 0 : mPad;
+                var lastPad = (horizontal ? je === "right" : je === "bottom") ? 0 : mPad;
+                var axF = (horizontal ? mIn.left : mIn.top) + firstPad + mAlongPad;
+                var axL = (horizontal ? (width - mIn.right) : (height - mIn.bottom)) - lastPad - mSpan + mAlongPad;
+                var jRank = (horizontal ? je === "left" : je === "top") ? -1
+                    : ((horizontal ? je === "right" : je === "bottom") ? 1 : 0);
+                return {
+                    isNew: isNew,
+                    requestRef: reqObj,
+                    span: mSpan,
+                    depth: mDepth,
+                    fullSpan: _number(reqObj.record.span, 0),
+                    fullDepth: _number(reqObj.record.targetDepth, reqObj.record.depth || 0),
+                    anchorCenter: reqObj.record.along + reqObj.record.span / 2,
+                    jRank: jRank,
+                    ideal: mc0,
+                    len: mLen,
+                    minPos: Math.max(chosenSlot.start, mc0 - mMaxShift, axF),
+                    maxPos: Math.min(chosenSlot.end - mLen, mc0 + mMaxShift, axL),
+                };
+            }
+
+            var group = movablePeers.map(function(p) {
+                return makePackItem(p.requestRef, p.span, p.depth, false);
+            });
+            group.push(makePackItem(request, span, depth, true));
+
+            var totalNeeded = group.reduce(function(acc, g) { return acc + g.len; }, 0)
+                + gap * (group.length - 1);
+            if (totalNeeded > (chosenSlot.end - chosenSlot.start) + 0.5)
+                return null;
+
+            group.sort(function(a, b) {
+                var cDiff = a.anchorCenter - b.anchorCenter;
+                if (Math.abs(cDiff) > 0.5) return cDiff;
+                if (a.jRank !== b.jRank) return a.jRank - b.jRank;
+                return (a.requestRef.order || 0) - (b.requestRef.order || 0);
+            });
+
+            var solvedPos = _solveOrdered1dIntervals(group, gap);
+            if (!solvedPos) return null;
+
+            var snapAcc = cloneAcceptedList();
+            var snapRes = cloneResultMap();
+
+            // Remove repacked peers + any deeper same-edge Pyramid peers so deeper
+            // peers re-seat cleanly beneath the updated Tier-1 footprint.
+            var repackedIds = {};
+            movablePeers.forEach(function(p) { repackedIds[p.id] = true; });
+            var deeperPeers = [];
+            var nextAccepted = [];
+            for (var ai = 0; ai < accepted.length; ai++) {
+                var a = accepted[ai];
+                if (repackedIds[a.id]) continue;
+                var isDeeperPyr = !a.isExternal && a.edge === edge
+                    && a.stackPolicy === "pyramid" && a.floatingPopup !== true
+                    && a.detachedIslandPopup !== true
+                    && a.inward !== undefined && a.inward > tier + 2.0
+                    && a.requestRef;
+                if (isDeeperPyr) {
+                    deeperPeers.push({
+                        requestRef: a.requestRef,
+                        wasShrunk: Boolean(result[a.id] && result[a.id].shrunk),
+                    });
+                    delete result[a.id];
+                    continue;
+                }
+                nextAccepted.push(a);
+            }
+            accepted.length = 0;
+            for (var ni = 0; ni < nextAccepted.length; ni++)
+                accepted.push(nextAccepted[ni]);
+
+            // Validate and apply all repacked placements in order
+            for (var gi = 0; gi < group.length; gi++) {
+                var g = group[gi];
+                var shift = solvedPos[gi] - g.ideal;
+                var rRect = _contentRect(g.requestRef, g.span, g.depth, tier, width, height, insets, shift);
+                var rBlockers = blockersFor(g.requestRef);
+                if (!_within(rRect, width, height, insets, g.requestRef)
+                        || !_withinPanelAxis(g.requestRef, g.span, shift, width, height, insets)
+                        || !_withinOpposite(rRect, g.requestRef, g.depth, width, height, insets)
+                        || !_hasUpperTierSupport(g.requestRef, rRect, rBlockers, gap, softness)
+                        || _violatesPyramidMonotonicity(g.requestRef, rRect, rBlockers)
+                        || _collides(rRect, rBlockers, gap, g.requestRef, softness)) {
+                    restoreSnapshot(snapAcc, snapRes);
+                    return null;
+                }
+                result[g.requestRef.id] = acceptPlacement(
+                    g.requestRef, g.span, g.depth, tier, shift, g.fullSpan, g.fullDepth, rRect
+                );
+            }
+
+            // Re-solve removed deeper peers cleanly beneath updated upper tier
+            deeperPeers.sort(function(a, b) {
+                return _requestedArea(b.requestRef) - _requestedArea(a.requestRef);
+            });
+            var newReqFinalRect = result[request.id].content;
+            for (var di = 0; di < deeperPeers.length; di++) {
+                var dp = deeperPeers[di];
+                var rePlaced = placeSingleRequest(dp.requestRef, false);
+                if (!rePlaced || rePlaced.evicted || !rePlaced.visible
+                        || (rePlaced.shrunk && !dp.wasShrunk)) {
+                    restoreSnapshot(snapAcc, snapRes);
+                    return null;
+                }
+            }
+            var otherAccepted = accepted.filter(function(a) { return a.id !== request.id; });
+            if (_violatesPyramidMonotonicity(request, newReqFinalRect, otherAccepted)) {
+                restoreSnapshot(snapAcc, snapRes);
+                return null;
+            }
+            return result[request.id];
+        }
 
         function tryShiftsAtTier(span, depth, tier, curBlockers, allowWideSameEdge, maxShiftLimit) {
             var effectiveMaxShift = (maxShiftLimit !== undefined && maxShiftLimit !== null)
@@ -971,6 +1382,7 @@ function arrange(requests, width, height, insets, gap, externalBlockers, softnes
                         && _withinPanelAxis(request, span, shifts[si], width, height, insets)
                         && _withinOpposite(sRect, request, depth, width, height, insets)
                         && (!needsUpperSupport || _hasUpperTierSupport(request, sRect, curBlockers, gap, softness))
+                        && !_violatesPyramidMonotonicity(request, sRect, curBlockers)
                         && !_collides(sRect, curBlockers, gap, request, softness)) {
                     return acceptPlacement(request, span, depth, tier, shifts[si], fullSpan, fullDepth, sRect);
                 }
@@ -998,6 +1410,7 @@ function arrange(requests, width, height, insets, gap, externalBlockers, softnes
                             if (_within(pRect, width, height, insets, request)
                                     && _withinPanelAxis(request, pSize.span, pShifts[psi], width, height, insets)
                                     && _withinOpposite(pRect, request, pSize.depth, width, height, insets)
+                                    && !_violatesPyramidMonotonicity(request, pRect, curBlockers)
                                     && !_collides(pRect, curBlockers, gap, request, softness)) {
                                 return acceptPlacement(request, pSize.span, pSize.depth, minimumInward, pShifts[psi], fullSpan, fullDepth, pRect);
                             }
@@ -1012,6 +1425,7 @@ function arrange(requests, width, height, insets, gap, externalBlockers, softnes
                         var rect = _contentRect(request, size.span, size.depth, tier, width, height, insets, 0);
                         if (_within(rect, width, height, insets, request)
                                 && _withinOpposite(rect, request, size.depth, width, height, insets)
+                                && !_violatesPyramidMonotonicity(request, rect, curBlockers)
                                 && !_collides(rect, curBlockers, gap, request, softness)) {
                             return acceptPlacement(request, size.span, size.depth, tier, 0, fullSpan, fullDepth, rect);
                         }
@@ -1030,6 +1444,10 @@ function arrange(requests, width, height, insets, gap, externalBlockers, softnes
                                 var tuckLimit = Math.min(maxShift, size.span + gap + 48);
                                 var overhangPack = tryShiftsAtTier(size.span, size.depth, tier, curBlockers, true, tuckLimit);
                                 if (overhangPack) return overhangPack;
+                            }
+                            if (curBlockers === blockers) {
+                                var repacked = tryCoTierPyramidRepack(size.span, size.depth, tier);
+                                if (repacked) return repacked;
                             }
                         }
                     }
@@ -1064,9 +1482,18 @@ function arrange(requests, width, height, insets, gap, externalBlockers, softnes
             if (request.id === coopState.overlayId)
                 coopOverlayAccepted = true;
             accepted.push({
+                id: request.id,
                 x: coop.content.x, y: coop.content.y,
                 width: coop.content.width, height: coop.content.height,
                 edge: record.edge,
+                inward: coop.inward,
+                span: coop.span,
+                depth: coop.depth,
+                fullSpan: fullSpan,
+                fullDepth: fullDepth,
+                stackPolicy: String(request.stackPolicy || ""),
+                area: _requestedArea(request),
+                requestRef: request,
                 joinedEdge: Math.abs(_number(coop.lateralShift, 0)) <= 160 ? String(request.joinedEdge || "") : "",
                 padding: _paddingFor(request),
                 priority: _number(request.priority, 0),
@@ -1082,6 +1509,7 @@ function arrange(requests, width, height, insets, gap, externalBlockers, softnes
             var baseRect = _contentRect(request, fullSpan, fullDepth, minimumInward, width, height, insets, 0);
             if (_within(baseRect, width, height, insets, request)
                     && _withinOpposite(baseRect, request, fullDepth, width, height, insets)
+                    && !_violatesPyramidMonotonicity(request, baseRect, blockers)
                     && !_collides(baseRect, blockers, gap, request, softness)) {
                 placement = acceptPlacement(request, fullSpan, fullDepth, minimumInward, 0, fullSpan, fullDepth, baseRect);
             }
@@ -1166,6 +1594,11 @@ function arrange(requests, width, height, insets, gap, externalBlockers, softnes
             shrunk: false,
             lateralShift: 0
         };
+        return result[request.id];
+    }
+
+    ordered.forEach(function(request) {
+        placeSingleRequest(request, true);
     });
     return result;
 }

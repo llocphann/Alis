@@ -6,6 +6,7 @@ import qs.modules.common.functions
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import Quickshell.Io
 import Quickshell
 import Quickshell.Wayland
@@ -273,6 +274,12 @@ Scope {
 
             // Key handler on the content ancestor so events from any
             // focused child (search field, nav buttons) propagate here.
+            function _isEditableTextInput(item): bool {
+                if (!item || item.readOnly === true)
+                    return false
+                return item.cursorPosition !== undefined && typeof item.select === "function"
+            }
+
             Keys.onPressed: event => {
                 if (!root.cheatsheetOpen) return
 
@@ -280,13 +287,42 @@ Scope {
                     if (!root.handleEscape())
                         root.close()
                     event.accepted = true
-                } else if (event.modifiers === Qt.ControlModifier && !(root.activePage?.capturingKey === true)) {
+                } else if (Boolean(root.activePage?.capturingKey)) {
+                    event.accepted = false
+                } else if (event.modifiers === Qt.ControlModifier) {
                     if (event.key === Qt.Key_PageDown || event.key === Qt.Key_Tab) {
                         root.currentPage = (root.currentPage + 1) % root.pages.length
                         event.accepted = true
                     } else if (event.key === Qt.Key_PageUp || event.key === Qt.Key_Backtab) {
                         root.currentPage = (root.currentPage - 1 + root.pages.length) % root.pages.length
                         event.accepted = true
+                    }
+                } else if (event.modifiers === Qt.AltModifier) {
+                    if (event.key === Qt.Key_Q) {
+                        navRail.expanded = !navRail.expanded
+                        event.accepted = true
+                    } else if (event.key === Qt.Key_H) {
+                        root.currentPage = (root.currentPage - 1 + root.pages.length) % root.pages.length
+                        event.accepted = true
+                    } else if (event.key === Qt.Key_L) {
+                        root.currentPage = (root.currentPage + 1) % root.pages.length
+                        event.accepted = true
+                    }
+                } else if (event.modifiers === Qt.NoModifier
+                        && !cheatsheetBackground._isEditableTextInput(cheatsheetBackground.Window?.activeFocusItem)) {
+                    if (event.key === Qt.Key_H) {
+                        root.currentPage = (root.currentPage - 1 + root.pages.length) % root.pages.length
+                        event.accepted = true
+                    } else if (event.key === Qt.Key_L) {
+                        root.currentPage = (root.currentPage + 1) % root.pages.length
+                        event.accepted = true
+                    } else if (event.key === Qt.Key_J || event.key === Qt.Key_K) {
+                        const pg = root.activePage
+                        if (pg && pg.contentY !== undefined && pg.contentHeight !== undefined && pg.height !== undefined) {
+                            const maxY = Math.max(0, Number(pg.contentHeight) - Number(pg.height))
+                            pg.contentY = Math.max(0, Math.min(maxY, Number(pg.contentY) + (event.key === Qt.Key_J ? 140 : -140)))
+                            event.accepted = true
+                        }
                     }
                 }
             }

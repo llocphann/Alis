@@ -612,6 +612,57 @@ Bar.StyledPopup {
         width: parent ? parent.width : implicitWidth
         height: parent ? parent.height : implicitHeight
 
+        function _isEditableTextInput(item): bool {
+            if (!item || item.readOnly === true)
+                return false
+            return item.cursorPosition !== undefined && typeof item.select === "function"
+        }
+
+        Keys.onPressed: event => {
+            if (!root.presentationActive || root.editorFocused || root.todoDialogOpen
+                    || Boolean(root._liquidController?.activeDialog)) {
+                event.accepted = false
+                return
+            }
+            const modMask = event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)
+            if (modMask === Qt.AltModifier) {
+                if (event.key === Qt.Key_H) {
+                    root.selectedMainTab = 0
+                    event.accepted = true
+                    return
+                }
+                if (event.key === Qt.Key_L) {
+                    root.selectedMainTab = 1
+                    event.accepted = true
+                    return
+                }
+            }
+            if (modMask === 0 && !contentRoot._isEditableTextInput(contentRoot.Window?.activeFocusItem)) {
+                if (event.key === Qt.Key_H) {
+                    root.selectedMainTab = 0
+                    event.accepted = true
+                    return
+                }
+                if (event.key === Qt.Key_L) {
+                    root.selectedMainTab = 1
+                    event.accepted = true
+                    return
+                }
+                if (event.key === Qt.Key_J || event.key === Qt.Key_K) {
+                    const target = root.selectedMainTab === 0
+                        ? (root.selectedNotesTab === 0 ? notesViewLoader.item : todoViewLoader.item)
+                        : timerViewLoader.item
+                    if (target && target.contentY !== undefined && target.contentHeight !== undefined && target.height !== undefined) {
+                        const maxY = Math.max(0, Number(target.contentHeight) - Number(target.height))
+                        target.contentY = Math.max(0, Math.min(maxY, Number(target.contentY) + (event.key === Qt.Key_J ? 120 : -120)))
+                        event.accepted = true
+                        return
+                    }
+                }
+            }
+            event.accepted = false
+        }
+
         ColumnLayout {
             anchors.fill: parent
             spacing: contentRoot.height >= 420 ? 8 : 6

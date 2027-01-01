@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import qs
 import qs.services
 import qs.modules.common
@@ -676,6 +677,52 @@ Item {
     }
     function focusPrimarySurface(): void {
         root.forceActiveFocus()
+    }
+
+    function _isEditableTextInput(item): bool {
+        if (!item || item.readOnly === true)
+            return false
+        return item.cursorPosition !== undefined && typeof item.select === "function"
+    }
+
+    Keys.onPressed: event => {
+        if (root.editMode || !root.navigationAllowed || root.tabNamingActive
+                || root._customDialogShown || root._agendaDialogShown) {
+            event.accepted = false
+            return
+        }
+        if (event.isAutoRepeat) {
+            event.accepted = false
+            return
+        }
+        const curIdx = root.currentPage
+        const modMask = event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier | Qt.ShiftModifier)
+        if (modMask === Qt.AltModifier) {
+            if (event.key === Qt.Key_H && curIdx > 0) {
+                root.requestPage(root.pageIds[curIdx - 1])
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_L && curIdx >= 0 && curIdx < root.pageIds.length - 1) {
+                root.requestPage(root.pageIds[curIdx + 1])
+                event.accepted = true
+                return
+            }
+        }
+        if ((event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) === 0
+                && !root._isEditableTextInput(root.Window?.activeFocusItem)) {
+            if (event.key === Qt.Key_H && curIdx > 0) {
+                root.requestPage(root.pageIds[curIdx - 1])
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_L && curIdx >= 0 && curIdx < root.pageIds.length - 1) {
+                root.requestPage(root.pageIds[curIdx + 1])
+                event.accepted = true
+                return
+            }
+        }
+        event.accepted = false
     }
 
     // Dashboard does not own a separate background renderer. Detached Dashboard

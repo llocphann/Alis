@@ -3058,6 +3058,39 @@ Scope {
                         perimeterEscapeFallback.triggerEscape(event)
                         return
                     }
+                    if (GlobalStates.desktopEditMode && !window.editDiscardConfirmOpen
+                            && (event.modifiers & (Qt.AltModifier | Qt.ControlModifier | Qt.MetaModifier)) === Qt.AltModifier) {
+                        if (event.key === Qt.Key_Q) {
+                            GlobalStates.toggleStageDock("left")
+                            event.accepted = true
+                            return
+                        }
+                        if (event.key === Qt.Key_E) {
+                            GlobalStates.toggleStageDock("right")
+                            event.accepted = true
+                            return
+                        }
+                        if (event.key === Qt.Key_H) {
+                            GlobalStates.focusDesktopEditDock("left")
+                            event.accepted = true
+                            return
+                        }
+                        if (event.key === Qt.Key_L) {
+                            GlobalStates.focusDesktopEditDock("right")
+                            event.accepted = true
+                            return
+                        }
+                        if (event.key === Qt.Key_K) {
+                            GlobalStates.focusDesktopEditDock("top")
+                            event.accepted = true
+                            return
+                        }
+                        if (event.key === Qt.Key_J) {
+                            GlobalStates.focusDesktopEditDock("bottom")
+                            event.accepted = true
+                            return
+                        }
+                    }
                     if (filesBody.presented && Boolean(AlisIntergration.alisFiles?.portalActive)
                             && typeof filesBody.contentItem?.item?.forwardKeyEvent === "function"
                             && filesBody.contentItem.item.forwardKeyEvent(event)) {

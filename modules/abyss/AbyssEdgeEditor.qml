@@ -4320,6 +4320,26 @@ Item {
         else if(event.key===Qt.Key_A && (event.modifiers & Qt.ControlModifier) && !editingPopups){
             rememberHistory();selectedIds=ModuleSelection.orderedIds(draft);
             selectedId=selectedIds[0] || "";selectionAnchor=selectedId;rememberHistory();event.accepted=true
+        } else if ((event.modifiers & (Qt.AltModifier | Qt.ControlModifier | Qt.MetaModifier)) === Qt.AltModifier) {
+            if (event.key === Qt.Key_Q) {
+                GlobalStates.toggleStageDock("left")
+                event.accepted = true
+            } else if (event.key === Qt.Key_E) {
+                GlobalStates.toggleStageDock("right")
+                event.accepted = true
+            } else if (event.key === Qt.Key_H) {
+                GlobalStates.focusDesktopEditDock("left")
+                event.accepted = true
+            } else if (event.key === Qt.Key_L) {
+                GlobalStates.focusDesktopEditDock("right")
+                event.accepted = true
+            } else if (event.key === Qt.Key_K) {
+                GlobalStates.focusDesktopEditDock("top")
+                event.accepted = true
+            } else if (event.key === Qt.Key_J) {
+                GlobalStates.focusDesktopEditDock("bottom")
+                event.accepted = true
+            }
         }
     }
     ListModel { id: groupOutlinesModel }
@@ -4690,7 +4710,7 @@ Item {
                 if(event.key===Qt.Key_Space){
                     root.select(handle.modelData,!!(event.modifiers & Qt.ControlModifier),
                         !!(event.modifiers & Qt.ShiftModifier));event.accepted=true
-                } else if(event.key===Qt.Key_L){
+                } else if(event.key===Qt.Key_L && !(event.modifiers & (Qt.AltModifier | Qt.ControlModifier | Qt.MetaModifier))){
                     if(!root.targetIds.includes(handle.modelData))root.select(handle.modelData)
                     root.lockSelection();event.accepted=true
                 } else if(event.key===Qt.Key_R){

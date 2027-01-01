@@ -1371,7 +1371,7 @@ if ! ${quiet:-false}; then
     echo -e "${STY_PURPLE}│${STY_RST}  ${STY_INVERT} Super+Tab ${STY_RST}       Niri Overview"
     echo -e "${STY_PURPLE}│${STY_RST}  ${STY_INVERT} Alt+Tab ${STY_RST}         Window switcher"
     echo -e "${STY_PURPLE}│${STY_RST}  ${STY_INVERT} Super+V ${STY_RST}         Clipboard history"
-    echo -e "${STY_PURPLE}│${STY_RST}  ${STY_INVERT} Ctrl+Alt+T ${STY_RST}      Wallpaper picker"
+    echo -e "${STY_PURPLE}│${STY_RST}  ${STY_INVERT} Super+Alt+T ${STY_RST}     Edit Desktop & Wallpaper"
     echo -e "${STY_PURPLE}│${STY_RST}  ${STY_INVERT} Super+/ ${STY_RST}         Show all shortcuts"
     echo -e "${STY_PURPLE}│${STY_RST}"
     echo -e "${STY_PURPLE}└──────────────────────────────${STY_RST}"

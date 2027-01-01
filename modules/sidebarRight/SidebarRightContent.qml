@@ -8,6 +8,7 @@ import qs.modules.common.functions
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Hyprland
@@ -366,6 +367,51 @@ Item {
 
     Rectangle {
         id: sidebarRightBackground
+
+        function _isEditableTextInput(item): bool {
+            if (!item || item.readOnly === true)
+                return false
+            return item.cursorPosition !== undefined && typeof item.select === "function"
+        }
+
+        function _stepBottomTab(delta: int): bool {
+            const bg = root.bottomWidgetGroupItem
+            const count = bg?.tabs?.length ?? 0
+            if (count <= 1 || !Persistent.states?.sidebar?.bottomGroup)
+                return false
+            const cur = Number(bg.selectedTab ?? 0)
+            Persistent.states.sidebar.bottomGroup.tab = (cur + delta + count) % count
+            return true
+        }
+
+        Keys.onPressed: event => {
+            if (root.anyDialogOpen) {
+                event.accepted = false
+                return
+            }
+            const modMask = event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)
+            if (modMask === Qt.AltModifier) {
+                if (event.key === Qt.Key_H && sidebarRightBackground._stepBottomTab(-1)) {
+                    event.accepted = true
+                    return
+                }
+                if (event.key === Qt.Key_L && sidebarRightBackground._stepBottomTab(1)) {
+                    event.accepted = true
+                    return
+                }
+            }
+            if (modMask === 0 && !sidebarRightBackground._isEditableTextInput(sidebarRightBackground.Window?.activeFocusItem)) {
+                if (event.key === Qt.Key_H && sidebarRightBackground._stepBottomTab(-1)) {
+                    event.accepted = true
+                    return
+                }
+                if (event.key === Qt.Key_L && sidebarRightBackground._stepBottomTab(1)) {
+                    event.accepted = true
+                    return
+                }
+            }
+            event.accepted = false
+        }
 
         anchors.top: parent.top
         anchors.left: parent.left

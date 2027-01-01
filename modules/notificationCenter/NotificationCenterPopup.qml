@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import qs
 import qs.modules.bar as Bar
 import qs.modules.common
@@ -436,6 +437,68 @@ Bar.StyledPopup {
 
     Item {
         id: contentRoot
+
+        function _isEditableTextInput(item): bool {
+            if (!item || item.readOnly === true)
+                return false
+            return item.cursorPosition !== undefined && typeof item.select === "function"
+        }
+
+        function _scrollActiveTab(deltaY: real): void {
+            if (root.selectedTab === 1) {
+                if (activityAppsFlickable.visible) {
+                    const maxY = Math.max(0, activityAppsFlickable.contentHeight - activityAppsFlickable.height)
+                    activityAppsFlickable.contentY = Math.max(0, Math.min(maxY, activityAppsFlickable.contentY + deltaY))
+                }
+            } else {
+                const lv = contentLoader.item
+                if (lv && typeof lv.scrollBy === "function")
+                    lv.scrollBy(deltaY)
+            }
+        }
+
+        Keys.onPressed: event => {
+            if (!root.presentationActive || !root.keyboardAllowed || Boolean(root._liquidController?.activeDialog)) {
+                event.accepted = false
+                return
+            }
+            const modMask = event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)
+            if (modMask === Qt.AltModifier) {
+                if (event.key === Qt.Key_H) {
+                    root.selectTabByKeyboard(0)
+                    event.accepted = true
+                    return
+                }
+                if (event.key === Qt.Key_L) {
+                    root.selectTabByKeyboard(1)
+                    event.accepted = true
+                    return
+                }
+            }
+            if (modMask === 0 && !contentRoot._isEditableTextInput(contentRoot.Window?.activeFocusItem)) {
+                if (event.key === Qt.Key_H) {
+                    root.selectTabByKeyboard(0)
+                    event.accepted = true
+                    return
+                }
+                if (event.key === Qt.Key_L) {
+                    root.selectTabByKeyboard(1)
+                    event.accepted = true
+                    return
+                }
+                if (event.key === Qt.Key_J) {
+                    contentRoot._scrollActiveTab(140)
+                    event.accepted = true
+                    return
+                }
+                if (event.key === Qt.Key_K) {
+                    contentRoot._scrollActiveTab(-140)
+                    event.accepted = true
+                    return
+                }
+            }
+            event.accepted = false
+        }
 
         Shortcut {
             sequences: [StandardKey.Cancel]

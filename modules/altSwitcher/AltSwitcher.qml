@@ -471,10 +471,10 @@ Scope {
                     else
                         root.nextItem()
                     event.accepted = true
-                } else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down || event.key === Qt.Key_J) {
+                } else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down || event.key === Qt.Key_J || event.key === Qt.Key_L) {
                     root.nextItem()
                     event.accepted = true
-                } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Up || event.key === Qt.Key_K) {
+                } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Up || event.key === Qt.Key_K || event.key === Qt.Key_H) {
                     root.previousItem()
                     event.accepted = true
                 } else if (event.key === Qt.Key_C || event.key === Qt.Key_Delete) {

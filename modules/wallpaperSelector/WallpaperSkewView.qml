@@ -784,6 +784,7 @@ Item {
     Keys.onPressed: event => {
         const alt = (event.modifiers & Qt.AltModifier) !== 0
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+        const meta = (event.modifiers & Qt.MetaModifier) !== 0
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
 
         if (!searchField.activeFocus && (ctrl && event.key === Qt.Key_F || event.key === Qt.Key_Slash)) {
@@ -820,7 +821,7 @@ Item {
             else root.moveSelection(-(shift ? 3 : 1))
             break
         case Qt.Key_H:
-            if (!alt && !ctrl) {
+            if (!alt && !ctrl && !meta) {
                 root.moveSelection(-(shift ? 3 : 1))
                 break
             }
@@ -830,7 +831,7 @@ Item {
             else root.moveSelection(shift ? 3 : 1)
             break
         case Qt.Key_L:
-            if (!alt && !ctrl) {
+            if (!alt && !ctrl && !meta) {
                 root.moveSelection(shift ? 3 : 1)
                 break
             }
@@ -840,7 +841,10 @@ Item {
             else root.moveSelection(-(shift ? 8 : 4))
             break
         case Qt.Key_K:
-            root.moveSelection(-(shift ? 8 : 4)); break
+            if (!alt && !ctrl && !meta) {
+                root.moveSelection(-(shift ? 8 : 4)); break
+            }
+            event.accepted = false; return
         case Qt.Key_Down:
             if (alt || ctrl) {
                 if (root.folderCount === 1)
@@ -852,7 +856,10 @@ Item {
             }
             break
         case Qt.Key_J:
-            root.moveSelection(shift ? 8 : 4); break
+            if (!alt && !ctrl && !meta) {
+                root.moveSelection(shift ? 8 : 4); break
+            }
+            event.accepted = false; return
         case Qt.Key_PageUp:
             root.moveSelection(-6); break
         case Qt.Key_PageDown:

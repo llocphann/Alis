@@ -274,6 +274,25 @@ Scope {
             root.finish(true)
             return true
         }
+        const modMask = modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)
+        if (modMask === Qt.AltModifier) {
+            if (key === Qt.Key_H) {
+                root.keyboardNavActive = true
+                root.focusZone = "tabs"
+                root.goToStep(root.currentStep - 1)
+                return true
+            }
+            if (key === Qt.Key_L) {
+                root.keyboardNavActive = true
+                root.focusZone = "tabs"
+                root.goToStep(root.currentStep + 1)
+                return true
+            }
+            return false
+        }
+        const isHjkl = key === Qt.Key_H || key === Qt.Key_J || key === Qt.Key_K || key === Qt.Key_L
+        if (isHjkl && modMask !== 0)
+            return false
         if (key === Qt.Key_BracketLeft || key === Qt.Key_PageUp || key === Qt.Key_Backtab) {
             root.keyboardNavActive = true
             root.focusZone = "tabs"
@@ -3949,7 +3968,7 @@ Scope {
                                 { keys: "Super+,",       desc: Translation.tr("Settings") },
                                 { keys: "Super+V",       desc: Translation.tr("Clipboard") },
                                 { keys: "Super+Shift+C", desc: Translation.tr("Color Picker") },
-                                { keys: "Ctrl+Alt+T",    desc: Translation.tr("Edit Desktop & Wallpaper") }
+                                { keys: "Super+Alt+T",   desc: Translation.tr("Edit Desktop & Wallpaper") }
                             ]
                             RowLayout {
                                 Layout.fillWidth: true

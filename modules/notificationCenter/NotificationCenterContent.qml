@@ -33,6 +33,11 @@ Item {
         searchField.focus = false
     }
 
+    function scrollBy(deltaY: real): void {
+        const maxY = Math.max(0, listview.contentHeight - listview.height)
+        listview.contentY = Math.max(0, Math.min(maxY, listview.contentY + deltaY))
+    }
+
     Component.onCompleted: Notifications.ensureInitialized()
 
     ColumnLayout {

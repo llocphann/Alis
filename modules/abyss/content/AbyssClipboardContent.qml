@@ -122,7 +122,7 @@ FocusScope {
                 root.closeRequested()
             }
             event.accepted = true
-        } else if (!search.activeFocus && !(event.modifiers & Qt.ControlModifier)) {
+        } else if (!search.activeFocus && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
             if (root.isImageGallery) {
                 if (event.key === Qt.Key_Right || event.key === Qt.Key_L) {
                     root.moveSelection(1)

@@ -39,6 +39,17 @@ ApplicationWindow {
     property string _requestedStartSection: ""
     property bool _navigationInitialized: false
 
+    property bool navRailOpen: true
+    property string focusedPane: "content"
+
+    function _scrollActivePage(deltaY: real): void {
+        const page = pagesStack?.currentItem
+        if (!page || page.contentY === undefined || page.contentHeight === undefined || page.height === undefined)
+            return
+        const maxY = Math.max(0, Number(page.contentHeight) - Number(page.height))
+        page.contentY = Math.max(0, Math.min(maxY, Number(page.contentY) + deltaY))
+    }
+
     property bool showingHome: false
     property var _historyStack: []
     property int _historyIndex: -1
@@ -833,6 +844,58 @@ ApplicationWindow {
                 } else if (event.key === Qt.Key_Right) {
                     root.goForward()
                     event.accepted = true
+                } else if (event.key === Qt.Key_Q) {
+                    root.navRailOpen = !root.navRailOpen
+                    if (!root.navRailOpen && root.focusedPane === "nav")
+                        root.focusedPane = "content"
+                    event.accepted = true
+                } else if (event.key === Qt.Key_H) {
+                    root.navRailOpen = true
+                    root.focusedPane = "nav"
+                    event.accepted = true
+                } else if (event.key === Qt.Key_L) {
+                    root.focusedPane = "content"
+                    event.accepted = true
+                }
+            } else if (event.modifiers === Qt.NoModifier
+                    && !root._isEditableTextInput(root.activeFocusItem)
+                    && !settingsSearchField.activeFocus
+                    && !compactSettingsSearchField.activeFocus
+                    && root.settingsSearchText.trim().length === 0) {
+                if (event.key === Qt.Key_J) {
+                    if (root.focusedPane === "nav")
+                        root.currentPage = root.nextNavPage(root.currentPage)
+                    else
+                        root._scrollActivePage(140)
+                    event.accepted = true
+                } else if (event.key === Qt.Key_K) {
+                    if (root.focusedPane === "nav")
+                        root.currentPage = root.prevNavPage(root.currentPage)
+                    else
+                        root._scrollActivePage(-140)
+                    event.accepted = true
+                } else if (event.key === Qt.Key_L) {
+                    if (root.focusedPane === "nav") {
+                        root.focusedPane = "content"
+                    } else {
+                        const cur = pagesStack?.currentItem
+                        if (cur && typeof cur.stepSubTab === "function")
+                            cur.stepSubTab(1)
+                    }
+                    event.accepted = true
+                } else if (event.key === Qt.Key_H) {
+                    if (root.focusedPane === "content") {
+                        const cur = pagesStack?.currentItem
+                        if (cur && (cur._subTabItems?.length ?? 0) > 1
+                                && Number(cur._activeSubTabIndex ?? 0) > 0
+                                && typeof cur.stepSubTab === "function") {
+                            cur.stepSubTab(-1)
+                        } else {
+                            root.navRailOpen = true
+                            root.focusedPane = "nav"
+                        }
+                        event.accepted = true
+                    }
                 }
             }
         }
@@ -846,17 +909,20 @@ ApplicationWindow {
                 bottom: parent.bottom
                 margins: 12
             }
-            spacing: 12
+            spacing: root.navRailOpen ? 12 : 0
 
             // ── Left Navigation Sidebar ──
             Rectangle {
                 id: navRailWrapper
                 objectName: "settingsWindowNavRail"
+                visible: root.navRailOpen
                 Layout.fillHeight: true
                 readonly property bool compact: SettingsMaterialPreset.useCompactNav(windowMainFrame.width, false)
-                readonly property real targetRailWidth: compact
-                    ? SettingsMaterialPreset.compactNavWidth
-                    : SettingsMaterialPreset.navSidebarWidth
+                readonly property real targetRailWidth: root.navRailOpen
+                    ? (compact
+                        ? SettingsMaterialPreset.compactNavWidth
+                        : SettingsMaterialPreset.navSidebarWidth)
+                    : 0
                 Layout.preferredWidth: targetRailWidth
                 implicitWidth: targetRailWidth
                 radius: SettingsMaterialPreset.cardRadius

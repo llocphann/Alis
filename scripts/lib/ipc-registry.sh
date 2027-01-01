@@ -618,15 +618,15 @@ Super+Shift+P { spawn "alis" "planner" "openWindow"; }'
   [region]='bind "Super+Shift+S" { spawn "alis" "region" "screenshot"; }
 bind "Super+Shift+X" { spawn "alis" "region" "ocr"; }
 bind "Super+Shift+A" { spawn "alis" "region" "search"; }
-bind "Ctrl+Shift+S" { spawn "alis" "region" "menu"; }'
+bind "Mod+Ctrl+S" { spawn "alis" "region" "menu"; }'
   [session]='bind "Super+Shift+E" { spawn "alis" "session" "toggle"; }'
   [settings]='bind "Super+Comma" { spawn "alis" "settings"; }'
   [shellLayout]='bind "Super+W" { spawn "alis" "shellLayout" "toggle"; }'
   [spaced-repetition]='Super+U { spawn "alis" "spaced-repetition" "toggle"; }
 Super+Shift+U { spawn "alis" "spaced-repetition" "openWindow"; }'
   [voiceSearch]='bind "Super+Shift+V" { spawn "alis" "voiceSearch" "toggle"; }'
-  [wallpaperSelector]='bind "Ctrl+Alt+T" { spawn "alis" "wallpaperSelector" "toggle"; }
-bind "Ctrl+Alt+A" { spawn "alis" "wallpaperSelector" "openLauncher" "animated"; }'
+  [wallpaperSelector]='bind "Mod+Alt+T" { spawn "alis" "wallpaperSelector" "toggle"; }
+bind "Mod+Alt+A" { spawn "alis" "wallpaperSelector" "openLauncher" "animated"; }'
 )
 
 IPC_ALL_TARGETS=(abyss abyssHostProbe abyssHoverProbe ai alis-files alis-intergration alisCompanion altSwitcher aqua audio autostart background bar brightness cheatsheet clipboard cliphistService closeConfirm colorpicker coverflowSelector customWidgets dashboard dashboardEscProbe dev exercises-tracker gamemode globalActions integrations keyboard local-music lock mediaControls memory minimize mpris nexus notificationCenter notifications osd osdInput osdVolume osk overview packageSearch panelFamily perfProbe planner recordingOsd region session settings settingsNav shellLayout shellUpdate sidebarLeft sidebarRight spaced-repetition taskview voiceSearch wallpaperLauncher wallpaperSelector widgetpower zoom)

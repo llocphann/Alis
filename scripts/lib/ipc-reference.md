@@ -144,7 +144,7 @@ Region selection tools. Screenshots, OCR, recording. Draw a box, get stuff done.
 bind "Super+Shift+S" { spawn "alis" "region" "screenshot"; }
 bind "Super+Shift+X" { spawn "alis" "region" "ocr"; }
 bind "Super+Shift+A" { spawn "alis" "region" "search"; }
-bind "Ctrl+Shift+S" { spawn "alis" "region" "menu"; }
+bind "Mod+Ctrl+S" { spawn "alis" "region" "menu"; }
 ```
 
 ---
@@ -382,8 +382,8 @@ Wallpaper picker with grid, coverflow and compact launcher styles.
 | `status` | Return picker style, open surface, target monitor and selection target as JSON |
 
 ```kdl
-bind "Ctrl+Alt+T" { spawn "alis" "wallpaperSelector" "toggle"; }
-bind "Ctrl+Alt+A" { spawn "alis" "wallpaperSelector" "openLauncher" "animated"; }
+bind "Mod+Alt+T" { spawn "alis" "wallpaperSelector" "toggle"; }
+bind "Mod+Alt+A" { spawn "alis" "wallpaperSelector" "openLauncher" "animated"; }
 ```
 
 ---

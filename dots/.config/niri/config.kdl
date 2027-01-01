@@ -247,7 +247,7 @@ binds {
     Super+Shift+C repeat=false { spawn "qs" "-c" "alis" "ipc" "call" "colorpicker" "start"; }
 
     // ii Wallpaper selector
-    Ctrl+Alt+T { spawn "qs" "-c" "alis" "ipc" "call" "wallpaperSelector" "toggle"; }
+    Mod+Alt+T { spawn "qs" "-c" "alis" "ipc" "call" "wallpaperSelector" "toggle"; }
 
     // ii Settings
     Mod+Comma { spawn "qs" "-c" "alis" "ipc" "call" "settings" "open"; }
@@ -311,8 +311,8 @@ binds {
 
     // Screenshots (native)
     Print { screenshot; }
-    Ctrl+Print { screenshot-screen; }
-    Alt+Print { screenshot-window; }
+    Mod+Shift+Print { screenshot-screen; }
+    Mod+Print { screenshot-window; }
 
     // ========================================================================
     // HARDWARE KEYS - Audio, Brightness, Media

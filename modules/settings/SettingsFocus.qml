@@ -4,6 +4,7 @@ import qs
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import Qt5Compat.GraphicalEffects as GE
 import Quickshell
 import Quickshell.Io
@@ -572,6 +573,18 @@ Scope {
                             return;
                         root.goHome();
                     }
+                }
+            }
+
+            Shortcut {
+                sequences: ["Alt+H"]
+                context: Qt.WindowShortcut
+                enabled: root.settingsOpen && !GlobalStates.settingsNativeDialogOpen && !PolkitService.active && root.level === 1
+                onActivated: {
+                    if (typeof pageHost?.currentItem?.handleEscape === "function"
+                            && pageHost.currentItem.handleEscape())
+                        return;
+                    root.goHome();
                 }
             }
 
@@ -2089,6 +2102,46 @@ Scope {
 
                         SettingsPageHost {
                             id: pageHost
+                            function _isEditableTextInput(item): bool {
+                                if (!item || item.readOnly === true)
+                                    return false
+                                return item.cursorPosition !== undefined && typeof item.select === "function"
+                            }
+                            function _scrollActivePage(deltaY: real): void {
+                                const p = pageHost.currentItem
+                                if (!p || p.contentY === undefined || p.contentHeight === undefined || p.height === undefined)
+                                    return
+                                const maxY = Math.max(0, Number(p.contentHeight) - Number(p.height))
+                                p.contentY = Math.max(0, Math.min(maxY, Number(p.contentY) + deltaY))
+                            }
+                            Keys.onPressed: event => {
+                                if (root.level !== 1 || !root.settingsOpen) {
+                                    event.accepted = false
+                                    return
+                                }
+                                if (event.modifiers === Qt.NoModifier
+                                        && !pageHost._isEditableTextInput(pageHost.Window?.activeFocusItem)
+                                        && !focusSearchField.activeFocus) {
+                                    if (event.key === Qt.Key_J) {
+                                        pageHost._scrollActivePage(140)
+                                        event.accepted = true
+                                        return
+                                    } else if (event.key === Qt.Key_K) {
+                                        pageHost._scrollActivePage(-140)
+                                        event.accepted = true
+                                        return
+                                    } else if (event.key === Qt.Key_H) {
+                                        pageHost.currentItem?.stepSubTab?.(-1)
+                                        event.accepted = true
+                                        return
+                                    } else if (event.key === Qt.Key_L) {
+                                        pageHost.currentItem?.stepSubTab?.(1)
+                                        event.accepted = true
+                                        return
+                                    }
+                                }
+                                event.accepted = false
+                            }
                             Component.onCompleted: root._activePageHost = pageHost
                             Component.onDestruction: {
                                 if (root._activePageHost === pageHost)

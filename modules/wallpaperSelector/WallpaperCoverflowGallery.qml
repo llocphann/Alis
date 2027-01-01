@@ -384,6 +384,7 @@ Item {
     Keys.onPressed: event => {
         const alt = (event.modifiers & Qt.AltModifier) !== 0
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+        const meta = (event.modifiers & Qt.MetaModifier) !== 0
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
 
         if (event.key === Qt.Key_Space && !searchField.activeFocus) {
@@ -421,23 +422,36 @@ Item {
                 root.closeRequested()
             break
         case Qt.Key_Left:
-        case Qt.Key_H:
             if (alt || ctrl) Wallpapers.navigateBack()
             else root.moveSelection(-(shift ? 5 : 1))
             break
+        case Qt.Key_H:
+            if (!alt && !ctrl && !meta) root.moveSelection(-(shift ? 5 : 1))
+            else { event.accepted = false; return }
+            break
         case Qt.Key_Right:
-        case Qt.Key_L:
             if (alt || ctrl) Wallpapers.navigateForward()
             else root.moveSelection(shift ? 5 : 1)
             break
+        case Qt.Key_L:
+            if (!alt && !ctrl && !meta) root.moveSelection(shift ? 5 : 1)
+            else { event.accepted = false; return }
+            break
         case Qt.Key_Up:
-        case Qt.Key_K:
             if (alt || ctrl) Wallpapers.navigateUp()
             else root.moveSelection(-4)
             break
+        case Qt.Key_K:
+            if (!alt && !ctrl && !meta) root.moveSelection(-4)
+            else { event.accepted = false; return }
+            break
         case Qt.Key_Down:
+            if (!alt && !ctrl && !meta) root.moveSelection(4)
+            else { event.accepted = false; return }
+            break
         case Qt.Key_J:
-            root.moveSelection(4)
+            if (!alt && !ctrl && !meta) root.moveSelection(4)
+            else { event.accepted = false; return }
             break
         case Qt.Key_PageUp:
             root.moveSelection(-8)

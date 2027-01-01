@@ -1435,7 +1435,7 @@ ContentPage {
                         Layout.fillWidth: true
                         font.pixelSize: Appearance.font.pixelSize.smaller - 1
                         color: Appearance.colors.colSubtext
-                        text: Translation.tr("%1 monitors detected").arg(WallpaperListener.screenCount) + "  ·  " + Translation.tr("Ctrl+Alt+T targets focused output")
+                        text: Translation.tr("%1 monitors detected").arg(WallpaperListener.screenCount) + "  ·  " + Translation.tr("Super+Alt+T targets focused output")
                         wrapMode: Text.WordWrap
                     }
                 }

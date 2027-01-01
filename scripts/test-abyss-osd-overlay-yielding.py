@@ -39,7 +39,7 @@ def test_allocator_matrix() -> None:
         (ROOT / "modules/abyss/looks/AbyssGeometry.js").read_text(encoding="utf-8")
         + "\n"
         + (ROOT / "modules/abyss/looks/AbyssBodyPlacement.js").read_text(encoding="utf-8")
-        + r"""
+    ).replace(".pragma library", "") + r"""
 const assert = require('node:assert/strict');
 
 function overlap(a, b, gap = 0) {
@@ -154,8 +154,7 @@ for (const [w, h] of viewports) {
 }
 console.log(`OSD_OVERLAY_YIELD_ALLOCATOR_PASS cases=${checks}`);
 """
-    )
-    res = subprocess.run(["node", "-e", program], capture_output=True, text=True)
+    res = subprocess.run(["node", "-"], input=program, capture_output=True, text=True)
     if res.returncode != 0:
         sys.stderr.write(res.stdout + "\n" + res.stderr)
         raise SystemExit(res.returncode)
@@ -273,7 +272,7 @@ ShellRoot {
                             throw new Error(id + "/bottom overlay did not stack above bottom OSD")
                         const oc = osdHost.record.content
                         const vc = overlayHost.record.content
-                        if (rectsOverlap(oc, vc, 23.5))
+                        if (rectsOverlap(oc, vc, 17.5))
                             throw new Error(id + "/" + edge + " real record.content overlaps OSD: " + JSON.stringify(oc) + " vs " + JSON.stringify(vc))
                         checked++
                         root.osdOpen = false

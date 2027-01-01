@@ -10,9 +10,9 @@ if 'property bool placementCanStackInward: identity !== "dock"' not in host_sour
 if "allowInward:root.placementCanStackInward" not in host_source:
     raise SystemExit("FAIL: AbyssBodyHost must publish inward-stacking policy to the allocator")
 
-program = (root / "modules/abyss/looks/AbyssGeometry.js").read_text() + "\n" + (
+program = ((root / "modules/abyss/looks/AbyssGeometry.js").read_text() + "\n" + (
     root / "modules/abyss/looks/AbyssBodyPlacement.js"
-).read_text() + r"""
+).read_text()).replace(".pragma library", "") + r"""
 const assert=require('node:assert/strict');
 const edgeInsets={left:16,right:16,top:48,bottom:16};
 
@@ -360,6 +360,129 @@ for (const [vw, vh] of [[1920, 1200], [1920, 1080]]) {
         'Screen Edge Pyramid stacking remains intact alongside a pinned Island popup');
 }
 
+// Co-tier Pyramid repacking + Pyramid monotonicity:
+// 7-popup Top-Edge Pyramid (`workspaces`, `launcher`, `resources`, `displays`, `media`, `calendar`, `weather`):
+// Larger `resources` packs into Tier-1 beside shifted `displays`+`weather`, while smaller `launcher`
+// MUST sit outermost directly below `resources` (never sneaking above `resources` into a Tier-1 slot).
+{
+    const ins={left:10,right:10,top:38,bottom:10};
+    const pad=12;
+    function mkTop(id,along,span,depth,order,opts={}) {
+        const rec=panel(1920,1200,ins,'top',along,span,depth,1,pad,[],false);
+        const baseShift=Math.min(Math.max(240,Math.round(1920*0.24)),Math.max(160,Math.round(span*0.85)));
+        return {
+            id,open:true,order,priority:opts.priority ?? 0,intentWeight:0,padding:pad,
+            allowInward:true,allowLateralShift:true,maxLateralShift:baseShift,
+            stackPolicy:'pyramid',floatingPopup:false,edgeInsets:ins,
+            joinedEdge:opts.joinedEdge ?? '',minSpan:span,minDepth:depth,record:rec
+        };
+    }
+    const reqs7=[
+        mkTop('workspaces',10,1800,220,1,{priority:2,joinedEdge:'left'}),
+        mkTop('launcher',10,220,155,2,{joinedEdge:'left'}),
+        mkTop('resources',10,360,165,3,{joinedEdge:'left'}),
+        mkTop('displays',440,610,320,4),
+        mkTop('media',680,400,300,5),
+        mkTop('calendar',860,580,270,6),
+        mkTop('weather',920,770,270,7),
+    ];
+    const p7=arrange(reqs7,1920,1200,ins,16,[],16);
+    for (const k of ['workspaces','launcher','resources','displays','media','calendar','weather']) {
+        assert(p7[k].visible && !p7[k].evicted, `${k} must be visible in 7-popup Pyramid`);
+    }
+    assert.equal(p7.media.inward, p7.displays.inward,
+        `larger media must co-pack on Tier 1 beside displays & weather (media=${p7.media.inward}, displays=${p7.displays.inward})`);
+    assert(p7.launcher.inward > p7.resources.inward,
+        `smaller launcher (${p7.launcher.inward}) must stack outward below resources (${p7.resources.inward})`);
+    assert(p7.launcher.inward > p7.displays.inward && p7.launcher.inward > p7.media.inward,
+        `launcher (${p7.launcher.inward}) must occupy the outermost tier`);
+
+    // 5-popup subset (`workspaces`, `launcher`, `resources`, `displays`, `weather`):
+    // `resources` co-packs onto Tier 1 beside shifted `displays` + `weather`, and smaller
+    // `launcher` stacks directly below `resources` at Tier 2.
+    const reqs5=[
+        mkTop('workspaces',10,1800,220,1,{priority:2,joinedEdge:'left'}),
+        mkTop('launcher',10,220,155,2,{joinedEdge:'left'}),
+        mkTop('resources',10,360,165,3,{joinedEdge:'left'}),
+        mkTop('displays',440,610,320,4),
+        mkTop('weather',920,770,270,5),
+    ];
+    const p5=arrange(reqs5,1920,1200,ins,16,[],16);
+    assert.equal(p5.resources.inward, p5.displays.inward,
+        `5-popup: resources must co-pack on Tier 1 beside displays (${p5.resources.inward} vs ${p5.displays.inward})`);
+    assert(p5.launcher.inward > p5.resources.inward,
+        `5-popup: smaller launcher (${p5.launcher.inward}) must stack outward below resources (${p5.resources.inward})`);
+
+    // Tight viewport (1366x768) where resources cannot fit on Tier 1 beside displays:
+    // smaller launcher STILL must stack outward below resources (never invert into Tier 1 above resources).
+    function mkTight(id,along,span,depth,order,opts={}) {
+        const rec=panel(1366,768,ins,'top',along,span,depth,1,pad,[],false);
+        const baseShift=Math.min(Math.max(240,Math.round(1366*0.24)),Math.max(160,Math.round(span*0.85)));
+        return {
+            id,open:true,order,priority:opts.priority ?? 0,intentWeight:0,padding:pad,
+            allowInward:true,allowLateralShift:true,maxLateralShift:baseShift,
+            stackPolicy:'pyramid',floatingPopup:false,edgeInsets:ins,
+            joinedEdge:opts.joinedEdge ?? '',minSpan:span,minDepth:depth,record:rec
+        };
+    }
+    const tightReqs=[
+        mkTight('workspaces',10,1300,140,1,{priority:2,joinedEdge:'left'}),
+        mkTight('launcher',10,200,120,2,{joinedEdge:'left'}),
+        mkTight('resources',10,360,130,3,{joinedEdge:'left'}),
+        mkTight('displays',420,560,180,4),
+        mkTight('weather',820,500,180,5),
+    ];
+    const pTight=arrange(tightReqs,1366,768,ins,16,[],16);
+    if (pTight.launcher.visible && pTight.resources.visible) {
+        assert(pTight.launcher.inward > pTight.resources.inward,
+            `tight viewport: smaller launcher (${pTight.launcher.inward}) must never sit shallower than resources (${pTight.resources.inward})`);
+    }
+}
+// System Tray + Battery Pyramid monotonicity (`media_1798798239939_d56d3db4.jpg` regression):
+// Small `systray` popup must NEVER occupy Tier 1 above larger `battery`!
+{
+    const ins={left:10,top:34,right:10,bottom:10};
+    function mkTrayCase(id,along,span,depth,order,opts={}){
+        const pad=12;
+        const rec={edge:'top',along,span,depth,targetDepth:depth,content:{x:along+pad,y:ins.top+pad,width:span-2*pad,height:depth-2*pad}};
+        return {
+            id,open:true,order,priority:opts.priority ?? 0,intentWeight:0,padding:pad,
+            allowInward:true,allowLateralShift:true,maxLateralShift:Math.min(460,Math.max(160,span*0.85)),
+            stackPolicy:'pyramid',pyramidAnchor:true,floatingPopup:false,edgeInsets:ins,
+            joinedEdge:opts.joinedEdge ?? '',minSpan:span*0.7,minDepth:depth*0.7,record:rec
+        };
+    }
+    const p7Tray=arrange([
+        mkTrayCase('workspaces',60,1780,210,1,{priority:2}),
+        mkTrayCase('displays',250,610,350,2),
+        mkTrayCase('weather',840,770,320,3),
+        mkTrayCase('calendar',820,580,310,4),
+        mkTrayCase('media',440,400,340,5),
+        mkTrayCase('battery',1560,346,390,6,{joinedEdge:'right'}),
+        mkTrayCase('systray',1680,210,130,7,{joinedEdge:''}),
+    ],1920,1200,ins,18,[],24);
+    assert(p7Tray.battery.visible && p7Tray.systray.visible && p7Tray.media.visible,
+        'p7Tray: battery, media, and systray must all be visible');
+    assert(p7Tray.systray.inward > p7Tray.battery.inward,
+        `p7Tray: smaller systray (${p7Tray.systray.inward}) must stack outward below battery (${p7Tray.battery.inward})`);
+    assert(p7Tray.media.inward <= 560,
+        `p7Tray: media (${p7Tray.media.inward}) must stay on Tier 2 beneath shifted displays rather than dropping to Tier 3`);
+
+    const pTightTray=arrange([
+        mkTrayCase('workspaces',60,1780,200,1,{priority:2}),
+        mkTrayCase('displays',250,660,340,2),
+        mkTrayCase('weather',845,860,310,3),
+        mkTrayCase('calendar',825,560,300,4),
+        mkTrayCase('media',440,390,330,5),
+        mkTrayCase('battery',1564,346,380,6,{joinedEdge:'right'}),
+        mkTrayCase('systray',1540,210,130,7),
+    ],1920,1200,ins,18,[],24);
+    if (pTightTray.battery.visible && pTightTray.systray.visible) {
+        assert(pTightTray.systray.inward > pTightTray.battery.inward,
+            `pTightTray: smaller systray (${pTightTray.systray.inward}) must never invert above battery (${pTightTray.battery.inward})`);
+    }
+}
+
 console.log('PASS: anchors retained, inward partitioning, readable reflow, cooperative shrinking, bounded lateral shift, edge-locked Dock eviction/restoration and exact geometry');
 """
-raise SystemExit(subprocess.run(["node","-e",program],cwd=root).returncode)
+raise SystemExit(subprocess.run(["node", "-"], input=program, text=True, cwd=root).returncode)
