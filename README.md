@@ -15,7 +15,7 @@
 
 ## Video Showcase
 
-https://github.com/user-attachments/assets/50d48717-fd3f-4373-96e1-94ab05e9c873
+https://github.com/user-attachments/assets/4d0277bd-1fbe-414d-8459-8e748fd0ba93
 
 ---
 
