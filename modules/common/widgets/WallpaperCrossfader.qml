@@ -19,6 +19,10 @@ Item {
     property size sourceSize
     property bool wallfxAllowed: true
     property var incomingEffects: null
+    property bool enableAnimatedMedia: false
+    property var resolveExternalMediaItem: null
+    property var isExternalMediaReady: null
+    property var externalMediaSizeFor: null
 
     readonly property bool _fadeOnlyPowerProfile: (typeof AbyssRenderPolicy !== "undefined" && AbyssRenderPolicy)
         ? Boolean(AbyssRenderPolicy.wallpaperFadeOnly ?? AbyssRenderPolicy.powerSaver ?? false)
@@ -38,9 +42,75 @@ Item {
     readonly property list<real> transitionMoveCurve: _positionCurveFor(_effectiveType)
     readonly property int transitionMoveEasingType: Easing.BezierSpline
 
+    // Animated-media slot tracking (active only when enableAnimatedMedia === true)
+    property int _externalProxyRevision: 0
+    property string _slot0Source: ""
+    property string _slot1Source: ""
+    property string _slot0Kind: "image"
+    property string _slot1Kind: "image"
+
+    readonly property bool activeSlotIsAnimated: root._slotIsAnimated(internal.activeIndex)
+    readonly property bool showingExternalMedia: root.enableAnimatedMedia
+        && root.activeSlotIsAnimated
+        && !root._transitioning
+        && !root._shaderTexturePrimePending
+        && internal.pendingSource === ""
+        && internal.loadingSource === ""
+    readonly property bool holdIncomingVideoFrameZero: root.enableAnimatedMedia
+        && root._activeShader === "wallfx"
+        && root._wallfxMode > 0.5
+        && (root._shaderTexturePrimePending
+            || (root._transitioning && transitionState.progress < 0.26))
+    readonly property string retainedVideoSource: {
+        if (!root.enableAnimatedMedia)
+            return ""
+        const pending = internal.pendingSource
+        if (pending !== "" && root._mediaKindFor(pending) === "video")
+            return pending
+        const toIdx = internal.transitionToIndex
+        if (toIdx >= 0 && root._slotKind(toIdx) === "video")
+            return root._slotLogicalSource(toIdx)
+        if (root._slotKind(internal.activeIndex) === "video")
+            return root._slotLogicalSource(internal.activeIndex)
+        const fromIdx = internal.transitionFromIndex
+        if (fromIdx >= 0 && root._slotKind(fromIdx) === "video")
+            return root._slotLogicalSource(fromIdx)
+        return ""
+    }
+    readonly property string retainedGifSource: {
+        if (!root.enableAnimatedMedia)
+            return ""
+        const activeIsGif = root._slotKind(internal.activeIndex) === "gif"
+        const inactiveIdx = internal.activeIndex === 0 ? 1 : 0
+        const inactiveIsGif = root._slotKind(inactiveIdx) === "gif"
+        if (activeIsGif && inactiveIsGif)
+            return root._slotLogicalSource(internal.activeIndex)
+        if (activeIsGif)
+            return root._slotLogicalSource(internal.activeIndex)
+        if (inactiveIsGif)
+            return root._slotLogicalSource(inactiveIdx)
+        const pending = internal.pendingSource
+        if (pending !== "" && root._mediaKindFor(pending) === "gif")
+            return pending
+        return ""
+    }
+    readonly property string secondaryGifSource: {
+        if (!root.enableAnimatedMedia)
+            return ""
+        const activeIdx = internal.activeIndex
+        const inactiveIdx = activeIdx === 0 ? 1 : 0
+        if (root._slotKind(activeIdx) !== "gif" || root._slotKind(inactiveIdx) !== "gif")
+            return ""
+        const aSrc = root._slotLogicalSource(activeIdx)
+        const bSrc = root._slotLogicalSource(inactiveIdx)
+        if (!aSrc || !bSrc || root._sameSource(aSrc, bSrc))
+            return ""
+        return bSrc
+    }
+
     // Read-only state — `ready` stays true during transitions so that
     // external consumers (blur layers, visibility guards) don't flicker.
-    readonly property bool ready: img0.status === Image.Ready || img1.status === Image.Ready
+    readonly property bool ready: root._slotIsReady(0) || root._slotIsReady(1)
     readonly property alias activeIndex: internal.activeIndex
     readonly property bool perSlotEffectsActive: root.incomingEffects !== null
         && (root._outgoingEffectsFrozen
@@ -53,6 +123,208 @@ Item {
     // Transition signals for external consumers (e.g. defer magick identify)
     signal transitionStarted()
     signal transitionFinished()
+    signal externalMediaCommitted(string source)
+
+    function _cleanSource(path): string {
+        return FileUtils.trimFileProtocol(String(path ?? "")).trim()
+    }
+
+    function _sameSource(a, b): bool {
+        const ca = root._cleanSource(a)
+        const cb = root._cleanSource(b)
+        return ca !== "" && ca === cb
+    }
+
+    function _mediaKindFor(path): string {
+        if (!root.enableAnimatedMedia)
+            return "image"
+        const clean = root._cleanSource(path)
+        if (!clean)
+            return "image"
+        if (WallpaperListener.isVideoPath(clean))
+            return "video"
+        if (WallpaperListener.isGifPath(clean))
+            return "gif"
+        return "image"
+    }
+
+    function _slotKind(slotIndex: int): string {
+        return slotIndex === 0 ? root._slot0Kind : root._slot1Kind
+    }
+
+    function _slotIsAnimated(slotIndex: int): bool {
+        const k = root._slotKind(slotIndex)
+        return root.enableAnimatedMedia && (k === "video" || k === "gif")
+    }
+
+    function _slotLogicalSource(slotIndex: int): string {
+        if (root._slotIsAnimated(slotIndex))
+            return slotIndex === 0 ? root._slot0Source : root._slot1Source
+        return String(internal.slotImage(slotIndex).source ?? "")
+    }
+
+    function _slotHasSource(slotIndex: int): bool {
+        return root._slotIsAnimated(slotIndex)
+            ? root._slotLogicalSource(slotIndex) !== ""
+            : String(internal.slotImage(slotIndex).source) !== ""
+    }
+
+    function _setSlotMeta(slotIndex: int, src: string, kind: string): void {
+        if (slotIndex === 0) {
+            root._slot0Source = String(src ?? "")
+            root._slot0Kind = kind || "image"
+        } else {
+            root._slot1Source = String(src ?? "")
+            root._slot1Kind = kind || "image"
+        }
+        root._externalProxyRevision++
+    }
+
+    function _clearSlotMeta(slotIndex: int): void {
+        root._setSlotMeta(slotIndex, "", "image")
+    }
+
+    function _slotIsReady(slotIndex: int): bool {
+        if (root._slotIsAnimated(slotIndex)) {
+            const src = root._slotLogicalSource(slotIndex)
+            if (!src)
+                return false
+            return root.isExternalMediaReady ? Boolean(root.isExternalMediaReady(src)) : false
+        }
+        return internal.slotImage(slotIndex).status === Image.Ready
+    }
+
+    function _isSlotReadyFor(slotIndex: int, expectedSource: string): bool {
+        const exp = String(expectedSource ?? "")
+        if (!exp)
+            return false
+        if (root._slotIsAnimated(slotIndex))
+            return root._sameSource(root._slotLogicalSource(slotIndex), exp) && root._slotIsReady(slotIndex)
+        return String(internal.slotImage(slotIndex).source) === exp
+            && internal.slotImage(slotIndex).status === Image.Ready
+    }
+
+    function _externalProxySourceItem(slotIndex: int): Item {
+        void root._externalProxyRevision
+        if (!root.enableAnimatedMedia || root.showingExternalMedia || !root._slotIsAnimated(slotIndex))
+            return null
+        if (!root.resolveExternalMediaItem)
+            return null
+        const src = root._slotLogicalSource(slotIndex)
+        if (!src)
+            return null
+        return root.resolveExternalMediaItem(src) ?? null
+    }
+
+    function isIncomingSource(path: string): bool {
+        const cand = String(path ?? "")
+        if (!cand)
+            return false
+        if (internal.pendingSource !== "" && root._sameSource(cand, internal.pendingSource))
+            return true
+        if (internal.loadingSource !== "" && root._sameSource(cand, internal.loadingSource))
+            return true
+        if (internal.transitionToIndex >= 0 && root._sameSource(cand, root._slotLogicalSource(internal.transitionToIndex)))
+            return true
+        return false
+    }
+
+    property bool _destroyed: false
+    property var _queuedExternalReady: []
+    property var _queuedExternalError: []
+
+    Timer {
+        id: externalMediaFlushTimer
+        interval: 0
+        repeat: false
+        onTriggered: {
+            if (!root._destroyed)
+                root._flushExternalMediaNotifications()
+        }
+    }
+
+    Timer {
+        id: deferredExternalPrimeTimer
+        interval: 0
+        repeat: false
+        onTriggered: {
+            if (!root._destroyed && !root._transitioning && internal.pendingSource !== "")
+                root._primeShaderTexturesForPending()
+        }
+    }
+
+    function _scheduleExternalMediaFlush(): void {
+        if (root._destroyed)
+            return
+        if (!externalMediaFlushTimer.running)
+            externalMediaFlushTimer.restart()
+    }
+
+    function _flushExternalMediaNotifications(): void {
+        if (root._destroyed || !root.enableAnimatedMedia) {
+            root._queuedExternalReady = []
+            root._queuedExternalError = []
+            return
+        }
+        const errs = root._queuedExternalError
+        const readys = root._queuedExternalReady
+        root._queuedExternalError = []
+        root._queuedExternalReady = []
+
+        for (let i = 0; i < errs.length; i++) {
+            const cleanErr = errs[i]
+            root._externalProxyRevision++
+            const inactiveIdx = internal.activeIndex === 0 ? 1 : 0
+            if (root._slotIsAnimated(inactiveIdx) && root._sameSource(cleanErr, root._slotLogicalSource(inactiveIdx))) {
+                externalMediaLoadTimeout.stop()
+                internal.handleError(inactiveIdx, internal.pendingSource || root._slotLogicalSource(inactiveIdx))
+            }
+        }
+
+        for (let i = 0; i < readys.length; i++) {
+            const clean = readys[i]
+            root._externalProxyRevision++
+            if (!root._transitioning && internal.pendingSource !== "" && root._sameSource(clean, internal.pendingSource)) {
+                const inactiveIdx = internal.activeIndex === 0 ? 1 : 0
+                if (root._slotIsAnimated(inactiveIdx) && root._sameSource(clean, root._slotLogicalSource(inactiveIdx))) {
+                    externalMediaLoadTimeout.stop()
+                    internal.handleReady(inactiveIdx, internal.pendingSource)
+                    continue
+                }
+            }
+            if (!root._transitioning && root._slotIsAnimated(internal.activeIndex)
+                    && root._sameSource(clean, root._slotLogicalSource(internal.activeIndex))
+                    && internal.displayedSource === "") {
+                internal.displayedSource = root._slotLogicalSource(internal.activeIndex)
+            }
+        }
+    }
+
+    function notifyExternalMediaReady(path: string): void {
+        if (!root.enableAnimatedMedia)
+            return
+        const clean = root._cleanSource(path)
+        if (!clean)
+            return
+        const next = root._queuedExternalReady.slice()
+        if (next.indexOf(clean) < 0)
+            next.push(clean)
+        root._queuedExternalReady = next
+        root._scheduleExternalMediaFlush()
+    }
+
+    function notifyExternalMediaError(path: string): void {
+        if (!root.enableAnimatedMedia)
+            return
+        const clean = root._cleanSource(path)
+        if (!clean)
+            return
+        const next = root._queuedExternalError.slice()
+        if (next.indexOf(clean) < 0)
+            next.push(clean)
+        root._queuedExternalError = next
+        root._scheduleExternalMediaFlush()
+    }
 
     function renderState(): var {
         return {source: root.source, displayedSource: internal.displayedSource, activeIndex: internal.activeIndex,
@@ -61,6 +333,8 @@ Item {
             primeSwaps: root._shaderTexturePrimeSwaps, shader: root._activeShader,
             shaderReady: shaderTransition.shaderReady, shaderPresented: shaderTransition.shaderPresented,
             slot0Status: img0.status, slot1Status: img1.status, visible: root.visible,
+            slot0Kind: root._slot0Kind, slot1Kind: root._slot1Kind,
+            showingExternalMedia: root.showingExternalMedia, activeSlotIsAnimated: root.activeSlotIsAnimated,
             windowVisible: root.Window.window?.visible ?? false, graphicsApi: root.GraphicsInfo.api,
             shaderStatus: shaderTransition.status, opacity: root.opacity,
             configuredTransition: root.transitionType, effectiveType: root._effectiveType,
@@ -532,8 +806,18 @@ Item {
             root._wallfxInk = hasInk ? Qt.color(root._wallfxResolvedInkHex) : Qt.hsva(h, Math.min(0.18, s * 0.25), 0.96, 1.0)
         }
 
-        const iw = Math.max(1, Number(incomingImg?.implicitWidth) || root.width || 1920)
-        const ih = Math.max(1, Number(incomingImg?.implicitHeight) || root.height || 1080)
+        let iw = Math.max(1, Number(incomingImg?.implicitWidth) || 0)
+        let ih = Math.max(1, Number(incomingImg?.implicitHeight) || 0)
+        const inactiveIdx = internal.activeIndex === 0 ? 1 : 0
+        if (root._slotIsAnimated(inactiveIdx) && root.externalMediaSizeFor) {
+            const extSz = root.externalMediaSizeFor(root._slotLogicalSource(inactiveIdx))
+            if (extSz && Number(extSz.width) > 0 && Number(extSz.height) > 0) {
+                iw = Math.max(1, Number(extSz.width))
+                ih = Math.max(1, Number(extSz.height))
+            }
+        }
+        iw = Math.max(1, iw || root.width || 1920)
+        ih = Math.max(1, ih || root.height || 1080)
         const sw = Math.max(1, root.width || 1920)
         const sh = Math.max(1, root.height || 1080)
         const imgAspect = iw / ih
@@ -624,16 +908,16 @@ Item {
             root._wallfxResolvedEligible = false
             root._wallfxResolvePending = false
             const pending = String(internal.pendingSource ?? "")
-            const inactive = internal.inactiveImage()
-            if (pending !== "" && String(inactive.source) === pending && inactive.status === Image.Ready)
+            const inactiveIdx = internal.activeIndex === 0 ? 1 : 0
+            if (pending !== "" && root._isSlotReadyFor(inactiveIdx, pending))
                 root._primeShaderTexturesForPending()
             return
         }
         if (root._wallfxMapsReady()) {
             const pending = String(internal.pendingSource ?? "")
-            const inactive = internal.inactiveImage()
+            const inactiveIdx = internal.activeIndex === 0 ? 1 : 0
             if (pending !== "" && pending === root._wallfxTargetSource
-                    && String(inactive.source) === pending && inactive.status === Image.Ready) {
+                    && root._isSlotReadyFor(inactiveIdx, pending)) {
                 root._primeShaderTexturesForPending()
             }
         }
@@ -743,8 +1027,8 @@ Item {
             if (!transitionAnim.running)
                 transitionAnim.restart()
         } else {
-            const inactive = internal.inactiveImage()
-            if (String(inactive.source) === internal.pendingSource && inactive.status === Image.Ready)
+            const inactiveIdx = internal.activeIndex === 0 ? 1 : 0
+            if (internal.pendingSource !== "" && root._isSlotReadyFor(inactiveIdx, internal.pendingSource))
                 internal.performSwitch(true)
             else
                 internal.loadPending()
@@ -760,11 +1044,12 @@ Item {
 
         const pending = String(internal.pendingSource ?? "")
         const inactive = internal.inactiveImage()
+        const inactiveIdx = internal.activeIndex === 0 ? 1 : 0
         // `Image.source` is a QML url object while pendingSource is a JS string.
         // Their printed paths can be identical and still fail strict equality.
         // Normalize the url before comparing or the Ready frame is discarded and
         // shader priming never starts, which can reintroduce the wallpaper flash.
-        if (pending === "" || String(inactive.source) !== pending || inactive.status !== Image.Ready)
+        if (pending === "" || !root._isSlotReadyFor(inactiveIdx, pending))
             return
 
         // ShaderEffect is unsupported by the software renderer and an unshown
@@ -812,9 +1097,9 @@ Item {
             internal.performSwitch()
             return
         }
-        const inactiveIdx = internal.activeIndex === 0 ? 1 : 0
         root._syncIncomingEffectsForTarget(inactiveIdx, pending)
-        if (root._slotHasNonNeutralEffects(0) || root._slotHasNonNeutralEffects(1)) {
+        if (root._slotHasNonNeutralEffects(0) || root._slotHasNonNeutralEffects(1)
+                || root._slotIsAnimated(0) || root._slotIsAnimated(1)) {
             root._validShaderTextureSlot = -1
             root._validShaderTextureSource = ""
         }
@@ -975,6 +1260,7 @@ Item {
             transitionAnim.stop()
             fastFinishAnim.stop()
             transitionDeadline.stop()
+            externalMediaLoadTimeout.stop()
             root._cancelShaderTexturePrime()
             transitionState.progress = 0
             transitionFromIndex = -1
@@ -990,6 +1276,8 @@ Item {
                 root._transitioning = false
                 img0.source = ""
                 img1.source = ""
+                root._clearSlotMeta(0)
+                root._clearSlotMeta(1)
                 displayedSource = ""
                 pendingSource = ""
                 loadingSource = ""
@@ -1023,11 +1311,13 @@ Item {
                 return
             }
 
-            if (newSource === displayedSource && !root._transitioning) {
+            if ((newSource === displayedSource || root._sameSource(newSource, displayedSource)) && !root._transitioning) {
                 pendingSource = ""
                 loadingSource = ""
+                externalMediaLoadTimeout.stop()
                 root._cancelShaderTexturePrime()
                 inactiveImage().source = ""
+                root._clearSlotMeta(activeIndex === 0 ? 1 : 0)
                 return
             }
 
@@ -1040,7 +1330,7 @@ Item {
                         && transitionAnim.running
                         && !fastFinishAnim.running
                         && internal.transitionToIndex >= 0
-                        && String(internal.slotImage(internal.transitionToIndex).source) !== newSource) {
+                        && !root._sameSource(root._slotLogicalSource(internal.transitionToIndex), newSource)) {
                     const remaining = Math.max(0.0, 1.0 - transitionState.progress)
                     if (remaining > 0.08) {
                         transitionAnim.stop()
@@ -1059,9 +1349,10 @@ Item {
             if (root._transitioning)
                 return
 
-            if (pendingSource === "" || pendingSource === displayedSource) {
+            if (pendingSource === "" || pendingSource === displayedSource || root._sameSource(pendingSource, displayedSource)) {
                 pendingSource = ""
                 loadingSource = ""
+                externalMediaLoadTimeout.stop()
                 return
             }
 
@@ -1073,18 +1364,39 @@ Item {
             root._syncIncomingEffectsForTarget(inactiveIndex, pendingSource)
             if (root.isWallfxTransitionType(root.transitionType))
                 root._startWallfxResolveForSource(pendingSource)
-            // Keep source identity normalized for the same url-vs-string reason as
-            // the shader prime guard above. Do not simplify this to `===` on the
-            // raw QML url object.
-            if (String(inactive.source) === pendingSource && inactive.status === Image.Ready) {
-                loadingSource = ""
-                root._primeShaderTexturesForPending()
+
+            const kind = root._mediaKindFor(pendingSource)
+            root._setSlotMeta(inactiveIndex, pendingSource, kind)
+
+            if (kind === "image") {
+                externalMediaLoadTimeout.stop()
+                // Keep source identity normalized for the same url-vs-string reason as
+                // the shader prime guard above. Do not simplify this to `===` on the
+                // raw QML url object.
+                if (String(inactive.source) === pendingSource && inactive.status === Image.Ready) {
+                    loadingSource = ""
+                    root._primeShaderTexturesForPending()
+                    return
+                }
+
+                root._latchSlotSourceSize(inactiveIndex)
+                loadingSource = pendingSource
+                inactive.source = pendingSource
                 return
             }
 
-            root._latchSlotSourceSize(inactiveIndex)
+            // Animated media (video / GIF) is decoded by parent external players
+            // and proxied into slot*LiveProxy.
+            inactive.source = ""
+            if (root.isExternalMediaReady && root.isExternalMediaReady(pendingSource)) {
+                loadingSource = ""
+                externalMediaLoadTimeout.stop()
+                deferredExternalPrimeTimer.restart()
+                return
+            }
+
             loadingSource = pendingSource
-            inactive.source = pendingSource
+            externalMediaLoadTimeout.restart()
         }
 
         function handleReady(slotIndex: int, loadedSource: string): void {
@@ -1095,7 +1407,7 @@ Item {
                     root._latchSlotEffects(slotIndex, root.incomingEffects)
                 return
             }
-            if (loadedSource === "" || loadedSource !== pendingSource)
+            if (loadedSource === "" || (loadedSource !== pendingSource && !root._sameSource(loadedSource, pendingSource)))
                 return
 
             const inactiveIndex = activeIndex === 0 ? 1 : 0
@@ -1103,6 +1415,7 @@ Item {
                 return
 
             loadingSource = ""
+            externalMediaLoadTimeout.stop()
             root._primeShaderTexturesForPending()
         }
 
@@ -1111,32 +1424,36 @@ Item {
             if (slotIndex !== inactiveIndex)
                 return
 
-            if (failedSource !== pendingSource && failedSource !== loadingSource)
+            if (failedSource !== pendingSource && failedSource !== loadingSource
+                    && !root._sameSource(failedSource, pendingSource)
+                    && !root._sameSource(failedSource, loadingSource))
                 return
 
+            externalMediaLoadTimeout.stop()
             loadingSource = ""
             pendingSource = ""
+            root._clearSlotMeta(inactiveIndex)
             root._cancelShaderTexturePrime()
             root._releaseFrozenOutgoingEffects()
         }
 
         function performSwitch(skipShader = false): void {
-            if (pendingSource === "" || pendingSource === displayedSource) {
+            if (pendingSource === "" || pendingSource === displayedSource || root._sameSource(pendingSource, displayedSource)) {
                 pendingSource = ""
                 loadingSource = ""
+                externalMediaLoadTimeout.stop()
                 return
             }
 
-            const incoming = inactiveImage()
-            if (String(incoming.source) !== pendingSource || incoming.status !== Image.Ready)
+            const inactiveIndex = activeIndex === 0 ? 1 : 0
+            if (!root._isSlotReadyFor(inactiveIndex, pendingSource))
                 return
 
-            const inactiveIndex = activeIndex === 0 ? 1 : 0
             root._syncIncomingEffectsForTarget(inactiveIndex, pendingSource)
 
             if (!root._canTransition || !root.visible || !root.Window.window?.visible
-                    || displayedSource === "" || activeImage().status !== Image.Ready) {
-                transitionToIndex = activeIndex === 0 ? 1 : 0
+                    || displayedSource === "" || !root._slotIsReady(activeIndex)) {
+                transitionToIndex = inactiveIndex
                 root._onTransitionEnd(false)
                 return
             }
@@ -1179,14 +1496,15 @@ Item {
         transitionAnim.stop()
         fastFinishAnim.stop()
         transitionDeadline.stop()
-        const incoming = internal.transitionToIndex >= 0
-            ? internal.slotImage(internal.transitionToIndex) : null
-        if (incoming?.status === Image.Ready)
+        externalMediaLoadTimeout.stop()
+        if (internal.transitionToIndex >= 0 && root._slotIsReady(internal.transitionToIndex))
             internal.activeIndex = internal.transitionToIndex
         _transitioning = false
         transitionState.progress = 0
-        internal.displayedSource = internal.activeImage().source
-        if (root._shaderTexturesWarm && internal.displayedSource !== "") {
+        internal.displayedSource = root._slotIsAnimated(internal.activeIndex)
+            ? root._slotLogicalSource(internal.activeIndex)
+            : String(internal.activeImage().source)
+        if (root._shaderTexturesWarm && internal.displayedSource !== "" && !root._slotIsAnimated(internal.activeIndex)) {
             root._validShaderTextureSlot = internal.activeIndex
             root._validShaderTextureSource = internal.displayedSource
         } else {
@@ -1194,7 +1512,7 @@ Item {
             root._validShaderTextureSource = ""
         }
         internal.loadingSource = ""
-        if (internal.pendingSource === internal.displayedSource)
+        if (internal.pendingSource === internal.displayedSource || root._sameSource(internal.pendingSource, internal.displayedSource))
             internal.pendingSource = ""
         internal.transitionFromIndex = -1
         internal.transitionToIndex = -1
@@ -1203,8 +1521,10 @@ Item {
         // Without this, every wallpaper ever displayed stays in Qt's
         // QPixmapCache because cache:true retains decoded pixmaps by URL.
         // Only clear when there's no pending source that needs the slot.
-        if (internal.pendingSource === "" || internal.pendingSource === internal.displayedSource) {
+        const inactiveIdx = internal.activeIndex === 0 ? 1 : 0
+        if (internal.pendingSource === "" || internal.pendingSource === internal.displayedSource || root._sameSource(internal.pendingSource, internal.displayedSource)) {
             internal.inactiveImage().source = ""
+            root._clearSlotMeta(inactiveIdx)
             root._resetWallfxState(true)
             root._releaseFrozenOutgoingEffects()
             if (!root._isIncomingPathMismatch() && root.incomingEffects !== null)
@@ -1216,8 +1536,10 @@ Item {
         _activeShader = ""
         if (!Wallpapers.internalPreviewActive || root.fillMode === Image.Tile)
             root._latchSlotSourceSize(internal.activeIndex)
+        if (root.enableAnimatedMedia)
+            externalMediaCommitted(internal.displayedSource)
         if (notify) transitionFinished()
-        if (internal.pendingSource !== "" && internal.pendingSource !== internal.displayedSource)
+        if (internal.pendingSource !== "" && internal.pendingSource !== internal.displayedSource && !root._sameSource(internal.pendingSource, internal.displayedSource))
             internal.loadPending()
     }
 
@@ -1243,6 +1565,19 @@ Item {
         onTriggered: {
             console.warn("[WallpaperCrossfader] Transition timed out; applying the ready image")
             root._onTransitionEnd()
+        }
+    }
+
+    Timer {
+        id: externalMediaLoadTimeout
+        interval: 5000
+        repeat: false
+        onTriggered: {
+            const inactiveIdx = internal.activeIndex === 0 ? 1 : 0
+            if (root._slotIsAnimated(inactiveIdx) && internal.loadingSource !== "") {
+                console.warn("[WallpaperCrossfader] Timed out waiting for external media frame:", internal.loadingSource)
+                internal.handleError(inactiveIdx, internal.loadingSource)
+            }
         }
     }
 
@@ -1304,9 +1639,9 @@ Item {
                 return
 
             const pending = String(internal.pendingSource ?? "")
-            const inactive = internal.inactiveImage()
+            const inactiveIdx = internal.activeIndex === 0 ? 1 : 0
             if (pending === "" || pending !== root._shaderTexturePrimeSource
-                    || String(inactive.source) !== pending || inactive.status !== Image.Ready
+                    || !root._isSlotReadyFor(inactiveIdx, pending)
                     || root._transitioning) {
                 root._cancelShaderTexturePrime()
                 return
@@ -1341,11 +1676,13 @@ Item {
     }
 
     function _slotVisible(slotIndex: int): bool {
+        if (root.showingExternalMedia)
+            return false
         if (_shaderTexturePrimePending || _shaderRequestedActive)
-            return internal.slotImage(slotIndex).source !== ""
+            return root._slotHasSource(slotIndex)
         if (_transitioning)
             return internal.transitionFromIndex === slotIndex || internal.transitionToIndex === slotIndex
-        return internal.activeIndex === slotIndex && internal.slotImage(slotIndex).source !== ""
+        return internal.activeIndex === slotIndex && root._slotHasSource(slotIndex)
     }
 
     function _slotOpacity(slotIndex: int): real {
@@ -1619,6 +1956,7 @@ Item {
                     Image {
                         id: img0
                         anchors.fill: parent
+                        visible: !root._slotIsAnimated(0)
                         fillMode: root.fillMode
                         horizontalAlignment: root.fillMode === Image.Tile ? Image.AlignLeft : Image.AlignHCenter
                         verticalAlignment: root.fillMode === Image.Tile ? Image.AlignTop : Image.AlignVCenter
@@ -1636,6 +1974,25 @@ Item {
                         }
 
                         layer.enabled: root._canTransition && Appearance.effectsEnabled
+                                       && root._effectiveType === "blurFade"
+                                       && root._transitioning
+                                       && internal.transitionFromIndex === 0
+                        layer.effect: MultiEffect {
+                            blurEnabled: true
+                            blur: root._slotBlur(0)
+                            blurMax: 64
+                        }
+                    }
+
+                    ShaderEffectSource {
+                        id: slot0LiveProxy
+                        anchors.fill: parent
+                        visible: sourceItem !== null
+                        hideSource: sourceItem !== null
+                        live: sourceItem !== null && (!root.holdIncomingVideoFrameZero || internal.transitionToIndex !== 0)
+                        sourceItem: root._externalProxySourceItem(0)
+
+                        layer.enabled: visible && root._canTransition && Appearance.effectsEnabled
                                        && root._effectiveType === "blurFade"
                                        && root._transitioning
                                        && internal.transitionFromIndex === 0
@@ -1691,6 +2048,7 @@ Item {
                     Image {
                         id: img1
                         anchors.fill: parent
+                        visible: !root._slotIsAnimated(1)
                         fillMode: root.fillMode
                         horizontalAlignment: root.fillMode === Image.Tile ? Image.AlignLeft : Image.AlignHCenter
                         verticalAlignment: root.fillMode === Image.Tile ? Image.AlignTop : Image.AlignVCenter
@@ -1708,6 +2066,25 @@ Item {
                         }
 
                         layer.enabled: root._canTransition && Appearance.effectsEnabled
+                                       && root._effectiveType === "blurFade"
+                                       && root._transitioning
+                                       && internal.transitionFromIndex === 1
+                        layer.effect: MultiEffect {
+                            blurEnabled: true
+                            blur: root._slotBlur(1)
+                            blurMax: 64
+                        }
+                    }
+
+                    ShaderEffectSource {
+                        id: slot1LiveProxy
+                        anchors.fill: parent
+                        visible: sourceItem !== null
+                        hideSource: sourceItem !== null
+                        live: sourceItem !== null && (!root.holdIncomingVideoFrameZero || internal.transitionToIndex !== 1)
+                        sourceItem: root._externalProxySourceItem(1)
+
+                        layer.enabled: visible && root._canTransition && Appearance.effectsEnabled
                                        && root._effectiveType === "blurFade"
                                        && root._transitioning
                                        && internal.transitionFromIndex === 1
@@ -1782,21 +2159,25 @@ Item {
         && internal.displayedSource !== ""
         && internal.activeIndex === 0
         && !root._slotHasNonNeutralEffects(0)
+        && !root._slotIsAnimated(0)
     readonly property bool _slot1ReuseCapture: root._shaderTexturesWarm
         && root._validShaderTextureSlot === 1
         && root._validShaderTextureSource === internal.displayedSource
         && internal.displayedSource !== ""
         && internal.activeIndex === 1
         && !root._slotHasNonNeutralEffects(1)
+        && !root._slotIsAnimated(1)
 
     ShaderEffectSource {
         id: shaderSlot0Texture
         anchors.fill: parent
         visible: false
         hideSource: root._hideShaderSlotSource(0)
-        live: (root._shaderTexturePrimePending
-                || (root._shaderRequestedActive && !shaderTransition.shaderPresented))
-            && !root._slot0ReuseCapture
+        live: ((root._shaderTexturePrimePending
+                    || (root._shaderRequestedActive && !shaderTransition.shaderPresented))
+                && !root._slot0ReuseCapture)
+            || (root._shaderRequestedActive && root._slotIsAnimated(0)
+                && (!root.holdIncomingVideoFrameZero || internal.transitionToIndex !== 0))
         sourceItem: root._shaderTexturesNeeded ? slot0CaptureRoot : null
     }
 
@@ -1805,9 +2186,11 @@ Item {
         anchors.fill: parent
         visible: false
         hideSource: root._hideShaderSlotSource(1)
-        live: (root._shaderTexturePrimePending
-                || (root._shaderRequestedActive && !shaderTransition.shaderPresented))
-            && !root._slot1ReuseCapture
+        live: ((root._shaderTexturePrimePending
+                    || (root._shaderRequestedActive && !shaderTransition.shaderPresented))
+                && !root._slot1ReuseCapture)
+            || (root._shaderRequestedActive && root._slotIsAnimated(1)
+                && (!root.holdIncomingVideoFrameZero || internal.transitionToIndex !== 1))
         sourceItem: root._shaderTexturesNeeded ? slot1CaptureRoot : null
     }
 
@@ -1851,8 +2234,8 @@ Item {
                 } catch (e) {}
                 root._wallfxResolvedEligible = false
                 const pending = String(internal.pendingSource ?? "")
-                const inactive = internal.inactiveImage()
-                if (!root._transitioning && pending !== "" && String(inactive.source) === pending && inactive.status === Image.Ready)
+                const inactiveIdx = internal.activeIndex === 0 ? 1 : 0
+                if (!root._transitioning && pending !== "" && root._isSlotReadyFor(inactiveIdx, pending))
                     root._primeShaderTexturesForPending()
             }
         }
@@ -1861,8 +2244,8 @@ Item {
                 root._wallfxResolvePending = false
                 root._wallfxResolvedEligible = false
                 const pending = String(internal.pendingSource ?? "")
-                const inactive = internal.inactiveImage()
-                if (!root._transitioning && pending !== "" && String(inactive.source) === pending && inactive.status === Image.Ready)
+                const inactiveIdx = internal.activeIndex === 0 ? 1 : 0
+                if (!root._transitioning && pending !== "" && root._isSlotReadyFor(inactiveIdx, pending))
                     root._primeShaderTexturesForPending()
             }
         }
@@ -1987,10 +2370,25 @@ Item {
         internal.pendingSource = ""
         internal.loadingSource = ""
         img1.source = ""
+        root._clearSlotMeta(1)
+        const initKind = root._mediaKindFor(root.source)
+        root._setSlotMeta(0, root.source, initKind)
         root._latchSlotSourceSize(0)
         if (root.incomingEffects !== null)
             root._latchSlotEffects(0, root.incomingEffects)
-        img0.source = root.source
-        internal.displayedSource = img0.status === Image.Ready ? root.source : ""
+        if (initKind === "image") {
+            img0.source = root.source
+            internal.displayedSource = img0.status === Image.Ready ? root.source : ""
+        } else {
+            img0.source = ""
+            internal.displayedSource = root.source
+        }
+    }
+
+    Component.onDestruction: {
+        root._destroyed = true
+        externalMediaFlushTimer.stop()
+        deferredExternalPrimeTimer.stop()
+        externalMediaLoadTimeout.stop()
     }
 }

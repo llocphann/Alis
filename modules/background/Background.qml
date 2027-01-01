@@ -990,7 +990,7 @@ Scope {
                 shaderAllowed: bgRoot.gradeShaderBackendAllowed
             }
         }
-        readonly property bool _staticPerSlotEffectsActive: wallpaper.visible && wallpaper.perSlotEffectsActive
+        readonly property bool _staticPerSlotEffectsActive: wallpaper.visible && !wallpaper.showingExternalMedia && wallpaper.perSlotEffectsActive
 
         Component {
             id: wallpaperGradeEffectComponent
@@ -1468,6 +1468,32 @@ Scope {
                     && !bgRoot.wallpaperIsGif && !bgRoot.wallpaperIsVideo
                     && (showInternalStaticWallpaper || localBlurNeedsStaticTexture
                         || lockBlurNeedsStaticTexture)
+                readonly property bool needsWallpaperLayer: !bgRoot.backdropActive
+                    && (showInternalStaticWallpaper || localBlurNeedsStaticTexture
+                        || lockBlurNeedsStaticTexture
+                        || bgRoot.wallpaperIsGif || bgRoot.wallpaperIsVideo
+                        || wallpaper.transitionBusy)
+                property string _gifHandoffSource: ""
+                readonly property var _gifSecondaryTileSourceSize: (bgRoot.fillMode === "tile" && bgRoot.tileSourceSize.width > 0 && bgRoot.tileSourceSize.height > 0)
+                    ? bgRoot.tileSourceSize
+                    : undefined
+
+                function _cleanMediaPath(p): string {
+                    return CF.FileUtils.trimFileProtocol(String(p ?? "")).trim()
+                }
+
+                function _mediaFileUrl(p): string {
+                    const s = String(p ?? "")
+                    if (!s) return ""
+                    return s.startsWith("file://") ? s : (s.startsWith("/") ? ("file://" + s) : s)
+                }
+
+                Timer {
+                    id: gifHandoffClearTimer
+                    interval: 1500
+                    repeat: false
+                    onTriggered: wallpaperContainer._gifHandoffSource = ""
+                }
                 property real _animPanX: bgRoot.panX
                 property real _animPanY: bgRoot.panY
                 Behavior on _animPanX {
@@ -1533,20 +1559,25 @@ Scope {
                         yScale: (bgRoot.flipV && !bgRoot._staticPerSlotEffectsActive) ? -1 : 1
                     }
 
-                // Static wallpaper — when awww manages the visible wallpaper
-                // (externalMainWallpaperActive), this is just a hidden texture for blur.
+                // Unified wallpaper crossfader (static images + animated video/GIF proxy transitions)
                 WallpaperCrossfader {
                     id: wallpaper
                     objectName: "desktopWallpaper"
                     anchors.fill: parent
-                    visible: !bgRoot.backdropActive && !bgRoot.wallpaperIsGif && !bgRoot.wallpaperIsVideo
-                    opacity: wallpaperContainer.showInternalStaticWallpaper ? 1 : 0
+                    z: 10
+                    visible: !bgRoot.backdropActive
+                    opacity: (wallpaperContainer.showInternalStaticWallpaper
+                        || bgRoot.wallpaperIsGif || bgRoot.wallpaperIsVideo
+                        || wallpaper.transitionBusy) ? 1 : 0
                     layer.enabled: wallpaperContainer.needsStaticTexture
                         && !wallpaperContainer.showInternalStaticWallpaper
-                    source: !wallpaperContainer.needsStaticTexture
+                        && !wallpaper.showingExternalMedia
+                        && !wallpaper.transitionBusy
+                    enableAnimatedMedia: true
+                    source: (!wallpaperContainer.needsWallpaperLayer || bgRoot.wallpaperSafetyTriggered)
                         ? "" : bgRoot.wallpaperPath
                     incomingEffects: bgRoot.currentEffectsSnapshot
-                    enableTransitions: (!AwwwBackend.active || wallpaperContainer.showInternalStaticWallpaper)
+                    enableTransitions: (!AwwwBackend.active || wallpaperContainer.showInternalStaticWallpaper || bgRoot.wallpaperIsGif || bgRoot.wallpaperIsVideo)
                         && (Config.options?.background?.transition?.enable ?? true)
                     transitionType: Config.options?.background?.transition?.type ?? "alisMelt"
                     transitionDirection: Config.options?.background?.transition?.direction ?? "right"
@@ -1556,11 +1587,71 @@ Scope {
                             : bgRoot.fillMode === "center" ? Image.Pad
                             : Image.PreserveAspectCrop
                     sourceSize: bgRoot.wallpaperSourceSize
+                    resolveExternalMediaItem: function(path) {
+                        const clean = wallpaperContainer._cleanMediaPath(path)
+                        if (!clean) return null
+                        if (WallpaperListener.isVideoPath(clean))
+                            return videoWallpaper.outputForSource(clean)
+                        if (WallpaperListener.isGifPath(clean)) {
+                            const secItem = gifSecondaryLoader.item
+                            if (secItem && wallpaperContainer._cleanMediaPath(secItem.source) === clean)
+                                return secItem
+                            if (wallpaperContainer._cleanMediaPath(gifWallpaper.source) === clean)
+                                return gifWallpaper
+                        }
+                        return null
+                    }
+                    isExternalMediaReady: function(path) {
+                        const clean = wallpaperContainer._cleanMediaPath(path)
+                        if (!clean) return false
+                        if (WallpaperListener.isVideoPath(clean))
+                            return videoWallpaper.isSourceReady(clean)
+                        if (WallpaperListener.isGifPath(clean)) {
+                            const secItem = gifSecondaryLoader.item
+                            if (secItem && wallpaperContainer._cleanMediaPath(secItem.source) === clean)
+                                return secItem.status === AnimatedImage.Ready
+                            if (wallpaperContainer._cleanMediaPath(gifWallpaper.source) === clean)
+                                return gifWallpaper.status === AnimatedImage.Ready
+                        }
+                        return false
+                    }
+                    externalMediaSizeFor: function(path) {
+                        const clean = wallpaperContainer._cleanMediaPath(path)
+                        if (!clean) return Qt.size(0, 0)
+                        if (WallpaperListener.isVideoPath(clean))
+                            return videoWallpaper.videoSizeForSource(clean)
+                        if (WallpaperListener.isGifPath(clean)) {
+                            const secItem = gifSecondaryLoader.item
+                            if (secItem && wallpaperContainer._cleanMediaPath(secItem.source) === clean)
+                                return Qt.size(secItem.implicitWidth, secItem.implicitHeight)
+                            if (wallpaperContainer._cleanMediaPath(gifWallpaper.source) === clean)
+                                return Qt.size(gifWallpaper.implicitWidth, gifWallpaper.implicitHeight)
+                        }
+                        return Qt.size(0, 0)
+                    }
 
                     onTransitionStarted: {
                         const state = wallpaper.renderState()
                         Wallpapers.publishTransitionMeta(wallpaper.activeTransitionDescriptor())
                         Wallpapers.liquidWallpaperTransitionFinished(state.pendingSource || state.source)
+                    }
+
+                    onExternalMediaCommitted: (committedSource) => {
+                        const cleanDisp = wallpaperContainer._cleanMediaPath(committedSource)
+                        if (WallpaperListener.isVideoPath(cleanDisp))
+                            videoWallpaper.commitExternalTransition(committedSource)
+                        if (WallpaperListener.isGifPath(cleanDisp)) {
+                            if (wallpaperContainer._cleanMediaPath(gifWallpaper.source) !== cleanDisp) {
+                                wallpaperContainer._gifHandoffSource = committedSource
+                                gifHandoffClearTimer.restart()
+                            } else {
+                                wallpaperContainer._gifHandoffSource = ""
+                                gifHandoffClearTimer.stop()
+                            }
+                        } else {
+                            wallpaperContainer._gifHandoffSource = ""
+                            gifHandoffClearTimer.stop()
+                        }
                     }
 
                     onTransitionFinished: {
@@ -1573,7 +1664,7 @@ Scope {
                     function onPrepareWallpaperTransition(_fromPath, toPath, targetMonitor): void {
                         if (targetMonitor && targetMonitor.length > 0 && targetMonitor !== bgRoot.monitorName)
                             return
-                        if (!bgRoot.backdropActive && !bgRoot.wallpaperIsGif && !bgRoot.wallpaperIsVideo && wallpaper.visible)
+                        if (!bgRoot.backdropActive && wallpaper.visible)
                             wallpaper.freezeOutgoingEffects(bgRoot.currentEffectsSnapshot, toPath)
                     }
                 }
@@ -1583,18 +1674,20 @@ Scope {
                 AnimatedImage {
                     id: gifWallpaper
                     anchors.fill: parent
-                    visible: opacity > 0 && !bgRoot.backdropActive && bgRoot.wallpaperIsGif && (!bgRoot.externalMainWallpaperActive || bgRoot.editStageVisible)
-                    opacity: (status === AnimatedImage.Ready && bgRoot.wallpaperIsGif) ? 1 : 0
-                    Behavior on opacity {
-                        enabled: Appearance.animationsEnabled
-                        animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
-                    }
+                    z: 1
+                    visible: opacity > 0 && !bgRoot.backdropActive && (bgRoot.wallpaperIsGif || wallpaper.retainedGifSource !== "") && (!bgRoot.externalMainWallpaperActive || bgRoot.editStageVisible)
+                    opacity: (status === AnimatedImage.Ready && (bgRoot.wallpaperIsGif || wallpaper.retainedGifSource !== "")) ? 1 : 0
                     cache: false
                     playing: visible && bgRoot.enableAnimation && !GlobalStates.screenLocked && !Appearance._gameModeActive && !Wallpapers.batteryPauseActive
+                        && !(wallpaper.holdIncomingVideoFrameZero && wallpaper.isIncomingSource(source))
                     asynchronous: true
-                    source: (bgRoot.wallpaperSafetyTriggered || !bgRoot.wallpaperIsGif || bgRoot.backdropActive || !bgRoot.wallpaperPathRaw)
+                    source: (bgRoot.wallpaperSafetyTriggered || bgRoot.backdropActive)
                         ? ""
-                        : (bgRoot.wallpaperPathRaw.startsWith("/") ? ("file://" + bgRoot.wallpaperPathRaw) : bgRoot.wallpaperPathRaw)
+                        : (wallpaper.secondaryGifSource !== "" && wallpaper.retainedGifSource !== "")
+                            ? wallpaperContainer._mediaFileUrl(wallpaper.retainedGifSource)
+                            : (bgRoot.wallpaperIsGif && bgRoot.wallpaperPathRaw)
+                                ? (bgRoot.wallpaperPathRaw.startsWith("/") ? ("file://" + bgRoot.wallpaperPathRaw) : bgRoot.wallpaperPathRaw)
+                                : wallpaperContainer._mediaFileUrl(wallpaper.retainedGifSource)
                     fillMode: bgRoot.fillMode === "fit" ? Image.PreserveAspectFit
                             : bgRoot.fillMode === "tile" ? Image.Tile
                             : bgRoot.fillMode === "center" ? Image.Pad
@@ -1604,6 +1697,24 @@ Scope {
                     sourceSize: (bgRoot.fillMode === "tile" && bgRoot.tileSourceSize.width > 0 && bgRoot.tileSourceSize.height > 0)
                         ? bgRoot.tileSourceSize
                         : undefined
+
+                    onStatusChanged: {
+                        if (status === AnimatedImage.Ready) {
+                            wallpaper.notifyExternalMediaReady(String(source))
+                            if (wallpaperContainer._gifHandoffSource !== ""
+                                    && wallpaperContainer._cleanMediaPath(source) === wallpaperContainer._cleanMediaPath(wallpaperContainer._gifHandoffSource)) {
+                                wallpaperContainer._gifHandoffSource = ""
+                                gifHandoffClearTimer.stop()
+                            }
+                        } else if (status === AnimatedImage.Error) {
+                            wallpaper.notifyExternalMediaError(String(source))
+                        }
+                    }
+
+                    onPlayingChanged: {
+                        if (!playing && wallpaper.holdIncomingVideoFrameZero && wallpaper.isIncomingSource(source))
+                            currentFrame = 0
+                    }
 
                     layer.enabled: visible && Appearance.effectsEnabled
                         && (bgRoot.effectsOptions.enableAnimatedBlur ?? false)
@@ -1616,6 +1727,55 @@ Scope {
                     }
                 }
 
+                // Secondary GIF decoder strictly active while transitioning GIF -> GIF (plus 1-frame handoff)
+                Loader {
+                    id: gifSecondaryLoader
+                    anchors.fill: parent
+                    z: 0
+                    active: !bgRoot.backdropActive && !bgRoot.wallpaperSafetyTriggered
+                        && (wallpaper.secondaryGifSource !== "" || wallpaperContainer._gifHandoffSource !== "")
+                    asynchronous: false
+                    sourceComponent: AnimatedImage {
+                        id: gifSecondaryWallpaper
+                        anchors.fill: parent
+                        visible: opacity > 0
+                        opacity: status === AnimatedImage.Ready ? 1 : 0
+                        cache: false
+                        asynchronous: true
+                        playing: visible && bgRoot.enableAnimation && !GlobalStates.screenLocked && !Appearance._gameModeActive && !Wallpapers.batteryPauseActive
+                            && !(wallpaper.holdIncomingVideoFrameZero && wallpaper.isIncomingSource(source))
+                        source: wallpaperContainer._mediaFileUrl(
+                            wallpaper.secondaryGifSource !== "" ? wallpaper.secondaryGifSource : wallpaperContainer._gifHandoffSource)
+                        fillMode: bgRoot.fillMode === "fit" ? Image.PreserveAspectFit
+                                : bgRoot.fillMode === "tile" ? Image.Tile
+                                : bgRoot.fillMode === "center" ? Image.Pad
+                                : Image.PreserveAspectCrop
+                        horizontalAlignment: bgRoot.fillMode === "tile" ? Image.AlignLeft : Image.AlignHCenter
+                        verticalAlignment: bgRoot.fillMode === "tile" ? Image.AlignTop : Image.AlignVCenter
+                        sourceSize: wallpaperContainer._gifSecondaryTileSourceSize
+
+                        onStatusChanged: {
+                            if (status === AnimatedImage.Ready)
+                                wallpaper.notifyExternalMediaReady(String(source))
+                            else if (status === AnimatedImage.Error)
+                                wallpaper.notifyExternalMediaError(String(source))
+                        }
+
+                        onPlayingChanged: {
+                            if (!playing && wallpaper.holdIncomingVideoFrameZero && wallpaper.isIncomingSource(source))
+                                currentFrame = 0
+                        }
+
+                        layer.enabled: visible && Appearance.effectsEnabled
+                            && (bgRoot.effectsOptions.enableAnimatedBlur ?? false)
+                            && (bgRoot.effectsOptions.blurRadius ?? 0) > 0
+                        layer.effect: GaussianBlur {
+                            radius: Math.round((bgRoot.effectsOptions.blurRadius ?? 32) * Math.max(0, Math.min(1, (bgRoot.effectsOptions.thumbnailBlurStrength ?? 50) / 100)))
+                            samples: Math.min(33, radius * 2 + 1)
+                        }
+                    }
+                }
+
                 // Video wallpaper (Qt Multimedia)
                 // Two-slot crossfader: a single Video tears down its pipeline on
                 // every source change, so switching between two videos went black
@@ -1624,12 +1784,10 @@ Scope {
                 VideoCrossfader {
                     id: videoWallpaper
                     anchors.fill: parent
-                    visible: opacity > 0 && !bgRoot.backdropActive && bgRoot.wallpaperIsVideo
-                    opacity: bgRoot.wallpaperIsVideo ? 1 : 0
-                    Behavior on opacity {
-                        enabled: Appearance.animationsEnabled
-                        animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
-                    }
+                    externalTransitionOwned: !bgRoot.backdropActive && wallpaper.enableAnimatedMedia
+                    holdIncomingFrameZero: wallpaper.holdIncomingVideoFrameZero
+                    visible: opacity > 0 && !bgRoot.backdropActive && bgRoot._familyOwnsScreen && (bgRoot.wallpaperIsVideo || wallpaper.retainedVideoSource !== "")
+                    opacity: (bgRoot.wallpaperIsVideo || wallpaper.retainedVideoSource !== "") ? 1 : 0
                     // The family loader can keep this whole tree alive after a
                     // switch, and nothing else in these gates knows which family
                     // owns the screen — so both backgrounds kept a 4K video
@@ -1637,9 +1795,10 @@ Scope {
                     // the source releases the decoder outright instead of only
                     // pausing it; the transition overlay covers the swap.
                     source: {
-                        if (bgRoot.wallpaperSafetyTriggered || !bgRoot.wallpaperIsVideo || bgRoot.backdropActive) return "";
+                        if (bgRoot.wallpaperSafetyTriggered || bgRoot.backdropActive) return "";
                         if (!bgRoot._familyOwnsScreen) return "";
-                        return bgRoot.wallpaperPathRaw;
+                        if (bgRoot.wallpaperIsVideo) return bgRoot.wallpaperPathRaw;
+                        return wallpaper.retainedVideoSource;
                     }
                     fillMode: bgRoot.fillMode === "fit" ? VideoOutput.PreserveAspectFit : VideoOutput.PreserveAspectCrop
                     enableTransitions: Config.options?.background?.transition?.enable ?? true
@@ -1648,6 +1807,8 @@ Scope {
                         && !Appearance._gameModeActive && !Wallpapers.batteryPauseActive
                         && bgRoot._familyOwnsScreen
                         && visible
+                    onSlotFrameReady: (normalizedSource, _slotIndex, _frameSize) => wallpaper.notifyExternalMediaReady(normalizedSource)
+                    onSlotMediaError: (normalizedSource) => wallpaper.notifyExternalMediaError(normalizedSource)
                     onVideoSizeChanged: {
                         if (bgRoot.wallpaperIsVideo && videoSize.width > 0 && videoSize.height > 0) {
                             bgRoot.wallpaperWidth = Math.round(videoSize.width)

@@ -2016,7 +2016,7 @@ Singleton {
         } else {
             nextDb[clean] = true
             nextDb[base] = true
-            if (!root.isVideoFile(clean) && !clean.toLowerCase().endsWith(".gif") && root.wallfxAiAvailable)
+            if (root.wallfxAiAvailable)
                 root._wallfxPendingSaveAction = "sync"
         }
         root.favouritesDb = nextDb

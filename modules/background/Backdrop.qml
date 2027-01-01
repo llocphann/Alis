@@ -404,24 +404,116 @@ Variants {
                             yScale: backdropWindow.flipV ? -1 : 1
                         }
 
-            // Static wallpaper with crossfade transitions (shares workspace transition settings)
+                        property string _backdropGifHandoffSource: ""
+                        readonly property var _backdropGifSecondaryTileSize: (backdropWindow.fillMode === "tile" && backdropWindow.backdropTileSize.width > 0 && backdropWindow.backdropTileSize.height > 0)
+                            ? backdropWindow.backdropTileSize
+                            : undefined
+
+                        function _cleanMediaPath(p): string {
+                            return CF.FileUtils.trimFileProtocol(String(p ?? "")).trim()
+                        }
+
+                        function _mediaFileUrl(p): string {
+                            const s = String(p ?? "")
+                            if (!s) return ""
+                            return s.startsWith("file://") ? s : (s.startsWith("/") ? ("file://" + s) : s)
+                        }
+
+                        Timer {
+                            id: backdropGifHandoffTimer
+                            interval: 1500
+                            repeat: false
+                            onTriggered: backdropMediaHost._backdropGifHandoffSource = ""
+                        }
+
+            // Unified wallpaper with crossfade/shader transitions (shares workspace transition settings)
             WallpaperCrossfader {
                 id: wallpaper
                 anchors.fill: parent
                 anchors.margins: backdropContentClip.mediaMargin
+                z: 10
                 wallfxAllowed: false
+                enableAnimatedMedia: !backdropWindow.useAuroraStyle
                 fillMode: backdropWindow.imageFillMode
-                source: backdropWindow.effectiveWallpaperPath && !backdropWindow.wallpaperIsGif && !backdropWindow.wallpaperIsVideo
-                    ? (backdropWindow.effectiveWallpaperPath.startsWith("file://")
-                        ? backdropWindow.effectiveWallpaperPath
-                        : "file://" + backdropWindow.effectiveWallpaperPath)
-                    : ""
-                visible: !backdropWindow.useAuroraStyle && !backdropWindow.wallpaperIsGif && !backdropWindow.wallpaperIsVideo
+                source: (!backdropWindow.useAuroraStyle && (backdropWindow.wallpaperIsGif || backdropWindow.wallpaperIsVideo))
+                    ? (backdropWindow.useFrozenVideoFrame
+                        ? backdropWindow.frozenVideoFramePath
+                        : (backdropWindow.wallpaperPathRaw
+                            ? (backdropWindow.wallpaperPathRaw.startsWith("file://")
+                                ? backdropWindow.wallpaperPathRaw
+                                : "file://" + backdropWindow.wallpaperPathRaw)
+                            : ""))
+                    : ((backdropWindow.effectiveWallpaperPath && !backdropWindow.wallpaperIsGif && !backdropWindow.wallpaperIsVideo)
+                        ? (backdropWindow.effectiveWallpaperPath.startsWith("file://")
+                            ? backdropWindow.effectiveWallpaperPath
+                            : "file://" + backdropWindow.effectiveWallpaperPath)
+                        : "")
+                visible: !backdropWindow.useAuroraStyle
                 // Constrain decoded size — no need for native resolution since the
                 // backdrop is always screen-sized, and halved again while blurred.
                 sourceSize: backdropWindow.backdropSourceSize
+                resolveExternalMediaItem: function(path) {
+                    const clean = backdropMediaHost._cleanMediaPath(path)
+                    if (!clean) return null
+                    if (WallpaperListener.isVideoPath(clean))
+                        return backdropVideoLoader.item ? backdropVideoLoader.item.outputForSource(clean) : null
+                    if (WallpaperListener.isGifPath(clean)) {
+                        const secItem = backdropGifSecondaryLoader.item
+                        if (secItem && backdropMediaHost._cleanMediaPath(secItem.source) === clean)
+                            return secItem
+                        if (backdropMediaHost._cleanMediaPath(gifWallpaper.source) === clean)
+                            return gifWallpaper
+                    }
+                    return null
+                }
+                isExternalMediaReady: function(path) {
+                    const clean = backdropMediaHost._cleanMediaPath(path)
+                    if (!clean) return false
+                    if (WallpaperListener.isVideoPath(clean))
+                        return backdropVideoLoader.item ? backdropVideoLoader.item.isSourceReady(clean) : false
+                    if (WallpaperListener.isGifPath(clean)) {
+                        const secItem = backdropGifSecondaryLoader.item
+                        if (secItem && backdropMediaHost._cleanMediaPath(secItem.source) === clean)
+                            return secItem.status === AnimatedImage.Ready
+                        if (backdropMediaHost._cleanMediaPath(gifWallpaper.source) === clean)
+                            return gifWallpaper.status === AnimatedImage.Ready
+                    }
+                    return false
+                }
+                externalMediaSizeFor: function(path) {
+                    const clean = backdropMediaHost._cleanMediaPath(path)
+                    if (!clean) return Qt.size(0, 0)
+                    if (WallpaperListener.isVideoPath(clean))
+                        return backdropVideoLoader.item ? backdropVideoLoader.item.videoSizeForSource(clean) : Qt.size(0, 0)
+                    if (WallpaperListener.isGifPath(clean)) {
+                        const secItem = backdropGifSecondaryLoader.item
+                        if (secItem && backdropMediaHost._cleanMediaPath(secItem.source) === clean)
+                            return Qt.size(secItem.implicitWidth, secItem.implicitHeight)
+                        if (backdropMediaHost._cleanMediaPath(gifWallpaper.source) === clean)
+                            return Qt.size(gifWallpaper.implicitWidth, gifWallpaper.implicitHeight)
+                    }
+                    return Qt.size(0, 0)
+                }
 
-                layer.enabled: visible && width > 0 && height > 0 && (backdropWindow.backdropBlurRadius > 0 || backdropWindow.backdropSaturation !== 0 || backdropWindow.backdropContrast !== 0)
+                onExternalMediaCommitted: (committedSource) => {
+                    const cleanDisp = backdropMediaHost._cleanMediaPath(committedSource)
+                    if (WallpaperListener.isVideoPath(cleanDisp) && backdropVideoLoader.item)
+                        backdropVideoLoader.item.commitExternalTransition(committedSource)
+                    if (WallpaperListener.isGifPath(cleanDisp)) {
+                        if (backdropMediaHost._cleanMediaPath(gifWallpaper.source) !== cleanDisp) {
+                            backdropMediaHost._backdropGifHandoffSource = committedSource
+                            backdropGifHandoffTimer.restart()
+                        } else {
+                            backdropMediaHost._backdropGifHandoffSource = ""
+                            backdropGifHandoffTimer.stop()
+                        }
+                    } else {
+                        backdropMediaHost._backdropGifHandoffSource = ""
+                        backdropGifHandoffTimer.stop()
+                    }
+                }
+
+                layer.enabled: visible && width > 0 && height > 0 && !wallpaper.showingExternalMedia && (backdropWindow.backdropBlurRadius > 0 || backdropWindow.backdropSaturation !== 0 || backdropWindow.backdropContrast !== 0)
                 layer.smooth: true
                 layer.textureSize: backdropWindow.backdropBlurRadius > 0
                     ? Qt.size(Math.max(64, Math.round(width * 0.5)), Math.max(64, Math.round(height * 0.5)))
@@ -441,23 +533,41 @@ Variants {
                 id: gifWallpaper
                 anchors.fill: parent
                 anchors.margins: backdropContentClip.mediaMargin
+                z: 1
                 fillMode: backdropWindow.imageFillMode
                 horizontalAlignment: backdropWindow.fillMode === "tile" ? Image.AlignLeft : Image.AlignHCenter
                 verticalAlignment: backdropWindow.fillMode === "tile" ? Image.AlignTop : Image.AlignVCenter
                 sourceSize: (backdropWindow.fillMode === "tile" && backdropWindow.backdropTileSize.width > 0 && backdropWindow.backdropTileSize.height > 0)
                     ? backdropWindow.backdropTileSize
                     : undefined
-                source: (!backdropWindow.useAuroraStyle && backdropWindow.wallpaperIsGif && backdropWindow.wallpaperPathRaw)
-                    ? (backdropWindow.wallpaperPathRaw.startsWith("file://")
-                        ? backdropWindow.wallpaperPathRaw
-                        : "file://" + backdropWindow.wallpaperPathRaw)
-                    : ""
+                source: backdropWindow.useAuroraStyle
+                    ? ""
+                    : (wallpaper.secondaryGifSource !== "" && wallpaper.retainedGifSource !== "")
+                        ? backdropMediaHost._mediaFileUrl(wallpaper.retainedGifSource)
+                        : (backdropWindow.wallpaperIsGif && backdropWindow.wallpaperPathRaw)
+                            ? (backdropWindow.wallpaperPathRaw.startsWith("file://")
+                                ? backdropWindow.wallpaperPathRaw
+                                : "file://" + backdropWindow.wallpaperPathRaw)
+                            : backdropMediaHost._mediaFileUrl(wallpaper.retainedGifSource)
                 asynchronous: true
                 cache: false
                 smooth: true
                 mipmap: false
-                visible: !backdropWindow.useAuroraStyle && backdropWindow.wallpaperIsGif
+                visible: !backdropWindow.useAuroraStyle && (backdropWindow.wallpaperIsGif || wallpaper.retainedGifSource !== "")
                 playing: visible && backdropWindow.enableAnimation && !GlobalStates.screenLocked && !Appearance._gameModeActive && !Wallpapers.batteryPauseActive
+
+                onStatusChanged: {
+                    if (status === AnimatedImage.Ready) {
+                        wallpaper.notifyExternalMediaReady(String(source))
+                        if (backdropMediaHost._backdropGifHandoffSource !== ""
+                                && backdropMediaHost._cleanMediaPath(source) === backdropMediaHost._cleanMediaPath(backdropMediaHost._backdropGifHandoffSource)) {
+                            backdropMediaHost._backdropGifHandoffSource = ""
+                            backdropGifHandoffTimer.stop()
+                        }
+                    } else if (status === AnimatedImage.Error) {
+                        wallpaper.notifyExternalMediaError(String(source))
+                    }
+                }
 
                 layer.enabled: visible && Appearance.effectsEnabled
                     && backdropWindow.enableAnimatedBlur
@@ -471,6 +581,50 @@ Variants {
                 }
             }
 
+            Loader {
+                id: backdropGifSecondaryLoader
+                anchors.fill: parent
+                anchors.margins: backdropContentClip.mediaMargin
+                z: 0
+                active: !backdropWindow.useAuroraStyle
+                    && (wallpaper.secondaryGifSource !== "" || backdropMediaHost._backdropGifHandoffSource !== "")
+                asynchronous: false
+                sourceComponent: AnimatedImage {
+                    anchors.fill: parent
+                    visible: opacity > 0
+                    opacity: status === AnimatedImage.Ready ? 1 : 0
+                    fillMode: backdropWindow.imageFillMode
+                    horizontalAlignment: backdropWindow.fillMode === "tile" ? Image.AlignLeft : Image.AlignHCenter
+                    verticalAlignment: backdropWindow.fillMode === "tile" ? Image.AlignTop : Image.AlignVCenter
+                    sourceSize: backdropMediaHost._backdropGifSecondaryTileSize
+                    source: backdropMediaHost._mediaFileUrl(
+                        wallpaper.secondaryGifSource !== "" ? wallpaper.secondaryGifSource : backdropMediaHost._backdropGifHandoffSource)
+                    asynchronous: true
+                    cache: false
+                    smooth: true
+                    mipmap: false
+                    playing: visible && backdropWindow.enableAnimation && !GlobalStates.screenLocked && !Appearance._gameModeActive && !Wallpapers.batteryPauseActive
+
+                    onStatusChanged: {
+                        if (status === AnimatedImage.Ready)
+                            wallpaper.notifyExternalMediaReady(String(source))
+                        else if (status === AnimatedImage.Error)
+                            wallpaper.notifyExternalMediaError(String(source))
+                    }
+
+                    layer.enabled: visible && Appearance.effectsEnabled
+                        && backdropWindow.enableAnimatedBlur
+                        && backdropWindow.backdropBlurRadius > 0
+                    layer.effect: MultiEffect {
+                        blurEnabled: true
+                        blur: (backdropWindow.backdropBlurRadius * Math.max(0, Math.min(1, backdropWindow.thumbnailBlurStrength / 100))) / 100.0
+                        blurMax: 64
+                        saturation: backdropWindow.backdropSaturation
+                        contrast: backdropWindow.backdropContrast
+                    }
+                }
+            }
+
             // A disabled animated backdrop is visually a still image. Once the
             // representative frame exists, render that image and release FFmpeg
             // instead of retaining a paused fullscreen decoder indefinitely.
@@ -478,7 +632,7 @@ Variants {
                 id: frozenVideoWallpaper
                 anchors.fill: parent
                 anchors.margins: backdropContentClip.mediaMargin
-                visible: !backdropWindow.useAuroraStyle && backdropWindow.useFrozenVideoFrame
+                visible: !backdropWindow.useAuroraStyle && backdropWindow.useFrozenVideoFrame && !wallpaper.visible
                 source: visible ? backdropWindow.frozenVideoFramePath : ""
                 fillMode: backdropWindow.imageFillMode
                 horizontalAlignment: backdropWindow.fillMode === "tile" ? Image.AlignLeft : Image.AlignHCenter
@@ -503,59 +657,31 @@ Variants {
             // Video wallpaper. Keep the decoder only while animation is enabled,
             // or briefly while the cached still frame is being generated.
             Loader {
+                id: backdropVideoLoader
                 anchors.fill: parent
                 anchors.margins: backdropContentClip.mediaMargin
-                active: !backdropWindow.useAuroraStyle && backdropWindow.wallpaperIsVideo
-                    && !backdropWindow.useFrozenVideoFrame
-                sourceComponent: Video {
+                active: !backdropWindow.useAuroraStyle && !backdropWindow.useFrozenVideoFrame
+                    && (backdropWindow.wallpaperIsVideo || wallpaper.retainedVideoSource !== "")
+                asynchronous: false
+                sourceComponent: VideoCrossfader {
                     id: videoWallpaper
                     anchors.fill: parent
-                    visible: !backdropWindow.useAuroraStyle && backdropWindow.wallpaperIsVideo
-                        && !backdropWindow.useFrozenVideoFrame
+                    externalTransitionOwned: true
+                    visible: !backdropWindow.useAuroraStyle && !backdropWindow.useFrozenVideoFrame
+                        && (backdropWindow.wallpaperIsVideo || wallpaper.retainedVideoSource !== "")
                     source: {
                         // The Aurora branch owns its own player. Keep this pipeline
                         // completely unloaded while that style is visible.
-                        if (!videoWallpaper.visible || !backdropWindow.wallpaperIsVideo) return "";
-                        const path = backdropWindow.wallpaperPathRaw;
-                        if (!path) return "";
-                        return path.startsWith("file://") ? path : ("file://" + path);
+                        if (backdropWindow.useAuroraStyle || backdropWindow.useFrozenVideoFrame) return "";
+                        if (backdropWindow.wallpaperIsVideo) return backdropWindow.wallpaperPathRaw;
+                        return wallpaper.retainedVideoSource;
                     }
                     fillMode: backdropWindow.videoFillMode
-                    loops: MediaPlayer.Infinite
-                    muted: true
-                    autoPlay: true
-
-                    readonly property bool shouldPlay: backdropWindow.enableAnimation && !GlobalStates.screenLocked && !Appearance._gameModeActive && !Wallpapers.batteryPauseActive
-
-                    function pauseAndShowFirstFrame() {
-                        pause()
-                        seek(0)
-                    }
-
-                    onPlaybackStateChanged: {
-                        if (playbackState === MediaPlayer.PlayingState && !shouldPlay) {
-                            pauseAndShowFirstFrame()
-                        }
-                        if (playbackState === MediaPlayer.StoppedState && visible && shouldPlay) {
-                            play()
-                        }
-                    }
-
-                    onShouldPlayChanged: {
-                        if (visible && backdropWindow.wallpaperIsVideo) {
-                            if (shouldPlay) play()
-                            else pauseAndShowFirstFrame()
-                        }
-                    }
-
-                    onVisibleChanged: {
-                        if (visible && backdropWindow.wallpaperIsVideo) {
-                            if (shouldPlay) play()
-                            else pauseAndShowFirstFrame()
-                        } else {
-                            pause()
-                        }
-                    }
+                    enableTransitions: Config.options?.background?.transition?.enable ?? true
+                    transitionBaseDuration: Config.options?.background?.transition?.duration ?? 800
+                    shouldPlay: visible && backdropWindow.enableAnimation && !GlobalStates.screenLocked && !Appearance._gameModeActive && !Wallpapers.batteryPauseActive
+                    onSlotFrameReady: (normalizedSource, _slotIndex, _frameSize) => wallpaper.notifyExternalMediaReady(normalizedSource)
+                    onSlotMediaError: (normalizedSource) => wallpaper.notifyExternalMediaError(normalizedSource)
 
                     layer.enabled: visible && Appearance.effectsEnabled
                         && backdropWindow.enableAnimatedBlur

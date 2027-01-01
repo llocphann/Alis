@@ -60,7 +60,7 @@ def _key_for_image(img_path: Path) -> str:
 
 
 def _seed_perfil_maps(cache_dir: Path, img_path: Path) -> None:
-    perfil_dir = cache_dir / "alis" / "wallfx" / "perfil"
+    perfil_dir = cache_dir / "alis-framework" / "alis" / "wallfx" / "perfil"
     perfil_dir.mkdir(parents=True, exist_ok=True)
     key = _key_for_image(img_path)
     w, h = 320, 180

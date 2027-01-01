@@ -15,6 +15,7 @@ import colorsys
 from contextlib import contextmanager
 import hashlib
 import heapq
+import io
 import json
 import math
 import os
@@ -61,6 +62,9 @@ SUBJECT_MASK_LRU_MAX = 16
 OV_CACHE_MAX_BYTES = 600 * 1024 * 1024
 OV_CACHE_KEEP_MIN = 1
 STATIC_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
+GIF_EXTS = (".gif",)
+VIDEO_EXTS = (".mp4", ".webm", ".mkv", ".avi", ".mov")
+WALLFX_EXTS = STATIC_EXTS + GIF_EXTS + VIDEO_EXTS
 
 
 def _prune_ov_cache(
@@ -1503,8 +1507,81 @@ def _rasterize_smooth_contours(b_u8, w: int, h: int):
     return edge, param_at
 
 
+def _open_wallpaper_rgb_frame(media_path: str):
+    """Open frame 0 as RGB Pillow Image for static images, GIFs, or video clips."""
+    from PIL import Image, ImageStat
+
+    lower = media_path.lower()
+    if lower.endswith(GIF_EXTS):
+        raw = Image.open(media_path)
+        try:
+            raw.seek(0)
+        except Exception:
+            pass
+        return raw.convert("RGB")
+
+    if lower.endswith(VIDEO_EXTS):
+        def _mean_luma(img_rgb) -> float:
+            try:
+                return float(ImageStat.Stat(img_rgb.convert("L")).mean[0])
+            except Exception:
+                return 0.0
+
+        def _ffmpeg_extract(vf_args: list[str]):
+            cmd = [
+                "ffmpeg",
+                "-y",
+                "-v",
+                "error",
+                "-i",
+                media_path,
+                *vf_args,
+                "-frames:v",
+                "1",
+                "-f",
+                "image2pipe",
+                "-vcodec",
+                "png",
+                "-",
+            ]
+            proc = subprocess.run(cmd, capture_output=True, timeout=12)
+            if proc.returncode != 0 or not proc.stdout:
+                return None
+            return Image.open(io.BytesIO(proc.stdout)).convert("RGB")
+
+        best_img = None
+        try:
+            best_img = _ffmpeg_extract([])
+            if best_img is None or _mean_luma(best_img) < 8.0:
+                alt_img = _ffmpeg_extract(["-vf", "thumbnail=n=30"])
+                if alt_img is not None and (best_img is None or _mean_luma(alt_img) > _mean_luma(best_img)):
+                    best_img = alt_img
+        except Exception:
+            best_img = best_img
+
+        if best_img is None:
+            try:
+                import cv2
+
+                cap = cv2.VideoCapture(media_path)
+                try:
+                    ok, frame = cap.read()
+                    if ok and frame is not None and frame.size > 0:
+                        best_img = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)).convert("RGB")
+                finally:
+                    cap.release()
+            except Exception:
+                best_img = None
+
+        if best_img is None:
+            raise RuntimeError(f"Could not extract video frame from {media_path}")
+        return best_img
+
+    return Image.open(media_path).convert("RGB")
+
+
 def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False, batch_mode: bool = False) -> tuple[str, str] | None:
-    if not os.path.isfile(img_path) or not img_path.lower().endswith(STATIC_EXTS):
+    if not os.path.isfile(img_path) or not img_path.lower().endswith(WALLFX_EXTS):
         return None
 
     perfil_dir = os.path.join(CACHE_DIR, "perfil")
@@ -1544,7 +1621,10 @@ def _bake_perfil_pure_or_cv2(img_path: str, force: bool = False, batch_mode: boo
 
         from PIL import Image, ImageFilter
 
-        im_full = Image.open(img_path).convert("RGB")
+        try:
+            im_full = _open_wallpaper_rgb_frame(img_path)
+        except Exception:
+            return None
         im = im_full.copy()
         im.thumbnail((FIELD_MAX, FIELD_MAX))
         mask_path = base + "-mascara.png"
@@ -2037,7 +2117,7 @@ def _spawn_background_bake(img_path: str, force: bool = False) -> None:
 
 def resolve_for_wallpaper(img_path: str, fav_override: bool | None = None, fav_file: str | None = None) -> dict:
     clean = img_path[7:] if img_path.startswith("file://") else img_path
-    if not clean or not os.path.isfile(clean) or not clean.lower().endswith(STATIC_EXTS):
+    if not clean or not os.path.isfile(clean) or not clean.lower().endswith(WALLFX_EXTS):
         return {"eligible": False, "reason": "unsupported"}
 
     if fav_override is None:
@@ -2117,7 +2197,7 @@ def _collect_favourite_paths(
     resolved_basenames: set[str] = set()
 
     for key in fav_db:
-        if os.path.isabs(key) and os.path.isfile(key) and key.lower().endswith(STATIC_EXTS):
+        if os.path.isabs(key) and os.path.isfile(key) and key.lower().endswith(WALLFX_EXTS):
             real = os.path.realpath(key)
             if real not in seen:
                 seen.add(real)
@@ -2130,7 +2210,7 @@ def _collect_favourite_paths(
     unresolved_basenames = {
         k
         for k in fav_db
-        if not os.path.isabs(k) and k.lower().endswith(STATIC_EXTS) and k not in resolved_basenames
+        if not os.path.isabs(k) and k.lower().endswith(WALLFX_EXTS) and k not in resolved_basenames
     }
     if unresolved_basenames and wallpapers_root and os.path.isdir(wallpapers_root):
         found_basenames: set[str] = set()
