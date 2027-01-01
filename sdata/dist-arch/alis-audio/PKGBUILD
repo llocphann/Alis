@@ -1,0 +1,30 @@
+pkgname=alis-audio
+pkgver=1.0
+pkgrel=5
+pkgdesc='Alis - audio dependency bundle'
+arch=(any)
+license=('GPL-3.0-only')
+depends=(
+  # PipeWire audio stack
+  pipewire
+  pipewire-pulse
+  pipewire-alsa
+  wireplumber
+
+  # Media control
+  libdbusmenu-gtk3
+  pavucontrol
+  sound-theme-freedesktop
+
+  # Media playback
+  mpv
+)
+
+optdepends=(
+  'easyeffects: optional audio effects and equalizer backend'
+  'lsp-plugins-lv2: optional LV2 equalizer plugin for EasyEffects'
+  'socat: optional EasyEffects control transport for equalizer'
+  'mpd: optional Music Player Daemon for Local Music plugin'
+  'mpd-mpris: optional external MPD MPRIS bridge (Local Music plugin provides built-in MPRIS)'
+  'playerctl: optional MPRIS CLI utility'
+)

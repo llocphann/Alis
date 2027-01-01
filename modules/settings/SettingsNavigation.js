@@ -1,0 +1,1 @@
+../settingsRegistry/SettingsNavigation.js

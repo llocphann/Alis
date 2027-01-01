@@ -1,0 +1,52 @@
+name: Verify theme-aware Abyss Liquid QSB
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "modules/common/widgets/wallpaperTransitions/alisMelt.frag"
+      - "modules/common/widgets/wallpaperTransitions/alisMelt.frag.qsb"
+      - "scripts/test-wallpaper-abyss-liquid.py"
+      - ".github/workflows/alis-liquid-qsb-bake.yml"
+  pull_request:
+    paths:
+      - "modules/common/widgets/wallpaperTransitions/alisMelt.frag"
+      - "modules/common/widgets/wallpaperTransitions/alisMelt.frag.qsb"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alis-liquid-qsb-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    container: debian:sid
+    steps:
+      - name: Install deterministic Qt Shader Baker
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git ca-certificates python3 qt6-shader-baker
+
+      - name: Checkout source revision
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compile and verify Liquid QSB parity
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$PWD"
+          QSB="$(command -v qsb || true)"
+          if [ -z "$QSB" ]; then QSB=/usr/lib/qt6/bin/qsb; fi
+          SOURCE="modules/common/widgets/wallpaperTransitions/alisMelt.frag"
+          "$QSB" --version
+          "$QSB" --qt6 -o /tmp/alis-liquid.frag.qsb "$SOURCE"
+          "$QSB" --qt6 -o /tmp/alis-liquid-verify.frag.qsb "$SOURCE"
+          cmp /tmp/alis-liquid.frag.qsb /tmp/alis-liquid-verify.frag.qsb
+          python3 scripts/lib/verify-qsb-parity.py "$QSB" "${SOURCE}.qsb" /tmp/alis-liquid.frag.qsb
+          python3 scripts/test-wallpaper-abyss-liquid.py
+          python3 scripts/test-wallpaper-liquid-contract.py

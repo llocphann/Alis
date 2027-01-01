@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <rect x="8.2" y="8.2" width="111.6" height="111.6" rx="26" fill="#4F46E5"/>
+  <!-- Minimalist connected knowledge N-constellation -->
+  <path d="M40 86V42L88 86V42" fill="none" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="40" cy="42" r="10" fill="#FFFFFF"/>
+  <circle cx="40" cy="42" r="4.2" fill="#4F46E5"/>
+  <circle cx="88" cy="86" r="10" fill="#FFFFFF"/>
+  <circle cx="88" cy="86" r="4.2" fill="#4F46E5"/>
+  <circle cx="88" cy="42" r="7.5" fill="#C7D2FE"/>
+  <circle cx="40" cy="86" r="7.5" fill="#C7D2FE"/>
+</svg>

@@ -1,0 +1,164 @@
+# Meta-package: registers Alis dependencies with pacman
+# Purpose: prevents "clean orphans" from removing Alis's deps
+# This package contains no files — it only declares dependencies.
+#
+# Built and installed automatically by ./setup install.
+# Safe to remove with: sudo pacman -R alis-deps
+
+pkgname=alis-deps
+pkgver=r0.g0000000
+pkgrel=1
+pkgdesc='Alis desktop shell - dependency tracker (meta-package)'
+url='https://github.com/llocphann/Alis'
+arch=(any)
+license=('GPL-3.0-only')
+conflicts=('inir-deps')
+replaces=('inir-deps')
+
+# Dependency candidates tracked when already installed. setup stages this recipe
+# and filters depends to packages present in pacman's database before building,
+# so optional/AUR packages do not become hard install requirements.
+depends=(
+  #--- Quickshell + Qt6 runtime ---
+  quickshell
+  qt6-base
+  qt6-declarative
+  qt6-svg
+  qt6-wayland
+  qt6-5compat
+  qt6-imageformats
+  qt6-multimedia
+  qt6-multimedia-ffmpeg
+  qt6-positioning
+  qt6-quicktimeline
+  qt6-sensors
+  qt6-tools
+  qt6-translations
+  qt6-virtualkeyboard
+
+  #--- System libs for Quickshell ---
+  jemalloc
+  libpipewire
+  libxcb
+  wayland
+  libdrm
+  mesa
+
+  #--- Qt theming & desktop integration ---
+  qt6ct
+  kvantum
+  plasma-integration
+  plasma-browser-integration
+  frameworkintegration
+  kdecoration
+  breeze-icons
+  hicolor-icon-theme
+  adwaita-icon-theme
+
+  #--- Compositor ---
+  niri
+
+  #--- Core utilities ---
+  coreutils
+  curl
+  wget
+  ripgrep
+  python
+  rsync
+  git
+  xdg-user-dirs
+  xdg-utils
+  fontconfig
+
+  #--- Wayland tools ---
+  wf-recorder
+  xwayland-satellite
+
+  #--- XDG Portals ---
+  xdg-desktop-portal
+  xdg-desktop-portal-gtk
+  xdg-desktop-portal-gnome
+
+  #--- Audio stack ---
+  pipewire
+  pipewire-pulse
+  pipewire-alsa
+  wireplumber
+  sound-theme-freedesktop
+  libdbusmenu-gtk3
+  pavucontrol
+  mpv
+
+  #--- Theming ---
+  noto-fonts-emoji
+  ttf-dejavu
+  ttf-liberation
+  ttf-roboto
+  ttf-roboto-mono
+  papirus-icon-theme
+
+  #--- Desktop integration ---
+  polkit
+  networkmanager
+  nm-connection-editor
+  gnome-keyring
+  gtk4
+  kitty
+  glib2
+  starship
+  eza
+  mission-center
+
+  #--- Power management ---
+  ethtool
+
+  #--- Input / HW ---
+  upower
+  ddcutil
+  geoclue
+  fprintd
+  blueman
+
+  #--- Media / OCR ---
+  ffmpeg
+  tesseract
+  tesseract-data-eng
+
+  #--- Login manager ---
+  sddm
+)
+
+# AUR / optional packages — listed here so pacman knows about them
+# but won't block install if missing.
+optdepends=(
+  'tlp: power management for the optional Alis-Intergration TLP integration'
+  'tlp-pd: power profile provider for the optional Alis-Intergration TLP integration'
+  'tlp-rdw: radio device policy for the optional Alis-Intergration TLP integration'
+  'easyeffects: optional audio effects and equalizer backend'
+  'lsp-plugins-lv2: optional LV2 equalizer plugin for EasyEffects'
+  'socat: optional EasyEffects control transport for equalizer'
+  'polkit-gnome: optional standalone polkit agent (Alis ships a built-in Quickshell Polkit agent)'
+  'swaylock: optional fallback screen locker (Alis ships a built-in Quickshell lockscreen)'
+  'mpd: optional Music Player Daemon for Local Music plugin'
+  'mpd-mpris: optional external MPD MPRIS bridge (Local Music plugin provides built-in MPRIS)'
+  'awww: optional external animated wallpaper daemon (Alis ships built-in GPU transitions)'
+  'swappy: optional external screenshot annotation editor (Alis ships a built-in editor)'
+  'libnotify: optional notify-send CLI for external scripts (internal notifications handled natively)'
+  'alis-workflow-parser: native QML parser capability for Code Workflow'
+  'darkly-bin: Material You Qt style'
+  'kde-cli-tools: Dolphin Open With dialog (QT_QPA_PLATFORMTHEME=kde)'
+  'ttf-jetbrains-mono-nerd: terminal/code font'
+  'otf-space-grotesk: display font'
+  'adw-gtk-theme: GTK theme for Material colors'
+  'millennium-bin: Steam theming via Millennium (requires steam)'
+  'capitaine-cursors: cursor theme'
+  'whitesur-icon-theme: macOS-style icons'
+  'qt6-avif-image-plugin: AVIF wallpaper support'
+  'uv: optional Python environment manager for opt-in AI wallfx cutout'
+  'tesseract-data-spa: Spanish OCR'
+)
+
+# Empty package — no files, only dependency tracking
+package() {
+  : # intentionally empty
+}

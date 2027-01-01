@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <rect x="8.2" y="8.2" width="111.6" height="111.6" rx="26" fill="#E11D48"/>
+  <!-- Subtle acoustic ripple -->
+  <circle cx="54" cy="79" r="24" fill="#FFFFFF" fill-opacity="0.22"/>
+  <!-- Bold minimalist beamed music note -->
+  <path d="M55 81V43L88 35V73" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="46" cy="83" rx="12.5" ry="9.5" transform="rotate(-14 46 83)" fill="#FFFFFF"/>
+  <ellipse cx="79" cy="75" rx="12.5" ry="9.5" transform="rotate(-14 79 75)" fill="#FFFFFF"/>
+</svg>

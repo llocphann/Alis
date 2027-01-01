@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+# verify-docs.sh — fail-loud doc/code drift checker. Source of truth is ALWAYS the
+# code: every check derives its expected set by scanning the tree, never from a
+# hardcoded list (a hardcoded list would drift too). Exit != 0 on any mismatch so
+# it can gate pre-commit / CI. Run from repo root: ./scripts/verify-docs.sh
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 2
+fail=0
+note() { printf '  - %s\n' "$1"; fail=1; }
+
+# 1. scripts/lib/ipc-reference.md ### headers must each be a real target somewhere in the tree.
+#    (colorpicker etc. are standalone CLI commands documented under their own
+#    heading, so only check headers that sit above the 'Standalone Commands' line.)
+if [ -f scripts/lib/ipc-reference.md ]; then
+  all_ipc=$(grep -rhoP 'target:\s*"\K[^"]+' . --include='*.qml' 2>/dev/null | sort -u)
+  standalone_line=$(grep -n 'Standalone Commands' scripts/lib/ipc-reference.md | head -1 | cut -d: -f1)
+  : "${standalone_line:=999999}"
+  echo "[IPC] scripts/lib/ipc-reference.md headers vs code"
+  while IFS=: read -r ln t; do
+    [ -z "$t" ] && continue
+    [ "$ln" -ge "$standalone_line" ] && continue   # below 'Standalone Commands' = CLI, not IPC
+    grep -qxF "$t" <<<"$all_ipc" || note "scripts/lib/ipc-reference.md documents '### $t' but no IpcHandler target '$t' exists"
+  done < <(grep -noP '^### \K[a-zA-Z0-9_-]+' scripts/lib/ipc-reference.md 2>/dev/null)
+fi
+
+# 2. Relative Markdown links and HTML <img src="..."> targets in active root docs must resolve to repository content.
+echo "[links] relative Markdown & HTML image targets"
+if command -v python3 >/dev/null 2>&1; then
+  if ! python3 - <<'PY'
+from html.parser import HTMLParser
+from pathlib import Path
+import re
+import sys
+from urllib.parse import unquote
+
+root = Path.cwd().resolve()
+documents = [
+    Path("README.md"),
+    Path("AGENTS.md"),
+    Path("ARCHITECTURE.md"),
+    Path("STRUCTURE.md"),
+    Path("CONTRIBUTING.md"),
+    Path("SECURITY.md"),
+]
+link_re = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+scheme_re = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+inline_code_re = re.compile(r"(`+)([^\n]*?)\1")
+html_comment_re = re.compile(r"<!--.*?-->", re.DOTALL)
+img_tag_re = re.compile(r"<img\b(?:[^\"'>]|\"[^\"]*\"|'[^']*')*>", re.IGNORECASE)
+errors = []
+
+
+class ImgSrcExtractor(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.srcs: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() != "img":
+            return
+        for name, value in attrs:
+            if name.lower() == "src" and value is not None:
+                self.srcs.append(value)
+
+
+def strip_fenced_code_blocks(text: str) -> str:
+    out: list[str] = []
+    fence_char = ""
+    fence_len = 0
+    for line in text.splitlines(keepends=True):
+        m = re.match(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$", line.rstrip("\r\n"))
+        if not fence_char:
+            if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+                fence_char = m.group(1)[0]
+                fence_len = len(m.group(1))
+                continue
+            out.append(line)
+        elif m and m.group(1)[0] == fence_char and len(m.group(1)) >= fence_len and not m.group(2).strip():
+            fence_char = ""
+            fence_len = 0
+    return "".join(out)
+
+
+def extract_html_img_srcs(markdown_text: str) -> list[str]:
+    stripped = strip_fenced_code_blocks(markdown_text)
+    stripped = inline_code_re.sub("", stripped)
+    stripped = html_comment_re.sub("", stripped)
+    srcs: list[str] = []
+    for match in img_tag_re.finditer(stripped):
+        parser = ImgSrcExtractor()
+        parser.feed(match.group(0))
+        parser.close()
+        srcs.extend(parser.srcs)
+    return srcs
+
+
+def inside_repo(path: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
+def candidates_for(document: Path, path_text: str) -> list[Path]:
+    literal = (document.parent / path_text).resolve()
+    candidates = [literal]
+    relative_path = Path(path_text)
+    if not relative_path.suffix:
+        candidates.append(literal.with_suffix(".md"))
+    return list(dict.fromkeys(candidates))
+
+
+for document in documents:
+    if not document.is_file():
+        continue
+    text = document.read_text(encoding="utf-8")
+    for match in link_re.finditer(text):
+        raw = match.group(1).strip()
+        if not raw or raw.startswith("#") or raw.startswith("//") or scheme_re.match(raw):
+            continue
+        if raw.startswith("<") and ">" in raw:
+            destination = raw[1:raw.index(">")]
+        else:
+            destination = raw.split(None, 1)[0]
+        path_text = unquote(destination.split("#", 1)[0].split("?", 1)[0])
+        if not path_text:
+            continue
+
+        candidates = candidates_for(document, path_text)
+        if any(not inside_repo(candidate) for candidate in candidates):
+            errors.append(f"{document}: link escapes repository: {destination}")
+            continue
+        if not any(candidate.exists() for candidate in candidates):
+            errors.append(f"{document}: missing link target: {destination}")
+
+    for raw_src in extract_html_img_srcs(text):
+        raw = raw_src.strip()
+        if not raw or raw.startswith("#") or raw.startswith("//") or scheme_re.match(raw):
+            continue
+        path_text = unquote(raw.split("#", 1)[0].split("?", 1)[0])
+        if not path_text:
+            continue
+
+        target = (document.parent / path_text).resolve()
+        if not inside_repo(target):
+            errors.append(f"{document}: HTML image escapes repository: {raw}")
+            continue
+        if not target.is_file():
+            errors.append(f"{document}: missing HTML image target: {raw}")
+
+if errors:
+    for error in errors:
+        print(f"  - {error}", file=sys.stderr)
+    raise SystemExit(1)
+PY
+  then
+    note "one or more relative Markdown link or HTML image targets are missing"
+  fi
+else
+  note "python3 is required for relative Markdown link and HTML image validation"
+fi
+
+# 3. (local, optional) nested AGENTS.md are gitignored — only checked if present.
+#    Same basename match; these cite components by name.
+if find modules services -name AGENTS.md -print -quit 2>/dev/null | grep -q .; then
+  echo "[local] nested AGENTS.md .qml references"
+  while read -r p; do
+    [ -n "$p" ] || continue
+    b=$(basename "$p")
+    find . -name "$b" -not -path './.git/*' -print -quit 2>/dev/null | grep -q . \
+      || note "a nested AGENTS.md references '$p' but no file named '$b' exists"
+  done < <(grep -rhoP '`\K[a-zA-Z0-9_./-]+\.qml(?=`)' $(find modules services -name AGENTS.md) 2>/dev/null | sort -u)
+fi
+
+# 4. Runtime locales must expose the same keys, placeholders and markup as
+#    English. The localization tool owns this contract so review batches and
+#    repository verification cannot drift apart.
+echo "[i18n] runtime locale structure"
+if command -v python3 >/dev/null 2>&1 && [ -f translations/tools/l10n.py ]; then
+  python3 translations/tools/l10n.py audit-all \
+    || note "runtime locale validation failed"
+else
+  note "python3 and translations/tools/l10n.py are required for locale validation"
+fi
+
+# 5a. The IPC metadata parser must preserve escaped Markdown table pipes and
+#     normalize documented function signatures to their QML function names.
+if [ -f scripts/lib/ipc-reference.md ]; then
+  if command -v python3 >/dev/null 2>&1 && [ -f scripts/test-ipc-registry-generator.py ]; then
+    echo "[IPC] registry Markdown parser"
+    python3 scripts/test-ipc-registry-generator.py \
+      || note "IPC registry Markdown parser regression failed"
+  else
+    note "python3 and scripts/test-ipc-registry-generator.py are required for IPC registry parser validation"
+  fi
+
+  # 5b. Generated IPC CLI registry must be in sync with scripts/lib/ipc-reference.md + QML targets.
+  if command -v python3 >/dev/null 2>&1 && [ -f scripts/lib/generate-ipc-registry.py ]; then
+    echo "[IPC] generated CLI registry freshness"
+    python3 scripts/lib/generate-ipc-registry.py --check >/dev/null 2>&1 \
+      || note "scripts/lib/ipc-registry.sh is stale — run: python3 scripts/lib/generate-ipc-registry.py"
+  fi
+else
+  note "scripts/lib/ipc-reference.md is missing"
+fi
+
+# 6. If the Phase 1 Equalizer service exists, ARCHITECTURE.md must distinguish the
+#    implemented backend contract from stabilization work and deferred UI scope.
+#    This prevents roadmap text from regressing to treating all Equalizer work as
+#    either fully shipped or entirely hypothetical.
+equalizer_service="services/deferred/EqualizerService.qml"
+arch_doc="ARCHITECTURE.md"
+echo "[roadmap] Equalizer implementation states"
+if [ -f "$equalizer_service" ] && [ -f "$arch_doc" ]; then
+  grep -Fq 'property bool enabled: false' "$equalizer_service" \
+    || note "EqualizerService no longer exposes the disabled-by-default Phase 1 contract"
+  grep -Fq '## Equalizer implementation status' "$arch_doc" \
+    || note "ARCHITECTURE.md no longer has an Equalizer implementation-status section"
+  for state in Implemented Stabilizing Planned; do
+    grep -Fq "### $state" "$arch_doc" \
+      || note "ARCHITECTURE.md Equalizer roadmap no longer distinguishes $state work"
+  done
+  grep -Fq '`EqualizerService.qml` provides the Phase 1 backend/service contract and is disabled by default.' "$arch_doc" \
+    || note "ARCHITECTURE.md no longer identifies the implemented disabled-by-default Equalizer Phase 1 backend"
+  grep -Fq 'planned/deferred rather than current release prerequisites' "$arch_doc" \
+    || note "ARCHITECTURE.md no longer keeps the future Equalizer presentation outside current release prerequisites"
+fi
+
+[ "$fail" -eq 0 ] && echo "OK - docs and translations match code." || echo "DRIFT FOUND (see above)."
+exit "$fail"

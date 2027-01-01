@@ -1,0 +1,321 @@
+{
+  "integrations": [
+    "tlp",
+    "thinkfan",
+    "nexus",
+    "spaced_repetition",
+    "exercises_tracker",
+    "alis_files",
+    "local_music",
+    "planner",
+    "tailscale"
+  ],
+  "builtinPlugins": [
+    "alis_files",
+    "local_music",
+    "nexus",
+    "spaced_repetition",
+    "exercises_tracker",
+    "planner"
+  ],
+  "dependencies": {
+    "alis_files": {
+      "userSpace": true,
+      "builtIn": true,
+      "requiresSystemHelpers": false,
+      "packages": [
+        "gtk4",
+        "rust"
+      ],
+      "binaries": [
+        "python3"
+      ],
+      "helpers": [],
+      "setupCommand": "",
+      "helpersCommand": "",
+      "note": "Built-in user-space GTK4 file manager (compiled locally on install/update; no root helpers needed)."
+    },
+    "local_music": {
+      "userSpace": true,
+      "builtIn": true,
+      "requiresSystemHelpers": false,
+      "packages": [
+        "python3",
+        "mpd"
+      ],
+      "binaries": [
+        "python3"
+      ],
+      "helpers": [],
+      "setupCommand": "",
+      "helpersCommand": "",
+      "note": "Built-in user-space MPD local music player (optional mpd daemon; compiles alis-mpdd locally when Cargo is available, falls back to Python)."
+    },
+    "nexus": {
+      "userSpace": true,
+      "builtIn": true,
+      "removable": false,
+      "requiresSystemHelpers": false,
+      "packages": [
+        "python3"
+      ],
+      "binaries": [
+        "python3"
+      ],
+      "helpers": [],
+      "setupCommand": "",
+      "helpersCommand": "",
+      "note": "Built-in primary database plugin for Alis (cannot be uninstalled; can be disabled in Settings)."
+    },
+    "spaced_repetition": {
+      "userSpace": true,
+      "builtIn": true,
+      "requiresSystemHelpers": false,
+      "packages": [
+        "python3"
+      ],
+      "binaries": [
+        "python3"
+      ],
+      "helpers": [],
+      "setupCommand": "",
+      "helpersCommand": "",
+      "note": "User-space plugin (requires Python 3 for word lookup; no root helpers needed)."
+    },
+    "exercises_tracker": {
+      "userSpace": true,
+      "builtIn": true,
+      "requiresSystemHelpers": false,
+      "packages": [
+        "python3"
+      ],
+      "binaries": [
+        "python3"
+      ],
+      "helpers": [],
+      "setupCommand": "",
+      "helpersCommand": "",
+      "note": "User-space plugin (requires Python 3 for safe photo import; no root helpers needed)."
+    },
+    "planner": {
+      "userSpace": true,
+      "builtIn": true,
+      "requiresSystemHelpers": false,
+      "packages": [
+        "python3"
+      ],
+      "binaries": [
+        "python3"
+      ],
+      "helpers": [],
+      "setupCommand": "",
+      "helpersCommand": "",
+      "note": "Built-in Weekly/Yearly Planner with Calendar, Events, Smart Route Map, and Google Calendar sync (no root helpers needed)."
+    },
+    "tlp": {
+      "userSpace": false,
+      "requiresSystemHelpers": true,
+      "helpersScope": "tlp",
+      "packages": [
+        "tlp",
+        "alis-deps"
+      ],
+      "binaries": [
+        "tlp"
+      ],
+      "helpers": [
+        "/usr/libexec/alis-battery-charge-limit",
+        "/usr/libexec/alis-intergration-system-provision"
+      ],
+      "setupCommand": "./setup install-deps",
+      "helpersCommand": "./setup integrations install tlp",
+      "removeHelpersCommand": "./setup integrations remove tlp",
+      "note": "Requires tlp (via ./setup install-deps / alis-deps) and TLP battery helpers (./setup integrations install tlp)."
+    },
+    "thinkfan": {
+      "userSpace": false,
+      "requiresSystemHelpers": true,
+      "helpersScope": "thinkfan",
+      "packages": [
+        "thinkfan",
+        "alis-deps"
+      ],
+      "binaries": [
+        "thinkfan"
+      ],
+      "helpers": [
+        "/usr/libexec/alis-thinkfan",
+        "/usr/libexec/alis-intergration-system-provision"
+      ],
+      "setupCommand": "./setup install-deps",
+      "helpersCommand": "./setup integrations install thinkfan",
+      "removeHelpersCommand": "./setup integrations remove thinkfan",
+      "note": "Requires thinkfan (via ./setup install-deps / alis-deps) and Thinkfan helpers (./setup integrations install thinkfan)."
+    },
+    "tailscale": {
+      "userSpace": true,
+      "requiresSystemHelpers": false,
+      "packages": [
+        "tailscale"
+      ],
+      "binaries": [
+        "tailscale"
+      ],
+      "helpers": [],
+      "setupCommand": "sudo pacman -S tailscale && sudo systemctl enable --now tailscaled",
+      "helpersCommand": "",
+      "note": "Optional user-space Tailscale tray manager (exit nodes, peers, latency ping, SSH & netcheck; requires tailscale CLI & tailscaled)."
+    }
+  },
+  "settings": {
+    "tlp": "plugins/tlp/modules/settings/TlpPowerSettings.qml",
+    "nexus": "plugins/nexus/modules/settings/NexusThemeSettings.qml",
+    "nexusTodo": "plugins/nexus/modules/settings/NexusTodoSettings.qml",
+    "tlpRow": "plugins/tlp/modules/settings/TlpSettingRow.qml",
+    "thinkfan": "plugins/thinkfan/modules/settings/ThinkfanSettings.qml",
+    "spacedRepetition": "plugins/spaced_repetition/modules/settings/DashboardSpacedRepetitionSettings.qml",
+    "exercisesTracker": "plugins/exercises_tracker/modules/settings/DashboardExercisesTrackerSettings.qml",
+    "alisFiles": "plugins/alis_files/modules/settings/AlisFilesSettings.qml",
+    "localMusic": "plugins/local_music/modules/settings/DashboardMusicSettings.qml",
+    "planner": "plugins/planner/modules/settings/PlannerSettings.qml",
+    "tailscale": "plugins/tailscale/modules/settings/TailscaleSettings.qml"
+  },
+  "views": {
+    "nexusWorkspace": "plugins/nexus/modules/nexus/NexusWorkspace.qml",
+    "alisFilesWorkspace": "plugins/alis_files/modules/files/AlisFilesOverlayWorkspace.qml",
+    "spacedRepetitionDashboard": "plugins/spaced_repetition/modules/dashboard/DashboardSpacedRepetition.qml",
+    "spacedRepetitionWorkspace": "plugins/spaced_repetition/modules/dashboard/SpacedRepetitionStandaloneWorkspace.qml",
+    "exercisesTrackerDashboard": "plugins/exercises_tracker/modules/dashboard/DashboardExercisesTracker.qml",
+    "exercisesTrackerWorkspace": "plugins/exercises_tracker/modules/dashboard/ExercisesTrackerStandaloneWorkspace.qml",
+    "localMusicDashboard": "plugins/local_music/modules/dashboard/DashboardMusic.qml",
+    "localMusicWorkspace": "plugins/local_music/modules/dashboard/LocalMusicStandaloneWorkspace.qml",
+    "plannerWorkspace": "plugins/planner/modules/planner/PlannerStandaloneWorkspace.qml",
+    "tailscaleTrayPopup": "plugins/tailscale/modules/tray/TailscaleTrayPopup.qml"
+  },
+  "backends": {
+    "managedTodo": "plugins/nexus/services/NexusTodoBackend.qml",
+    "dailyTodo": "plugins/nexus/services/DailyNoteTodoBackend.qml"
+  },
+  "scripts": {
+    "spacedRepetitionLookup": "plugins/spaced_repetition/scripts/integrations/lookup_word_level.py",
+    "exercisesTrackerHelper": "plugins/exercises_tracker/scripts/integrations/exercises_tracker.py",
+    "alisFilesInstaller": "plugins/alis_files/scripts/install_alis_files.py",
+    "localMusicInstaller": "plugins/local_music/scripts/install_local_music.py",
+    "plannerGoogleCalendar": "plugins/planner/scripts/google_calendar_sync.py"
+  },
+  "plugins": [
+    {
+      "id": "tlp",
+      "name": "TLP",
+      "icon": "battery_saver",
+      "helpersScope": "tlp",
+      "capabilities": [
+        {
+          "id": "power",
+          "name": "Power",
+          "settings": "tlp"
+        }
+      ]
+    },
+    {
+      "id": "thinkfan",
+      "name": "Thinkfan",
+      "icon": "mode_fan",
+      "helpersScope": "thinkfan",
+      "capabilities": [
+        {
+          "id": "cooling",
+          "name": "Cooling",
+          "settings": "thinkfan"
+        }
+      ]
+    },
+    {
+      "id": "nexus",
+      "name": "Nexus",
+      "icon": "hub",
+      "builtIn": true,
+      "removable": false,
+      "capabilities": [
+        {
+          "id": "workspace",
+          "name": "Nexus & Vault",
+          "settings": "nexus"
+        }
+      ]
+    },
+    {
+      "id": "spaced_repetition",
+      "name": "Spaced Repetition",
+      "icon": "school",
+      "capabilities": [
+        {
+          "id": "vocabulary",
+          "name": "Vocabulary & Cards",
+          "settings": "spacedRepetition"
+        }
+      ]
+    },
+    {
+      "id": "exercises_tracker",
+      "name": "Exercises Tracker",
+      "icon": "fitness_center",
+      "capabilities": [
+        {
+          "id": "workouts",
+          "name": "Workouts & Body Tracker",
+          "settings": "exercisesTracker"
+        }
+      ]
+    },
+    {
+      "id": "alis_files",
+      "name": "Alis Files",
+      "icon": "folder_open",
+      "capabilities": [
+        {
+          "id": "files",
+          "name": "File Manager",
+          "settings": "alisFiles"
+        }
+      ]
+    },
+    {
+      "id": "local_music",
+      "name": "Local Music",
+      "icon": "library_music",
+      "capabilities": [
+        {
+          "id": "music",
+          "name": "Local Music (MPD)",
+          "settings": "localMusic"
+        }
+      ]
+    },
+    {
+      "id": "planner",
+      "name": "Planner",
+      "icon": "calendar_month",
+      "builtIn": true,
+      "capabilities": [
+        {
+          "id": "schedule",
+          "name": "Planner, Calendar & Maps",
+          "settings": "planner"
+        }
+      ]
+    },
+    {
+      "id": "tailscale",
+      "name": "Tailscale",
+      "icon": "lan",
+      "capabilities": [
+        {
+          "id": "tailnet",
+          "name": "Tailnet & Tray",
+          "settings": "tailscale"
+        }
+      ]
+    }
+  ]
+}

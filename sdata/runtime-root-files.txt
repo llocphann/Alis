@@ -1,0 +1,3 @@
+setup
+go.mod
+qmldir

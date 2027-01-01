@@ -1,0 +1,75 @@
+pkgname=alis-meta
+pkgver=r0.g0000000
+pkgrel=1
+pkgdesc='Full Alis desktop experience meta-package'
+arch=(any)
+url='https://github.com/llocphann/Alis'
+license=('GPL-3.0-only')
+source=()
+sha256sums=()
+depends=(
+  adw-gtk-theme
+  adwaita-icon-theme
+  alis-shell
+  blueman
+  breeze-icons
+  capitaine-cursors
+  darkly-bin
+  ddcutil
+  eza
+  ffmpeg
+  fontconfig
+  fprintd
+  frameworkintegration
+  geoclue
+  git
+  glib2
+  gnome-keyring
+  hicolor-icon-theme
+  kdecoration
+  kitty
+  kvantum
+  libdbusmenu-gtk3
+  mission-center
+  mpv
+  gtk4
+  nm-connection-editor
+  otf-space-grotesk
+  papirus-icon-theme
+  pavucontrol
+  plasma-browser-integration
+  plasma-integration
+  qt6-avif-image-plugin
+  qt6-svg
+  qt6-virtualkeyboard
+  qt6ct
+  ripgrep
+  sddm
+  sound-theme-freedesktop
+  starship
+  tesseract
+  tesseract-data-eng
+  tesseract-data-spa
+  ttf-dejavu
+  ttf-liberation
+  ttf-roboto
+  ttf-roboto-mono
+  upower
+  wget
+  wf-recorder
+  whitesur-icon-theme
+)
+optdepends=(
+  'easyeffects: optional audio effects and equalizer backend'
+  'lsp-plugins-lv2: optional LV2 equalizer plugin for EasyEffects'
+  'millennium-bin: Steam theming via Millennium (requires steam)'
+  'mpd: optional Music Player Daemon for Local Music plugin'
+  'mpd-mpris: optional external MPD MPRIS bridge (Local Music plugin provides built-in MPRIS)'
+  'polkit-gnome: optional standalone polkit agent (Alis ships a built-in Quickshell Polkit agent)'
+  'socat: optional EasyEffects control transport for equalizer'
+  'swaylock: optional fallback screen locker (Alis ships a built-in Quickshell lockscreen)'
+)
+
+package() {
+  :
+}

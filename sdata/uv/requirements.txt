@@ -1,0 +1,3 @@
+# Optional Python dependencies for Alis
+# Core runtime is handled natively by Rust (alis-theme & alis-native); no .venv is required.
+# AI cutout (`wallfx`) uses its own opt-in isolated environment on demand.

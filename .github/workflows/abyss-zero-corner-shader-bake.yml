@@ -1,0 +1,43 @@
+name: Verify Abyss R02 Corner Shader
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "modules/abyss/looks/AbyssField.frag"
+      - "modules/abyss/looks/AbyssField.frag.qsb"
+      - ".github/workflows/abyss-zero-corner-shader-bake.yml"
+  pull_request:
+    paths:
+      - "modules/abyss/looks/AbyssField.frag"
+      - "modules/abyss/looks/AbyssField.frag.qsb"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    container: debian:sid
+    steps:
+      - name: Install deterministic shader tools
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git ca-certificates python3 qt6-shader-baker nodejs
+      - name: Checkout exact source revision
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify source regression and reproducible QSB parity
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$PWD"
+          node scripts/test-abyss-zero-corners.mjs
+          QSB="$(command -v qsb || true)"
+          if [ -z "$QSB" ]; then QSB=/usr/lib/qt6/bin/qsb; fi
+          "$QSB" --version
+          "$QSB" --qt6 -o /tmp/AbyssField.frag.qsb modules/abyss/looks/AbyssField.frag
+          "$QSB" --qt6 -o /tmp/AbyssField.check.qsb modules/abyss/looks/AbyssField.frag
+          cmp /tmp/AbyssField.frag.qsb /tmp/AbyssField.check.qsb
+          python3 scripts/lib/verify-qsb-parity.py "$QSB" modules/abyss/looks/AbyssField.frag.qsb /tmp/AbyssField.frag.qsb

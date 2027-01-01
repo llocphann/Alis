@@ -1,0 +1,48 @@
+name: Verify Screen Edge Analytic Shader
+
+on:
+  push:
+    paths:
+      - ".github/workflows/screen-edge-shader-bake.yml"
+      - "modules/screenCorners/ScreenEdgeField.frag"
+      - "modules/screenCorners/ScreenEdgeField.frag.qsb"
+  pull_request:
+    paths:
+      - "modules/screenCorners/ScreenEdgeField.frag"
+      - "modules/screenCorners/ScreenEdgeField.frag.qsb"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    container: debian:sid
+    steps:
+      - name: Install deterministic tools
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates python3 qt6-shader-baker
+
+      - name: Checkout source
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Verify reproducible Screen Edge QSB parity
+        run: |
+          set -euo pipefail
+          QSB="$(command -v qsb || true)"
+          if [ -z "$QSB" ]; then QSB=/usr/lib/qt6/bin/qsb; fi
+          "$QSB" --version
+
+          src=modules/screenCorners/ScreenEdgeField.frag
+          out=/tmp/ScreenEdgeField.frag.qsb
+          second=/tmp/ScreenEdgeField.second.frag.qsb
+
+          "$QSB" --qt6 -o "$out" "$src"
+          "$QSB" --qt6 -o "$second" "$src"
+          cmp "$second" "$out"
+          python3 scripts/lib/verify-qsb-parity.py "$QSB" "${src}.qsb" "$out"
+
+          sha256sum "$src" "$out"

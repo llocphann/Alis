@@ -1,0 +1,9 @@
+{
+  "id": "chrome",
+  "label": "Web browsers",
+  "module": "40-chrome.sh",
+  "category": "browser",
+  "inputs": ["app-palette.json", "palette.json"],
+  "description": "Apply generated wallpaper colors across Zen Browser, Brave, Vivaldi, Chrome, Chromium, Edge, and Firefox.",
+  "configKey": "appearance.wallpaperTheming.enableChrome"
+}

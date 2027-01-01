@@ -1,0 +1,1008 @@
+import qs
+import qs.services
+import qs.services.deferred
+import qs.modules.common
+import qs.modules.common.functions
+import qs.modules.common.perimeter
+import qs.modules.common.widgets
+import qs.modules.overview as OverviewModule
+import QtQuick
+import QtQuick.Layouts
+import Quickshell
+import Quickshell.Widgets
+import Quickshell.Wayland
+import Quickshell.Io
+
+Scope {
+    id: root
+    property bool _destroyed: false
+    property bool _presentedOpen: false
+    property real _surfaceOffsetScale: 1
+    readonly property real _surfaceRevealProgress: 1 - root._surfaceOffsetScale
+    readonly property real _contentPadding: 10
+    readonly property real _screenEdgeThickness: Math.max(1, Math.min(32,
+        Math.round(Config.options?.appearance?.screenEdge?.width ?? 10)))
+    readonly property bool _edgeShadowEnabled:
+        Config.options?.appearance?.screenEdge?.physicalShadow?.enabled ?? true
+    readonly property real _edgeShadowExtent: Math.max(0, Math.min(32,
+        Math.round(Config.options?.appearance?.screenEdge?.physicalShadow?.size ?? 15)))
+    readonly property real _edgeShadowOpacity: Math.max(0, Math.min(1.0,
+        Number(Config.options?.appearance?.screenEdge?.physicalShadow?.opacity ?? 0.70)))
+    readonly property color _edgeShadowColor:
+        Qt.alpha(Appearance.m3colors.m3shadow, root._edgeShadowOpacity)
+
+    Behavior on _surfaceOffsetScale {
+        enabled: Appearance.animationsEnabled
+        NumberAnimation {
+            duration: SurfaceMotion.duration
+            easing.type: SurfaceMotion.easingType
+        }
+    }
+
+    function _targetsBarOutput(outputName): bool {
+        const screens = Config.options?.bar?.screenList ?? []
+        if (!screens || screens.length === 0)
+            return true
+        return String(outputName ?? "").length > 0 && screens.includes(outputName)
+    }
+
+    function _bottomOwnerThickness(outputName): real {
+        const bottomBarOwnsEdge =
+            (Config.options?.panelFamily ?? "ii") === "ii"
+            && GlobalStates.barOpen
+            && !GlobalStates.widgetEditMode
+            && !(Config.options?.bar?.autoHide?.enable ?? false)
+            && !(Config.options?.bar?.vertical ?? false)
+            && (Config.options?.bar?.bottom ?? false)
+            && (Config.options?.enabledPanels ?? []).includes("iiBar")
+            && root._targetsBarOutput(outputName)
+        return bottomBarOwnsEdge
+            ? Appearance.sizes.barHeight
+            : root._screenEdgeThickness
+    }
+
+    function _clipboardAnchorRect(outputWidth, outputHeight, outputName) {
+        const thickness = root._bottomOwnerThickness(outputName)
+        const extent = Math.max(1, Math.min(
+            root.panelWidth,
+            outputWidth - root._screenEdgeThickness * 2))
+        return Qt.rect((outputWidth - extent) / 2,
+            outputHeight - thickness, extent, thickness)
+    }
+
+    function _log(...args): void {
+        if (Quickshell.env("QS_DEBUG") === "1") console.log(...args);
+    }
+
+    property int panelWidth: 600
+    property int panelMaxHeight: 700
+    property string searchText: ""
+    property int totalCount: 0
+    property int matchCount: 0
+    property bool showKeyboardHints: false
+    property string lastCopiedEntry: ""
+    property bool showClearConfirmation: false
+    property bool navigateMode: false
+
+    Timer {
+        id: searchDebounce
+        interval: 70
+        repeat: false
+        onTriggered: {
+            if (GlobalStates.clipboardOpen)
+                root.updateFilteredModel()
+        }
+    }
+
+    function formatCliphistName(entry) {
+        let cleaned = StringUtils.cleanCliphistEntry(entry)
+        if (Cliphist.entryIsImage(entry)) {
+            cleaned = cleaned.replace(/^\s*\[\[.*?\]\]\s*/, "")
+        }
+        const unwrapped = StringUtils.cliphistMarkupPreview(cleaned)
+        if (unwrapped !== cleaned)
+            cleaned = unwrapped.length > 0 ? unwrapped : Translation.tr("Rich text")
+        cleaned = StringUtils.sanitizeDisplayText(cleaned)
+        return cleaned.trim()
+    }
+
+    function updateFilteredModel() {
+        const entries = Cliphist.entries
+        const entryCount = entries.length
+
+        filteredClipboardModel.clear()
+
+        const trimmedSearch = searchText.trim().toLowerCase()
+        const hasSearch = trimmedSearch.length > 0
+        const filterEntries = hasSearch ? Cliphist.filterEntries() : []
+        let matches = 0
+        let outputIndex = 0
+        let firstMatchIndex = -1
+
+        // Pinned entries always lead the list, in both filter and navigate mode.
+        const pins = Cliphist.pinned
+        for (let i = 0; i < pins.length; i++) {
+            const preview = Cliphist.pinPreview(pins[i])
+            const hit = !hasSearch || preview.toLowerCase().includes(trimmedSearch)
+            if (hasSearch && hit) matches++
+            if (hit || navigateMode) {
+                if (hasSearch && navigateMode && hit && firstMatchIndex < 0)
+                    firstMatchIndex = outputIndex
+                filteredClipboardModel.append({ "rawEntry": "", "pinText": pins[i], "isPin": true, "isMatch": hit })
+                outputIndex++
+            }
+        }
+
+        if (hasSearch && navigateMode) {
+            // Navigate mode: show ALL entries, mark which ones match
+            for (let i = 0; i < entryCount; i++) {
+                const entry = entries[i]
+                const content = filterEntries[i]?.iiKey ?? formatCliphistName(entry).toLowerCase()
+                const hit = content.includes(trimmedSearch)
+                if (hit) {
+                    matches++
+                    if (firstMatchIndex < 0)
+                        firstMatchIndex = outputIndex
+                }
+                filteredClipboardModel.append({ "rawEntry": entry, "pinText": "", "isPin": false, "isMatch": hit })
+                outputIndex++
+            }
+        } else {
+            // Filter mode: only include matching entries
+            for (let i = 0; i < entryCount; i++) {
+                const entry = entries[i]
+                if (!hasSearch) {
+                    filteredClipboardModel.append({ "rawEntry": entry, "pinText": "", "isPin": false, "isMatch": true })
+                    outputIndex++
+                } else {
+                    const content = filterEntries[i]?.iiKey ?? formatCliphistName(entry).toLowerCase()
+                    if (content.includes(trimmedSearch)) {
+                        filteredClipboardModel.append({ "rawEntry": entry, "pinText": "", "isPin": false, "isMatch": true })
+                        outputIndex++
+                        matches++
+                    }
+                }
+            }
+        }
+
+        totalCount = filteredClipboardModel.count
+        matchCount = matches
+
+        if (hasSearch && navigateMode && matches > 0) {
+            // Auto-scroll to first match
+            listView.currentIndex = firstMatchIndex
+            listView.positionViewAtIndex(firstMatchIndex, ListView.Center)
+        } else if (totalCount > 0 && typeof listView !== "undefined" && listView) {
+            listView.currentIndex = 0
+        }
+    }
+
+    // The panel window is hidden, not destroyed, on close, so the ListView keeps
+    // the contentY it was left at. Rebuilding the model does not reset it, and
+    // neither does `currentIndex = 0`: on open the model is rebuilt while the
+    // window is still invisible, so the view never lays out and the highlight
+    // never scrolls anything. positionViewAtBeginning() forces the layout, which
+    // is the only thing that actually moves contentY back to the top.
+    property bool pendingViewReset: false
+
+    function resetViewPosition(): void {
+        if (typeof listView === "undefined" || !listView) return
+        listView.currentIndex = filteredClipboardModel.count > 0 ? 0 : -1
+        listView.positionViewAtBeginning()
+    }
+
+    function jumpToNextMatch() {
+        const count = filteredClipboardModel.count
+        if (count === 0) return
+        const start = listView.currentIndex
+        for (let i = 1; i <= count; i++) {
+            const idx = (start + i) % count
+            if (filteredClipboardModel.get(idx).isMatch) {
+                listView.currentIndex = idx
+                listView.positionViewAtIndex(idx, ListView.Center)
+                return
+            }
+        }
+    }
+
+    function jumpToPrevMatch() {
+        const count = filteredClipboardModel.count
+        if (count === 0) return
+        const start = listView.currentIndex
+        for (let i = 1; i <= count; i++) {
+            const idx = (start - i + count) % count
+            if (filteredClipboardModel.get(idx).isMatch) {
+                listView.currentIndex = idx
+                listView.positionViewAtIndex(idx, ListView.Center)
+                return
+            }
+        }
+    }
+
+    function handlePanelKey(event, fromSearchField): bool {
+        if (!GlobalStates.clipboardOpen)
+            return false
+
+        function currentRow() {
+            const idx = listView.currentIndex
+            if (idx < 0 || idx >= filteredClipboardModel.count)
+                return null
+            return filteredClipboardModel.get(idx)
+        }
+
+        if (event.key === Qt.Key_Escape) {
+            if (root.showClearConfirmation) {
+                root.cancelClear()
+            } else if (root.searchText.length > 0 || searchField.text.length > 0) {
+                searchField.text = ""
+                root.searchText = ""
+                keyHandler.forceActiveFocus()
+            } else {
+                GlobalStates.clipboardOpen = false
+            }
+            event.accepted = true
+            return true
+        }
+        if ((event.modifiers & Qt.AltModifier) && !(event.modifiers & Qt.ControlModifier)
+                && event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
+            listView.activateIndex(event.key - Qt.Key_1)
+            event.accepted = true
+            return true
+        }
+        if (event.key === Qt.Key_F && (event.modifiers & Qt.ControlModifier)) {
+            searchField.forceActiveFocus()
+            searchField.selectAll()
+            event.accepted = true
+            return true
+        }
+        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            listView.activateCurrent()
+            event.accepted = true
+            return true
+        }
+        if (event.key === Qt.Key_Down) {
+            listView.moveNext()
+            event.accepted = true
+            return true
+        }
+        if (event.key === Qt.Key_Up) {
+            listView.movePrevious()
+            event.accepted = true
+            return true
+        }
+        if (!fromSearchField && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
+            if (event.key === Qt.Key_Right || event.key === Qt.Key_J || event.key === Qt.Key_L) {
+                listView.moveNext()
+                event.accepted = true
+                return true
+            }
+            if (event.key === Qt.Key_Left || event.key === Qt.Key_K || event.key === Qt.Key_H) {
+                listView.movePrevious()
+                event.accepted = true
+                return true
+            }
+        }
+        if (event.key === Qt.Key_Delete && (event.modifiers & Qt.ShiftModifier)) {
+            root.clearAll()
+            event.accepted = true
+            return true
+        }
+        if (!fromSearchField && event.key === Qt.Key_Delete && event.modifiers === Qt.NoModifier) {
+            const row = currentRow()
+            if (row !== null) {
+                if (row.isPin) Cliphist.unpin(row.pinText)
+                else root.deleteEntry(row.rawEntry)
+                event.accepted = true
+                return true
+            }
+        }
+        if (event.key === Qt.Key_C && (event.modifiers & Qt.ControlModifier)) {
+            if (fromSearchField && String(searchField.selectedText ?? "").length > 0)
+                return false
+            const row = currentRow()
+            if (row !== null) {
+                if (row.isPin) root.copyPinnedText(row.pinText)
+                else root.copyEntry(row.rawEntry)
+                event.accepted = true
+                return true
+            }
+        }
+        if (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)) {
+            const row = currentRow()
+            if (row !== null) {
+                const pinnedAs = row.isPin ? row.pinText : Cliphist.pinnedTextFor(row.rawEntry)
+                if (pinnedAs.length > 0) Cliphist.unpin(pinnedAs)
+                else if (Cliphist.isPinnable(row.rawEntry)) Cliphist.pinEntry(row.rawEntry)
+                event.accepted = true
+                return true
+            }
+        }
+        if ((event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier)))
+                && root.navigateMode && root.searchText.length > 0) {
+            root.jumpToPrevMatch()
+            event.accepted = true
+            return true
+        }
+        if (event.key === Qt.Key_Tab && root.navigateMode && root.searchText.length > 0) {
+            root.jumpToNextMatch()
+            event.accepted = true
+            return true
+        }
+        if (event.key === Qt.Key_F10) {
+            root.showKeyboardHints = !root.showKeyboardHints
+            event.accepted = true
+            return true
+        }
+        return false
+    }
+
+    function open() {
+        GlobalStates.clipboardOpen = true
+    }
+
+    function close() {
+        GlobalStates.clipboardOpen = false
+    }
+
+    function toggle() {
+        GlobalStates.clipboardOpen = !GlobalStates.clipboardOpen
+    }
+
+    function copyEntry(entry) {
+        _log("[ClipboardPanel] copyEntry", String(entry).slice(0, 120))
+        lastCopiedEntry = entry
+        Cliphist.copy(entry)
+        GlobalStates.clipboardOpen = false
+    }
+
+    function copyPinnedText(text) {
+        Quickshell.clipboardText = text
+        GlobalStates.clipboardOpen = false
+    }
+
+    function deleteEntry(entry) {
+        Cliphist.deleteEntry(entry)
+    }
+
+    function clearAll() {
+        if (!showClearConfirmation) {
+            showClearConfirmation = true
+            return
+        }
+        Cliphist.wipe()
+        showClearConfirmation = false
+        // Reset model and count immediately so the UI reflects the wipe
+        // (the async refresh would miss because the panel closes below)
+        filteredClipboardModel.clear()
+        totalCount = 0
+        GlobalStates.clipboardOpen = false
+    }
+
+    function cancelClear() {
+        showClearConfirmation = false
+    }
+
+    function refresh() {
+        _log("[ClipboardPanel] Refreshing clipboard via Cliphist service...")
+        Cliphist.refresh()
+    }
+
+    function prepareOpen(): void {
+        searchDebounce.stop()
+        refresh()
+        searchText = ""
+        if (typeof searchField !== "undefined" && searchField && searchField.text.length > 0)
+            searchField.text = ""
+        navigateMode = false
+        showClearConfirmation = false
+        pendingViewReset = true
+        updateFilteredModel()
+        resetViewPosition()
+        Qt.callLater(() => {
+            if (typeof root === "undefined" || !root || root._destroyed) return
+            if (typeof keyHandler !== "undefined" && keyHandler)
+                keyHandler.forceActiveFocus()
+            root.resetViewPosition()
+        })
+    }
+
+    function presentOpen(): void {
+        prepareOpen()
+        root._presentedOpen = true
+        root._surfaceOffsetScale = 1
+        Qt.callLater(() => {
+            if (typeof root === "undefined" || !root || root._destroyed) return
+            if (GlobalStates.clipboardOpen)
+                root._surfaceOffsetScale = 0
+        })
+    }
+
+    Component.onCompleted: if (GlobalStates.clipboardOpen) root.presentOpen()
+    Component.onDestruction: {
+        root._destroyed = true
+        searchDebounce.stop()
+        _closeTimer.stop()
+    }
+
+    Connections {
+        target: Cliphist
+        function onEntriesChanged() {
+            // Only update model if clipboard panel is open to avoid lag
+            if (!GlobalStates.clipboardOpen) return
+            root.updateFilteredModel()
+            // The refresh started on open is asynchronous: these entries land
+            // once the panel is already on screen and rebuild the model under
+            // it, undoing the reset done at open time.
+            if (root.pendingViewReset) {
+                root.pendingViewReset = false
+                Qt.callLater(() => {
+                    if (typeof root !== "undefined" && root && !root._destroyed)
+                        root.resetViewPosition()
+                })
+            }
+        }
+        function onPinnedChanged() {
+            if (GlobalStates.clipboardOpen) {
+                Qt.callLater(() => {
+                    if (typeof root !== "undefined" && root && !root._destroyed)
+                        root._presentedOpen = GlobalStates.clipboardOpen
+                })
+                root.updateFilteredModel()
+            }
+        }
+    }
+
+    ListModel {
+        id: filteredClipboardModel
+    }
+
+    Connections {
+        target: GlobalStates
+        function onClipboardOpenChanged() {
+            if (GlobalStates.clipboardOpen) {
+                // Always refresh on open. Skipping it for 5s after a panel copy
+                // was meant to keep the list from reordering under the cursor,
+                // but cliphist has already moved that entry to the top by then:
+                // the panel just showed a stale order, so the entry you copied
+                // last appeared wherever it used to be instead of first — and a
+                // copy made outside the panel in that window did not show up.
+                root.presentOpen()
+            } else {
+                root._presentedOpen = false
+                root._surfaceOffsetScale = 1
+                root.pendingViewReset = false
+            }
+        }
+    }
+
+    PanelWindow {
+        id: window
+
+        Component.onCompleted: visible = GlobalStates.clipboardOpen
+
+        Connections {
+            target: GlobalStates
+            function onClipboardOpenChanged() {
+                if (GlobalStates.clipboardOpen) {
+                    _closeTimer.stop()
+                    window.visible = true
+                } else {
+                    _closeTimer.restart()
+                }
+            }
+        }
+
+        Timer {
+            id: _closeTimer
+            interval: Appearance.animationsEnabled ? SurfaceMotion.duration + 16 : 1
+            onTriggered: window.visible = false
+        }
+
+        exclusionMode: ExclusionMode.Ignore
+        color: "transparent"
+        WlrLayershell.namespace: "quickshell:clipboardPanel"
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.keyboardFocus: GlobalStates.clipboardOpen ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+        anchors {
+            top: true
+            bottom: true
+            left: true
+            right: true
+        }
+
+        Item {
+            id: keyHandler
+            anchors.fill: parent
+            focus: GlobalStates.clipboardOpen
+
+            Keys.onPressed: function (event) {
+                root.handlePanelKey(event, false)
+            }
+        }
+
+        // Scrim backdrop for glass styles
+        Rectangle {
+            anchors.fill: parent
+            color: Appearance.colors.colScrim
+            visible: Appearance.auroraEverywhere
+            opacity: root._presentedOpen ? 1 : 0
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Appearance.calcEffectiveDuration(200)
+                    easing.type: Easing.OutCubic
+                }
+            }
+        }
+
+        // Click outside the panel to close
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton
+            onClicked: mouse => {
+                const body = clipboardGeometry.visibleBodyRect
+                const inside = body.width > 0 && body.height > 0
+                    && mouse.x >= body.x && mouse.x <= body.x + body.width
+                    && mouse.y >= body.y && mouse.y <= body.y + body.height
+                if (!inside)
+                    GlobalStates.clipboardOpen = false
+                else
+                    mouse.accepted = false
+            }
+        }
+
+        ConnectedSurfaceGeometry {
+            id: clipboardGeometry
+            edge: "bottom"
+            alignment: "center"
+            outputRect: Qt.rect(0, 0, window.width, window.height)
+            anchorRect: root._clipboardAnchorRect(
+                window.width,
+                window.height,
+                String(window.screen?.name ?? ""))
+            bodySize: Qt.size(
+                Math.max(1, root.panelWidth),
+                Math.max(1, Math.min(
+                    root.panelMaxHeight,
+                    contentColumn.implicitHeight + root._contentPadding * 2)))
+            outerRadius: PerimeterTokens.popupRadius
+            screenMargin: root._screenEdgeThickness
+            connectorLength: 0
+            seamOverlap: PerimeterTokens.abyssWeldDepth
+            progress: root._surfaceRevealProgress
+            devicePixelRatio: window.devicePixelRatio
+        }
+
+        ConnectedSurfaceRevealClip {
+            id: clipboardRevealClip
+            geometry: clipboardGeometry
+
+            ConnectedSurfaceAbyssFrame {
+                id: clipboardFrame
+                anchors.fill: parent
+                geometry: clipboardGeometry
+                fillColor: Appearance.colors.colLayer0
+                borderColor: Appearance.colors.colLayer0Border
+                borderWidth: 0
+                fuseDepth: PerimeterTokens.abyssFuseDepth
+                externalFrameThickness: root._screenEdgeThickness
+                shadowEnabled: root._edgeShadowEnabled
+                    && root._edgeShadowExtent > 0
+                    && root._edgeShadowOpacity > 0
+                shadowExtent: root._edgeShadowExtent
+                shadowColor: root._edgeShadowColor
+                joinBottom: true
+            }
+
+            ConnectedSurfaceContentHost {
+                id: panelBackground
+                geometry: clipboardGeometry
+                padding: root._contentPadding
+
+                ColumnLayout {
+                    id: contentColumn
+                    anchors.fill: parent
+                    spacing: 10
+
+                    // Shell desaturation effect
+                    layer.enabled: Appearance.shouldDesaturate("popups") && contentColumn.visible
+                    layer.effect: ShellDesaturationEffect {}
+
+                    Toolbar {
+                        id: headerToolbar
+                        Layout.fillWidth: true
+                        enableShadow: false
+                        transparent: Appearance.angelEverywhere || Appearance.auroraEverywhere
+
+                        MaterialSymbol {
+                            text: "content_paste"
+                            iconSize: Appearance.font.pixelSize.huge
+                            color: Appearance.zzzEverywhere ? Appearance.zzz.accent
+                                : Appearance.alisEverywhere ? Appearance.alis.colPrimary : Appearance.colors.colPrimary
+                            Behavior on color {
+                                enabled: Appearance.animationsEnabled
+                                ColorAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+                            }
+                        }
+
+                        StyledText {
+                            Layout.alignment: Qt.AlignVCenter
+                            text: Translation.tr("Clipboard history") + ` (${root.totalCount})`
+                            font.family: Appearance.zzzEverywhere ? Appearance.font.family.title : Appearance.font.family.main
+                            font.pixelSize: Appearance.zzzEverywhere ? Appearance.font.pixelSize.normal : Appearance.font.pixelSize.small
+                            font.weight: Appearance.zzzEverywhere ? Font.Black : Font.Normal
+                            font.italic: Appearance.zzzEverywhere
+                            color: Appearance.zzzEverywhere ? Appearance.zzz.ink
+                                : Appearance.alisEverywhere ? Appearance.alis.colText : Appearance.colors.colOnSurface
+                            Behavior on color {
+                                enabled: Appearance.animationsEnabled
+                                ColorAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+                            }
+                            elide: Text.ElideRight
+                        }
+
+                        ToolbarTextField {
+                            id: searchField
+                            Layout.fillWidth: true
+                            implicitHeight: 40
+                            focus: true
+                            text: root.searchText
+                            placeholderText: Translation.tr("Search clipboard history")
+                            onTextChanged: {
+                                root.searchText = text
+                                if (root.searchText.trim().length === 0) {
+                                    searchDebounce.stop()
+                                    root.updateFilteredModel()
+                                } else {
+                                    searchDebounce.restart()
+                                }
+                            }
+                            Keys.onPressed: function(event) {
+                                root.handlePanelKey(event, true)
+                            }
+                        }
+
+                        IconToolbarButton {
+                            visible: root.searchText.length > 0
+                            implicitWidth: height
+                            onClicked: {
+                                root.navigateMode = !root.navigateMode
+                                root.updateFilteredModel()
+                            }
+                            text: root.navigateMode ? "find_in_page" : "filter_list"
+                            StyledToolTip {
+                                text: root.navigateMode
+                                    ? Translation.tr("Navigate mode (Tab/Shift+Tab to jump)")
+                                    : Translation.tr("Filter mode")
+                            }
+                        }
+
+                        StyledText {
+                            visible: root.navigateMode && root.searchText.length > 0
+                            text: root.matchCount + " " + Translation.tr("matches")
+                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            color: Appearance.zzzEverywhere ? Appearance.zzz.inkMuted
+                                : Appearance.alisEverywhere ? Appearance.alis.colTextSecondary : Appearance.colors.colSubtext
+                            Behavior on color {
+                                enabled: Appearance.animationsEnabled
+                                ColorAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+                            }
+                        }
+
+                        IconToolbarButton {
+                            implicitWidth: height
+                            onClicked: {
+                                root.showKeyboardHints = !root.showKeyboardHints
+                            }
+                            text: "help"
+                            StyledToolTip {
+                                text: Translation.tr("Keyboard hints")
+                            }
+                        }
+
+                        // Normal state: delete button
+                        IconToolbarButton {
+                            visible: !root.showClearConfirmation
+                            implicitWidth: height
+                            onClicked: root.clearAll()
+                            text: "delete"
+                            StyledToolTip {
+                                text: Translation.tr("Clear all")
+                            }
+                        }
+
+                        StyledText {
+                            visible: root.showClearConfirmation
+                            text: Translation.tr("Clear all?")
+                            font.pixelSize: Appearance.font.pixelSize.small
+                            color: Appearance.alisEverywhere ? Appearance.alis.colError : Appearance.colors.colError
+                        }
+
+                        IconToolbarButton {
+                            visible: root.showClearConfirmation
+                            implicitWidth: height
+                            onClicked: root.clearAll()
+                            text: "check"
+                            StyledToolTip {
+                                text: Translation.tr("Confirm")
+                            }
+                        }
+
+                        IconToolbarButton {
+                            visible: root.showClearConfirmation
+                            implicitWidth: height
+                            onClicked: root.cancelClear()
+                            text: "close"
+                            StyledToolTip {
+                                text: Translation.tr("Cancel")
+                            }
+                        }
+
+                        // Close button (always visible when not confirming)
+                        IconToolbarButton {
+                            visible: !root.showClearConfirmation
+                            implicitWidth: height
+                            onClicked: GlobalStates.clipboardOpen = false
+                            text: "close"
+                            StyledToolTip {
+                                text: Translation.tr("Close")
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        implicitHeight: Math.min(480, Math.max(160, listView.contentHeight + 20))
+                        radius: Appearance.angelEverywhere ? Appearance.angel.roundingNormal
+                            : Appearance.alisEverywhere ? Appearance.alis.roundingNormal : Appearance.rounding.normal
+                        color: Appearance.angelEverywhere
+                            ? ColorUtils.transparentize(Appearance.angel.colGlassCard, 0.76)
+                            : Appearance.alisEverywhere ? Appearance.alis.colLayer2
+                            : Appearance.auroraEverywhere
+                            ? ColorUtils.transparentize(Appearance.colors.colLayer0Base,
+                                Math.max(0.12, Appearance.aurora.subSurfaceTransparentize - 0.14))
+                            : Appearance.colors.colLayer2
+                        clip: true
+
+                        Behavior on implicitHeight {
+                            NumberAnimation {
+                                duration: Appearance.animation.elementMoveEnter.duration
+                                easing.type: Appearance.animation.elementMoveEnter.type
+                                easing.bezierCurve: Appearance.animation.elementMoveEnter.bezierCurve
+                            }
+                        }
+
+                        ListView {
+                            id: listView
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            spacing: 2
+                            clip: true
+
+                            model: filteredClipboardModel
+
+                            delegate: ClipboardItem {
+                                required property string rawEntry
+                                required property string pinText
+                                required property bool isPin
+                                required property bool isMatch
+                                required property int index
+                                anchors.left: parent?.left
+                                anchors.right: parent?.right
+                                isSelected: ListView.isCurrentItem
+                                isSearchMatch: isMatch
+                                copiedFromPanel: !isPin && rawEntry === lastCopiedEntry
+                                entry: {
+                                    if (isPin) {
+                                        const text = pinText
+                                        return {
+                                            key: text,
+                                            cliphistRawString: "",
+                                            name: Cliphist.pinPreview(text),
+                                            clickActionName: Translation.tr("Copy"),
+                                            type: Translation.tr("Pinned"),
+                                            materialSymbol: "keep",
+                                            execute: () => root.copyPinnedText(text),
+                                            actions: [
+                                                {
+                                                    name: "Copy",
+                                                    label: Translation.tr("Copy"),
+                                                    materialIcon: "content_copy",
+                                                    execute: () => root.copyPinnedText(text),
+                                                },
+                                                {
+                                                    name: "Unpin",
+                                                    label: Translation.tr("Unpin"),
+                                                    materialIcon: "keep_off",
+                                                    execute: () => Cliphist.unpin(text),
+                                                },
+                                            ],
+                                            compactClipboardPreview: true,
+                                        }
+                                    }
+                                    const raw = rawEntry
+                                    const type = `#${raw.match(/^[\s]*(\S+)/)?.[1] || ""}`
+                                    const name = formatCliphistName(raw)
+                                    const actions = [
+                                        {
+                                            name: "Copy",
+                                            label: Translation.tr("Copy"),
+                                            materialIcon: "content_copy",
+                                            execute: () => root.copyEntry(raw),
+                                        },
+                                        {
+                                            name: "Delete",
+                                            label: Translation.tr("Delete"),
+                                            materialIcon: "delete",
+                                            execute: () => root.deleteEntry(raw),
+                                        },
+                                    ]
+                                    // An already-pinned entry offered "Pin" again and gave
+                                    // no sign it was pinned. Offer the action that is
+                                    // actually available, and badge the row.
+                                    const pinnedAs = Cliphist.pinnedTextFor(raw)
+                                    if (pinnedAs.length > 0) {
+                                        actions.splice(1, 0, {
+                                            name: "Unpin",
+                                            label: Translation.tr("Unpin"),
+                                            materialIcon: "keep_off",
+                                            execute: () => Cliphist.unpin(pinnedAs),
+                                        })
+                                    } else if (Cliphist.isPinnable(raw)) {
+                                        actions.splice(1, 0, {
+                                            name: "Pin",
+                                            label: Translation.tr("Pin"),
+                                            materialIcon: "keep",
+                                            execute: () => Cliphist.pinEntry(raw),
+                                        })
+                                    }
+                                    return {
+                                        key: type,
+                                        cliphistRawString: raw,
+                                        name: name,
+                                        clickActionName: Translation.tr("Copy"),
+                                        type: type,
+                                        materialSymbol: pinnedAs.length > 0 ? "keep" : "",
+                                        execute: () => {
+                                            root.copyEntry(raw)
+                                        },
+                                        actions: actions,
+                                        blurImage: false,
+                                        blurImageText: Translation.tr("Work safety"),
+                                        compactClipboardPreview: true,
+                                    }
+                                }
+                                query: root.searchText
+
+
+                            }
+
+                            function moveNext() {
+                                const total = count
+                                if (total === 0) return
+                                if (currentIndex < total - 1)
+                                    currentIndex++
+                                positionViewAtIndex(currentIndex, ListView.Contain)
+                            }
+
+                            function movePrevious() {
+                                const total = count
+                                if (total === 0) return
+                                if (currentIndex > 0)
+                                    currentIndex--
+                                positionViewAtIndex(currentIndex, ListView.Contain)
+                            }
+
+                            function activateIndex(idx) {
+                                if (idx < 0 || idx >= filteredClipboardModel.count) return false
+                                const row = filteredClipboardModel.get(idx)
+                                if (!row) return false
+                                if (row.isPin) root.copyPinnedText(row.pinText)
+                                else root.copyEntry(row.rawEntry)
+                                return true
+                            }
+
+                            function activateCurrent() {
+                                activateIndex(currentIndex)
+                            }
+
+                            ColumnLayout {
+                                visible: listView.count === 0
+                                anchors.centerIn: parent
+                                spacing: 8
+
+                                MascotImage {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.preferredWidth: 96
+                                    Layout.preferredHeight: 96
+                                    surface: "clipboard"
+                                    fallbackSurface: "emptyStates"
+                                    pose: "box-hideout"
+                                }
+
+                                StyledText {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    text: Translation.tr("No clipboard entries")
+                                    color: Appearance.alisEverywhere ? Appearance.alis.colTextSecondary : Appearance.colors.colSubtext
+                                    font.pixelSize: Appearance.font.pixelSize.small
+                                }
+                            }
+                        }
+                    }
+
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: root.showKeyboardHints ? hintsContent.implicitHeight + 16 : 0
+                        clip: true
+
+                        Behavior on Layout.preferredHeight {
+                            animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+                        }
+
+                        Rectangle {
+                            id: hintsContent
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            implicitHeight: hintsColumn.implicitHeight + 16
+                            radius: Appearance.angelEverywhere ? Appearance.angel.roundingNormal
+                                : Appearance.alisEverywhere ? Appearance.alis.roundingNormal : Appearance.rounding.normal
+                            color: Appearance.angelEverywhere
+                                ? ColorUtils.transparentize(Appearance.angel.colGlassCard, 0.76)
+                                : Appearance.alisEverywhere ? Appearance.alis.colLayer2
+                                : Appearance.auroraEverywhere
+                                ? ColorUtils.transparentize(Appearance.colors.colLayer0Base,
+                                    Math.max(0.12, Appearance.aurora.subSurfaceTransparentize - 0.14))
+                                : Appearance.colors.colPrimaryContainer
+                            opacity: root.showKeyboardHints ? 1 : 0
+
+                            Behavior on opacity {
+                                animation: NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Appearance.animation.elementMoveFast.type; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve }
+                            }
+
+                            ColumnLayout {
+                                id: hintsColumn
+                                anchors.fill: parent
+                                anchors.margins: 8
+                                spacing: 2
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    text: Translation.tr("↑/↓, J/K: Navigate • Enter: Paste • Alt+1–9: Quick paste")
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    color: Appearance.angelEverywhere ? Appearance.angel.colText
+                                        : Appearance.alisEverywhere ? Appearance.alis.colText
+                                        : Appearance.auroraEverywhere ? Appearance.colors.colOnSurface
+                                        : Appearance.colors.colOnPrimaryContainer
+                                    elide: Text.ElideRight
+                                }
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    text: Translation.tr("Ctrl+C: Copy • Ctrl+P: Pin • Del: Delete • Shift+Del: Clear all • Esc: Close")
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    color: Appearance.angelEverywhere ? Appearance.angel.colText
+                                        : Appearance.alisEverywhere ? Appearance.alis.colText
+                                        : Appearance.auroraEverywhere ? Appearance.colors.colOnSurface
+                                        : Appearance.colors.colOnPrimaryContainer
+                                    elide: Text.ElideRight
+                                }
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    text: Translation.tr("Navigate mode: Tab/Shift+Tab jump between matches")
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    color: Appearance.angelEverywhere ? Appearance.angel.colText
+                                        : Appearance.alisEverywhere ? Appearance.alis.colText
+                                        : Appearance.auroraEverywhere ? Appearance.colors.colOnSurface
+                                        : Appearance.colors.colOnPrimaryContainer
+                                    elide: Text.ElideRight
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

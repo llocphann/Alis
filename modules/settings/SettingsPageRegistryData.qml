@@ -1,0 +1,1 @@
+../settingsRegistry/SettingsPageRegistryData.qml
