@@ -1060,8 +1060,12 @@ Scope {
                                                     onStatusChanged: {
                                                         if (status === Image.Error) {
                                                             const nextSource = Directories.nextAvatarSource(source)
-                                                            if (nextSource.length > 0 && nextSource !== source)
-                                                                source = nextSource
+                                                            if (nextSource.length > 0 && nextSource !== source) {
+                                                                Qt.callLater(() => {
+                                                                    if (overlayAvatarImage)
+                                                                        overlayAvatarImage.source = nextSource
+                                                                })
+                                                            }
                                                         }
                                                     }
                                                 }

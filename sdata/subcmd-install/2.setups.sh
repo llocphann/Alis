@@ -3,6 +3,34 @@
 
 # shellcheck shell=bash
 
+ALIS_SYSFS_ROOT="${ALIS_SYSFS_ROOT:-/sys}"
+
+function alis_detect_hardware_sysfs() {
+  local sysfs_root="${ALIS_SYSFS_ROOT:-/sys}"
+  sysfs_root="${sysfs_root%/}"
+  ALIS_HW_HAS_BATTERY=false
+  ALIS_HW_BATTERIES=()
+  ALIS_HW_BACKLIGHTS=()
+  ALIS_HW_HWMON_COUNT=0
+
+  local entry
+  shopt -s nullglob
+  for entry in "${sysfs_root}/class/power_supply"/BAT*; do
+    [[ -e "$entry" ]] || continue
+    ALIS_HW_HAS_BATTERY=true
+    ALIS_HW_BATTERIES+=("$(basename "$entry")")
+  done
+  for entry in "${sysfs_root}/class/backlight"/*; do
+    [[ -e "$entry" ]] || continue
+    ALIS_HW_BACKLIGHTS+=("$(basename "$entry")")
+  done
+  for entry in "${sysfs_root}/class/hwmon"/hwmon*; do
+    [[ -e "$entry" ]] || continue
+    ((ALIS_HW_HWMON_COUNT++)) || true
+  done
+  shopt -u nullglob
+}
+
 tui_title "System Setup"
 
 #####################################################################################
@@ -11,10 +39,13 @@ tui_title "System Setup"
 function setup_user_groups(){
   tui_info "Setting up user groups..."
 
-  # i2c group for ddcutil (external monitor brightness)
-  if [[ -z $(getent group i2c) ]]; then
-    x pkg_sudo groupadd i2c
-  fi
+  # Ensure required hardware groups exist before adding user
+  local grp
+  for grp in video i2c input; do
+    if [[ -z $(getent group "$grp" 2>/dev/null || true) ]]; then
+      x pkg_sudo groupadd "$grp"
+    fi
+  done
 
   # Add user to required groups
   x pkg_sudo usermod -aG video,i2c,input "$(whoami)"
@@ -26,11 +57,53 @@ function setup_user_groups(){
 #####################################################################################
 # Systemd services
 #####################################################################################
+function enable_power_profiles_daemon_if_appropriate(){
+  if ! command -v systemctl &>/dev/null; then
+    return 0
+  fi
+  if ! systemctl cat power-profiles-daemon.service &>/dev/null 2>&1; then
+    return 0
+  fi
+
+  local _ppd_state _other_ppd
+  _ppd_state="$(systemctl is-enabled power-profiles-daemon.service 2>/dev/null || true)"
+  if [[ "$_ppd_state" == "masked" || "$_ppd_state" == "masked-runtime" ]]; then
+    log_info "power-profiles-daemon.service is masked — leaving untouched"
+    return 0
+  fi
+
+  for _other_ppd in tlp-pd.service tuned-ppd.service tlp.service; do
+    if systemctl is-active --quiet "$_other_ppd" 2>/dev/null \
+      || systemctl is-enabled --quiet "$_other_ppd" 2>/dev/null; then
+      log_info "Competing power manager detected ($_other_ppd) — skipping power-profiles-daemon.service"
+      return 0
+    fi
+  done
+
+  if [[ "$_ppd_state" == "static" || "$_ppd_state" == "indirect" ]]; then
+    if pkg_sudo systemctl start power-profiles-daemon.service 2>/dev/null; then
+      log_success "power-profiles-daemon.service started"
+    else
+      log_warning "Could not start power-profiles-daemon.service"
+    fi
+    return 0
+  fi
+
+  if pkg_sudo systemctl enable --now power-profiles-daemon.service 2>/dev/null; then
+    log_success "power-profiles-daemon.service enabled"
+  elif pkg_sudo systemctl start power-profiles-daemon.service 2>/dev/null; then
+    log_success "power-profiles-daemon.service started"
+  else
+    log_warning "Could not enable/start power-profiles-daemon.service"
+  fi
+}
+
 function setup_systemd_services(){
   tui_info "Setting up systemd services..."
 
+  local _systemd_run_dir="${ALIS_OS_RELEASE_ROOT:+${ALIS_OS_RELEASE_ROOT%/}}/run/systemd/system"
   # Check if systemd is available
-  if ! command -v systemctl &>/dev/null || [[ ! -d /run/systemd/system ]]; then
+  if ! command -v systemctl &>/dev/null || [[ ! -d "$_systemd_run_dir" ]]; then
     log_warning "systemd not available, skipping service setup"
     log_info "If using a non-systemd init (runit, openrc, etc.), configure services manually"
     return 0
@@ -95,6 +168,9 @@ function setup_systemd_services(){
   if command -v bluetoothctl &>/dev/null; then
     v pkg_sudo systemctl enable bluetooth --now
   fi
+
+  # Power profile daemon (when no competing provider such as tlp/tlp-pd/tuned-ppd is active)
+  enable_power_profiles_daemon_if_appropriate
 
   # SDDM display manager (enable if installed but not yet active)
   # This runs unconditionally of the theme install — theme is cosmetic, service is functional.

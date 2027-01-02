@@ -80,11 +80,11 @@ Singleton {
         // We use this instead of `nmcli connection up SSID` because this also creates a connection profile.
         // Leading `--` terminates global nmcli options before the object/subcommand (NetworkManager
         // rejects `--` placed after `connect`).
-        connectProc.exec(["nmcli", "--", "dev", "wifi", "connect", accessPoint.ssid])
+        connectProc.exec(["env", "LANG=C", "LC_ALL=C", "nmcli", "--", "dev", "wifi", "connect", accessPoint.ssid])
     }
 
     function disconnectWifiNetwork(): void {
-        if (active && active.ssid) disconnectProc.exec(["nmcli", "--", "connection", "down", "id", active.ssid]);
+        if (active && active.ssid) disconnectProc.exec(["env", "LANG=C", "LC_ALL=C", "nmcli", "--", "connection", "down", "id", active.ssid]);
     }
 
     function refreshActiveNetworkDetails(): void {
@@ -145,10 +145,6 @@ Singleton {
 
     Process {
         id: connectProc
-        environment: ({
-            LANG: "C",
-            LC_ALL: "C"
-        })
         stdout: SplitParser {
             onRead: line => {
                 // print(line)
@@ -385,11 +381,8 @@ Singleton {
         // LANG=C: nmcli localizes device STATE ("connected" → "conectado" etc.), and the
         // parser below matches English keywords. Without this, wifi state detection silently
         // fails on non-English desktops — indicator shows disconnected while actually connected.
-        environment: ({
-            LANG: "C",
-            LC_ALL: "C"
-        })
-        command: ["sh", "-c", "nmcli -t -f TYPE,STATE d status && nmcli -t -f CONNECTIVITY g && nmcli radio wifi"]
+        // Pass via env(1) instead of Process.environment so Qt 6.8 QVariantHash bindings stay clean.
+        command: ["env", "LANG=C", "LC_ALL=C", "sh", "-c", "nmcli -t -f TYPE,STATE d status && nmcli -t -f CONNECTIVITY g && nmcli radio wifi"]
         running: false
         function startCheck() {
             buffer = "";
@@ -522,11 +515,7 @@ Singleton {
         id: wifiStatusProcess
         // Failure-only fallback. Normal status updates include radio state in
         // updateConnectionType so they do not spawn this extra process.
-        command: ["nmcli", "radio", "wifi"]
-        environment: ({
-            LANG: "C",
-            LC_ALL: "C"
-        })
+        command: ["env", "LANG=C", "LC_ALL=C", "nmcli", "radio", "wifi"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const state = text.trim()
@@ -541,11 +530,7 @@ Singleton {
     Process {
         id: getNetworks
         running: false
-        command: ["nmcli", "-g", "ACTIVE,SIGNAL,FREQ,SSID,BSSID,SECURITY,RATE", "d", "w"]
-        environment: ({
-            LANG: "C",
-            LC_ALL: "C"
-        })
+        command: ["env", "LANG=C", "LC_ALL=C", "nmcli", "-g", "ACTIVE,SIGNAL,FREQ,SSID,BSSID,SECURITY,RATE", "d", "w"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const PLACEHOLDER = "STRINGWHICHHOPEFULLYWONTBEUSED";

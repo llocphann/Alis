@@ -158,7 +158,8 @@ Singleton {
         const key = provider.requiresKey
             ? (KeyringStorage.keyringData?.apiKeys?.[provider.keyId] ?? "")
             : ""
-        catalogProcess.environment = ({ "ALIS_AI_PROVIDER_KEY": key })
+        catalogProcess._pendingKey = String(key ?? "").replace(/[\r\n]/g, "")
+        catalogProcess.stdinEnabled = true
 
         const chatEndpoint = provider.catalogChatEndpoint ?? provider.endpoint
         const apiFormat = provider.catalogApiFormat ?? provider.api_format ?? "openai"
@@ -171,6 +172,7 @@ Singleton {
             "--chat-endpoint", chatEndpoint ?? "",
             "--api-format", apiFormat,
             "--key-id", provider.keyId ?? "",
+            "--api-key-stdin",
         ]
         if (provider.requiresKey) command.push("--requires-key")
         if (provider.publicCatalog) command.push("--public-catalog")
@@ -309,9 +311,17 @@ Singleton {
 
     Process {
         id: catalogProcess
+        property string _pendingKey: ""
+        stdinEnabled: true
         running: false
         stdout: StdioCollector {
             onStreamFinished: root._stdout = text
+        }
+        onStarted: {
+            const secret = catalogProcess._pendingKey
+            catalogProcess._pendingKey = ""
+            catalogProcess.write(`${secret}\n`)
+            catalogProcess.stdinEnabled = false
         }
         onExited: (exitCode, exitStatus) => {
             root._handleResult(root._stdout)

@@ -68,6 +68,15 @@ get_runtime_shell_dir() {
         fi
     done
 
+    if [[ -z "${ALIS_OS_RELEASE_ROOT:-}" ]] && command -v alis &>/dev/null; then
+        local launcher_reported
+        launcher_reported="$(alis path 2>/dev/null || true)"
+        if [[ -n "$launcher_reported" && -f "$launcher_reported/shell.qml" ]]; then
+            printf '%s' "$launcher_reported"
+            return
+        fi
+    fi
+
     printf '%s' ""
 }
 

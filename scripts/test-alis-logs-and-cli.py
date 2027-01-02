@@ -177,6 +177,8 @@ def test_modern_parsers_and_diagnose() -> None:
         "2026-11-24T08:02:01+0700 host quickshell[1596]:   WARN qt.svg: <input>:1:1: Could not resolve property: a",
         "2026-11-24T08:02:02+0700 host quickshell[1596]:   WARN quickshell.service.sni.item: Failed to load tray item \":1.539/StatusNotifierItem/org.kde.StatusNotifierItem\"",
         "2026-11-24T08:02:03+0700 host quickshell[1596]:   WARN qt.core.qobject.connect: QObject::connect(QJSEngine, QtObject): invalid nullptr parameter",
+        "2026-11-24T08:02:04+0700 host alis[1596]:   WARN: QSettings::value: Empty key passed",
+        "2026-11-24T08:02:05+0700 host alis[1596]:   WARN: setHighDpiScaleFactorRoundingPolicy must be called before creating the QGuiApplication instance",
     ]) + "\n"
     p_noise_ok = run_logs(["--diagnose", "--fail-on-error", "--no-color"], stdin_text=noise_only_log)
     assert "HEALTHY" in p_noise_ok.stdout, p_noise_ok.stdout
@@ -250,6 +252,14 @@ def test_modern_parsers_and_diagnose() -> None:
     me_diag = json.loads(run_logs(["--diagnose", "--json"], stdin_text=me_log).stdout)
     assert me_diag["healthy"] is False and me_diag["actionableGroups"] == 1, me_diag
     assert "MultiEffect" in me_diag["actionable"][0]["hint"] and "blurSrc" in me_diag["actionable"][0]["hint"], me_diag
+
+    bluez_log = (
+        '2027-01-01T17:58:15+00:00 host alis[100]:   WARN quickshell.dbus.objectmanager: '
+        'Failed to create DBusObjectManagerInterface for "org.bluez" "/" : QDBusError("", "")\n'
+    )
+    bluez_diag = json.loads(run_logs(["--diagnose", "--json"], stdin_text=bluez_log).stdout)
+    assert bluez_diag["healthy"] is True and bluez_diag["actionableGroups"] == 0, bluez_diag
+    assert any(n["label"] == "quickshell.bluez-absent" for n in bluez_diag["noise"]), bluez_diag
 
 
 def test_alis_cli_subcommands() -> None:
@@ -805,6 +815,47 @@ def test_setup_status_boot_timing_and_headless_guard() -> None:
     assert eval_delta(1_700_000_000_000, 1_700_000_000_450, 37_034_431, 40_634_551) == "450ms"
 
 
+def test_alis_status_systemd_property_order_invariance() -> None:
+    """systemd 257 (Debian 13) returns MainPID before ActiveState; key=value parsing stays invariant."""
+    with tempfile.TemporaryDirectory(prefix="alis_sd_order_") as td:
+        fake_bin = Path(td) / "bin"
+        fake_bin.mkdir()
+        fake_systemctl = fake_bin / "systemctl"
+        fake_systemctl.write_text(
+            "#!/usr/bin/env bash\n"
+            'if [[ " $* " == *" show "* ]]; then\n'
+            '    printf "MainPID=75903\\nActiveState=active\\n"\n'
+            '    exit 0\n'
+            'fi\n'
+            'exit 0\n',
+            encoding="utf-8",
+        )
+        fake_systemctl.chmod(0o755)
+        iso_env = _clean_env()
+        iso_env["ALIS_RUNTIME_DIR"] = str(ROOT)
+        iso_env["PATH"] = f"{fake_bin}:{iso_env.get('PATH', '')}"
+        p_json = subprocess.run(
+            [str(ALIS_CLI), "status", "--json"],
+            capture_output=True,
+            text=True,
+            env=iso_env,
+            timeout=10,
+        )
+        assert p_json.returncode == 0, p_json.stderr
+        doc = json.loads(p_json.stdout)
+        assert doc["serviceActive"] == "active", doc
+        assert str(doc["servicePid"]) == "75903", doc
+        p_short = subprocess.run(
+            [str(ALIS_CLI), "status", "--short"],
+            capture_output=True,
+            text=True,
+            env=iso_env,
+            timeout=10,
+        )
+        assert p_short.returncode == 0, p_short.stderr
+        assert "● active" in p_short.stdout and "pid=75903" in p_short.stdout, p_short.stdout
+
+
 def main() -> int:
     test_logs_parsing_filtering_and_formats()
     test_modern_parsers_and_diagnose()
@@ -812,6 +863,7 @@ def main() -> int:
     test_shell_completions()
     test_alis_fix_abi_tty_and_fallback()
     test_setup_status_boot_timing_and_headless_guard()
+    test_alis_status_systemd_property_order_invariance()
     print("PASS test-alis-logs-and-cli (logs parser/filters/diagnose/json/summary, alis status/test/fix-abi/pty/--help, bash/zsh/fish completions)")
     return 0
 

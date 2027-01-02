@@ -9,7 +9,21 @@ in
   imports = [ common.optionsModule ];
 
   config = lib.mkIf cfg.enable {
-    environment.systemPackages = [ cfg.package ];
+    environment.systemPackages =
+      [ cfg.package ]
+      ++ lib.optional (builtins.hasAttr "quickshell" pkgs) pkgs.quickshell
+      ++ lib.optional (builtins.hasAttr "kdePackages" pkgs && builtins.hasAttr "plasma-integration" pkgs.kdePackages) pkgs.kdePackages.plasma-integration
+      ++ lib.optional (builtins.hasAttr "kdePackages" pkgs && builtins.hasAttr "kde-cli-tools" pkgs.kdePackages) pkgs.kdePackages.kde-cli-tools;
+
+    environment.pathsToLink = [ "/lib/qt-6/plugins" ];
+
+    hardware.i2c.enable = lib.mkDefault true;
+    services.upower.enable = lib.mkDefault true;
+
+    fonts.packages =
+      lib.optional (cfg.package ? bundledFonts) cfg.package.bundledFonts
+      ++ lib.optional (builtins.hasAttr "noto-fonts-color-emoji" pkgs) pkgs.noto-fonts-color-emoji
+      ++ lib.optional (builtins.hasAttr "nerd-fonts" pkgs && builtins.hasAttr "jetbrains-mono" pkgs.nerd-fonts) pkgs.nerd-fonts.jetbrains-mono;
 
     systemd.user.services.alis = lib.mkIf cfg.service.enable {
       description = "Alis shell";

@@ -3,10 +3,20 @@
 let
   lib = pkgs.lib;
   packageVersion = "rolling";
+  nativeBackendSrc = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [
+      ../native
+      ../defaults/niri/shaders
+    ];
+  };
   nativeBackend = pkgs.rustPlatform.buildRustPackage {
     pname = "alis-native-backend";
     version = packageVersion;
-    src = lib.cleanSource ../native;
+    src = nativeBackendSrc;
+    postUnpack = ''
+      sourceRoot="$sourceRoot/native"
+    '';
     cargoLock.lockFile = ../native/Cargo.lock;
     cargoBuildFlags = [ "--workspace" ];
     doCheck = false;
@@ -83,6 +93,7 @@ let
     ++ optionalTop "wf-recorder"
     ++ optionalTop "xwayland-satellite"
     ++ optionalKde "breeze-icons"
+    ++ optionalKde "kde-cli-tools"
     ++ optionalKde "plasma-integration"
     ++ optionalKde "xembedsniproxy"
     ++ optionalQt6 "qt5compat"
@@ -109,6 +120,10 @@ let
   materialSymbolsWrapperArg =
     "--set FONTCONFIG_FILE \"${materialSymbolsFont}\"";
 
+  gsettingsSchemasArg = lib.optionalString
+    (builtins.hasAttr "gsettings-desktop-schemas" pkgs)
+    "--prefix XDG_DATA_DIRS : \"${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}\"";
+
   qmlDeps =
     optionalQt6 "qt5compat"
     ++ optionalQt6 "qtdeclarative"
@@ -118,8 +133,15 @@ let
     ++ optionalQt6 "qtquicktimeline"
     ++ optionalQt6 "qtsensors"
     ++ optionalQt6 "qtsvg"
+    ++ optionalQt6 "qttools"
     ++ optionalQt6 "qtvirtualkeyboard"
     ++ optionalQt6 "qtwayland";
+
+  qtPluginDeps =
+    qmlDeps
+    ++ optionalKde "plasma-integration"
+    ++ optionalTop "darkly-qt6"
+    ++ optionalTop "darkly";
 in
 pkgs.stdenvNoCC.mkDerivation {
   pname = "alis";
@@ -260,7 +282,7 @@ PY
     grep -Fq 'systemctl --user cat alis.service' "$runtime/scripts/alis"
     grep -Fq "$runtime" "$runtime/sdata/lib/versioning.sh"
 
-    cat > "$runtime/version.json" <<'EOF'
+    cat > "$runtime/version.json" <<EOF
 {
   "version": "${packageVersion}",
   "commit": "nix-package",
@@ -286,7 +308,8 @@ EOF
       --prefix PATH : "${lib.makeBinPath runtimeDeps}" \
       --prefix LD_LIBRARY_PATH : "${lib.makeLibraryPath (optionalTop "libpulseaudio")}" \
       --prefix QML2_IMPORT_PATH : "${lib.makeSearchPath "lib/qt-6/qml" qmlDeps}" \
-      --prefix QT_PLUGIN_PATH : "${lib.makeSearchPath "lib/qt-6/plugins" qmlDeps}" \
+      --prefix QT_PLUGIN_PATH : "${lib.makeSearchPath "lib/qt-6/plugins" qtPluginDeps}" \
+      ${gsettingsSchemasArg} \
       ${materialSymbolsWrapperArg} \
       --set-default ALIS_SYSTEM_RUNTIME_DIR "$runtime" \
       --set-default ALIS_FALLBACK_SYSTEM_RUNTIME_DIR "$runtime"
@@ -313,6 +336,7 @@ EOF
   '';
 
   passthru = {
+    inherit bundledFonts;
     runtimeDependencies = runtimeDeps;
     qmlDependencies = qmlDeps;
   };

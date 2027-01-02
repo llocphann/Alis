@@ -11,6 +11,26 @@ if ! command -v apt >/dev/null 2>&1; then
   exit 1
 fi
 
+# Non-interactive apt/dpkg wrappers prevent debconf (e.g. keyboard-configuration)
+# and Ubuntu needrestart whiptail dialogs from hanging automated `-y` installs.
+_deb_apt() {
+  if ${ask:-true}; then
+    sudo apt "$@"
+  else
+    sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1 \
+      apt -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" "$@"
+  fi
+}
+
+_deb_dpkg() {
+  if ${ask:-true}; then
+    sudo dpkg "$@"
+  else
+    sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1 \
+      dpkg --force-confdef --force-confold "$@"
+  fi
+}
+
 # Detect Ubuntu vs Debian for version-specific handling
 IS_UBUNTU=false
 IS_DEBIAN=false
@@ -18,20 +38,25 @@ UBUNTU_VERSION=""
 DEBIAN_VERSION=""
 
 # Also detect Ubuntu derivatives (PikaOS, Pop!_OS, Linux Mint, etc.)
-DISTRO_ID=$(grep "^ID=" /etc/os-release 2>/dev/null | cut -d= -f2 | tr -d '"')
-DISTRO_ID_LIKE=$(grep "^ID_LIKE=" /etc/os-release 2>/dev/null | cut -d= -f2 | tr -d '"')
-DISTRO_NAME=$(grep "^PRETTY_NAME=" /etc/os-release 2>/dev/null | cut -d= -f2 | tr -d '"')
+_DEB_OS_ROOT="${ALIS_OS_RELEASE_ROOT:-}"
+_DEB_OS_ROOT="${_DEB_OS_ROOT%/}"
+_DEB_OS_RELEASE="${_DEB_OS_ROOT}/etc/os-release"
+_DEB_DEBIAN_VERSION="${_DEB_OS_ROOT}/etc/debian_version"
 
-if grep -qi "ubuntu" /etc/os-release 2>/dev/null || [[ "$DISTRO_ID_LIKE" == *"ubuntu"* ]]; then
+DISTRO_ID=$(grep "^ID=" "$_DEB_OS_RELEASE" 2>/dev/null | cut -d= -f2 | tr -d '"')
+DISTRO_ID_LIKE=$(grep "^ID_LIKE=" "$_DEB_OS_RELEASE" 2>/dev/null | cut -d= -f2 | tr -d '"')
+DISTRO_NAME=$(grep "^PRETTY_NAME=" "$_DEB_OS_RELEASE" 2>/dev/null | cut -d= -f2 | tr -d '"')
+
+if grep -qi "ubuntu" "$_DEB_OS_RELEASE" 2>/dev/null || [[ "$DISTRO_ID_LIKE" == *"ubuntu"* ]]; then
   IS_UBUNTU=true
   # Try to get Ubuntu base version from derivative or actual Ubuntu
-  UBUNTU_VERSION=$(grep "^VERSION_ID=" /etc/os-release | cut -d= -f2 | tr -d '"')
+  UBUNTU_VERSION=$(grep "^VERSION_ID=" "$_DEB_OS_RELEASE" 2>/dev/null | cut -d= -f2 | tr -d '"')
   # Some derivatives use UBUNTU_CODENAME
-  UBUNTU_CODENAME=$(grep "^UBUNTU_CODENAME=" /etc/os-release 2>/dev/null | cut -d= -f2 | tr -d '"')
+  UBUNTU_CODENAME=$(grep "^UBUNTU_CODENAME=" "$_DEB_OS_RELEASE" 2>/dev/null | cut -d= -f2 | tr -d '"')
   tui_info "Detected ${DISTRO_NAME:-Ubuntu} (Ubuntu-based)"
-elif [[ -f /etc/debian_version ]] || [[ "$DISTRO_ID_LIKE" == *"debian"* ]]; then
+elif [[ -f "$_DEB_DEBIAN_VERSION" ]] || [[ "$DISTRO_ID_LIKE" == *"debian"* ]]; then
   IS_DEBIAN=true
-  DEBIAN_VERSION=$(cat /etc/debian_version 2>/dev/null || echo "unknown")
+  DEBIAN_VERSION=$(cat "$_DEB_DEBIAN_VERSION" 2>/dev/null || echo "unknown")
   tui_info "Detected ${DISTRO_NAME:-Debian} (Debian-based)"
 fi
 
@@ -74,6 +99,7 @@ if [[ -n "${ONLY_MISSING_DEPS:-}" ]]; then
     [gum]="gum"
     [xwayland-satellite]="xwayland-satellite"
     [missioncenter]="io.missioncenter.MissionCenter"
+    [powerprofilesctl]="power-profiles-daemon"
   )
 
   _deb_miss_cmds=()
@@ -97,13 +123,13 @@ if [[ -n "${ONLY_MISSING_DEPS:-}" ]]; then
   if [[ ${#_deb_installable_pkgs[@]} -gt 0 ]]; then
     case ${SKIP_SYSUPDATE:-false} in
       true) log_info "Skipping system update" ;;
-      *) v sudo apt update ;;
+      *) v _deb_apt update ;;
     esac
 
-    if ! sudo apt install $installflags "${_deb_installable_pkgs[@]}" 2>/dev/null; then
+    if ! _deb_apt install $installflags "${_deb_installable_pkgs[@]}" 2>/dev/null; then
       log_warning "Batch install failed, trying individually..."
       for pkg in "${_deb_installable_pkgs[@]}"; do
-        sudo apt install $installflags "$pkg" 2>/dev/null || \
+        _deb_apt install $installflags "$pkg" 2>/dev/null || \
           log_warning "Could not install $pkg"
       done
     fi
@@ -119,7 +145,10 @@ fi
 if $IS_UBUNTU; then
   case "$UBUNTU_VERSION" in
     22.04|22.10)
-      log_warning "Ubuntu ${UBUNTU_VERSION} has older Qt6 packages — Ubuntu 24.04+ recommended"
+      log_warning "Ubuntu ${UBUNTU_VERSION} has older Qt6 packages — Ubuntu 25.10 / 26.04 LTS+ recommended"
+      ;;
+    24.04|24.10)
+      log_warning "Ubuntu ${UBUNTU_VERSION} ships Qt 6.4 (missing QtQuick.Effects and Plasma 6 integration) — Ubuntu 25.10 / 26.04 LTS+ recommended"
       ;;
   esac
 fi
@@ -142,8 +171,8 @@ case ${SKIP_SYSUPDATE:-false} in
     ;;
   *)
     tui_info "Updating system..."
-    v sudo apt update
-    v sudo apt upgrade -y
+    v _deb_apt update
+    v _deb_apt upgrade -y
     ;;
 esac
 
@@ -161,7 +190,7 @@ read_apt_components() {
   local -a components=()
   local file line
 
-  for file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list; do
+  for file in "${_DEB_OS_ROOT}/etc/apt/sources.list" "${_DEB_OS_ROOT}/etc/apt/sources.list.d"/*.list; do
     [[ -f "$file" ]] || continue
     while IFS= read -r line; do
       line="${line%%#*}"
@@ -184,7 +213,7 @@ read_apt_components() {
     done < "$file"
   done
 
-  for file in /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*/*.sources; do
+  for file in "${_DEB_OS_ROOT}/etc/apt/sources.list.d"/*.sources "${_DEB_OS_ROOT}/etc/apt/sources.list.d"/*/*.sources; do
     [[ -f "$file" ]] || continue
     while IFS= read -r line; do
       line="${line%%#*}"
@@ -230,7 +259,7 @@ ensure_add_apt_repository() {
   fi
 
   log_info "Installing software-properties-common..."
-  sudo apt install $installflags software-properties-common 2>/dev/null || return 1
+  _deb_apt install $installflags software-properties-common 2>/dev/null || return 1
   return 0
 }
 
@@ -256,12 +285,12 @@ ensure_ubuntu_component() {
     return 1
   fi
 
-  v sudo add-apt-repository -y "$component" || {
+  v sudo env DEBIAN_FRONTEND=noninteractive add-apt-repository -y "$component" || {
     log_warning "Failed to enable ${component}"
     return 1
   }
 
-  v sudo apt update
+  v _deb_apt update
   read_apt_components
   return 0
 }
@@ -319,37 +348,43 @@ DEBIAN_CORE_PKGS=(
   curl
   wget
   ripgrep
+  jq
+  fish
+  python3
   xdg-user-dirs
+  xdg-utils
   rsync
   git
   libnotify-bin
   unzip
 
-  # XDG Portals
+  # XDG Portals & NM GUI (xdg-desktop-portal-gnome & network-manager-gnome are
+  # installed separately with --no-install-recommends so Debian/Ubuntu do not
+  # pull gnome-shell/gdm3/nautilus/power-profiles-daemon)
   xdg-desktop-portal
   xdg-desktop-portal-gtk
-  xdg-desktop-portal-gnome
-
-  # Polkit (Alis ships a built-in Quickshell Polkit authentication agent)
-  policykit-1
 
   # Network
   network-manager
   gnome-keyring
 
-  # File manager runtime/build dep (Alis Files built locally via GTK4-rs)
+  # Native Rust runtime / Companion / Alis Files build deps
   libgtk-4-dev
+  libsqlite3-dev
+
+  # Mesa / DRM / Wayland OpenGL drivers
+  libgl1-mesa-dri
+  mesa-vulkan-drivers
 
   # Terminal
   kitty
 
-  # Build essentials (needed for compiling Rust native helpers / niri / quickshell)
+  # Build essentials (needed for compiling Rust native helpers / niri / quickshell;
+  # Rust >= 1.95 is provisioned via rustup below)
   build-essential
   cmake
   ninja-build
   pkg-config
-  rustc
-  cargo
 
   # Icon themes - fallbacks (always available from repos)
   hicolor-icon-theme
@@ -357,17 +392,39 @@ DEBIAN_CORE_PKGS=(
   papirus-icon-theme
 )
 
-# Qt6 packages - ONLY dev packages, runtime libs are auto-installed as dependencies
+# Qt6 packages - dev packages plus QML6 runtime modules required by Quickshell/Alis.
 # No KDE Frameworks QML (kirigami / syntax-highlighting / kdialog) required.
 DEBIAN_QT6_PKGS=(
   # Core Qt6 development (runtime libs installed as deps)
   qt6-base-dev
   qt6-declarative-dev
+  qt6-declarative-dev-tools
   libqt6svg6-dev
   qt6-wayland-dev
   qt6-5compat-dev
   qt6-multimedia-dev
   qt6-image-formats-plugins
+
+  # Runtime QML6 modules (packaged separately from qt6-declarative-dev on Debian/Ubuntu)
+  qml6-module-qtcore
+  qml6-module-qtquick
+  qml6-module-qtquick-controls
+  qml6-module-qtquick-dialogs
+  qml6-module-qtquick-effects
+  qml6-module-qtquick-layouts
+  qml6-module-qtquick-particles
+  qml6-module-qtquick-shapes
+  qml6-module-qtquick-templates
+  qml6-module-qtquick-vectorimage
+  qml6-module-qtquick-virtualkeyboard
+  qml6-module-qtquick-window
+  qml6-module-qt5compat-graphicaleffects
+  qml6-module-qtmultimedia
+  qml6-module-qtpositioning
+  qml6-module-qtsensors
+  qml6-module-qt-labs-folderlistmodel
+  qml6-module-qt-labs-platform
+  qml6-module-qt-labs-qmlmodels
 
   # System libs
   libjemalloc-dev
@@ -378,6 +435,8 @@ DEBIAN_QT6_PKGS=(
 
   # Qt theming
   qt6ct
+  plasma-integration
+  kde-cli-tools
   kde-config-gtk-style
   breeze-gtk-theme
 )
@@ -436,7 +495,7 @@ DEBIAN_WAYLAND_PKGS=(
 
 # Fix any broken packages first
 log_info "Fixing any broken packages..."
-sudo apt --fix-broken install -y 2>/dev/null || true
+_deb_apt --fix-broken install -y 2>/dev/null || true
 
 # Helper function to install packages with fallback
 install_packages() {
@@ -453,8 +512,22 @@ install_packages() {
 
   log_info "Installing ${description}..."
 
+  # If a competing power manager (tlp/tlp-pd/tuned-ppd) is installed and
+  # power-profiles-daemon is not, forbid apt from pulling power-profiles-daemon
+  # via transitive Recommends and silently removing the user's power manager.
+  local _ppd_guard=()
+  if ! dpkg-query -W -f='${Status}\n' power-profiles-daemon 2>/dev/null | grep -Fq "install ok installed"; then
+    local _comp_ppd
+    for _comp_ppd in tlp tlp-pd tuned-ppd; do
+      if dpkg-query -W -f='${Status}\n' "$_comp_ppd" 2>/dev/null | grep -Fq "install ok installed"; then
+        _ppd_guard=("power-profiles-daemon-")
+        break
+      fi
+    done
+  fi
+
   # Try to install all at once first
-  if sudo apt install $installflags "${pkgs[@]}" 2>/dev/null; then
+  if _deb_apt install $installflags "${pkgs[@]}" "${_ppd_guard[@]}" 2>/dev/null; then
     return 0
   fi
 
@@ -462,7 +535,7 @@ install_packages() {
   log_warning "Batch install failed, trying packages individually..."
   local failed_pkgs=()
   for pkg in "${pkgs[@]}"; do
-    if ! sudo apt install $installflags "$pkg" 2>/dev/null; then
+    if ! _deb_apt install $installflags "$pkg" "${_ppd_guard[@]}" 2>/dev/null; then
       failed_pkgs+=("$pkg")
     fi
   done
@@ -472,8 +545,42 @@ install_packages() {
   fi
 }
 
+# Polkit (Alis ships a built-in Quickshell Polkit authentication agent;
+# Debian 13 & Ubuntu 24.04+ replaced obsolete policykit-1 with polkitd)
+if apt_pkg_available "polkitd"; then
+  DEBIAN_CORE_PKGS+=(polkitd)
+elif apt_pkg_available "policykit-1"; then
+  DEBIAN_CORE_PKGS+=(policykit-1)
+fi
+
 # Install core packages
 install_packages DEBIAN_CORE_PKGS "core packages"
+
+# Install xdg-desktop-portal-gnome and network-manager-gnome without Recommends:
+# on Debian 13 / Ubuntu 26.04 their Recommends chains pull gnome-shell -> gdm3
+# -> power-profiles-daemon (~300-650 pkgs) and silently conflict/remove tlp.
+_deb_no_rec_pkgs=()
+for _nrp in xdg-desktop-portal-gnome network-manager-gnome; do
+  apt_pkg_available "$_nrp" && _deb_no_rec_pkgs+=("$_nrp")
+done
+if [[ ${#_deb_no_rec_pkgs[@]} -gt 0 ]]; then
+  _nr_ppd_guard=()
+  if ! dpkg-query -W -f='${Status}\n' power-profiles-daemon 2>/dev/null | grep -Fq "install ok installed"; then
+    for _comp_ppd in tlp tlp-pd tuned-ppd; do
+      if dpkg-query -W -f='${Status}\n' "$_comp_ppd" 2>/dev/null | grep -Fq "install ok installed"; then
+        _nr_ppd_guard=("power-profiles-daemon-")
+        break
+      fi
+    done
+  fi
+  log_info "Installing ${_deb_no_rec_pkgs[*]} (--no-install-recommends)..."
+  if ! _deb_apt install $installflags --no-install-recommends "${_deb_no_rec_pkgs[@]}" "${_nr_ppd_guard[@]}" 2>/dev/null; then
+    for _nrp in "${_deb_no_rec_pkgs[@]}"; do
+      _deb_apt install $installflags --no-install-recommends "$_nrp" "${_nr_ppd_guard[@]}" 2>/dev/null \
+        || log_warning "Could not install $_nrp"
+    done
+  fi
+fi
 
 # Install Qt6 packages
 install_packages DEBIAN_QT6_PKGS "Qt6 packages"
@@ -486,7 +593,30 @@ if ${INSTALL_AUDIO:-true}; then
   install_packages DEBIAN_AUDIO_PKGS "audio packages"
 fi
 
+debian_needs_power_profiles_daemon() {
+  local _ppd_pkg
+  for _ppd_pkg in power-profiles-daemon tlp-pd tuned-ppd tlp; do
+    if dpkg-query -W -f='${Status}\n' "$_ppd_pkg" 2>/dev/null | grep -Fq "install ok installed"; then
+      return 1
+    fi
+  done
+  if command -v systemctl &>/dev/null; then
+    local _ppd_unit
+    for _ppd_unit in power-profiles-daemon.service tlp-pd.service tuned-ppd.service tlp.service; do
+      if systemctl is-active --quiet "$_ppd_unit" 2>/dev/null \
+        || systemctl is-enabled --quiet "$_ppd_unit" 2>/dev/null; then
+        return 1
+      fi
+    done
+  fi
+  return 0
+}
+
 if ${INSTALL_TOOLKIT:-true}; then
+  if debian_needs_power_profiles_daemon; then
+    DEBIAN_TOOLKIT_PKGS+=(power-profiles-daemon)
+    log_info "No power profile provider or TLP detected — adding power-profiles-daemon"
+  fi
   install_packages DEBIAN_TOOLKIT_PKGS "toolkit packages"
 fi
 
@@ -543,7 +673,7 @@ install_github_binary() {
         [[ -n "$binary" ]] && sudo cp "$binary" "$install_path/$name"
         ;;
       *.deb)
-        sudo dpkg -i "$temp_dir/$filename" || sudo apt install -f -y
+        _deb_dpkg -i "$temp_dir/$filename" || _deb_apt install -f -y
         rm -rf "$temp_dir"
         return 0
         ;;
@@ -571,19 +701,67 @@ tui_info "Installing packages from GitHub releases..."
 # Note: gum is no longer required and clipboard history is handled natively by
 # alis-native clipboard (cliphist / wl-clipboard are optional legacy fallbacks).
 
-# darkly - Qt theme (download .deb from GitHub)
+# darkly - Qt theme (download .deb matching Ubuntu/Debian version from GitHub)
 if ${INSTALL_FONTS:-true}; then
-  if ! dpkg -l 2>/dev/null | grep -q darkly; then
+  if ! dpkg -l 2>/dev/null | grep -qE '^ii[[:space:]]+darkly([[:space:]:]|$)'; then
     log_info "Installing darkly theme from GitHub..."
-    DARKLY_DEB_URL=$(curl -s "https://api.github.com/repos/Bali10050/darkly/releases/latest" | \
-      jq -r '.assets[] | select(.name | test("debian.*amd64.deb$")) | .browser_download_url' | head -1)
+    _darkly_release_json="$(curl -fsSL "https://api.github.com/repos/Bali10050/darkly/releases/latest" 2>/dev/null || true)"
+    _darkly_patterns=()
+    if $IS_UBUNTU && [[ -n "$UBUNTU_VERSION" ]]; then
+      _darkly_patterns+=("kubuntu-${UBUNTU_VERSION}.*_${ARCH}\\.deb$" "kubuntu.*_${ARCH}\\.deb$" "ubuntu.*_${ARCH}\\.deb$" "debian.*_${ARCH}\\.deb$")
+    elif $IS_DEBIAN && [[ -n "$DEBIAN_VERSION" ]]; then
+      _deb_major="${DEBIAN_VERSION%%.*}"
+      _darkly_patterns+=("debian${_deb_major}.*_${ARCH}\\.deb$" "debian.*_${ARCH}\\.deb$")
+    else
+      _darkly_patterns+=("debian.*_${ARCH}\\.deb$")
+    fi
+
+    DARKLY_DEB_URL=""
+    if [[ -n "$_darkly_release_json" ]] && command -v jq &>/dev/null; then
+      for _pat in "${_darkly_patterns[@]}"; do
+        DARKLY_DEB_URL="$(printf '%s' "$_darkly_release_json" | \
+          jq -r --arg re "$_pat" '.assets[]? | select(.name | test($re)) | .browser_download_url' 2>/dev/null | head -1 || true)"
+        [[ -n "$DARKLY_DEB_URL" && "$DARKLY_DEB_URL" != "null" ]] && break
+        DARKLY_DEB_URL=""
+      done
+    fi
+
+    # Fallback without GitHub REST API (avoids 60 req/hr unauthenticated rate limit)
+    if [[ -z "$DARKLY_DEB_URL" ]]; then
+      _darkly_latest_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/Bali10050/darkly/releases/latest" 2>/dev/null || true)"
+      _darkly_tag="${_darkly_latest_url##*/}"
+      _darkly_ver="${_darkly_tag#v}"
+      if [[ -n "$_darkly_tag" && -n "$_darkly_ver" && "$_darkly_tag" != "latest" ]]; then
+        _darkly_direct_names=()
+        if $IS_UBUNTU && [[ -n "$UBUNTU_VERSION" ]]; then
+          _darkly_direct_names+=("darkly-${_darkly_ver}_kubuntu-${UBUNTU_VERSION}_${ARCH}.deb" "darkly-${_darkly_ver}_debian13_${ARCH}.deb")
+        elif $IS_DEBIAN && [[ -n "$DEBIAN_VERSION" ]]; then
+          _darkly_direct_names+=("darkly-${_darkly_ver}_debian${DEBIAN_VERSION%%.*}_${ARCH}.deb" "darkly-${_darkly_ver}_debian13_${ARCH}.deb")
+        else
+          _darkly_direct_names+=("darkly-${_darkly_ver}_debian13_${ARCH}.deb")
+        fi
+        for _dname in "${_darkly_direct_names[@]}"; do
+          _cand="https://github.com/Bali10050/darkly/releases/download/${_darkly_tag}/${_dname}"
+          if curl -fsSLI "$_cand" >/dev/null 2>&1; then
+            DARKLY_DEB_URL="$_cand"
+            break
+          fi
+        done
+      fi
+    fi
 
     if [[ -n "$DARKLY_DEB_URL" && "$DARKLY_DEB_URL" != "null" ]]; then
       TEMP_DEB="/tmp/darkly-$$.deb"
-      curl -fsSL -o "$TEMP_DEB" "$DARKLY_DEB_URL"
-      sudo dpkg -i "$TEMP_DEB" || sudo apt install -f -y
-      rm -f "$TEMP_DEB"
-      log_success "darkly installed"
+      if curl -fsSL -o "$TEMP_DEB" "$DARKLY_DEB_URL"; then
+        _deb_dpkg -i "$TEMP_DEB" || _deb_apt install -f -y
+        rm -f "$TEMP_DEB"
+        log_success "darkly installed"
+      else
+        rm -f "$TEMP_DEB"
+        log_warning "Failed to download darkly package from $DARKLY_DEB_URL"
+      fi
+    else
+      log_warning "Could not locate matching darkly .deb release asset"
     fi
   fi
 fi
@@ -595,8 +773,19 @@ if ${INSTALL_FONTS:-true}; then
     log_info "Installing adw-gtk3 theme from GitHub..."
     mkdir -p "$THEME_DIR"
 
-    ADW_GTK3_URL=$(curl -s "https://api.github.com/repos/lassekongo83/adw-gtk3/releases/latest" | \
-      jq -r '.assets[] | select(.name | test("adw-gtk3.*\\.tar\\.xz$")) | .browser_download_url' | head -1)
+    ADW_GTK3_URL=""
+    if command -v jq &>/dev/null; then
+      ADW_GTK3_URL="$(curl -fsSL "https://api.github.com/repos/lassekongo83/adw-gtk3/releases/latest" 2>/dev/null | \
+        jq -r '.assets[]? | select(.name | test("adw-gtk3.*\\.tar\\.xz$")) | .browser_download_url' 2>/dev/null | head -1 || true)"
+    fi
+    if [[ -z "$ADW_GTK3_URL" || "$ADW_GTK3_URL" == "null" ]]; then
+      _adw_latest="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/lassekongo83/adw-gtk3/releases/latest" 2>/dev/null || true)"
+      _adw_tag="${_adw_latest##*/}"
+      if [[ -n "$_adw_tag" && "$_adw_tag" != "latest" ]]; then
+        _adw_cand="https://github.com/lassekongo83/adw-gtk3/releases/download/${_adw_tag}/adw-gtk3${_adw_tag}.tar.xz"
+        curl -fsSLI "$_adw_cand" >/dev/null 2>&1 && ADW_GTK3_URL="$_adw_cand"
+      fi
+    fi
 
     if [[ -n "$ADW_GTK3_URL" && "$ADW_GTK3_URL" != "null" ]]; then
       TEMP_DIR="/tmp/adw-gtk3-$$"
@@ -618,13 +807,25 @@ fi
 if ${INSTALL_FONTS:-true}; then
   if ! fc-list | grep -qi "Twemoji"; then
     log_info "Installing twemoji-color-font from GitHub..."
-    TWEMOJI_DEB_URL=$(curl -s "https://api.github.com/repos/13rac1/twemoji-color-font/releases/latest" | \
-      jq -r '.assets[] | select(.name | test("fonts-twemoji-svginot.*_all.deb$")) | .browser_download_url' | head -1)
+    TWEMOJI_DEB_URL=""
+    if command -v jq &>/dev/null; then
+      TWEMOJI_DEB_URL="$(curl -fsSL "https://api.github.com/repos/13rac1/twemoji-color-font/releases/latest" 2>/dev/null | \
+        jq -r '.assets[]? | select(.name | test("fonts-twemoji-svginot.*_all\\.deb$")) | .browser_download_url' 2>/dev/null | head -1 || true)"
+    fi
+    if [[ -z "$TWEMOJI_DEB_URL" || "$TWEMOJI_DEB_URL" == "null" ]]; then
+      _tw_latest="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/13rac1/twemoji-color-font/releases/latest" 2>/dev/null || true)"
+      _tw_tag="${_tw_latest##*/}"
+      _tw_ver="${_tw_tag#v}"
+      if [[ -n "$_tw_tag" && -n "$_tw_ver" && "$_tw_tag" != "latest" ]]; then
+        _tw_cand="https://github.com/13rac1/twemoji-color-font/releases/download/${_tw_tag}/fonts-twemoji-svginot_${_tw_ver}_all.deb"
+        curl -fsSLI "$_tw_cand" >/dev/null 2>&1 && TWEMOJI_DEB_URL="$_tw_cand"
+      fi
+    fi
 
     if [[ -n "$TWEMOJI_DEB_URL" && "$TWEMOJI_DEB_URL" != "null" ]]; then
       TEMP_DEB="/tmp/twemoji-$$.deb"
       if curl -fsSL -o "$TEMP_DEB" "$TWEMOJI_DEB_URL"; then
-        sudo dpkg -i "$TEMP_DEB" || sudo apt install -f -y
+        _deb_dpkg -i "$TEMP_DEB" || _deb_apt install -f -y
         rm -f "$TEMP_DEB"
         log_success "twemoji-color-font installed"
       fi
@@ -690,15 +891,15 @@ if ! command -v niri &>/dev/null; then
     log_success "Ubuntu 25.10+ detected — using PPA (no compilation!)"
     if ! grep -q "avengemedia/danklinux" /etc/apt/sources.list.d/* 2>/dev/null; then
       if ensure_add_apt_repository; then
-        sudo add-apt-repository -y ppa:avengemedia/danklinux || {
+        sudo env DEBIAN_FRONTEND=noninteractive add-apt-repository -y ppa:avengemedia/danklinux || {
           log_warning "PPA failed, falling back to source compilation"
         }
-        sudo apt update
+        _deb_apt update
       else
         log_warning "add-apt-repository unavailable, skipping PPA"
       fi
     fi
-    if sudo apt install -y niri 2>/dev/null; then
+    if _deb_apt install -y niri 2>/dev/null; then
       log_success "Niri installed from PPA!"
     fi
   fi
@@ -706,7 +907,7 @@ if ! command -v niri &>/dev/null; then
   # Try distro repositories (PikaOS/derivatives may ship niri)
   if ! command -v niri &>/dev/null; then
     if apt_pkg_available niri; then
-      if sudo apt install $installflags niri 2>/dev/null; then
+      if _deb_apt install $installflags niri 2>/dev/null; then
         log_success "Niri installed from distro repositories"
       fi
     fi
@@ -742,29 +943,48 @@ if ! command -v niri &>/dev/null; then
       # Try to enable backports for bookworm
       if $IS_DEBIAN && [[ "$DEBIAN_VERSION" == 12* ]]; then
         echo "deb http://deb.debian.org/debian bookworm-backports main" | sudo tee /etc/apt/sources.list.d/backports.list
-        sudo apt update
-        sudo apt install -t bookworm-backports libdisplay-info-dev 2>/dev/null || true
+        _deb_apt update
+        _deb_apt install $installflags -t bookworm-backports libdisplay-info-dev 2>/dev/null || true
       fi
     fi
 
-    sudo apt install $installflags "${NIRI_BUILD_DEPS[@]}" 2>/dev/null || {
+    _deb_apt install $installflags "${NIRI_BUILD_DEPS[@]}" 2>/dev/null || {
       log_warning "Some niri deps failed, trying individually..."
       for pkg in "${NIRI_BUILD_DEPS[@]}"; do
-        sudo apt install $installflags "$pkg" 2>/dev/null || true
+        _deb_apt install $installflags "$pkg" 2>/dev/null || true
       done
     }
 
-    NIRI_BUILD_DIR="/tmp/niri-build-$$"
+_deb_build_jobs() {
+  local cpus mem_mb max_by_ram
+  cpus="$(nproc 2>/dev/null || echo 2)"
+  mem_mb="$(awk '/MemTotal:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 4096)"
+  max_by_ram=$(( mem_mb / 1600 ))
+  (( max_by_ram < 1 )) && max_by_ram=1
+  if (( cpus > max_by_ram )); then
+    printf '%s' "$max_by_ram"
+  else
+    printf '%s' "$cpus"
+  fi
+}
+_DEB_BUILD_JOBS="$(_deb_build_jobs)"
+_DEB_BUILD_BASE="${ALIS_BUILD_TMPDIR:-${XDG_CACHE_HOME:-$HOME/.cache}/alis-build}"
+mkdir -p "$_DEB_BUILD_BASE"
+
+    NIRI_BUILD_DIR="${_DEB_BUILD_BASE}/niri-build-$$"
 
     log_info "Cloning Niri..."
-    if git clone https://github.com/YaLTeR/niri.git "$NIRI_BUILD_DIR"; then
+    if git clone --depth 1 https://github.com/YaLTeR/niri.git "$NIRI_BUILD_DIR"; then
       log_info "Building Niri (this may take a while)..."
       cd "$NIRI_BUILD_DIR"
-      if cargo build --release; then
+      if CARGO_BUILD_JOBS="$_DEB_BUILD_JOBS" cargo build --release; then
         log_info "Installing Niri..."
-        sudo cp target/release/niri /usr/local/bin/
-        sudo cp resources/niri.desktop /usr/share/wayland-sessions/ 2>/dev/null || true
-        sudo cp resources/niri-portals.conf /usr/share/xdg-desktop-portal/ 2>/dev/null || true
+        sudo install -Dm755 target/release/niri /usr/local/bin/niri
+        [[ -f resources/niri-session ]] && sudo install -Dm755 resources/niri-session /usr/local/bin/niri-session
+        [[ -f resources/niri.desktop ]] && sudo install -Dm644 resources/niri.desktop /usr/share/wayland-sessions/niri.desktop
+        [[ -f resources/niri.service ]] && sudo install -Dm644 resources/niri.service /usr/lib/systemd/user/niri.service
+        [[ -f resources/niri-shutdown.target ]] && sudo install -Dm644 resources/niri-shutdown.target /usr/lib/systemd/user/niri-shutdown.target
+        [[ -f resources/niri-portals.conf ]] && sudo install -Dm644 resources/niri-portals.conf /usr/share/xdg-desktop-portal/niri-portals.conf
         log_success "Niri installed!"
       else
         log_error "Niri build failed!"
@@ -787,7 +1007,7 @@ if ! command -v xwayland-satellite &>/dev/null; then
 
   # Try distro repositories first
   if apt_pkg_available xwayland-satellite; then
-    if sudo apt install $installflags xwayland-satellite 2>/dev/null; then
+    if _deb_apt install $installflags xwayland-satellite 2>/dev/null; then
       log_success "xwayland-satellite installed from distro repositories"
     fi
   fi
@@ -797,18 +1017,21 @@ if ! command -v xwayland-satellite &>/dev/null; then
   else
 
   # Install xwayland-satellite build dependencies
-  sudo apt install $installflags \
+  _deb_apt install $installflags \
     libxcb1-dev \
+    libxcb-cursor-dev \
     libxcb-composite0-dev \
     libxcb-render0-dev \
     libxcb-xfixes0-dev \
     libclang-dev 2>/dev/null || true
 
   # xwayland-satellite is not on crates.io, must compile from source
-  XWSAT_BUILD_DIR="/tmp/xwayland-satellite-build-$$"
-  if git clone https://github.com/Supreeeme/xwayland-satellite.git "$XWSAT_BUILD_DIR"; then
+  _DEB_BUILD_BASE="${ALIS_BUILD_TMPDIR:-${XDG_CACHE_HOME:-$HOME/.cache}/alis-build}"
+  mkdir -p "$_DEB_BUILD_BASE"
+  XWSAT_BUILD_DIR="${_DEB_BUILD_BASE}/xwayland-satellite-build-$$"
+  if git clone --depth 1 https://github.com/Supreeeme/xwayland-satellite.git "$XWSAT_BUILD_DIR"; then
     cd "$XWSAT_BUILD_DIR"
-    if cargo build --release; then
+    if CARGO_BUILD_JOBS="${_DEB_BUILD_JOBS:-2}" cargo build --release; then
       sudo cp target/release/xwayland-satellite /usr/local/bin/
       log_success "xwayland-satellite installed"
     else
@@ -829,14 +1052,24 @@ fi
 #####################################################################################
 tui_info "Installing Quickshell..."
 
-if ! command -v qs &>/dev/null; then
-  # Try distro repositories first (intentional: prefer stable quickshell package)
+_deb_qs_ver_ok() {
+  command -v qs &>/dev/null || return 1
+  local _v
+  _v="$(timeout 5 env QT_QPA_PLATFORM=offscreen qs --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
+  [[ -n "$_v" ]] && [[ "$(printf '%s\n0.3.0\n' "$_v" | sort -V | head -n1)" == "0.3.0" ]]
+}
+
+if ! _deb_qs_ver_ok; then
+  # Try distro repositories first only if >= 0.3.0
   if apt_pkg_available quickshell; then
-    sudo apt install $installflags quickshell 2>/dev/null || true
+    _deb_repo_qs_ver="$(apt-cache policy quickshell 2>/dev/null | awk '/Candidate:/ {print $2; exit}' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
+    if [[ -n "$_deb_repo_qs_ver" ]] && [[ "$(printf '%s\n0.3.0\n' "$_deb_repo_qs_ver" | sort -V | head -n1)" == "0.3.0" ]]; then
+      _deb_apt install $installflags quickshell 2>/dev/null || true
+    fi
   fi
 
-  if ! command -v qs &>/dev/null; then
-    log_info "Quickshell not in repos — compiling from source..."
+  if ! _deb_qs_ver_ok; then
+    log_info "Quickshell >= 0.3.0 not in repos — compiling from source..."
 
   log_info "Installing Quickshell build dependencies..."
 
@@ -846,6 +1079,8 @@ if ! command -v qs &>/dev/null; then
     ninja-build
     pkg-config
     spirv-tools
+    libvulkan-dev
+    glslang-tools
     # Qt6 core
     qt6-base-dev
     qt6-base-private-dev
@@ -888,32 +1123,55 @@ if ! command -v qs &>/dev/null; then
     log_warning "Consider upgrading to Debian trixie/sid or Ubuntu 24.04+"
   fi
 
-  # cli11 - header-only library, package name varies
+  # cli11 and polkit-qt6 - package names vary by distro/version
   for pkg in libcli11-dev cli11-dev; do
     if apt_pkg_available "$pkg"; then
       QUICKSHELL_BASE_DEPS+=("$pkg")
       break
     fi
   done
+  for pkg in libpolkit-qt6-1-dev libpolkit-agent-1-dev libpolkit-gobject-1-dev; do
+    if apt_pkg_available "$pkg"; then
+      QUICKSHELL_BASE_DEPS+=("$pkg")
+    fi
+  done
 
-  sudo apt install $installflags "${QUICKSHELL_BASE_DEPS[@]}" 2>/dev/null || {
+  _deb_apt install $installflags "${QUICKSHELL_BASE_DEPS[@]}" 2>/dev/null || {
     log_warning "Some quickshell deps failed, trying individually..."
     for pkg in "${QUICKSHELL_BASE_DEPS[@]}"; do
-      sudo apt install $installflags "$pkg" 2>/dev/null || true
+      _deb_apt install $installflags "$pkg" 2>/dev/null || true
     done
   }
 
-  QUICKSHELL_BUILD_DIR="/tmp/quickshell-build-$$"
+  _DEB_BUILD_BASE="${ALIS_BUILD_TMPDIR:-${XDG_CACHE_HOME:-$HOME/.cache}/alis-build}"
+  mkdir -p "$_DEB_BUILD_BASE"
+  QUICKSHELL_BUILD_DIR="${_DEB_BUILD_BASE}/quickshell-build-$$"
+  _QS_REF="${ALIS_QUICKSHELL_REF:-v0.3.2}"
+  _QS_URL="${ALIS_QUICKSHELL_URL:-https://git.outfoxxed.me/quickshell/quickshell.git}"
+  _QS_JOBS="${_DEB_BUILD_JOBS:-$(awk '/MemTotal:/ {j=int($2/1024/1600); print (j<1?1:j)}' /proc/meminfo 2>/dev/null || echo 2)}"
 
-  log_info "Cloning Quickshell..."
-  if git clone --recursive https://github.com/quickshell-mirror/quickshell.git "$QUICKSHELL_BUILD_DIR"; then
-    log_info "Building Quickshell (this may take a while)..."
+  log_info "Cloning Quickshell (${_QS_REF})..."
+  if git clone --depth 1 --branch "$_QS_REF" "$_QS_URL" "$QUICKSHELL_BUILD_DIR"; then
+    log_info "Building Quickshell (${_QS_REF}, -j${_QS_JOBS})..."
     cd "$QUICKSHELL_BUILD_DIR"
+    if [[ -d "${REPO_ROOT}/patches/quickshell" ]]; then
+      for _qs_patch in "${REPO_ROOT}/patches/quickshell"/*.patch; do
+        [[ -f "$_qs_patch" ]] || continue
+        if patch -Np1 --dry-run -s <"$_qs_patch" >/dev/null 2>&1; then
+          patch -Np1 <"$_qs_patch"
+        fi
+      done
+    fi
+    _deb_multiarch="$(dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null || echo x86_64-linux-gnu)"
     if cmake -B build -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_INSTALL_PREFIX=/usr/local \
+      -DINSTALL_QML_PREFIX="lib/${_deb_multiarch}/qt6/qml" \
+      -DCRASH_HANDLER=OFF \
+      -DCRASH_REPORTER=OFF \
+      -DDISTRIBUTOR="Alis Pinned Runtime (${_QS_REF})" \
       -DSERVICE_PIPEWIRE=ON \
-      -DSERVICE_PAM=ON && cmake --build build -j$(nproc); then
+      -DSERVICE_PAM=ON && cmake --build build -j"${_QS_JOBS}"; then
       sudo cmake --install build
       log_success "Quickshell installed!"
     else
@@ -1054,74 +1312,62 @@ tui_info "Installing cursor themes..."
 
 CURSOR_DIR="$HOME/.local/share/icons"
 
-# Bibata Modern Classic cursor
+# Bibata Modern Classic cursor (direct latest download URL avoids GitHub REST API rate limits)
 if [[ ! -d "$CURSOR_DIR/Bibata-Modern-Classic" ]]; then
   log_info "Installing Bibata Modern Classic cursor..."
 
-  BIBATA_URL=$(curl -s "https://api.github.com/repos/ful1e5/Bibata_Cursor/releases/latest" | \
-    jq -r '.assets[] | select(.name | test("Bibata-Modern-Classic.tar.xz$")) | .browser_download_url' | head -1)
+  BIBATA_URL="https://github.com/ful1e5/Bibata_Cursor/releases/latest/download/Bibata-Modern-Classic.tar.xz"
+  TEMP_DIR="/tmp/bibata-$$"
+  mkdir -p "$TEMP_DIR"
 
-  if [[ -n "$BIBATA_URL" && "$BIBATA_URL" != "null" ]]; then
-    TEMP_DIR="/tmp/bibata-$$"
-    mkdir -p "$TEMP_DIR"
-
-    if curl -fsSL -o "$TEMP_DIR/bibata.tar.xz" "$BIBATA_URL"; then
-      tar -xJf "$TEMP_DIR/bibata.tar.xz" -C "$CURSOR_DIR"
-      log_success "Bibata Modern Classic cursor installed"
-    fi
-
-    rm -rf "$TEMP_DIR"
+  if curl -fsSL -o "$TEMP_DIR/bibata.tar.xz" "$BIBATA_URL" 2>/dev/null; then
+    tar -xJf "$TEMP_DIR/bibata.tar.xz" -C "$CURSOR_DIR"
+    log_success "Bibata Modern Classic cursor installed"
   fi
+
+  rm -rf "$TEMP_DIR"
 fi
 
 # Bibata Modern Ice cursor
 if [[ ! -d "$CURSOR_DIR/Bibata-Modern-Ice" ]]; then
   log_info "Installing Bibata Modern Ice cursor..."
 
-  BIBATA_URL=$(curl -s "https://api.github.com/repos/ful1e5/Bibata_Cursor/releases/latest" | \
-    jq -r '.assets[] | select(.name | test("Bibata-Modern-Ice.tar.xz$")) | .browser_download_url' | head -1)
+  BIBATA_URL="https://github.com/ful1e5/Bibata_Cursor/releases/latest/download/Bibata-Modern-Ice.tar.xz"
+  TEMP_DIR="/tmp/bibata-ice-$$"
+  mkdir -p "$TEMP_DIR"
 
-  if [[ -n "$BIBATA_URL" && "$BIBATA_URL" != "null" ]]; then
-    TEMP_DIR="/tmp/bibata-ice-$$"
-    mkdir -p "$TEMP_DIR"
-
-    if curl -fsSL -o "$TEMP_DIR/bibata.tar.xz" "$BIBATA_URL"; then
-      tar -xJf "$TEMP_DIR/bibata.tar.xz" -C "$CURSOR_DIR"
-      log_success "Bibata Modern Ice cursor installed"
-    fi
-
-    rm -rf "$TEMP_DIR"
+  if curl -fsSL -o "$TEMP_DIR/bibata.tar.xz" "$BIBATA_URL" 2>/dev/null; then
+    tar -xJf "$TEMP_DIR/bibata.tar.xz" -C "$CURSOR_DIR"
+    log_success "Bibata Modern Ice cursor installed"
   fi
+
+  rm -rf "$TEMP_DIR"
 fi
 
 # Capitaine cursors (download from sainnhe fork with extra variants)
 if [[ ! -d "$CURSOR_DIR/capitaine-cursors-light" ]]; then
   log_info "Installing Capitaine cursors..."
 
-  CAPITAINE_URL=$(curl -s "https://api.github.com/repos/sainnhe/capitaine-cursors/releases/latest" | \
-    jq -r '.assets[] | select(.name == "Linux.zip") | .browser_download_url' | head -1)
+  CAPITAINE_URL="https://github.com/sainnhe/capitaine-cursors/releases/latest/download/Linux.zip"
+  TEMP_DIR="/tmp/capitaine-$$"
+  mkdir -p "$TEMP_DIR"
 
-  if [[ -n "$CAPITAINE_URL" && "$CAPITAINE_URL" != "null" ]]; then
-    TEMP_DIR="/tmp/capitaine-$$"
-    mkdir -p "$TEMP_DIR"
-
-    if curl -fsSL -o "$TEMP_DIR/capitaine.zip" "$CAPITAINE_URL"; then
-      unzip -o "$TEMP_DIR/capitaine.zip" -d "$TEMP_DIR" >/dev/null 2>&1
-      # Copy all cursor variants to icons dir
-      for variant in "$TEMP_DIR"/capitaine-cursors*; do
-        [[ -d "$variant" ]] && cp -r "$variant" "$CURSOR_DIR/"
-      done
-      # Also copy Capitaine Cursors variants (with spaces in name)
-      for variant in "$TEMP_DIR"/Capitaine\ Cursors*; do
-        [[ -d "$variant" ]] && cp -r "$variant" "$CURSOR_DIR/"
-      done
-      log_success "Capitaine cursors installed"
-    fi
-
-    rm -rf "$TEMP_DIR"
+  if curl -fsSL -o "$TEMP_DIR/capitaine.zip" "$CAPITAINE_URL" 2>/dev/null; then
+    unzip -o "$TEMP_DIR/capitaine.zip" -d "$TEMP_DIR" >/dev/null 2>&1
+    # Copy all cursor variants to icons dir
+    for variant in "$TEMP_DIR"/capitaine-cursors*; do
+      [[ -d "$variant" ]] && cp -r "$variant" "$CURSOR_DIR/"
+    done
+    # Also copy Capitaine Cursors variants (with spaces in name)
+    for variant in "$TEMP_DIR"/Capitaine\ Cursors*; do
+      [[ -d "$variant" ]] && cp -r "$variant" "$CURSOR_DIR/"
+    done
+    log_success "Capitaine cursors installed"
   else
-    log_warning "Could not find Capitaine cursors release"
+    log_warning "Could not download Capitaine cursors release"
   fi
+
+  rm -rf "$TEMP_DIR"
 fi
 
 #####################################################################################
@@ -1166,10 +1412,9 @@ for cmd in qs niri xwayland-satellite; do
 done
 echo ""
 
-# Run compatibility fixes for Debian/Ubuntu QML stack
-if [[ -f "${SCRIPT_DIR}/../lib/compat-debian.sh" ]]; then
-  bash "${SCRIPT_DIR}/../lib/compat-debian.sh"
-fi
+# Note: Alis QML targets Qt 6.6+ directly; legacy regex rewriting via
+# compat-debian.sh is retired because regex substitution corrupts JS object
+# literals and runs prior to file deployment.
 
 # PATH reminder
 if [[ ":$PATH:" != *":$HOME/.cargo/bin:"* ]] || [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then

@@ -973,8 +973,12 @@ Scope {
                                     if (imgStatus !== Image.Error)
                                         return;
                                     const next = avatarIndex + 1;
-                                    if (next < Directories.userAvatarPaths.length)
-                                        avatarIndex = next;
+                                    if (next < Directories.userAvatarPaths.length) {
+                                        Qt.callLater(() => {
+                                            if (avatarResolver && next < Directories.userAvatarPaths.length)
+                                                avatarResolver.avatarIndex = next;
+                                        });
+                                    }
                                 }
                             }
 

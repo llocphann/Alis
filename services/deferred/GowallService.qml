@@ -57,11 +57,13 @@ Singleton {
     readonly property string _nativeDispatch: Quickshell.shellPath("scripts/native-dispatch")
     readonly property var _gowallBaseCmd: [_nativeDispatch, "gowall"]
 
-    // Shim dir with no-op kitty/xdg-open to prevent external gowall fallback from opening image viewers
+    // Shim dir with no-op kitty/xdg-open to prevent external gowall fallback from opening image viewers.
+    // Pass PATH via env(1) instead of Process.environment so Qt 6.8 QVariantHash bindings stay clean.
     readonly property string _shimDir: `${_privateRuntimeDir}/shim`
-    readonly property var _gowallEnv: ({
-        PATH: `${_shimDir}:${Quickshell.env("PATH") ?? "/usr/bin:/usr/local/bin"}`
-    })
+    readonly property var _gowallEnvPrefix: [
+        "env",
+        `PATH=${_shimDir}:${Quickshell.env("PATH") ?? "/usr/bin:/usr/local/bin"}`
+    ]
 
     // --- Helpers ---
     function _norm(path: string): string {
@@ -159,7 +161,7 @@ Singleton {
         const src = _norm(sourcePath)
         if (!_guardReady(src)) return
         extractedColors = []
-        extractProc.command = [..._gowallBaseCmd, "extract", src, "-c", String(numColors)]
+        extractProc.command = [..._gowallEnvPrefix, ..._gowallBaseCmd, "extract", src, "-c", String(numColors)]
         extractProc.running = true
     }
 
@@ -188,7 +190,7 @@ Singleton {
         const src = _norm(sourcePath)
         if (!_guardReady(src)) return
         const outPath = `${previewFile}-compressed.${_extFromPath(src)}`
-        const cmd = [..._gowallBaseCmd, "compress", src, "--quality", String(quality), "--output", outPath]
+        const cmd = [..._gowallEnvPrefix, ..._gowallBaseCmd, "compress", src, "--quality", String(quality), "--output", outPath]
         if (method.length > 0)
             cmd.push("--method", method)
         compressProc._outputPath = outPath
@@ -262,7 +264,7 @@ Singleton {
     }
 
     function _runOperation(command, format: string, themeJson: string, needsThemeFile: bool, sourceBasename): void {
-        _pendingCommand = command
+        _pendingCommand = [..._gowallEnvPrefix, ...command]
         _pendingFormat = format
         _pendingThemeJson = themeJson
         _pendingNeedsThemeFile = needsThemeFile
@@ -298,7 +300,7 @@ Singleton {
         const next = []
         const seen = ({})
 
-        function appendColor(value): void {
+        function appendColor(value) {
             const text = String(value ?? "").trim()
             if (!/^#[0-9a-fA-F]{6}$/.test(text))
                 return
@@ -435,7 +437,6 @@ Singleton {
 
     Process {
         id: operationProc
-        environment: root._gowallEnv
         onExited: (exitCode) => {
             if (exitCode !== 0) { root.error = "gowall operation failed"; return }
             root._currentPreviewPath = root._previewPathFor(root._pendingFormat)
@@ -455,8 +456,7 @@ Singleton {
 
     Process {
         id: extractProc
-        environment: root._gowallEnv
-        command: [...root._gowallBaseCmd, "extract", "/dev/null"]
+        command: [...root._gowallEnvPrefix, ...root._gowallBaseCmd, "extract", "/dev/null"]
         stdout: SplitParser {
             onRead: data => {
                 const line = data.trim()
@@ -472,7 +472,6 @@ Singleton {
 
     Process {
         id: compressProc
-        environment: root._gowallEnv
         property string _outputPath: ""
         stdout: SplitParser {
             onRead: data => {

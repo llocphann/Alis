@@ -77,8 +77,12 @@ DashCard {
                 onImgStatusChanged: {
                     if (imgStatus === Image.Error) {
                         const nextIdx = avatarIndex + 1
-                        if (nextIdx < Directories.userAvatarPaths.length)
-                            avatarIndex = nextIdx
+                        if (nextIdx < Directories.userAvatarPaths.length) {
+                            Qt.callLater(() => {
+                                if (avatarResolver && nextIdx < Directories.userAvatarPaths.length)
+                                    avatarResolver.avatarIndex = nextIdx
+                            })
+                        }
                     }
                 }
             }

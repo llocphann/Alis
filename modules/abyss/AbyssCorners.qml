@@ -226,9 +226,9 @@ Item {
         x: leftSide ? 0 : root.width-width
         y: atBottom ? root.height-height : 0
         visible: available
-        function activate(transient = false): void {
+        function activate(isTransient = false): void {
             if (!available) return
-            if (transient) {
+            if (isTransient) {
                 if (leftSide) GlobalStates.openSidebarLeft(root.outputName, true)
                 else GlobalStates.openSidebarRight(root.outputName, true)
                 return

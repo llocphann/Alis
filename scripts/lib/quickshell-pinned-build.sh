@@ -86,10 +86,28 @@ apply_verified_patches() {
     done
 }
 
+_compute_build_jobs() {
+    local cpus mem_mb max_by_ram
+    cpus="$(nproc 2>/dev/null || echo 2)"
+    mem_mb="$(awk '/MemTotal:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 4096)"
+    max_by_ram=$(( mem_mb / 1600 ))
+    (( max_by_ram < 1 )) && max_by_ram=1
+    if (( cpus > max_by_ram )); then
+        printf '%s' "$max_by_ram"
+    else
+        printf '%s' "$cpus"
+    fi
+}
+
 build_arch_pkg() {
+    local build_base="${ALIS_BUILD_TMPDIR:-${XDG_CACHE_HOME:-$HOME/.cache}/alis-build}"
+    mkdir -p "$build_base"
     local workdir
-    workdir="$(mktemp -d "${TMPDIR:-/tmp}/alis-qs-pinned.XXXXXX")"
+    workdir="$(mktemp -d "${build_base}/alis-qs-pinned.XXXXXX")"
     trap 'rm -rf -- "${workdir:-}"' RETURN
+
+    local build_jobs
+    build_jobs="$(_compute_build_jobs)"
 
     if [[ -d "$PATCH_DIR" ]]; then
         cp -f "$PATCH_DIR"/*.patch "$workdir/" 2>/dev/null || true
@@ -104,6 +122,7 @@ pkgdesc="Pinned Quickshell runtime for Alis (built against host Qt6)"
 arch=('x86_64' 'aarch64')
 url="https://git.outfoxxed.me/quickshell/quickshell"
 license=('LGPL-3.0-only')
+options=('!lto' '!debug')
 depends=(
   'cpptrace'
   'glibc'
@@ -130,6 +149,7 @@ makedepends=(
   'pkgconf'
   'qt6-shadertools'
   'spirv-tools'
+  'vulkan-headers'
   'wayland-protocols'
 )
 provides=('quickshell')
@@ -149,11 +169,12 @@ prepare() {
 
 build() {
   cmake -GNinja -B build -S "\$srcdir/quickshell" \\
-    -DCMAKE_BUILD_TYPE=RelWithDebInfo \\
+    -DCMAKE_BUILD_TYPE=Release \\
     -DCMAKE_INSTALL_PREFIX=/usr \\
+    -DCRASH_REPORTER=OFF \\
     -DDISTRIBUTOR="Alis Pinned Runtime (${ALIS_QUICKSHELL_REF})" \\
     -DINSTALL_QML_PREFIX=lib/qt6/qml
-  cmake --build build
+  cmake --build build -j${build_jobs}
 }
 
 package() {
@@ -184,17 +205,22 @@ build_local_prefix() {
         return 0
     fi
 
-    local workdir
-    workdir="$(mktemp -d "${TMPDIR:-/tmp}/alis-qs-local.XXXXXX")"
+    local build_base="${ALIS_BUILD_TMPDIR:-${XDG_CACHE_HOME:-$HOME/.cache}/alis-build}"
+    mkdir -p "$build_base"
+    local workdir build_jobs
+    workdir="$(mktemp -d "${build_base}/alis-qs-local.XXXXXX")"
+    build_jobs="$(_compute_build_jobs)"
     trap 'rm -rf -- "${workdir:-}"' RETURN
 
     git clone --depth 1 --branch "$ALIS_QUICKSHELL_REF" "$ALIS_QUICKSHELL_URL" "$workdir/quickshell"
     apply_verified_patches "$workdir/quickshell"
     cmake -GNinja -B "$workdir/build" -S "$workdir/quickshell" \
-        -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+        -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX="$local_prefix" \
+        -DCRASH_HANDLER=OFF \
+        -DCRASH_REPORTER=OFF \
         -DDISTRIBUTOR="Alis Pinned Runtime (${ALIS_QUICKSHELL_REF})"
-    cmake --build "$workdir/build"
+    cmake --build "$workdir/build" -j"$build_jobs"
     cmake --install "$workdir/build"
 }
 

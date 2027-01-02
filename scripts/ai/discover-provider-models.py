@@ -675,9 +675,12 @@ def main() -> int:
     parser.add_argument("--auth-scheme", default="strategy")
     parser.add_argument("--local", action="store_true")
     parser.add_argument("--timeout", type=float, default=8.0)
+    parser.add_argument("--api-key-stdin", action="store_true", default=False)
     args = parser.parse_args()
 
     key = os.environ.get("ALIS_AI_PROVIDER_KEY", "")
+    if not key and args.api_key_stdin:
+        key = sys.stdin.readline().strip()
     result: dict[str, Any] = {
         "providerId": args.provider_id,
         "ok": False,

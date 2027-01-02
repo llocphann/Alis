@@ -373,7 +373,24 @@ def cmd_route(args: argparse.Namespace) -> dict:
     try:
         mode = args.mode if args.mode in ("motorbike", "car", "walk") else "car"
         provider = args.provider if args.provider in ("osrm", "google") else "osrm"
-        api_key = str(args.google_api_key or os.environ.get("ALIS_GOOGLE_ROUTES_API_KEY") or "").strip()
+        if getattr(args, "api_key_stdin", False):
+            raw_stdin = sys.stdin.readline(65536).replace("\r", "").replace("\n", "").replace("\x00", "").strip()
+            api_key = ""
+            if raw_stdin.startswith("{"):
+                try:
+                    secret_doc = json.loads(raw_stdin)
+                    if isinstance(secret_doc, dict):
+                        raw_val = secret_doc.get("ALIS_GOOGLE_ROUTES_API_KEY")
+                        if not isinstance(raw_val, str) or not raw_val.strip():
+                            raw_val = secret_doc.get("googleApiKey")
+                        if isinstance(raw_val, str):
+                            api_key = raw_val.replace("\r", "").replace("\n", "").replace("\x00", "").strip()
+                except ValueError:
+                    api_key = ""
+            else:
+                api_key = raw_stdin
+        else:
+            api_key = str(args.google_api_key or os.environ.get("ALIS_GOOGLE_ROUTES_API_KEY") or "").strip()
         if provider == "google" and not api_key:
             provider = "osrm"
 
@@ -627,6 +644,7 @@ def main(argv: list[str] | None = None) -> int:
     p_route.add_argument("--buffer-min", type=int, default=10)
     p_route.add_argument("--provider", default="osrm")
     p_route.add_argument("--google-api-key", default="")
+    p_route.add_argument("--api-key-stdin", action="store_true", default=False)
     p_route.add_argument("--cache-dir", default="")
 
     p_tiles = sub.add_parser("fetch-tiles")

@@ -36,6 +36,7 @@ pkgbase = alis-meta
 	depends = pavucontrol
 	depends = plasma-browser-integration
 	depends = plasma-integration
+	depends = power-profiles-daemon
 	depends = qt6-avif-image-plugin
 	depends = qt6-svg
 	depends = qt6-virtualkeyboard

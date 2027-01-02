@@ -21,5 +21,6 @@ depends=(
   tesseract-data-spa
 )
 optdepends=(
+  'power-profiles-daemon: power profile provider when neither tlp-pd nor tuned-ppd is installed'
   'swaylock: optional fallback screen locker (Alis ships a built-in Quickshell lockscreen)'
 )

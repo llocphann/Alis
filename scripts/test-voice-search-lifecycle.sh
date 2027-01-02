@@ -52,7 +52,18 @@ assert_contains 'root._transcriptionOutput = ""' "$transcribe_block" 'transcribe
 assert_contains 'root._transcriptionError = ""' "$transcribe_block" 'transcriber failed start must clear stale stderr'
 assert_contains 'if (root._cancelRequested)' "$transcribe_block" 'transcriber startup recovery must preserve cancellation semantics'
 assert_contains 'root._notifyError(Translation.tr("Transcription failed"))' "$transcribe_block" 'transcriber failed start must surface an error'
-assert_contains 'onStarted: transcribeProc.startObserved = true' "$transcribe_block" 'transcriber must distinguish a successful start'
+assert_contains 'onStarted:' "$transcribe_block" 'transcriber must handle started signal'
+assert_contains 'transcribeProc.startObserved = true' "$transcribe_block" 'transcriber must distinguish a successful start'
+assert_contains '"--api-key-stdin"' "$transcribe_block" 'transcriber must pass API key via stdin instead of argv or Process.environment'
+assert_contains 'transcribeProc.stdinEnabled = false' "$transcribe_block" 'transcriber must close stdin after writing the API key'
+
+# Behavioral check: transcribe-audio.py --api-key-stdin handles empty/provided keys via stdin
+tmp_audio="$(mktemp --suffix=.wav)"
+trap 'rm -f -- "$tmp_audio"' EXIT
+printf 'RIFF\x24\x00\x00\x00WAVEfmt ' > "$tmp_audio"
+empty_key_err="$(env -u ALIS_VOICE_API_KEY python3 "$repo_root/scripts/voiceSearch/transcribe-audio.py" \
+    --provider openai --audio "$tmp_audio" --api-key-stdin <<<"" 2>&1 || true)"
+assert_contains 'Provider key is missing' "$empty_key_err" 'transcribe-audio.py --api-key-stdin must reject empty stdin key cleanly'
 
 start_guard_count="$(grep -Fc 'property bool startObserved: false' "$service")"
 [[ "$start_guard_count" -ge 3 ]] || fail 'all three voice helper processes must retain startup guards'

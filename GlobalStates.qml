@@ -1142,10 +1142,10 @@ Singleton {
             root.openTaskView(resolved)
     }
 
-    function openSidebarLeft(outputName, transient): void {
+    function openSidebarLeft(outputName, isTransient): void {
         sidebarLeftTargetOutput = root.resolveOutputName(outputName,
             Config.options?.sidebar?.screenList ?? [])
-        sidebarLeftTransient = transient === true
+        sidebarLeftTransient = isTransient === true
         sidebarLeftOpen = true
     }
 
@@ -1163,10 +1163,10 @@ Singleton {
             root.openSidebarLeft(resolved, false)
     }
 
-    function openSidebarRight(outputName, transient): void {
+    function openSidebarRight(outputName, isTransient): void {
         sidebarRightTargetOutput = root.resolveOutputName(outputName,
             Config.options?.sidebar?.screenList ?? [])
-        sidebarRightTransient = transient === true
+        sidebarRightTransient = isTransient === true
         sidebarRightOpen = true
     }
 

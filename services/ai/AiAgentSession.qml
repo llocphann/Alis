@@ -20,6 +20,8 @@ QtObject {
     property bool timedOut: false
     property int httpStatus: 0
     property var payload: null
+    property string _stdinMode: "json"
+    property var _transportMeta: null
     property var strategy: null
     property var message: null
     property var modelSnapshot: null
@@ -85,8 +87,10 @@ QtObject {
             data.max_output_tokens = 384
         }
         const request = ai.textTransport(modelSnapshot, strategy, data, effectiveEffort)
-        transport.environment = request.environment
+        _stdinMode = String(request.stdinMode ?? "json")
+        _transportMeta = request.transportMeta ?? null
         transport.command = request.command
+        transport.stdinEnabled = true
         payload = request.payload
         _activeModelId = String(modelId)
         _retriedDowngrade = false
@@ -105,8 +109,9 @@ QtObject {
 
     function cancel(): void {
         cancelled = true; ++serial; deadline.stop()
+        _transportMeta = null
         if (transport.running) transport.signal(15)
-        else { busy = false; payload = null }
+        else { busy = false; payload = null; _stdinMode = "json" }
     }
 
     function complete(exitCode): void {
@@ -135,8 +140,10 @@ QtObject {
                     content: "", rawContent: "", thinking: true, done: false})
                 const retryGen = ++serial
                 Qt.callLater(() => {
-                    if (root.busy && !root.cancelled && retryGen === root.serial)
+                    if (root.busy && !root.cancelled && retryGen === root.serial) {
+                        transport.stdinEnabled = true
                         transport.running = true
+                    }
                 })
                 return
             }
@@ -164,7 +171,7 @@ QtObject {
         const currentCalls = toolCalls.slice()
         const currentUsage = Object.assign({}, tokenUsage)
         const ignored = cancelled
-        busy = false; payload = null
+        busy = false; payload = null; _transportMeta = null; _stdinMode = "json"
         if (message) { message.done = true; message.thinking = false }
         if (!ignored) finished(requestToken, result, currentCalls, currentUsage, error)
     }
@@ -182,7 +189,11 @@ QtObject {
         id: transport
         property string errorBuffer: ""
         stdinEnabled: true
-        onStarted: { write(JSON.stringify(root.payload) + "\n"); deadline.restart() }
+        onStarted: {
+            write(root.ai.formatTextTransportStdin(root._stdinMode, root._transportMeta, root.payload))
+            stdinEnabled = false
+            deadline.restart()
+        }
         stdout: SplitParser {
             onRead: line => {
                 if (root.cancelled || !root.busy || !line) return

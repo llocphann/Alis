@@ -138,8 +138,13 @@ Rectangle {
                                 sourceSize: Qt.size(96, 96)
                                 visible: status === Image.Ready
                                 onStatusChanged: {
-                                    if (status === Image.Error && root._avatarIdx + 1 < (Directories.userAvatarPaths?.length ?? 0))
-                                        root._avatarIdx++
+                                    if (status === Image.Error && root._avatarIdx + 1 < (Directories.userAvatarPaths?.length ?? 0)) {
+                                        const nextIdx = root._avatarIdx + 1
+                                        Qt.callLater(() => {
+                                            if (root && nextIdx < (Directories.userAvatarPaths?.length ?? 0))
+                                                root._avatarIdx = nextIdx
+                                        })
+                                    }
                                 }
                             }
                         }

@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Effects
+import Quickshell
 import qs.modules.common
 
 // Material-only shell shadow. Public knobs stay stable because many callers
@@ -23,6 +23,12 @@ Item {
     property bool joinBottom: false
     property bool joinLeft: false
     property bool joinRight: false
+    // Connected surfaces translate/reverse while their joined edge is
+    // clipped. Keep those shadows live so a stale cached FBO cannot
+    // blink or lag behind the body; stationary card shadows may cache.
+    readonly property bool cached: !(root.joinTop || root.joinBottom
+        || root.joinLeft || root.joinRight)
+    readonly property bool _useNativeRectShadow: Quickshell.env("ALIS_QT_HAS_RECTANGULAR_SHADOW") !== "0"
 
     visible: !Appearance.gameModeMinimal && Appearance.effectsEnabled
     anchors.fill: target
@@ -46,21 +52,67 @@ Item {
         // RectangularShadow shrinks its effective corner radius by ~blur*0.75
         // (Qt's clampedRadius()), so compensate to keep the free corners aligned
         // with the target while the clip hard-stops every attached edge.
-        RectangularShadow {
+        Loader {
+            id: shadowLoader
+            active: root.visible
             x: -shadowClip.x
             y: -shadowClip.y
             width: root.width
             height: root.height
-            radius: root.radius + root.blur * 0.75
-            blur: root.blur
-            offset: root.offset
-            spread: root.spread
-            color: root.color
-            // Connected surfaces translate/reverse while their joined edge is
-            // clipped. Keep those shadows live so a stale cached FBO cannot
-            // blink or lag behind the body; stationary card shadows may cache.
-            cached: !(root.joinTop || root.joinBottom
-                || root.joinLeft || root.joinRight)
+            source: root._useNativeRectShadow
+                ? Qt.resolvedUrl("NativeRectangularShadow.qml")
+                : Qt.resolvedUrl("MultiEffectShadowFallback.qml")
+
+            Binding {
+                target: shadowLoader.item
+                property: "width"
+                value: root.width
+                when: shadowLoader.item !== null
+            }
+            Binding {
+                target: shadowLoader.item
+                property: "height"
+                value: root.height
+                when: shadowLoader.item !== null
+            }
+            Binding {
+                target: shadowLoader.item
+                property: "radius"
+                value: root._useNativeRectShadow
+                    ? (root.radius + root.blur * 0.75)
+                    : root.radius
+                when: shadowLoader.item !== null
+            }
+            Binding {
+                target: shadowLoader.item
+                property: "blur"
+                value: root.blur
+                when: shadowLoader.item !== null
+            }
+            Binding {
+                target: shadowLoader.item
+                property: "offset"
+                value: root.offset
+                when: shadowLoader.item !== null
+            }
+            Binding {
+                target: shadowLoader.item
+                property: "spread"
+                value: root.spread
+                when: shadowLoader.item !== null
+            }
+            Binding {
+                target: shadowLoader.item
+                property: "color"
+                value: root.color
+                when: shadowLoader.item !== null
+            }
+            Binding {
+                target: shadowLoader.item
+                property: "cached"
+                value: root.cached
+                when: shadowLoader.item !== null
+            }
         }
     }
 }

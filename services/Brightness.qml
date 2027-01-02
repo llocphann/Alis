@@ -186,7 +186,14 @@ Singleton {
     onMonitorsChanged: {
         if (root.asleep)
             return
-        ddcProc.running = false
+        if (ddcProc.running) {
+            ddcProc.cancelledForRestart = true
+            ddcProc.restartPending = true
+            ddcProc.running = false
+            return
+        }
+        ddcProc.cancelledForRestart = false
+        ddcProc.restartPending = false
         ddcProc.running = true
     }
 
@@ -264,8 +271,10 @@ Singleton {
         id: ddcProc
         property bool timedOut: false
         property bool startObserved: false
+        property bool cancelledForRestart: false
+        property bool restartPending: false
 
-        command: ["ddcutil", "detect", "--brief"]
+        command: ["sh", "-c", "set -- /dev/i2c-*; [ -e \"$1\" ] || exit 0; exec ddcutil detect --brief"]
         stdout: SplitParser {
             splitMarker: "\n\n"
             onRead: data => {
@@ -309,6 +318,18 @@ Singleton {
 
             ddcTimeout.stop()
             root._ddcNext = []
+            if (ddcProc.cancelledForRestart) {
+                const shouldRestart = ddcProc.restartPending
+                ddcProc.cancelledForRestart = false
+                ddcProc.restartPending = false
+                if (shouldRestart && !root.asleep) {
+                    Qt.callLater(() => {
+                        if (!root.asleep && !ddcProc.running)
+                            ddcProc.running = true
+                    })
+                }
+                return
+            }
             console.warn("[Brightness] Failed to start ddcutil detection; keeping previous monitor snapshot")
         }
         onStarted: {
@@ -318,7 +339,13 @@ Singleton {
         }
         onExited: (exitCode, exitStatus) => {
             ddcTimeout.stop()
-            if (ddcProc.timedOut) {
+            const wasCancelled = ddcProc.cancelledForRestart
+            const shouldRestart = ddcProc.restartPending
+            ddcProc.cancelledForRestart = false
+            ddcProc.restartPending = false
+            if (wasCancelled) {
+                // Intentionally stopped for a fresh monitor probe after screen topology change.
+            } else if (ddcProc.timedOut) {
                 console.warn("[Brightness] ddcutil detection timed out; keeping previous monitor snapshot")
             } else if (exitCode === 0) {
                 // A successful empty probe means all DDC displays disappeared.
@@ -331,6 +358,12 @@ Singleton {
                 console.warn("[Brightness] ddcutil detect failed; keeping previous monitor snapshot", exitCode, exitStatus)
             }
             root._ddcNext = []
+            if (shouldRestart && !root.asleep) {
+                Qt.callLater(() => {
+                    if (!root.asleep && !ddcProc.running)
+                        ddcProc.running = true
+                })
+            }
         }
     }
 

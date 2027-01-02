@@ -80,7 +80,17 @@ Bar.StyledPopup {
         }
     }
 
-    readonly property bool todoDialogOpen: todoViewLoader.item?.showAddDialog ?? false
+    // Driven imperatively via todoViewLoader signals to break the binding cycle
+    // (_rawVisibleRequest -> alternativeVisibleCondition -> todoDialogOpen ->
+    // todoViewLoader.item -> todoViewLoader.active -> presentationActive -> _rawVisibleRequest).
+    property bool todoDialogOpen: false
+    function _syncTodoDialogOpen(): void {
+        if (!root || !root._live)
+            return
+        const open = Boolean(todoViewLoader.item?.showAddDialog ?? false)
+        if (root.todoDialogOpen !== open)
+            root.todoDialogOpen = open
+    }
     property string cornerAttachmentEdge: "bottom"
     property string cornerTangentEdge: ""
     property real cornerAttachmentThickness: Math.max(1, Math.min(32,
@@ -512,6 +522,7 @@ Bar.StyledPopup {
             notesViewLoader.item.releaseEditorFocus()
         }
         root.editorFocused = false
+        root.todoDialogOpen = false
     }
 
     Component.onDestruction: {
@@ -844,9 +855,11 @@ Bar.StyledPopup {
                     anchors.fill: parent
                     active: root.presentationActive && root.selectedMainTab === 0
                         && root.selectedNotesTab === 1
+                    onItemChanged: Qt.callLater(root._syncTodoDialogOpen)
                     onLoaded: Qt.callLater(root._applyPendingTodoRestore)
                     sourceComponent: DashTodo {
                         color: "transparent"
+                        onShowAddDialogChanged: root._syncTodoDialogOpen()
                         Component.onDestruction: {
                             if (!root || !root._live || root._suspendingForBlock || !showAddDialog)
                                 return

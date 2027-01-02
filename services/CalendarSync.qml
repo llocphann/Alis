@@ -671,10 +671,12 @@ Singleton {
             Qt.callLater(() => root._fetchNext())
             return
         }
-        fetchProc.environment = ({ ALIS_ICS_URL: cleanUrl })
+        fetchProc._pendingUrl = cleanUrl
+        fetchProc.stdinEnabled = true
         fetchProc.command = [
-            "/bin/sh", "-c",
-            "printf 'url = \"%s\"\\n' \"$ALIS_ICS_URL\" | exec /usr/bin/curl -sL --max-time 30 --compressed --proto =http,https --proto-redir =http,https -H 'Accept: text/calendar' -K -"
+            "/usr/bin/curl", "-sL", "--max-time", "30", "--compressed",
+            "--proto", "=http,https", "--proto-redir", "=http,https",
+            "-H", "Accept: text/calendar", "-K", "-"
         ]
         fetchProc.running = true
     }
@@ -684,9 +686,11 @@ Singleton {
     Process {
         id: fetchProc
         running: false
+        stdinEnabled: true
         stdout: StdioCollector {
             id: fetchStdoutCollector
         }
+        property string _pendingUrl: ""
         property string _rawData: ""
         property bool startObserved: false
 
@@ -696,10 +700,10 @@ Singleton {
                 fetchProc.startObserved = false
                 return
             }
+            fetchProc._pendingUrl = ""
             if (fetchProc.startObserved)
                 return
 
-            fetchProc.environment = ({})
             const source = root._currentFetchSource
             const errMsg = "curl failed to start"
             root._fetchHadError = true
@@ -711,15 +715,22 @@ Singleton {
             Qt.callLater(() => root._fetchNext())
         }
 
-        onStarted: fetchProc.startObserved = true
+        onStarted: {
+            fetchProc.startObserved = true
+            const url = fetchProc._pendingUrl
+            fetchProc._pendingUrl = ""
+            if (url.length > 0)
+                fetchProc.write(`url = "${url}"\n`)
+            fetchProc.stdinEnabled = false
+        }
 
         onExited: (code, status) => {
-            fetchProc.environment = ({})
+            fetchProc._pendingUrl = ""
             const source = root._currentFetchSource
             if (!source) {
                 root._fetchHadError = true
                 root._fetchIndex++
-                root._fetchNext()
+                Qt.callLater(() => root._fetchNext())
                 return
             }
 
@@ -758,7 +769,7 @@ Singleton {
             }
 
             root._fetchIndex++
-            root._fetchNext()
+            Qt.callLater(() => root._fetchNext())
         }
     }
 
@@ -1051,6 +1062,8 @@ Singleton {
         googleStatusProc.running = true
     }
 
+    readonly property string _gcalSecretExecShim: 'IFS= read -r ALIS_GCAL_CLIENT_SECRET || ALIS_GCAL_CLIENT_SECRET=""; export ALIS_GCAL_CLIENT_SECRET; exec /usr/bin/python3 "$@" </dev/null'
+
     function googleSaveCredentials(clientId: string, clientSecret: string, clearSecret = false): void {
         if (root.googleScriptPath.length === 0)
             return
@@ -1062,10 +1075,13 @@ Singleton {
             Config.setNestedValue("calendar.google.clientSecret", "")
         if (googleCredProc.running)
             return
-        googleCredProc.environment = clearSecret ? ({}) : ({ ALIS_GCAL_CLIENT_SECRET: csec })
+        const cleanSecret = clearSecret ? "" : csec.replace(/[\r\n\0]/g, "")
+        googleCredProc._pendingSecret = cleanSecret
+        googleCredProc._sendSecretStdin = !clearSecret
+        googleCredProc.stdinEnabled = !clearSecret
         googleCredProc.command = clearSecret
-            ? ["/usr/bin/python3", root.googleScriptPath, "save-credentials", "--client-id", cid, "--clear-secret"]
-            : ["/usr/bin/python3", root.googleScriptPath, "save-credentials", "--client-id", cid]
+            ? ["env", "-u", "ALIS_GCAL_CLIENT_SECRET", "/usr/bin/python3", root.googleScriptPath, "save-credentials", "--client-id", cid, "--clear-secret"]
+            : ["/bin/sh", "-c", root._gcalSecretExecShim, "sh", root.googleScriptPath, "save-credentials", "--client-id", cid]
         googleCredProc.running = true
     }
 
@@ -1086,8 +1102,13 @@ Singleton {
             Config.setNestedValue("calendar.google.clientSecret", "")
         root.googleError = ""
         root.googleAuthPending = true
-        googleAuthProc.environment = csec.length > 0 ? ({ ALIS_GCAL_CLIENT_SECRET: csec }) : ({})
-        googleAuthProc.command = ["/usr/bin/python3", root.googleScriptPath, "auth-start", "--client-id", cid]
+        const cleanSecret = csec.replace(/[\r\n\0]/g, "")
+        googleAuthProc._pendingSecret = cleanSecret
+        googleAuthProc._sendSecretStdin = cleanSecret.length > 0
+        googleAuthProc.stdinEnabled = cleanSecret.length > 0
+        googleAuthProc.command = cleanSecret.length > 0
+            ? ["/bin/sh", "-c", root._gcalSecretExecShim, "sh", root.googleScriptPath, "auth-start", "--client-id", cid]
+            : ["env", "-u", "ALIS_GCAL_CLIENT_SECRET", "/usr/bin/python3", root.googleScriptPath, "auth-start", "--client-id", cid]
         googleAuthProc.running = true
     }
 
@@ -1355,6 +1376,24 @@ Singleton {
     Process {
         id: googleCredProc
         running: false
+        stdinEnabled: false
+        property string _pendingSecret: ""
+        property bool _sendSecretStdin: false
+        onStarted: {
+            if (_sendSecretStdin) {
+                const secret = _pendingSecret
+                _pendingSecret = ""
+                _sendSecretStdin = false
+                write(`${secret}\n`)
+                stdinEnabled = false
+            }
+        }
+        onRunningChanged: {
+            if (!running) {
+                _pendingSecret = ""
+                _sendSecretStdin = false
+            }
+        }
         stdout: StdioCollector {
             id: googleCredOut
             onStreamFinished: {
@@ -1366,9 +1405,10 @@ Singleton {
             }
         }
         onExited: () => {
-            googleCredProc.environment = ({})
+            _pendingSecret = ""
+            _sendSecretStdin = false
             root.scheduleHardenPermissions()
-            root.googleStatusChanged()
+            Qt.callLater(() => root.googleStatusChanged())
         }
     }
 
@@ -1387,6 +1427,9 @@ Singleton {
     Process {
         id: googleAuthProc
         running: false
+        stdinEnabled: false
+        property string _pendingSecret: ""
+        property bool _sendSecretStdin: false
         property bool _exited: false
         property bool _stdoutDone: false
         property bool _finalized: false
@@ -1395,6 +1438,19 @@ Singleton {
             _stdoutDone = false
             _finalized = false
             googleAuthFlushTimer.stop()
+            if (_sendSecretStdin) {
+                const secret = _pendingSecret
+                _pendingSecret = ""
+                _sendSecretStdin = false
+                write(`${secret}\n`)
+                stdinEnabled = false
+            }
+        }
+        onRunningChanged: {
+            if (!running) {
+                _pendingSecret = ""
+                _sendSecretStdin = false
+            }
         }
         stdout: StdioCollector {
             id: googleAuthOut
@@ -1415,7 +1471,8 @@ Singleton {
                 return
             _finalized = true
             googleAuthFlushTimer.stop()
-            googleAuthProc.environment = ({})
+            _pendingSecret = ""
+            _sendSecretStdin = false
             root.googleAuthPending = false
             try {
                 const doc = JSON.parse(String(googleAuthOut.text || "").trim())

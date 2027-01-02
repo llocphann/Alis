@@ -1,0 +1,150 @@
+{
+  "lab_root_default": "~/.local/share/alis-vm-lab",
+  "distros": {
+    "arch": {
+      "primary": true,
+      "pretty_name": "Arch Linux",
+      "image_filename": "arch-base.qcow2",
+      "url": "https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2",
+      "checksum_url": "https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2.SHA256",
+      "checksum_algo": "sha256",
+      "checksum_match": "Arch-Linux-x86_64-cloudimg.qcow2",
+      "firmware": "bios",
+      "disk_gb": 35,
+      "cloud_init": true,
+      "competing_ppd_pkg": "tlp-pd"
+    },
+    "fedora": {
+      "primary": false,
+      "pretty_name": "Fedora 44 Cloud",
+      "image_filename": "fedora-44-base.qcow2",
+      "url": "https://download.fedoraproject.org/pub/fedora/linux/releases/44/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-44-1.7.x86_64.qcow2",
+      "sha256": "28680fe5b371a5a82ebf43a31926e086a168e59949d03969c5093e7071f90b7f",
+      "firmware": "bios",
+      "disk_gb": 35,
+      "cloud_init": true,
+      "competing_ppd_pkg": "tuned-ppd"
+    },
+    "ubuntu": {
+      "primary": false,
+      "pretty_name": "Ubuntu 26.04 LTS (resolute)",
+      "image_filename": "ubuntu-26.04-base.qcow2",
+      "url": "https://cloud-images.ubuntu.com/resolute/current/resolute-server-cloudimg-amd64.img",
+      "checksum_url": "https://cloud-images.ubuntu.com/resolute/current/SHA256SUMS",
+      "checksum_algo": "sha256",
+      "checksum_match": "resolute-server-cloudimg-amd64.img",
+      "firmware": "bios",
+      "disk_gb": 40,
+      "cloud_init": true,
+      "competing_ppd_pkg": "tlp"
+    },
+    "debian": {
+      "primary": false,
+      "pretty_name": "Debian 13 (trixie)",
+      "image_filename": "debian-13-generic-base.qcow2",
+      "url": "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-generic-amd64.qcow2",
+      "checksum_url": "https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS",
+      "checksum_algo": "sha512",
+      "checksum_match": "debian-13-generic-amd64.qcow2",
+      "firmware": "bios",
+      "disk_gb": 40,
+      "cloud_init": true,
+      "competing_ppd_pkg": "tlp"
+    },
+    "opensuse": {
+      "primary": false,
+      "pretty_name": "openSUSE Tumbleweed",
+      "image_filename": "opensuse-tw-base.qcow2",
+      "url": "https://download.opensuse.org/tumbleweed/appliances/openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2",
+      "checksum_url": "https://download.opensuse.org/tumbleweed/appliances/openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2.sha256",
+      "checksum_algo": "sha256",
+      "checksum_match": "openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2",
+      "firmware": "uefi",
+      "disk_gb": 40,
+      "cloud_init": true,
+      "competing_ppd_pkg": "tlp"
+    },
+    "nixos": {
+      "primary": false,
+      "pretty_name": "NixOS (nixos-unstable)",
+      "image_filename": "nixos-base.qcow2",
+      "iso_filename": "nixos-minimal-unstable-x86_64.iso",
+      "iso_url": "https://channels.nixos.org/nixos-unstable/latest-nixos-minimal-x86_64-linux.iso",
+      "iso_checksum_url": "https://channels.nixos.org/nixos-unstable/latest-nixos-minimal-x86_64-linux.iso.sha256",
+      "firmware": "bios",
+      "disk_gb": 45,
+      "cloud_init": false,
+      "competing_ppd_pkg": "tlp"
+    }
+  },
+  "hardware_profiles": {
+    "hw-desktop-clean-1080p": {
+      "description": "Clean desktop: 4 vCPU, 4096 MiB RAM, virtio-vga 1920x1080@60, Intel HDA audio",
+      "cpus": 4,
+      "memory_mb": 4096,
+      "audio": true,
+      "max_outputs": 1,
+      "preseed_dotfiles": false,
+      "competing_ppd": false,
+      "fake_laptop_sysfs": false,
+      "outputs": [
+        {
+          "name": "Virtual-1",
+          "width": 1920,
+          "height": 1080,
+          "refresh": 60,
+          "scale": 1.0,
+          "transform": "normal"
+        }
+      ]
+    },
+    "hw-laptop-lowspec-720p": {
+      "description": "Low-spec laptop: 2 vCPU, 3072 MiB RAM, virtio-vga 1280x720@60, competing tlp/tuned-ppd, BAT0+backlight, pre-existing dotfiles",
+      "cpus": 2,
+      "memory_mb": 3072,
+      "audio": true,
+      "max_outputs": 1,
+      "preseed_dotfiles": true,
+      "competing_ppd": true,
+      "fake_laptop_sysfs": true,
+      "outputs": [
+        {
+          "name": "Virtual-1",
+          "width": 1280,
+          "height": 720,
+          "refresh": 60,
+          "scale": 1.0,
+          "transform": "normal"
+        }
+      ]
+    },
+    "hw-multimon-noaudio-4k": {
+      "description": "Multi-monitor headless audio: 4 vCPU, 4096 MiB RAM, dual Virtual-1 (1080p) + Virtual-2 (4K scale 2 rot 90), NO audio card",
+      "cpus": 4,
+      "memory_mb": 4096,
+      "audio": false,
+      "max_outputs": 2,
+      "preseed_dotfiles": false,
+      "competing_ppd": false,
+      "fake_laptop_sysfs": false,
+      "outputs": [
+        {
+          "name": "Virtual-1",
+          "width": 1920,
+          "height": 1080,
+          "refresh": 60,
+          "scale": 1.0,
+          "transform": "normal"
+        },
+        {
+          "name": "Virtual-2",
+          "width": 4096,
+          "height": 2160,
+          "refresh": 60,
+          "scale": 2.0,
+          "transform": "90"
+        }
+      ]
+    }
+  }
+}

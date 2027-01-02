@@ -12,6 +12,8 @@ Syntax:
 Options:
   -y, --yes           Skip confirmation prompts (auto-yes)
   -q, --quiet         Minimal output (for scripts/CI)
+  --dry-run           Simulate install plan without modifying system or files
+  --dry-run-json      Emit structured JSON install plan without modifying system or files
   --firstrun          Force first-run behavior (backup existing configs)
   --reset-dolphin-layout  Reset Dolphin panel layout state (dolphinstaterc)
   --skip-deps         Skip dependency installation
@@ -41,6 +43,8 @@ Examples:
 # Default values (preserve globals already set by top-level parser)
 ask=${ask:-true}
 quiet=${quiet:-false}
+DRY_RUN=${DRY_RUN:-false}
+DRY_RUN_JSON=${DRY_RUN_JSON:-false}
 INSTALL_FIRSTRUN=""
 RESET_DOLPHIN_LAYOUT=false
 SKIP_ALLDEPS=${SKIP_ALLDEPS:-false}
@@ -66,6 +70,16 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -q|--quiet)
+      quiet=true
+      shift
+      ;;
+    --dry-run)
+      DRY_RUN=true
+      shift
+      ;;
+    --dry-run-json)
+      DRY_RUN=true
+      DRY_RUN_JSON=true
       quiet=true
       shift
       ;;

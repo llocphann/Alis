@@ -9,27 +9,42 @@ OS_SPECIFIC_ID=""
 OS_VERSION=""
 OS_PRETTY_NAME=""
 
+_alis_os_root() {
+  local root="${ALIS_OS_RELEASE_ROOT:-}"
+  printf '%s' "${root%/}"
+}
+
+_alis_etc_path() {
+  local root
+  root="$(_alis_os_root)"
+  printf '%s/etc/%s' "$root" "$1"
+}
+
 ###############################################################################
 # Arch-based detection
 ###############################################################################
 function print_arch_info(){
-  if [[ -f /etc/arch-release ]] || command -v pacman &>/dev/null; then
+  local root
+  root="$(_alis_os_root)"
+  local os_release
+  os_release="$(_alis_etc_path os-release)"
+  if [[ -f "$(_alis_etc_path arch-release)" ]] || { [[ -z "$root" ]] && command -v pacman &>/dev/null; }; then
     OS_GROUP_ID="arch"
 
     # Detect specific distro
-    if [[ -f /etc/cachyos-release ]]; then
+    if [[ -f "$(_alis_etc_path cachyos-release)" ]]; then
       OS_SPECIFIC_ID="cachyos"
       OS_PRETTY_NAME="CachyOS"
-    elif [[ -f /etc/endeavouros-release ]]; then
+    elif [[ -f "$(_alis_etc_path endeavouros-release)" ]]; then
       OS_SPECIFIC_ID="endeavouros"
       OS_PRETTY_NAME="EndeavourOS"
-    elif grep -qi "manjaro" /etc/os-release 2>/dev/null; then
+    elif grep -qi "manjaro" "$os_release" 2>/dev/null; then
       OS_SPECIFIC_ID="manjaro"
       OS_PRETTY_NAME="Manjaro"
-    elif grep -qi "garuda" /etc/os-release 2>/dev/null; then
+    elif grep -qi "garuda" "$os_release" 2>/dev/null; then
       OS_SPECIFIC_ID="garuda"
       OS_PRETTY_NAME="Garuda Linux"
-    elif grep -qi "artix" /etc/os-release 2>/dev/null; then
+    elif grep -qi "artix" "$os_release" 2>/dev/null; then
       OS_SPECIFIC_ID="artix"
       OS_PRETTY_NAME="Artix Linux"
     else
@@ -48,25 +63,28 @@ function print_arch_info(){
 # Fedora-based detection
 ###############################################################################
 function print_fedora_info(){
-  if [[ -f /etc/fedora-release ]] || (grep -qi "fedora" /etc/os-release 2>/dev/null); then
+  local os_release fedora_release
+  os_release="$(_alis_etc_path os-release)"
+  fedora_release="$(_alis_etc_path fedora-release)"
+  if [[ -f "$fedora_release" ]] || (grep -qi "fedora" "$os_release" 2>/dev/null); then
     OS_GROUP_ID="fedora"
 
     # Get version
-    if [[ -f /etc/os-release ]]; then
-      OS_VERSION=$(grep "^VERSION_ID=" /etc/os-release | cut -d= -f2 | tr -d '"')
+    if [[ -f "$os_release" ]]; then
+      OS_VERSION=$(grep "^VERSION_ID=" "$os_release" | cut -d= -f2 | tr -d '"')
     fi
 
     # Detect specific variant
-    if grep -qi "nobara" /etc/os-release 2>/dev/null; then
+    if grep -qi "nobara" "$os_release" 2>/dev/null; then
       OS_SPECIFIC_ID="nobara"
       OS_PRETTY_NAME="Nobara Linux"
-    elif grep -qi "ultramarine" /etc/os-release 2>/dev/null; then
+    elif grep -qi "ultramarine" "$os_release" 2>/dev/null; then
       OS_SPECIFIC_ID="ultramarine"
       OS_PRETTY_NAME="Ultramarine Linux"
-    elif [[ -f /etc/fedora-release ]] && grep -qi "silverblue" /etc/os-release 2>/dev/null; then
+    elif grep -qi "silverblue" "$os_release" 2>/dev/null; then
       OS_SPECIFIC_ID="silverblue"
       OS_PRETTY_NAME="Fedora Silverblue"
-    elif [[ -f /etc/fedora-release ]] && grep -qi "kinoite" /etc/os-release 2>/dev/null; then
+    elif grep -qi "kinoite" "$os_release" 2>/dev/null; then
       OS_SPECIFIC_ID="kinoite"
       OS_PRETTY_NAME="Fedora Kinoite"
     else
@@ -85,27 +103,30 @@ function print_fedora_info(){
 # Debian/Ubuntu-based detection
 ###############################################################################
 function print_debian_info(){
+  local os_release debian_version
+  os_release="$(_alis_etc_path os-release)"
+  debian_version="$(_alis_etc_path debian_version)"
   # Check for Debian/Ubuntu family
-  if [[ -f /etc/debian_version ]]; then
+  if [[ -f "$debian_version" ]]; then
     # Determine if Ubuntu or Debian
-    if grep -qi "ubuntu" /etc/os-release 2>/dev/null; then
+    if grep -qi "ubuntu" "$os_release" 2>/dev/null; then
       OS_GROUP_ID="ubuntu"
-      OS_VERSION=$(grep "^VERSION_ID=" /etc/os-release | cut -d= -f2 | tr -d '"')
+      OS_VERSION=$(grep "^VERSION_ID=" "$os_release" | cut -d= -f2 | tr -d '"')
 
       # Detect Ubuntu variants
-      if grep -qi "pop" /etc/os-release 2>/dev/null; then
+      if grep -qi "pop" "$os_release" 2>/dev/null; then
         OS_SPECIFIC_ID="pop"
         OS_PRETTY_NAME="Pop!_OS"
-      elif grep -qi "mint" /etc/os-release 2>/dev/null; then
+      elif grep -qi "mint" "$os_release" 2>/dev/null; then
         OS_SPECIFIC_ID="mint"
         OS_PRETTY_NAME="Linux Mint"
-      elif grep -qi "elementary" /etc/os-release 2>/dev/null; then
+      elif grep -qi "elementary" "$os_release" 2>/dev/null; then
         OS_SPECIFIC_ID="elementary"
         OS_PRETTY_NAME="elementary OS"
-      elif grep -qi "zorin" /etc/os-release 2>/dev/null; then
+      elif grep -qi "zorin" "$os_release" 2>/dev/null; then
         OS_SPECIFIC_ID="zorin"
         OS_PRETTY_NAME="Zorin OS"
-      elif grep -qi "kubuntu" /etc/os-release 2>/dev/null; then
+      elif grep -qi "kubuntu" "$os_release" 2>/dev/null; then
         OS_SPECIFIC_ID="kubuntu"
         OS_PRETTY_NAME="Kubuntu"
       else
@@ -114,16 +135,16 @@ function print_debian_info(){
       fi
     else
       OS_GROUP_ID="debian"
-      OS_VERSION=$(cat /etc/debian_version 2>/dev/null || echo "unknown")
+      OS_VERSION=$(cat "$debian_version" 2>/dev/null || echo "unknown")
 
       # Detect Debian variants
-      if grep -qi "mx" /etc/os-release 2>/dev/null; then
+      if grep -qi "mx" "$os_release" 2>/dev/null; then
         OS_SPECIFIC_ID="mx"
         OS_PRETTY_NAME="MX Linux"
-      elif grep -qi "devuan" /etc/os-release 2>/dev/null; then
+      elif grep -qi "devuan" "$os_release" 2>/dev/null; then
         OS_SPECIFIC_ID="devuan"
         OS_PRETTY_NAME="Devuan"
-      elif grep -qi "kali" /etc/os-release 2>/dev/null; then
+      elif grep -qi "kali" "$os_release" 2>/dev/null; then
         OS_SPECIFIC_ID="kali"
         OS_PRETTY_NAME="Kali Linux"
       else
@@ -143,17 +164,20 @@ function print_debian_info(){
 # openSUSE detection
 ###############################################################################
 function print_opensuse_info(){
-  if grep -qi "opensuse" /etc/os-release 2>/dev/null || [[ -f /etc/SuSE-release ]]; then
+  local os_release suse_release
+  os_release="$(_alis_etc_path os-release)"
+  suse_release="$(_alis_etc_path SuSE-release)"
+  if grep -qi "opensuse" "$os_release" 2>/dev/null || [[ -f "$suse_release" ]]; then
     OS_GROUP_ID="opensuse"
 
-    if grep -qi "tumbleweed" /etc/os-release 2>/dev/null; then
+    if grep -qi "tumbleweed" "$os_release" 2>/dev/null; then
       OS_SPECIFIC_ID="tumbleweed"
       OS_PRETTY_NAME="openSUSE Tumbleweed"
-    elif grep -qi "leap" /etc/os-release 2>/dev/null; then
+    elif grep -qi "leap" "$os_release" 2>/dev/null; then
       OS_SPECIFIC_ID="leap"
-      OS_VERSION=$(grep "^VERSION_ID=" /etc/os-release | cut -d= -f2 | tr -d '"')
+      OS_VERSION=$(grep "^VERSION_ID=" "$os_release" | cut -d= -f2 | tr -d '"')
       OS_PRETTY_NAME="openSUSE Leap ${OS_VERSION}"
-    elif grep -qi "microos" /etc/os-release 2>/dev/null; then
+    elif grep -qi "microos" "$os_release" 2>/dev/null; then
       OS_SPECIFIC_ID="microos"
       OS_PRETTY_NAME="openSUSE MicroOS"
     else
@@ -172,7 +196,9 @@ function print_opensuse_info(){
 # Void Linux detection
 ###############################################################################
 function print_void_info(){
-  if [[ -f /etc/void-release ]] || (grep -qi "void" /etc/os-release 2>/dev/null); then
+  local os_release
+  os_release="$(_alis_etc_path os-release)"
+  if [[ -f "$(_alis_etc_path void-release)" ]] || (grep -qi "void" "$os_release" 2>/dev/null); then
     OS_GROUP_ID="void"
     OS_SPECIFIC_ID="void"
     OS_PRETTY_NAME="Void Linux"
@@ -187,7 +213,7 @@ function print_void_info(){
 # Gentoo detection
 ###############################################################################
 function print_gentoo_info(){
-  if [[ -f /etc/gentoo-release ]]; then
+  if [[ -f "$(_alis_etc_path gentoo-release)" ]]; then
     OS_GROUP_ID="gentoo"
     OS_SPECIFIC_ID="gentoo"
     OS_PRETTY_NAME="Gentoo Linux"
@@ -202,13 +228,16 @@ function print_gentoo_info(){
 # NixOS detection
 ###############################################################################
 function print_nixos_info(){
-  if [[ -f /etc/NIXOS ]] || (grep -qi "nixos" /etc/os-release 2>/dev/null); then
+  local os_release
+  os_release="$(_alis_etc_path os-release)"
+  if [[ -f "$(_alis_etc_path NIXOS)" ]] || (grep -qi "nixos" "$os_release" 2>/dev/null); then
     OS_GROUP_ID="nixos"
     OS_SPECIFIC_ID="nixos"
-    OS_PRETTY_NAME="NixOS"
+    OS_VERSION=$(grep "^VERSION_ID=" "$os_release" 2>/dev/null | cut -d= -f2 | tr -d '"' || true)
+    OS_PRETTY_NAME="NixOS${OS_VERSION:+ ${OS_VERSION}}"
 
     if ! ${quiet:-false}; then
-      echo -e "${STY_GREEN}Detected: NixOS${STY_RST}"
+      echo -e "${STY_GREEN}Detected: ${OS_PRETTY_NAME}${STY_RST}"
       echo -e "${STY_YELLOW}  Note: NixOS requires declarative configuration.${STY_RST}"
       echo -e "${STY_YELLOW}  See docs for NixOS-specific setup.${STY_RST}"
     fi
@@ -219,10 +248,12 @@ function print_nixos_info(){
 # Alpine detection
 ###############################################################################
 function print_alpine_info(){
-  if [[ -f /etc/alpine-release ]]; then
+  local alpine_release
+  alpine_release="$(_alis_etc_path alpine-release)"
+  if [[ -f "$alpine_release" ]]; then
     OS_GROUP_ID="alpine"
     OS_SPECIFIC_ID="alpine"
-    OS_VERSION=$(cat /etc/alpine-release 2>/dev/null || echo "unknown")
+    OS_VERSION=$(cat "$alpine_release" 2>/dev/null || echo "unknown")
     OS_PRETTY_NAME="Alpine Linux ${OS_VERSION}"
 
     if ! ${quiet:-false}; then
@@ -308,7 +339,13 @@ is_immutable_distro() {
 
 # Check if distro uses systemd
 uses_systemd() {
-  [[ -d /run/systemd/system ]]
+  local root
+  root="$(_alis_os_root)"
+  if [[ -n "$root" ]]; then
+    [[ -d "${root}/run/systemd/system" ]]
+  else
+    [[ -d /run/systemd/system ]]
+  fi
 }
 
 # Get package manager for current distro
@@ -323,7 +360,13 @@ get_package_manager() {
       fi
       ;;
     debian|ubuntu) echo "apt" ;;
-    opensuse) echo "zypper" ;;
+    opensuse)
+      if is_immutable_distro; then
+        echo "transactional-update"
+      else
+        echo "zypper"
+      fi
+      ;;
     void) echo "xbps" ;;
     gentoo) echo "emerge" ;;
     nixos) echo "nix" ;;

@@ -152,8 +152,11 @@ Singleton {
     }
 
     function _loadLastRemoteCheckAt(): void {
+        // lastCheckFile loads asynchronously via onLoaded (blockLoading: false).
+        // Never call reload() immediately followed by synchronous text(), which
+        // cancels the in-flight async FileViewOperation and logs a dropped-op warning.
         if (!lastCheckFile.loaded) {
-            try { lastCheckFile.reload() } catch (_e) {}
+            return
         }
         let cached = 0
         try {

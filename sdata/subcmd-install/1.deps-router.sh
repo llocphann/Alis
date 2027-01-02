@@ -32,9 +32,14 @@ case "$OS_GROUP_ID" in
     ;;
 
   opensuse)
-    printf "${STY_YELLOW}openSUSE support is experimental${STY_RST}\n"
-    printf "${STY_YELLOW}Using generic installer with guidance${STY_RST}\n"
-    source ./sdata/dist-generic/install-deps.sh
+    if is_immutable_distro; then
+      printf "${STY_YELLOW}openSUSE immutable/transactional support requires transactional-update-aware manual setup${STY_RST}\n"
+      printf "${STY_YELLOW}Using generic installer guidance instead of the zypper host installer${STY_RST}\n"
+      source ./sdata/dist-generic/install-deps.sh
+    else
+      printf "${STY_GREEN}Using openSUSE (zypper) installer${STY_RST}\n"
+      source ./sdata/dist-opensuse/install-deps.sh
+    fi
     ;;
 
   void)

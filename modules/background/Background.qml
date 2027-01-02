@@ -2473,7 +2473,7 @@ Scope {
                     const step = 24
                     let best = null
                     let bestDistance = Infinity
-                    function consider(x, y): void {
+                    function consider(x, y) {
                         const px = Math.max(left, Math.min(maxX, x))
                         const py = Math.max(top, Math.min(maxY, y))
                         if (!widgetCanvas._positionIsFree(

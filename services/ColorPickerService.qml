@@ -315,12 +315,20 @@ Singleton {
             root.workerReply = null
             root._workerLaunchedFromSandbox = (root._sandboxEntryPath.length > 0)
             root.active = true
-            worker.environment = ({
-                ALIS_COLOR_PICKER_TICKET: String(root.workerTicket),
-                ALIS_COLOR_PICKER_THEME: root._buildThemePayload(),
-                QS_CONFIG_NAME: null, QS_CONFIG_PATH: null, QS_MANIFEST: null,
-                QS_DISABLE_CRASH_HANDLER: "1"
-            })
+            const workerBin = (worker.command && worker.command.length > 0 && worker.command[0] !== "env")
+                ? worker.command[0]
+                : (worker._resolvedBin || "qs")
+            worker._resolvedBin = workerBin
+            worker.command = [
+                "env",
+                "-u", "QS_CONFIG_NAME",
+                "-u", "QS_CONFIG_PATH",
+                "-u", "QS_MANIFEST",
+                `ALIS_COLOR_PICKER_TICKET=${root.workerTicket}`,
+                `ALIS_COLOR_PICKER_THEME=${root._buildThemePayload()}`,
+                "QS_DISABLE_CRASH_HANDLER=1",
+                workerBin, "-p", root._workerEntryPath, "--no-color"
+            ]
             worker.running = true
             deadline.restart()
         }
@@ -342,6 +350,7 @@ Singleton {
     }
     Process {
         id: worker
+        property string _resolvedBin: ""
         command: ["qs", "-p", root._workerEntryPath, "--no-color"]
         stdout: SplitParser { onRead: line => root.readReply(line) }
         stderr: SplitParser { onRead: line => root.readReply(line) }

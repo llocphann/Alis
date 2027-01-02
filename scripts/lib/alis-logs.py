@@ -689,6 +689,27 @@ def classify_issue(entry: LogEntry) -> tuple[bool, str, str]:
             "qt.workerscript-init",
             "Upstream Qt 6 QQuickWorkerScriptEngine initialization emits a benign nullptr QObject::connect notice",
         )
+    if (
+        (cat == "quickshell.dbus.objectmanager" or comp == "quickshell.dbus.objectmanager")
+        and 'Failed to create DBusObjectManagerInterface for "org.bluez"' in msg
+    ):
+        return (
+            True,
+            "quickshell.bluez-absent",
+            "Expected on desktops or VMs without an active BlueZ bluetoothd daemon on the system D-Bus",
+        )
+    if "QSettings::value: Empty key passed" in msg:
+        return (
+            True,
+            "qt.qsettings-empty-key",
+            "Upstream Qt 6.8-6.10 / KDEPlasmaPlatformTheme6 startup notice emitted before QML load",
+        )
+    if "setHighDpiScaleFactorRoundingPolicy must be called before creating the QGuiApplication instance" in msg:
+        return (
+            True,
+            "qt.hidpi-policy-init",
+            "Upstream Quickshell/Qt 6.8 QGuiApplication initialization notice emitted before QML load",
+        )
 
     # Actionable hint derivation
     extras_blob = " ".join(entry.extras) if entry.extras else ""

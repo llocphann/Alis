@@ -135,6 +135,7 @@ DEPS_MISC_GTK4="arch:gtk4 fedora:gtk4-devel debian:libgtk-4-dev ubuntu:libgtk-4-
 DEPS_MISC_FOOT="arch:foot fedora:foot debian:foot ubuntu:foot opensuse:foot void:foot"
 DEPS_MISC_KITTY="arch:kitty fedora:kitty debian:kitty ubuntu:kitty opensuse:kitty void:kitty"
 DEPS_MISC_POLKIT="arch:polkit fedora:polkit debian:policykit-1 ubuntu:policykit-1 opensuse:polkit void:polkit"
+DEPS_MISC_POWER_PROFILES="arch:power-profiles-daemon fedora:power-profiles-daemon debian:power-profiles-daemon ubuntu:power-profiles-daemon opensuse:power-profiles-daemon void:power-profiles-daemon"
 DEPS_MISC_MISSIONCENTER="arch:AUR:mission-center fedora:FLATPAK:io.missioncenter.MissionCenter debian:FLATPAK:io.missioncenter.MissionCenter ubuntu:FLATPAK:io.missioncenter.MissionCenter opensuse:FLATPAK:io.missioncenter.MissionCenter void:FLATPAK:io.missioncenter.MissionCenter"
 
 ###############################################################################

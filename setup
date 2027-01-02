@@ -618,6 +618,8 @@ show_help() {
     tui_section_start "Options"
     tui_list_item "-y, --yes              Skip prompts (auto-yes)"
     tui_list_item "-q, --quiet            Minimal output"
+    tui_list_item "--dry-run              Preview install/update plan without modifying system or files"
+    tui_list_item "--dry-run-json         Emit structured JSON plan without modifying system or files"
     tui_list_item "--local                Sync local repo to install (skip git pull)"
     tui_list_item "--simulate             Walk the update flow visually without touching files (update only)"
     tui_list_item "--set-default-shell    Set Fish as default shell (uses chsh)"
@@ -1861,6 +1863,416 @@ run_logs() {
     esac
 }
 
+run_install_dry_run() {
+    local _os_root="${ALIS_OS_RELEASE_ROOT:-}"
+    _os_root="${_os_root%/}"
+    local _sysfs_root="${ALIS_SYSFS_ROOT:-/sys}"
+    _sysfs_root="${_sysfs_root%/}"
+    local _pm
+    _pm="$(get_package_manager)"
+    local _immutable=false
+    is_immutable_distro && _immutable=true
+    local _systemd=false
+    uses_systemd && _systemd=true
+
+    # Resolve exact dependency router target matching sdata/subcmd-install/1.deps-router.sh
+    local _deps_router="sdata/dist-generic/install-deps.sh"
+    local _deps_action="install"
+    local -a _warnings=()
+    local -a _errors=()
+    local -a _repos=()
+    local -a _units=()
+    local -a _conflicts=()
+    local -a _clashing_configs=()
+    local -a _batteries=()
+    local -a _backlights=()
+    local _hwmon_count=0
+    local _audio_sink_ok=false
+    local _has_thinkfan=false
+    local _competing_ppd=""
+    local _install_ppd=false
+    local _enable_ppd_service=false
+    local _ubuntu_universe_enabled="n/a"
+
+    case "$OS_GROUP_ID" in
+        arch)
+            _deps_router="sdata/dist-arch/install-deps.sh"
+            ;;
+        fedora)
+            if $_immutable; then
+                _deps_router="sdata/dist-generic/install-deps.sh"
+                _deps_action="immutable-guidance"
+                _warnings+=("Fedora Atomic support requires rpm-ostree/toolbox-aware manual setup")
+            else
+                _deps_router="sdata/dist-fedora/install-deps.sh"
+                _repos+=("copr:errornointernet/quickshell" "copr:yalter/niri" "rpmfusion-free" "rpmfusion-nonfree")
+            fi
+            ;;
+        debian|ubuntu)
+            _deps_router="sdata/dist-debian/install-deps.sh"
+            if [[ "$OS_GROUP_ID" == "ubuntu" ]]; then
+                case "$OS_VERSION" in
+                    22.04|22.10)
+                        _warnings+=("Ubuntu ${OS_VERSION} has older Qt6 packages — Ubuntu 25.10 / 26.04 LTS+ recommended")
+                        ;;
+                    24.04|24.10)
+                        _warnings+=("Ubuntu ${OS_VERSION} ships Qt 6.4 (missing QtQuick.Effects and Plasma 6 integration) — Ubuntu 25.10 / 26.04 LTS+ recommended")
+                        ;;
+                esac
+                local _has_universe=false _src_file
+                for _src_file in "${_os_root}/etc/apt/sources.list" "${_os_root}/etc/apt/sources.list.d"/*.list "${_os_root}/etc/apt/sources.list.d"/*.sources; do
+                    [[ -f "$_src_file" ]] || continue
+                    if sed 's/#.*//' "$_src_file" 2>/dev/null | grep -Eq '(^|[[:space:]])universe([[:space:]]|$)'; then
+                        _has_universe=true
+                        break
+                    fi
+                done
+                if $_has_universe; then
+                    _ubuntu_universe_enabled="enabled"
+                else
+                    _ubuntu_universe_enabled="needs-enable"
+                    _repos+=("apt-component:universe")
+                fi
+            else
+                case "$OS_VERSION" in
+                    11*|10*|9*)
+                        _errors+=("Debian ${OS_VERSION} is too old — Qt6 requires Debian 12 (bookworm) or newer")
+                        ;;
+                esac
+            fi
+            ;;
+        opensuse)
+            if $_immutable; then
+                _deps_router="sdata/dist-generic/install-deps.sh"
+                _deps_action="immutable-guidance"
+                _warnings+=("openSUSE immutable/transactional support requires transactional-update-aware manual setup")
+            else
+                _deps_router="sdata/dist-opensuse/install-deps.sh"
+                if [[ "$OS_SPECIFIC_ID" == "leap" ]]; then
+                    _warnings+=("openSUSE Leap may ship older Qt6 packages — openSUSE Tumbleweed is recommended")
+                fi
+            fi
+            ;;
+        nixos)
+            _deps_router="declarative-skip"
+            _deps_action="skip-declarative"
+            _warnings+=("NixOS requires declarative configuration; follow flake.nix and README.md")
+            ;;
+        *)
+            _deps_router="sdata/dist-generic/install-deps.sh"
+            _deps_action="manual-guidance"
+            ;;
+    esac
+
+    if [[ "${SKIP_ALLDEPS:-false}" == "true" ]]; then
+        _deps_action="skipped"
+    fi
+
+    # Read-only hardware sysfs probe
+    local _entry
+    shopt -s nullglob
+    for _entry in "${_sysfs_root}/class/power_supply"/BAT*; do
+        [[ -e "$_entry" ]] && _batteries+=("$(basename "$_entry")")
+    done
+    for _entry in "${_sysfs_root}/class/backlight"/*; do
+        [[ -e "$_entry" ]] && _backlights+=("$(basename "$_entry")")
+    done
+    for _entry in "${_sysfs_root}/class/hwmon"/hwmon*; do
+        [[ -e "$_entry" ]] && ((_hwmon_count++)) || true
+    done
+    shopt -u nullglob
+
+    if command -v thinkfan &>/dev/null || (command -v systemctl &>/dev/null && systemctl list-unit-files thinkfan.service >/dev/null 2>&1); then
+        _has_thinkfan=true
+    fi
+    if command -v wpctl &>/dev/null; then
+        local _wp_out _wp_sinks
+        _wp_out="$(wpctl status 2>/dev/null || true)"
+        _wp_sinks="$(printf '%s\n' "$_wp_out" | awk '
+            /Sinks:[[:space:]]*$/ { in_sinks=1; next }
+            in_sinks && (/([A-Za-z][A-Za-z ]+:[[:space:]]*$)/ || /^(Video|Settings|Clients)[[:space:]]*$/) { in_sinks=0 }
+            in_sinks { print }
+        ')"
+        if printf '%s\n' "$_wp_sinks" | grep -qE '[0-9]+\.[[:space:]]'; then
+            _audio_sink_ok=true
+        fi
+    fi
+
+    # Read-only competing power-profile provider detection (mirrors distro installers + 2.setups.sh)
+    local _ppd_pkg _ppd_unit
+    case "$OS_GROUP_ID" in
+        arch)
+            if command -v pacman &>/dev/null; then
+                if pacman -T power-profiles-daemon &>/dev/null 2>&1; then
+                    _competing_ppd="provider:power-profiles-daemon"
+                fi
+                for _ppd_pkg in power-profiles-daemon tlp-pd tuned-ppd tlp; do
+                    if pacman -Q "$_ppd_pkg" &>/dev/null 2>&1; then
+                        _competing_ppd="$_ppd_pkg"
+                        break
+                    fi
+                done
+            fi
+            ;;
+        fedora|opensuse)
+            if command -v rpm &>/dev/null; then
+                if rpm -q --whatprovides power-profiles-daemon &>/dev/null 2>&1; then
+                    _competing_ppd="provider:power-profiles-daemon"
+                fi
+                for _ppd_pkg in power-profiles-daemon tlp-pd tuned-ppd tlp; do
+                    if rpm -q "$_ppd_pkg" &>/dev/null 2>&1; then
+                        _competing_ppd="$_ppd_pkg"
+                        break
+                    fi
+                done
+            fi
+            ;;
+        debian|ubuntu)
+            if command -v dpkg-query &>/dev/null; then
+                for _ppd_pkg in power-profiles-daemon tlp-pd tuned-ppd tlp; do
+                    if dpkg-query -W -f='${Status}\n' "$_ppd_pkg" 2>/dev/null | grep -Fq "install ok installed"; then
+                        _competing_ppd="$_ppd_pkg"
+                        break
+                    fi
+                done
+            fi
+            ;;
+    esac
+    if [[ -z "$_competing_ppd" ]] && command -v systemctl &>/dev/null; then
+        for _ppd_unit in power-profiles-daemon.service tlp-pd.service tuned-ppd.service tlp.service; do
+            if systemctl is-active --quiet "$_ppd_unit" >/dev/null 2>&1 \
+                || systemctl is-enabled --quiet "$_ppd_unit" >/dev/null 2>&1; then
+                _competing_ppd="$_ppd_unit"
+                break
+            fi
+        done
+    fi
+
+    if [[ "${SKIP_ALLDEPS:-false}" != "true" && "${INSTALL_TOOLKIT:-true}" == "true" && "$_deps_action" == "install" && -z "$_competing_ppd" ]]; then
+        _install_ppd=true
+    fi
+    if [[ "${SKIP_ALLSETUPS:-false}" != "true" && "$_systemd" == "true" ]]; then
+        _units+=("pipewire.socket" "pipewire-pulse.socket" "wireplumber.service")
+        local _ppd_state=""
+        command -v systemctl &>/dev/null && _ppd_state="$(systemctl is-enabled power-profiles-daemon.service 2>/dev/null || true)"
+        if [[ -z "$_competing_ppd" || "$_competing_ppd" == "power-profiles-daemon" || "$_competing_ppd" == "power-profiles-daemon.service" || "$_competing_ppd" == "provider:power-profiles-daemon" ]]; then
+            local _has_other_unit=false
+            if command -v systemctl &>/dev/null; then
+                for _ppd_unit in tlp-pd.service tuned-ppd.service tlp.service; do
+                    if systemctl is-active --quiet "$_ppd_unit" >/dev/null 2>&1 || systemctl is-enabled --quiet "$_ppd_unit" >/dev/null 2>&1; then
+                        _has_other_unit=true
+                        break
+                    fi
+                done
+            fi
+            if ! $_has_other_unit && [[ "$_ppd_state" != "masked" && "$_ppd_state" != "masked-runtime" ]]; then
+                if $_install_ppd || (command -v systemctl &>/dev/null && systemctl cat power-profiles-daemon.service >/dev/null 2>&1); then
+                    _enable_ppd_service=true
+                    _units+=("power-profiles-daemon.service")
+                fi
+            fi
+        fi
+        command -v bluetoothctl &>/dev/null && _units+=("bluetooth.service")
+        command -v sddm &>/dev/null && _units+=("sddm.service")
+    fi
+    if [[ "${SKIP_ALLFILES:-false}" != "true" && "${SKIP_QUICKSHELL:-false}" != "true" ]]; then
+        _units+=("alis.service")
+    fi
+
+    # Read-only conflict scan
+    local _cpkg
+    for _cpkg in dunst mako swaync waybar ironbar eww ags hyprpaper swww mpvpaper wpaperd \
+                 cachyos-niri-noctalia noctalia-shell noctalia-qs noctalia-qs-git \
+                 dms-shell dms-shell-git caelestia-shell caelestia-shell-git bms-shell-bin inir-deps; do
+        case "$_pm" in
+            pacman) command -v pacman &>/dev/null && pacman -Qi "$_cpkg" &>/dev/null 2>&1 && _conflicts+=("$_cpkg") ;;
+            dnf|zypper|rpm-ostree|transactional-update) command -v rpm &>/dev/null && rpm -q "$_cpkg" &>/dev/null 2>&1 && _conflicts+=("$_cpkg") ;;
+            apt) command -v dpkg &>/dev/null && dpkg -s "$_cpkg" &>/dev/null 2>&1 && _conflicts+=("$_cpkg") ;;
+        esac
+    done
+
+    # Read-only firstrun & existing dotfiles clash detection
+    local _effective_firstrun=false
+    if [[ "${INSTALL_FIRSTRUN:-}" == "true" ]]; then
+        _effective_firstrun=true
+    elif [[ ! -f "${FIRSTRUN_FILE}" ]]; then
+        _effective_firstrun=true
+    fi
+    if [[ -d "${REPO_ROOT}/dots/.config" && -d "${XDG_CONFIG_HOME}" ]]; then
+        local _dot_entry _base
+        shopt -s dotglob nullglob
+        for _dot_entry in "${REPO_ROOT}/dots/.config"/*; do
+            _base="$(basename "$_dot_entry")"
+            [[ -e "${XDG_CONFIG_HOME}/${_base}" ]] && _clashing_configs+=("$_base")
+        done
+        shopt -u dotglob nullglob
+    fi
+    local _backup_will_run=false
+    if [[ "${SKIP_ALLFILES:-false}" != "true" && "${SKIP_BACKUP:-false}" != "true" && ${#_clashing_configs[@]} -gt 0 && ! -d "${BACKUP_DIR}" ]]; then
+        _backup_will_run=true
+    fi
+
+    if [[ "${DRY_RUN_JSON:-false}" == "true" ]]; then
+        ALIS_DRY_DISTRO_GROUP="$OS_GROUP_ID" \
+        ALIS_DRY_DISTRO_SPECIFIC="$OS_SPECIFIC_ID" \
+        ALIS_DRY_DISTRO_VERSION="$OS_VERSION" \
+        ALIS_DRY_DISTRO_PRETTY="$OS_PRETTY_NAME" \
+        ALIS_DRY_PM="$_pm" \
+        ALIS_DRY_IMMUTABLE="$_immutable" \
+        ALIS_DRY_SYSTEMD="$_systemd" \
+        ALIS_DRY_DEPS_ROUTER="$_deps_router" \
+        ALIS_DRY_DEPS_ACTION="$_deps_action" \
+        ALIS_DRY_INSTALL_PPD="$_install_ppd" \
+        ALIS_DRY_ENABLE_PPD="$_enable_ppd_service" \
+        ALIS_DRY_COMPETING_PPD="$_competing_ppd" \
+        ALIS_DRY_UBUNTU_UNIVERSE="$_ubuntu_universe_enabled" \
+        ALIS_DRY_FIRSTRUN="$_effective_firstrun" \
+        ALIS_DRY_BACKUP_WILL_RUN="$_backup_will_run" \
+        ALIS_DRY_BACKUP_DIR="$BACKUP_DIR" \
+        ALIS_DRY_AUDIO_SINK="$_audio_sink_ok" \
+        ALIS_DRY_THINKFAN="$_has_thinkfan" \
+        ALIS_DRY_HWMON_COUNT="$_hwmon_count" \
+        ALIS_DRY_SKIP_DEPS="${SKIP_ALLDEPS:-false}" \
+        ALIS_DRY_SKIP_SETUPS="${SKIP_ALLSETUPS:-false}" \
+        ALIS_DRY_SKIP_FILES="${SKIP_ALLFILES:-false}" \
+        ALIS_DRY_REPOS="$(IFS=$'\n'; printf '%s' "${_repos[*]}")" \
+        ALIS_DRY_UNITS="$(IFS=$'\n'; printf '%s' "${_units[*]}")" \
+        ALIS_DRY_CONFLICTS="$(IFS=$'\n'; printf '%s' "${_conflicts[*]}")" \
+        ALIS_DRY_CLASHING="$(IFS=$'\n'; printf '%s' "${_clashing_configs[*]}")" \
+        ALIS_DRY_BATTERIES="$(IFS=$'\n'; printf '%s' "${_batteries[*]}")" \
+        ALIS_DRY_BACKLIGHTS="$(IFS=$'\n'; printf '%s' "${_backlights[*]}")" \
+        ALIS_DRY_WARNINGS="$(IFS=$'\n'; printf '%s' "${_warnings[*]}")" \
+        ALIS_DRY_ERRORS="$(IFS=$'\n'; printf '%s' "${_errors[*]}")" \
+        python3 - <<'PY'
+import json, os
+
+def split_lines(key):
+    raw = os.environ.get(key, "")
+    return [line for line in raw.splitlines() if line]
+
+def to_bool(key):
+    return os.environ.get(key, "false").lower() == "true"
+
+payload = {
+    "command": "install",
+    "dryRun": True,
+    "distro": {
+        "group": os.environ["ALIS_DRY_DISTRO_GROUP"],
+        "specific": os.environ["ALIS_DRY_DISTRO_SPECIFIC"],
+        "version": os.environ["ALIS_DRY_DISTRO_VERSION"],
+        "prettyName": os.environ["ALIS_DRY_DISTRO_PRETTY"],
+        "packageManager": os.environ["ALIS_DRY_PM"],
+        "immutable": to_bool("ALIS_DRY_IMMUTABLE"),
+        "systemd": to_bool("ALIS_DRY_SYSTEMD"),
+    },
+    "deps": {
+        "router": os.environ["ALIS_DRY_DEPS_ROUTER"],
+        "action": os.environ["ALIS_DRY_DEPS_ACTION"],
+        "skipped": to_bool("ALIS_DRY_SKIP_DEPS"),
+        "repos": split_lines("ALIS_DRY_REPOS"),
+        "ubuntuUniverse": os.environ["ALIS_DRY_UBUNTU_UNIVERSE"],
+    },
+    "powerProfile": {
+        "installPowerProfilesDaemon": to_bool("ALIS_DRY_INSTALL_PPD"),
+        "enablePowerProfilesDaemonService": to_bool("ALIS_DRY_ENABLE_PPD"),
+        "competingProvider": os.environ["ALIS_DRY_COMPETING_PPD"],
+    },
+    "hardware": {
+        "batteries": split_lines("ALIS_DRY_BATTERIES"),
+        "backlights": split_lines("ALIS_DRY_BACKLIGHTS"),
+        "hwmonCount": int(os.environ.get("ALIS_DRY_HWMON_COUNT", "0") or 0),
+        "audioSinkAvailable": to_bool("ALIS_DRY_AUDIO_SINK"),
+        "thinkfanDetected": to_bool("ALIS_DRY_THINKFAN"),
+    },
+    "setups": {
+        "skipped": to_bool("ALIS_DRY_SKIP_SETUPS"),
+        "plannedUnits": split_lines("ALIS_DRY_UNITS"),
+    },
+    "files": {
+        "skipped": to_bool("ALIS_DRY_SKIP_FILES"),
+        "firstrun": to_bool("ALIS_DRY_FIRSTRUN"),
+        "backupWillRun": to_bool("ALIS_DRY_BACKUP_WILL_RUN"),
+        "backupDir": os.environ["ALIS_DRY_BACKUP_DIR"],
+        "clashingConfigs": split_lines("ALIS_DRY_CLASHING"),
+    },
+    "conflicts": split_lines("ALIS_DRY_CONFLICTS"),
+    "warnings": split_lines("ALIS_DRY_WARNINGS"),
+    "errors": split_lines("ALIS_DRY_ERRORS"),
+}
+print(json.dumps(payload, indent=2))
+PY
+    else
+        echo "Alis setup install --dry-run (no system or file changes made)"
+        echo "  Distro:           ${OS_PRETTY_NAME} (group=${OS_GROUP_ID}, specific=${OS_SPECIFIC_ID}, pm=${_pm}, immutable=${_immutable})"
+        echo "  Deps router:      ${_deps_router} (action=${_deps_action})"
+        echo "  Power profile:    install_ppd=${_install_ppd}, enable_ppd_service=${_enable_ppd_service}, competing=${_competing_ppd:-none}"
+        echo "  Hardware:         batteries=[${_batteries[*]:-none}], backlights=[${_backlights[*]:-none}], hwmon=${_hwmon_count}, audio_sink=${_audio_sink_ok}, thinkfan=${_has_thinkfan}"
+        echo "  Planned repos:    ${_repos[*]:-none}"
+        echo "  Planned units:    ${_units[*]:-none}"
+        echo "  Config sync:      skip_files=${SKIP_ALLFILES:-false}, firstrun=${_effective_firstrun}, backup=${_backup_will_run} (${BACKUP_DIR}), clashes=[${_clashing_configs[*]:-none}]"
+        echo "  Conflicts:        ${_conflicts[*]:-none}"
+        local _msg
+        for _msg in "${_warnings[@]}"; do
+            log_warning "$_msg"
+        done
+        for _msg in "${_errors[@]}"; do
+            log_error "$_msg"
+        done
+    fi
+
+    if [[ ${#_errors[@]} -gt 0 ]]; then
+        return 1
+    fi
+    return 0
+}
+
+run_update_dry_run() {
+    local installed_ver installed_commit installed_mode update_strategy repo_ver repo_commit pending runtime_state
+    installed_ver="$(get_installed_version)"
+    installed_commit="$(get_installed_commit)"
+    installed_mode="$(get_installed_install_mode)"
+    update_strategy="$(get_installed_update_strategy)"
+    repo_ver="$(get_repo_version)"
+    repo_commit="$(get_repo_commit)"
+    pending="$(count_pending_migrations 2>/dev/null || echo 0)"
+    runtime_state="$(setup_runtime_change_summary)"
+
+    if [[ "${DRY_RUN_JSON:-false}" == "true" ]]; then
+        ALIS_UPD_IVER="$installed_ver" \
+        ALIS_UPD_ICOMMIT="$installed_commit" \
+        ALIS_UPD_MODE="$installed_mode" \
+        ALIS_UPD_STRAT="$update_strategy" \
+        ALIS_UPD_RVER="$repo_ver" \
+        ALIS_UPD_RCOMMIT="$repo_commit" \
+        ALIS_UPD_PENDING="$pending" \
+        ALIS_UPD_RSTATE="$runtime_state" \
+        python3 - <<'PY'
+import json, os
+print(json.dumps({
+    "command": "update",
+    "dryRun": True,
+    "installedVersion": os.environ["ALIS_UPD_IVER"],
+    "installedCommit": os.environ["ALIS_UPD_ICOMMIT"],
+    "installMode": os.environ["ALIS_UPD_MODE"],
+    "updateStrategy": os.environ["ALIS_UPD_STRAT"],
+    "repoVersion": os.environ["ALIS_UPD_RVER"],
+    "repoCommit": os.environ["ALIS_UPD_RCOMMIT"],
+    "pendingMigrations": int(os.environ.get("ALIS_UPD_PENDING", "0") or 0),
+    "runtimeState": os.environ["ALIS_UPD_RSTATE"],
+    "wouldSync": os.environ["ALIS_UPD_STRAT"] != "package-manager" and os.environ["ALIS_UPD_ICOMMIT"] != os.environ["ALIS_UPD_RCOMMIT"],
+}, indent=2))
+PY
+    else
+        echo "Alis setup update --dry-run (no system or file changes made)"
+        echo "  Installed:          ${installed_ver} (${installed_commit})"
+        echo "  Available (repo):   ${repo_ver} (${repo_commit})"
+        echo "  Mode / Strategy:    ${installed_mode} / ${update_strategy}"
+        echo "  Pending migrations: ${pending}"
+        echo "  Runtime state:      ${runtime_state}"
+    fi
+    return 0
+}
+
 ###############################################################################
 # Install
 ###############################################################################
@@ -1870,6 +2282,11 @@ run_install() {
         return 2
     fi
     detect_distro
+
+    if [[ "${DRY_RUN:-false}" == "true" ]]; then
+        run_install_dry_run
+        return $?
+    fi
 
     # Greeting & system info
     source ./sdata/subcmd-install/0.greeting.sh
@@ -2416,6 +2833,10 @@ run_update() {
         tui_info "Then inspect: bash scripts/brand-canonical-cutover.sh --dry-run"
         tui_info "Never remove the old unit just to bypass this guard; it is retained for rollback."
         return 2
+    fi
+    if [[ "${DRY_RUN:-false}" == "true" ]]; then
+        run_update_dry_run
+        return $?
     fi
     # Short-circuit to the simulated walkthrough — no git pull, no rsync,
     # no migrations, no shell restart. Useful for previewing the new TUI
@@ -3190,6 +3611,8 @@ while [[ $# -gt 0 ]]; do
             ;;
         -y|--yes) ask=false; shift ;;
         -q|--quiet) quiet=true; shift ;;
+        --dry-run) DRY_RUN=true; shift ;;
+        --dry-run-json) DRY_RUN=true; DRY_RUN_JSON=true; quiet=true; shift ;;
         --local) export _II_POST_PULL=local; shift ;;
         --set-default-shell) export ALIS_SET_DEFAULT_SHELL=true; shift ;;
         -h|--help) show_help; exit 0 ;;
@@ -3203,7 +3626,9 @@ if [[ "$COMMAND" == "install" ]]; then
   if [[ ${#SUBCMD_ARGS[@]} -gt 0 ]]; then
     source ./sdata/subcmd-install/options.sh "${SUBCMD_ARGS[@]}"
   fi
-  _check_privilege_prereqs "install"
+  if [[ "${DRY_RUN:-false}" != "true" ]]; then
+    _check_privilege_prereqs "install"
+  fi
 fi
 
 ###############################################################################
@@ -3216,6 +3641,8 @@ case "$COMMAND" in
             case "$_arg" in
                 -y|--yes) ask=false ;;
                 -q|--quiet) quiet=true ;;
+                --dry-run) DRY_RUN=true ;;
+                --dry-run-json) DRY_RUN=true; DRY_RUN_JSON=true; quiet=true ;;
             esac
         done
         IS_UPDATE=true
@@ -3227,7 +3654,9 @@ case "$COMMAND" in
                 -y|--yes) ask=false ;;
                 -q|--quiet) quiet=true ;;
                 --local) export _II_POST_PULL=local ;;
-                --simulate|--dry-run) export ALIS_SIMULATE_UPDATE=1 ;;
+                --simulate) export ALIS_SIMULATE_UPDATE=1 ;;
+                --dry-run) DRY_RUN=true ;;
+                --dry-run-json) DRY_RUN=true; DRY_RUN_JSON=true; quiet=true ;;
             esac
         done
         run_update

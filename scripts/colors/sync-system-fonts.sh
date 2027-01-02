@@ -26,7 +26,8 @@ if ! flock -w 15 9; then
 fi
 
 status=0
-if command -v gsettings >/dev/null 2>&1; then
+if command -v gsettings >/dev/null 2>&1 \
+    && gsettings list-schemas 2>/dev/null | grep -qx 'org.gnome.desktop.interface'; then
     gsettings set org.gnome.desktop.interface font-name "$main_font $font_size" || status=1
     gsettings set org.gnome.desktop.interface monospace-font-name "$mono_font $font_size" || status=1
 fi

@@ -5,6 +5,16 @@
 
 _FILES_STAGE_START=$SECONDS
 
+# Cap Cargo parallelism on low-RAM hosts (<= 4 GiB) unless user explicitly set it
+if [[ -z "${CARGO_BUILD_JOBS:-}" && -r /proc/meminfo ]]; then
+  _alis_mem_mb="$(awk '/MemTotal:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)"
+  if [[ "$_alis_mem_mb" -gt 0 && "$_alis_mem_mb" -le 3500 ]]; then
+    export CARGO_BUILD_JOBS=1
+  elif [[ "$_alis_mem_mb" -gt 0 && "$_alis_mem_mb" -le 4200 ]]; then
+    export CARGO_BUILD_JOBS=2
+  fi
+fi
+
 if ! ${quiet:-false}; then
   printf "${STY_CYAN}[$0]: 3. Copying config files${STY_RST}\n"
 fi
@@ -796,16 +806,22 @@ cat >> "$HOME/.bashrc" << BEOF
 ${BASH_ENV_MARKER}
 export ALIS_VENV="${VENV_PATH}"
 export ILLOGICAL_IMPULSE_VIRTUAL_ENV="\$ALIS_VENV"
-# Apply terminal color sequences (Material You from wallpaper)
-if [ -f ~/.local/state/alis-framework/alis/generated/terminal/sequences.txt ]; then
-  cat ~/.local/state/alis-framework/alis/generated/terminal/sequences.txt
-elif [ -f ~/.local/state/quickshell/user/generated/terminal/sequences.txt ]; then
-  cat ~/.local/state/quickshell/user/generated/terminal/sequences.txt
-fi
-# Starship prompt (fish is wired via config.fish; bash needs its own init)
-if command -v starship >/dev/null 2>&1; then
-  eval "\$(starship init bash)"
-fi
+# Only emit terminal sequences and prompt hooks in interactive shells so
+# non-interactive SSH/rsync/scp/sftp sessions keep a clean stdout protocol.
+case \$- in
+  *i*)
+    if [ -t 1 ]; then
+      if [ -f ~/.local/state/alis-framework/alis/generated/terminal/sequences.txt ]; then
+        cat ~/.local/state/alis-framework/alis/generated/terminal/sequences.txt
+      elif [ -f ~/.local/state/quickshell/user/generated/terminal/sequences.txt ]; then
+        cat ~/.local/state/quickshell/user/generated/terminal/sequences.txt
+      fi
+    fi
+    if command -v starship >/dev/null 2>&1; then
+      eval "\$(starship init bash)"
+    fi
+    ;;
+esac
 # end Alis
 BEOF
 log_success "Bash environment configured"
@@ -829,15 +845,19 @@ if [[ -f "$HOME/.zshrc" ]]; then
 ${BASH_ENV_MARKER}
 export ALIS_VENV="${VENV_PATH}"
 export ILLOGICAL_IMPULSE_VIRTUAL_ENV="\$ALIS_VENV"
-# Apply terminal color sequences (Material You from wallpaper)
-if [ -f ~/.local/state/alis-framework/alis/generated/terminal/sequences.txt ]; then
-  cat ~/.local/state/alis-framework/alis/generated/terminal/sequences.txt
-elif [ -f ~/.local/state/quickshell/user/generated/terminal/sequences.txt ]; then
-  cat ~/.local/state/quickshell/user/generated/terminal/sequences.txt
-fi
-# Starship prompt (fish is wired via config.fish; zsh needs its own init)
-if command -v starship >/dev/null 2>&1; then
-  eval "\$(starship init zsh)"
+# Only emit terminal sequences and prompt hooks in interactive shells so
+# non-interactive SSH/rsync/scp/sftp sessions keep a clean stdout protocol.
+if [[ -o interactive ]]; then
+  if [ -t 1 ]; then
+    if [ -f ~/.local/state/alis-framework/alis/generated/terminal/sequences.txt ]; then
+      cat ~/.local/state/alis-framework/alis/generated/terminal/sequences.txt
+    elif [ -f ~/.local/state/quickshell/user/generated/terminal/sequences.txt ]; then
+      cat ~/.local/state/quickshell/user/generated/terminal/sequences.txt
+    fi
+  fi
+  if command -v starship >/dev/null 2>&1; then
+    eval "\$(starship init zsh)"
+  fi
 fi
 # end Alis
 ZEOF
@@ -1123,21 +1143,33 @@ if [[ "${INSTALL_FIRSTRUN}" == true && -n "${DEFAULT_WALLPAPER}" && -f "${DEFAUL
   _init_palette_file="${_init_gen_dir}/palette.json"
   _init_terminal_file="${_init_gen_dir}/terminal.json"
   _init_meta_file="${_init_gen_dir}/theme-meta.json"
+  _init_app_palette_file="${_init_gen_dir}/app-palette.json"
+  _init_native_dispatch="${II_TARGET}/scripts/native-dispatch"
 
   _init_py=""
   [[ -x "$_init_python_cmd" ]] && _init_py="$_init_python_cmd" || { command -v python3 &>/dev/null && _init_py="python3"; }
 
-  if [[ -n "$_init_py" && -f "$_init_gen_material" ]]; then
+  _init_color_cmd=()
+  if [[ -x "$_init_native_dispatch" ]]; then
+    _init_color_cmd=("$_init_native_dispatch" theme)
+  elif [[ -n "$_init_py" && -f "$_init_gen_material" ]]; then
+    _init_color_cmd=("$_init_py" "$_init_gen_material")
+  fi
+
+  if [[ ${#_init_color_cmd[@]} -gt 0 ]]; then
     tui_info "Generating theme colors from wallpaper..."
-    if "$_init_py" "$_init_gen_material" \
+    _init_scss_tmp="${_init_scss_file}.tmp.$$"
+    if "${_init_color_cmd[@]}" \
         --path "${DEFAULT_WALLPAPER}" --mode dark \
         --termscheme "${II_TARGET}/scripts/colors/terminal/scheme-base.json" --blend_bg_fg \
         --json-output "$_init_json_file" \
         --palette-output "$_init_palette_file" \
+        --app-palette-output "$_init_app_palette_file" \
         --terminal-output "$_init_terminal_file" \
         --meta-output "$_init_meta_file" \
         --render-templates "$_init_template_dir" \
-        > "$_init_scss_file" 2>/dev/null && [[ -s "$_init_json_file" ]]; then
+        > "$_init_scss_tmp" 2>/dev/null && [[ -s "$_init_json_file" ]]; then
+      mv -f "$_init_scss_tmp" "$_init_scss_file"
       log_success "Theme colors generated"
 
       # Run applycolor.sh which handles GTK, KDE, Darkly, and terminal theming
@@ -1149,10 +1181,11 @@ if [[ "${INSTALL_FIRSTRUN}" == true && -n "${DEFAULT_WALLPAPER}" && -f "${DEFAUL
         log_success "Qt Darkly theme colors generated (fallback)"
       fi
     else
+      rm -f "$_init_scss_tmp"
       log_warning "Color generation failed. Theme may not work correctly."
     fi
   else
-    log_warning "Python environment not available. GTK/Qt theming will not be applied."
+    log_warning "Theme color generator not available. GTK/Qt theming will not be applied."
   fi
 fi
 

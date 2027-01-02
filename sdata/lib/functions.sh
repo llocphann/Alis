@@ -313,7 +313,7 @@ function backup_clashing_targets(){
     target_map["$i"]=1
   done
   for i in "${source_list[@]}"; do
-    if [[ -n "${target_map[$i]}" ]]; then
+    if [[ -n "${target_map[$i]:-}" ]]; then
       clash_list+=("$i")
     fi
   done

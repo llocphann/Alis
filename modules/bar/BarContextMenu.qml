@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Qt.labs.qmlmodels
 import Quickshell
 import Quickshell.Widgets
 import qs

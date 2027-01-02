@@ -225,6 +225,9 @@ Scope {
         colorTagsProcess.streamDone = false
         colorTagsProcess.collectedText = ""
         colorTagsProcess.exec([
+            "env",
+            `ALIS_COLOR_TAGS_SCHEME=${root._colorTagScheme}`,
+            `ALIS_COLOR_TAGS_INVERT_HUE=${root._colorTagInvertHue ? "1" : "0"}`,
             "/usr/bin/nice", "-n", "19",
             `${Directories.scriptsPath}/native-dispatch`,
             "color-tags",
@@ -484,10 +487,6 @@ Scope {
         property int exitCodeValue: -1
         property bool streamDone: false
         property string collectedText: ""
-        environment: ({
-            ALIS_COLOR_TAGS_SCHEME: root._colorTagScheme,
-            ALIS_COLOR_TAGS_INVERT_HUE: root._colorTagInvertHue ? "1" : "0"
-        })
         stdout: StdioCollector {
             id: tagOutput
             waitForEnd: true

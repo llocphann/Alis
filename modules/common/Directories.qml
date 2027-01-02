@@ -6,6 +6,7 @@ import qs.services
 import QtCore
 import QtQuick
 import Quickshell
+import Quickshell.Io
 
 Singleton {
     id: root
@@ -147,16 +148,60 @@ Singleton {
     property string screenTimePath: `${Directories.alisStateDir}/screentime`
     property string generatedMaterialScssPath: `${Directories.alisStateDir}/generated/material_colors.scss`
     property string favicons: `${Directories.cachePath}/media/favicons`
-    // User avatar paths
+    // User avatar paths — only expose files verified to exist on disk so QML
+    // Image loaders never emit "Cannot open: file://..." warnings on fresh users.
     property string userAvatarPathAccountsService: FileUtils.trimFileProtocol(`/var/lib/AccountsService/icons/${SystemInfo.username}`)
     property string userAvatarPathRicersAndWeirdSystems: `${Directories.homePath}/.face`
     property string userAvatarPathRicersAndWeirdSystems2: `${Directories.homePath}/.face.icon`
-    readonly property var userAvatarPaths: [
+    readonly property var _userAvatarCandidates: [
         userAvatarPathAccountsService,
         userAvatarPathRicersAndWeirdSystems,
         userAvatarPathRicersAndWeirdSystems2
     ]
+    property var _existingAvatarPaths: []
+    property bool _avatarProbeQueued: false
+    readonly property var userAvatarPaths: _existingAvatarPaths
     readonly property string userAvatarSourcePrimary: avatarSourceAt(0)
+
+    onUserAvatarPathAccountsServiceChanged: refreshUserAvatar()
+
+    function refreshUserAvatar(): void {
+        const candidates = root._userAvatarCandidates.filter(p => String(p ?? "").trim().length > 0)
+        if (candidates.length === 0) {
+            root._existingAvatarPaths = []
+            return
+        }
+        if (avatarProbeProc.running) {
+            root._avatarProbeQueued = true
+            return
+        }
+        root._avatarProbeQueued = false
+        avatarProbeProc.command = [
+            "sh", "-c",
+            "for p in \"$@\"; do [ -f \"$p\" ] && [ -r \"$p\" ] && [ -s \"$p\" ] && printf '%s\\n' \"$p\"; done",
+            "_"
+        ].concat(candidates)
+        avatarProbeProc.running = true
+    }
+
+    Process {
+        id: avatarProbeProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = String(text ?? "")
+                    .split(/\r?\n/)
+                    .map(line => line.trim())
+                    .filter(line => line.length > 0)
+                root._existingAvatarPaths = lines
+            }
+        }
+        onExited: {
+            if (root._avatarProbeQueued) {
+                root._avatarProbeQueued = false
+                Qt.callLater(root.refreshUserAvatar)
+            }
+        }
+    }
     readonly property string _privateRuntimeDir: {
         const platform = String(Quickshell.env("QT_QPA_PLATFORM") ?? "").split(":")[0]
         const inSilentTest = platform === "offscreen" || platform === "minimal" || Quickshell.env("ALIS_SILENT_TEST_MODE") === "1"
@@ -232,6 +277,7 @@ Singleton {
     // implementation launched 14 detached rm/mkdir processes independently,
     // so cleanup and recreation of the same directory could race each other.
     Component.onCompleted: {
+        refreshUserAvatar()
         Quickshell.execDetached([
             "/usr/bin/bash", "-c",
             "rm -rf -- \"$1\" \"$2\" \"$3\"; " +

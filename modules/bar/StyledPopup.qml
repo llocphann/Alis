@@ -461,7 +461,10 @@ LazyLoader {
                 || (root._liquidController.sharedEdgeHoverEnabled && !root._isFloatingIslandPopup)
                 || root._liquidController.hoveredPopup === root))
     onHumanVisibleRequestChanged: if (humanVisibleRequest) companionLease = null
-    readonly property bool _rawVisibleRequest: root.companionLease !== null || root.humanVisibleRequest
+    // Use Boolean(companionLease) rather than `!== null` so Qt 6.8's pre-init
+    // `undefined` state on `property var companionLease: null` never evaluates
+    // to true during component finalization and causes a _rawVisibleRequest loop.
+    readonly property bool _rawVisibleRequest: Boolean(root.companionLease) || root.humanVisibleRequest
     readonly property bool requestedVisible: !root._liquidDismissed && root._rawVisibleRequest
     // Abyss semantic ownership includes only the 90 ms compositor hand-off
     // grace, never the visual retract tail.
@@ -480,11 +483,13 @@ LazyLoader {
             root._liquidDismissed = false
     }
     onHoverActivatesChanged: {
-        if (!root.hoverActivates && !root._rawVisibleRequest && !root._gracefulDismissal)
-            root._liquidDismissed = false
-        else if (root.hoverActivates && root._hoverRequested && !root._liquidDismissed
-                && root._liquidController && root._liquidController.hoveredPopup === null)
+        if (!root.hoverActivates) {
+            if (root._liquidDismissed && !root._gracefulDismissal && !root._rawVisibleRequest)
+                root._liquidDismissed = false
+        } else if (root._liquidController && !root._liquidDismissed
+                && root._liquidController.hoveredPopup === null && root._hoverRequested) {
             root._liquidController.claimPopupHover(root)
+        }
     }
     function _finishGracefulDismissal(): void {
         if (!root._gracefulDismissal)

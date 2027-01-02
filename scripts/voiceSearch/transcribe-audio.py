@@ -259,6 +259,7 @@ def main() -> int:
     parser.add_argument("--model", default="")
     parser.add_argument("--language", default="auto")
     parser.add_argument("--local-model", default="")
+    parser.add_argument("--api-key-stdin", action="store_true", default=False)
     args = parser.parse_args()
 
     if args.provider == "probe":
@@ -271,6 +272,8 @@ def main() -> int:
         return 2
 
     key = os.environ.get("ALIS_VOICE_API_KEY", "")
+    if not key and args.api_key_stdin:
+        key = sys.stdin.readline().strip()
     try:
         if args.provider == "local":
             transcript = _local_whisper(audio_path, args.local_model, args.language)

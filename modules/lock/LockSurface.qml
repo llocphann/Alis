@@ -357,7 +357,7 @@ MouseArea {
             id: artworkCanvas
             anchors.fill: parent
             clip: true
-            layer.enabled: Quickshell.env("QT_QUICK_BACKEND") !== "software"
+            layer.enabled: Quickshell.env("QT_QUICK_BACKEND") !== "software" && visible
                 && root.GraphicsInfo.api !== GraphicsInfo.Software
                 && root.GraphicsInfo.api !== GraphicsInfo.Null
             layer.effect: OpacityMask {
@@ -410,7 +410,7 @@ MouseArea {
                     Item {
                         id: lockDirectBlurHost
                         anchors.fill: parent
-                        layer.enabled: root._blurShaderAllowed && lockDirectHost.visible && width > 0 && height > 0
+                        layer.enabled: root._blurShaderAllowed && lockDirectHost.visible && visible && width > 0 && height > 0
                         layer.effect: FastBlur {
                             radius: root.blurRadius
                         }
@@ -424,7 +424,7 @@ MouseArea {
                         Item {
                             id: lockDirectGradedHost
                             anchors.fill: parent
-                            layer.enabled: root._wallpaperGradeAllowed && lockDirectHost.visible && width > 0 && height > 0
+                            layer.enabled: root._wallpaperGradeAllowed && lockDirectHost.visible && visible && width > 0 && height > 0
                             layer.smooth: true
                             layer.effect: lockWallpaperGradeComponent
 
@@ -560,7 +560,7 @@ MouseArea {
                         Item {
                             id: lockSafeGradedHost
                             anchors.fill: parent
-                            layer.enabled: root._wallpaperGradeAllowed && root.useSafeBlurPipeline && width > 0 && height > 0
+                            layer.enabled: root._wallpaperGradeAllowed && root.useSafeBlurPipeline && visible && width > 0 && height > 0
                             layer.smooth: true
                             layer.effect: lockWallpaperGradeComponent
 
@@ -1391,7 +1391,7 @@ MouseArea {
                     sourceSize: Qt.size(48, 48)
                     visible: status === Image.Ready && MediaArtwork.displaySource.length > 0
 
-                    layer.enabled: topMediaPill.visible && topMiniCoverArt.visible && Appearance.effectsEnabled
+                    layer.enabled: topMediaPill.visible && visible && Appearance.effectsEnabled
                     layer.effect: OpacityMask {
                         maskSource: Rectangle {
                             width: topMiniCoverBox.width
@@ -2735,8 +2735,12 @@ MouseArea {
                                 onImgStatusChanged: {
                                     if (imgStatus === Image.Error) {
                                         const nextIdx = avatarIndex + 1
-                                        if (nextIdx < Directories.userAvatarPaths.length)
-                                            avatarIndex = nextIdx
+                                        if (nextIdx < Directories.userAvatarPaths.length) {
+                                            Qt.callLater(() => {
+                                                if (lockAvatarResolver && nextIdx < Directories.userAvatarPaths.length)
+                                                    lockAvatarResolver.avatarIndex = nextIdx
+                                            })
+                                        }
                                     }
                                 }
                             }

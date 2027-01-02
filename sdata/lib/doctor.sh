@@ -53,9 +53,31 @@ doctor_detect_compositor_service() {
 # Checks
 ###############################################################################
 
+_doctor_extract_wrapper_env_path() {
+    local var_name="$1"
+    local launcher_bin
+    launcher_bin="$(command -v alis 2>/dev/null || true)"
+    [[ -n "$launcher_bin" && -r "$launcher_bin" ]] || return 1
+    local resolved
+    resolved="$(readlink -f "$launcher_bin" 2>/dev/null || printf '%s' "$launcher_bin")"
+    [[ -r "$resolved" ]] || return 1
+    local suffix="bin"
+    [[ "$var_name" == "QT_PLUGIN_PATH" ]] && suffix="lib/qt-6/plugins"
+    local extracted=""
+    extracted="$(grep -aoE "/nix/store/[^'\" :]+/${suffix}" "$resolved" 2>/dev/null | sort -u | paste -sd: -)"
+    [[ -n "$extracted" ]] && printf '%s' "$extracted"
+}
+
 check_dependencies() {
     local missing=()
     local missing_cmds=()
+    local check_path="$PATH"
+    if [[ "$(get_installed_update_strategy 2>/dev/null || true)" == "package-manager" ]] \
+        && [[ "${OS_GROUP_ID:-}" == "nixos" || "$(get_installed_package_manager 2>/dev/null || true)" == "nix" ]]; then
+        local _nix_wrapped_path
+        _nix_wrapped_path="$(_doctor_extract_wrapper_env_path PATH 2>/dev/null || true)"
+        [[ -n "$_nix_wrapped_path" ]] && check_path="${check_path}:${_nix_wrapped_path}"
+    fi
 
     # Commands to check (command:friendly_name)
     # These are distro-agnostic - we check for the command, not the package.
@@ -84,14 +106,31 @@ check_dependencies() {
     )
 
     # Check required commands
+    local optional_missing=()
     for item in "${cmds[@]}"; do
         local cmd="${item%%:*}"
         local name="${item##*:}"
-        if ! command -v "$cmd" &>/dev/null; then
+        if [[ "$cmd" == "missioncenter" ]]; then
+            if command -v missioncenter &>/dev/null \
+                || (command -v flatpak &>/dev/null && flatpak info io.missioncenter.MissionCenter &>/dev/null 2>&1); then
+                continue
+            fi
+            # mission-center is only packaged natively on Arch (AUR); other distros
+            # use Flatpak as an optional system monitor without blocking shell health.
+            if [[ "${OS_GROUP_ID:-}" != "arch" ]] && ! command -v pacman &>/dev/null; then
+                optional_missing+=("$name")
+                continue
+            fi
+        fi
+        if ! PATH="$check_path" command -v "$cmd" &>/dev/null; then
             missing+=("$name")
             missing_cmds+=("$cmd")
         fi
     done
+
+    if [[ ${#optional_missing[@]} -gt 0 ]]; then
+        tui_warn "Optional tools not installed: ${optional_missing[*]}"
+    fi
 
     if [[ ${#missing[@]} -eq 0 ]]; then
         doctor_missing_deps=()
@@ -113,6 +152,9 @@ check_dependencies() {
             debian|ubuntu)
                 echo -e "    ${STY_FAINT}Run: sudo apt install ... (see ./setup install)${STY_RST}"
                 ;;
+            opensuse)
+                echo -e "    ${STY_FAINT}Run: sudo zypper install ... (see ./setup install)${STY_RST}"
+                ;;
             *)
                 echo -e "    ${STY_FAINT}Install these tools using your package manager${STY_RST}"
                 ;;
@@ -121,10 +163,17 @@ check_dependencies() {
 }
 
 check_audio_stack() {
+    local check_path="$PATH"
+    if [[ "$(get_installed_update_strategy 2>/dev/null || true)" == "package-manager" ]] \
+        && [[ "${OS_GROUP_ID:-}" == "nixos" || "$(get_installed_package_manager 2>/dev/null || true)" == "nix" ]]; then
+        local _nix_wrapped_path
+        _nix_wrapped_path="$(_doctor_extract_wrapper_env_path PATH 2>/dev/null || true)"
+        [[ -n "$_nix_wrapped_path" ]] && check_path="${check_path}:${_nix_wrapped_path}"
+    fi
     local -a advisory_missing=()
     local cli
     for cli in pactl pw-dump pw-play file; do
-        if ! command -v "$cli" &>/dev/null; then
+        if ! PATH="$check_path" command -v "$cli" &>/dev/null; then
             advisory_missing+=("$cli")
         fi
     done
@@ -948,7 +997,11 @@ check_service_unit_health() {
 
     if [[ ! -f "$service_path" ]]; then
         if [[ "$installed_strategy" == "package-manager" ]]; then
-            doctor_pass "User service not installed"
+            if systemctl --user cat alis.service &>/dev/null; then
+                doctor_pass "Declarative/package-managed alis.service present"
+            else
+                doctor_pass "User service not installed"
+            fi
         else
             doctor_fail "User alis.service missing"
             echo -e "    ${STY_FAINT}Run: alis service install${STY_RST}"
@@ -1333,8 +1386,8 @@ check_matugen_colors() {
     }
     local darkly_file="${XDG_DATA_HOME}/color-schemes/Darkly.colors"
 
-    # Check if colors exist (colors.json is primary, scss is legacy)
-    if [[ ! -f "$colors_json" && ! -f "$colors_scss" ]]; then
+    # Check if colors exist and are non-empty (colors.json is primary, scss is legacy)
+    if [[ ! -s "$colors_json" && ! -s "$colors_scss" ]]; then
         # Try to auto-generate from current wallpaper
         local wallpaper=""
         local wallpaper_source="configured wallpaper"
@@ -1353,18 +1406,36 @@ check_matugen_colors() {
 
             local runtime_dir
             runtime_dir="$(doctor_runtime_dir)"
+            local native_dispatch=""
             local gen_material_script=""
+            if [[ -n "$runtime_dir" && -x "${runtime_dir}/scripts/native-dispatch" ]]; then
+                native_dispatch="${runtime_dir}/scripts/native-dispatch"
+            fi
             if [[ -n "$runtime_dir" && -f "${runtime_dir}/scripts/colors/generate_colors_material.py" ]]; then
                 gen_material_script="${runtime_dir}/scripts/colors/generate_colors_material.py"
             else
                 local repo_root
                 repo_root="$(doctor_repo_root || true)"
+                if [[ -z "$native_dispatch" && -n "$repo_root" && -x "${repo_root}/scripts/native-dispatch" ]]; then
+                    native_dispatch="${repo_root}/scripts/native-dispatch"
+                fi
                 if [[ -n "$repo_root" && -f "${repo_root}/scripts/colors/generate_colors_material.py" ]]; then
                     gen_material_script="${repo_root}/scripts/colors/generate_colors_material.py"
                 fi
             fi
 
-            if [[ -n "$gen_material_script" ]]; then
+            mkdir -p "$(dirname "$colors_json")"
+            local _render_args=()
+            [[ -d "$template_dir" && -f "$template_dir/templates.json" ]] && _render_args+=(--render-templates "$template_dir")
+
+            if [[ -n "$native_dispatch" ]]; then
+                "$native_dispatch" theme \
+                    --path "$wallpaper" \
+                    --mode dark \
+                    --json-output "$colors_json" \
+                    "${_render_args[@]}" \
+                    >/dev/null 2>&1 || true
+            elif [[ -n "$gen_material_script" ]]; then
                 local python_cmd=""
                 local venv_python="${XDG_STATE_HOME}/alis-framework/alis/.venv/bin/python3"
                 [[ -x "$venv_python" ]] || venv_python="${XDG_STATE_HOME}/quickshell/.venv/bin/python3"
@@ -1375,9 +1446,6 @@ check_matugen_colors() {
                 fi
 
                 if [[ -n "$python_cmd" ]]; then
-                    mkdir -p "$(dirname "$colors_json")"
-                    local _render_args=()
-                    [[ -d "$template_dir" && -f "$template_dir/templates.json" ]] && _render_args+=(--render-templates "$template_dir")
                     "$python_cmd" "$gen_material_script" \
                         --path "$wallpaper" \
                         --mode dark \
@@ -1387,11 +1455,11 @@ check_matugen_colors() {
                 fi
             fi
 
-            if [[ -f "$colors_json" || -f "$colors_scss" ]]; then
+            if [[ -s "$colors_json" || -s "$colors_scss" ]]; then
                 doctor_fix "Regenerated theme colors from ${wallpaper_source}"
             else
                 doctor_fail "Theme colors regeneration failed"
-                echo -e "    ${STY_FAINT}Python color generation failed — check venv${STY_RST}"
+                echo -e "    ${STY_FAINT}Color generation failed — check native alis-theme binary${STY_RST}"
                 return 1
             fi
         else
@@ -1539,6 +1607,11 @@ check_wallpaper_health() {
 }
 
 check_environment_vars() {
+    if [[ "$(get_installed_update_strategy 2>/dev/null || true)" == "package-manager" ]] \
+        && [[ "${OS_GROUP_ID:-}" == "nixos" || "$(get_installed_package_manager 2>/dev/null || true)" == "nix" ]]; then
+        doctor_pass "Shell environment managed declaratively by Nix wrapper"
+        return 0
+    fi
     local venv_path="${XDG_STATE_HOME:-$HOME/.local/state}/alis-framework/alis/.venv"
     local fixed=0
 
@@ -1601,11 +1674,26 @@ check_qt_theming() {
         qt_plugin_dir=$(qtpaths --plugin-dir 2>/dev/null || true)
         [[ -n "$qt_plugin_dir" ]] && search_dirs+=("${qt_plugin_dir}/platformthemes")
     fi
-    # Known fallback paths for common distros
+    # Known fallback paths for common distros (including NixOS & QT_PLUGIN_PATH)
+    local _qt_env_dirs="${QT_PLUGIN_PATH:-}"
+    if [[ "${OS_GROUP_ID:-}" == "nixos" || "$(get_installed_package_manager 2>/dev/null || true)" == "nix" ]]; then
+        local _nix_qt_plugins
+        _nix_qt_plugins="$(_doctor_extract_wrapper_env_path QT_PLUGIN_PATH 2>/dev/null || true)"
+        [[ -n "$_nix_qt_plugins" ]] && _qt_env_dirs="${_qt_env_dirs:+${_qt_env_dirs}:}${_nix_qt_plugins}"
+    fi
+    if [[ -n "$_qt_env_dirs" ]]; then
+        local _qdir _ifs_old="$IFS"
+        IFS=':'
+        for _qdir in $_qt_env_dirs; do
+            [[ -n "$_qdir" ]] && search_dirs+=("${_qdir}/platformthemes")
+        done
+        IFS="$_ifs_old"
+    fi
     search_dirs+=(
         /usr/lib/qt6/plugins/platformthemes
         /usr/lib64/qt6/plugins/platformthemes
         /usr/lib/x86_64-linux-gnu/qt6/plugins/platformthemes
+        /run/current-system/sw/lib/qt-6/plugins/platformthemes
     )
 
     for plugindir in "${search_dirs[@]}"; do
@@ -1621,6 +1709,7 @@ check_qt_theming() {
             arch) echo -e "    ${STY_FAINT}Run: sudo pacman -S plasma-integration${STY_RST}" ;;
             fedora) echo -e "    ${STY_FAINT}Run: sudo dnf install plasma-integration${STY_RST}" ;;
             debian|ubuntu) echo -e "    ${STY_FAINT}Run: sudo apt install plasma-integration${STY_RST}" ;;
+            opensuse) echo -e "    ${STY_FAINT}Run: sudo zypper install plasma6-integration-plugin${STY_RST}" ;;
             *) echo -e "    ${STY_FAINT}Install plasma-integration using your package manager${STY_RST}" ;;
         esac
     else
@@ -1646,10 +1735,19 @@ check_qt_theming() {
         qt_plugin_dir=$(qtpaths --plugin-dir 2>/dev/null || true)
         [[ -n "$qt_plugin_dir" ]] && style_dirs+=("${qt_plugin_dir}/styles")
     fi
+    if [[ -n "${_qt_env_dirs:-}" ]]; then
+        local _qdir _ifs_old="$IFS"
+        IFS=':'
+        for _qdir in $_qt_env_dirs; do
+            [[ -n "$_qdir" ]] && style_dirs+=("${_qdir}/styles")
+        done
+        IFS="$_ifs_old"
+    fi
     style_dirs+=(
         /usr/lib/qt6/plugins/styles
         /usr/lib64/qt6/plugins/styles
         /usr/lib/x86_64-linux-gnu/qt6/plugins/styles
+        /run/current-system/sw/lib/qt-6/plugins/styles
     )
     for styledir in "${style_dirs[@]}"; do
         if [[ -f "${styledir}/darkly6.so" ]]; then
@@ -1659,11 +1757,15 @@ check_qt_theming() {
     done
 
     if ! $darkly_found; then
-        doctor_fail "Darkly Qt style not installed (Qt apps won't have Material You style)"
-        case "${OS_GROUP_ID:-unknown}" in
-            arch) echo -e "    ${STY_FAINT}Run: yay -S darkly-bin${STY_RST}" ;;
-            *) echo -e "    ${STY_FAINT}Install darkly from: https://github.com/AlessioC31/darkly${STY_RST}" ;;
-        esac
+        if [[ "${OS_GROUP_ID:-}" == "nixos" || "$(get_installed_package_manager 2>/dev/null || true)" == "nix" ]]; then
+            tui_warn "Darkly Qt style not installed (optional on NixOS — not packaged in upstream nixpkgs)"
+        else
+            doctor_fail "Darkly Qt style not installed (Qt apps won't have Material You style)"
+            case "${OS_GROUP_ID:-unknown}" in
+                arch) echo -e "    ${STY_FAINT}Run: yay -S darkly-bin${STY_RST}" ;;
+                *) echo -e "    ${STY_FAINT}Install darkly from: https://github.com/AlessioC31/darkly${STY_RST}" ;;
+            esac
+        fi
     else
         doctor_pass "Darkly Qt style OK"
     fi
@@ -1756,13 +1858,20 @@ run_doctor_with_fixes() {
     doctor_failed=0
     doctor_fixed=0
 
+    if [[ -z "${OS_GROUP_ID:-}" ]] && declare -F detect_distro >/dev/null 2>&1; then
+        local _prev_quiet="${quiet:-false}"
+        quiet=true
+        detect_distro >/dev/null 2>&1 || true
+        quiet="$_prev_quiet"
+    fi
+
     # Step 1: Dependencies (special — may trigger interactive install)
     _doctor_run_step 1 $total_steps "Checking dependencies" check_dependencies
 
     if [[ ${#doctor_missing_deps[@]} -gt 0 ]]; then
         detect_distro
         case "$OS_GROUP_ID" in
-            arch|fedora|debian|ubuntu)
+            arch|fedora|debian|ubuntu|opensuse)
                 if ! $ask || tui_confirm "Install missing dependencies now?"; then
                     SKIP_SYSUPDATE=true
                     ONLY_MISSING_DEPS="${doctor_missing_deps[*]}"

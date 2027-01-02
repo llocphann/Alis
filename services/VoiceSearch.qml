@@ -189,6 +189,7 @@ Singleton {
         }
         root._transcriptionOutput = ""
         root._transcriptionError = ""
+        transcribeProc.stdinEnabled = true
         transcribeProc.running = true
     }
 
@@ -340,9 +341,7 @@ Singleton {
         id: transcribeProc
         property bool startObserved: false
         running: false
-        environment: ({
-            "ALIS_VOICE_API_KEY": root._providerKey(root.activeProvider),
-        })
+        stdinEnabled: true
         command: {
             const provider = root.activeProvider
             const command = [
@@ -354,6 +353,7 @@ Singleton {
                 "--model", root._providerModel(provider),
                 "--endpoint", root._providerEndpoint(provider),
                 "--local-model", root.localModelPath,
+                "--api-key-stdin",
             ]
             return command
         }
@@ -379,7 +379,12 @@ Singleton {
             }
             root._notifyError(Translation.tr("Transcription failed"))
         }
-        onStarted: transcribeProc.startObserved = true
+        onStarted: {
+            transcribeProc.startObserved = true
+            const key = String(root._providerKey(root.activeProvider) ?? "").replace(/[\r\n]/g, "")
+            transcribeProc.write(`${key}\n`)
+            transcribeProc.stdinEnabled = false
+        }
         onExited: (exitCode, exitStatus) => {
             if (root._cancelRequested) {
                 root._cancelRequested = false

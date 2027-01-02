@@ -16,22 +16,52 @@ def check(parser, filename):
     # qmllint uses Qt's parser directly; inspect its structured diagnostics,
     # since a zero exit status alone does not guarantee a clean parse.
     parser_path = Path(shutil.which(parser) or parser).resolve()
-    candidates = [parser_path.with_name("qmllint"), Path("/usr/lib/qt6/bin/qmllint"),
-                  Path("/usr/lib/x86_64-linux-gnu/qt6/bin/qmllint")]
+    candidates = [
+        parser_path.with_name("qmllint"),
+        parser_path.with_name("qmllint6"),
+        Path("/usr/lib/qt6/bin/qmllint"),
+        Path("/usr/lib64/qt6/bin/qmllint"),
+        Path("/usr/libexec/qt6/qmllint"),
+        Path("/usr/lib/x86_64-linux-gnu/qt6/bin/qmllint"),
+    ]
+    for bin_name in ("qmllint6", "qmllint"):
+        found = shutil.which(bin_name)
+        if found:
+            candidates.append(Path(found))
     for linter in dict.fromkeys(candidates):
         if not linter.is_file():
             continue
         version = subprocess.run([str(linter), "--version"], capture_output=True, text=True)
-        match = re.search(r"qmllint (\d+)\.(\d+)\.", version.stdout)
+        match = re.search(r"qmllint6?\s+(\d+)\.(\d+)\.", version.stdout)
         if not match or tuple(map(int, match.groups())) < (6, 8):
             continue
-        result = subprocess.run([str(linter), "--json", "-", filename], capture_output=True, text=True)
+        cmd = [str(linter), "--json", "-"]
+        for extra_qml in (
+            Path("/usr/local/lib/qt6/qml"),
+            Path("/usr/local/lib64/qt6/qml"),
+            Path("/usr/local/lib/x86_64-linux-gnu/qt6/qml"),
+        ):
+            if extra_qml.is_dir():
+                cmd.extend(["-I", str(extra_qml)])
+        cmd.append(filename)
+        result = subprocess.run(cmd, capture_output=True, text=True)
         try:
             files = json.loads(result.stdout)["files"]
-            accepted = (len(files) == 1 and files[0].get("success") is True
-                        and Path(files[0]["filename"]).resolve() == Path(filename).resolve()
-                        and not any(d.get("id") == "syntax" or d.get("type") == "error"
-                                    for d in files[0].get("warnings", [])))
+            entry = files[0] if len(files) == 1 else None
+            warnings = entry.get("warnings", []) if isinstance(entry, dict) else []
+            has_syntax_or_error = any(
+                d.get("id") == "syntax" or d.get("type") == "error" for d in warnings
+            )
+            warn_level = [d for d in warnings if d.get("type") == "warning"]
+            only_unresolved_imports = (
+                len(warn_level) > 0 and all(d.get("id") == "import" for d in warn_level)
+            )
+            accepted = (
+                entry is not None
+                and Path(entry["filename"]).resolve() == Path(filename).resolve()
+                and not has_syntax_or_error
+                and (entry.get("success") is True or only_unresolved_imports)
+            )
         except (ValueError, KeyError, TypeError):
             accepted = False
         if accepted:

@@ -453,10 +453,7 @@ Singleton {
         property int _exitCode: -1
         property bool _stdoutDone: false
         property bool _finalized: false
-        environment: ({
-            CAVA_TRACK_TITLE: root.playerTrackTitle
-        })
-        command: ["/usr/bin/bash", root.scriptPath, root.configPath,
+        command: ["env", `CAVA_TRACK_TITLE=${root.playerTrackTitle}`, "/usr/bin/bash", root.scriptPath, root.configPath,
             String(root.cfgFramerate), String(root.cfgSensitivity),
             String(root._generationBars), String(root.cfgStereo),
             root.playerDesktopEntry, "--print-config"]

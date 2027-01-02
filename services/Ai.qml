@@ -208,38 +208,98 @@ Singleton {
         }
         return req;
     }
+    function _curlEscapeConfigValue(raw): string {
+        return String(raw ?? "")
+            .replace(/[\r\n\0]/g, "")
+            .replace(/\\/g, "\\\\")
+            .replace(/"/g, "\\\"");
+    }
+
+    function _curlAuthHeadersForModel(model, strategy, apiKey): var {
+        if (!model?.requires_key)
+            return [];
+        const cleanKey = String(apiKey ?? "").replace(/[\r\n\0]/g, "");
+        switch (model.auth_scheme ?? "strategy") {
+        case "none":
+        case "gemini-query":
+            return [];
+        case "bearer":
+            return [`Authorization: Bearer ${cleanKey}`];
+        case "anthropic":
+            return [`x-api-key: ${cleanKey}`, "anthropic-version: 2023-06-01"];
+        case "gemini-header":
+            return [`x-goog-api-key: ${cleanKey}`];
+        default: {
+            const rawFlag = String(strategy?.buildAuthorizationHeader?.(root.apiKeyEnvVarName) ?? "");
+            if (!rawFlag.trim().length)
+                return [];
+            const headers = [];
+            const re = /-H\s+"([^"]+)"/g;
+            let m;
+            while ((m = re.exec(rawFlag)) !== null) {
+                headers.push(m[1]
+                    .replace(`\${${root.apiKeyEnvVarName}}`, () => cleanKey)
+                    .replace(`$${root.apiKeyEnvVarName}`, () => cleanKey));
+            }
+            return headers;
+        }
+        }
+    }
+
+    function formatTextTransportStdin(stdinMode, transportMeta, payload): string {
+        if (stdinMode === "envelope")
+            return JSON.stringify({
+                env: transportMeta ?? ({}),
+                payload: payload
+            }) + "\n";
+        if (stdinMode === "curl-config")
+            return String(transportMeta?.curlConfig ?? "") + "\n" + JSON.stringify(payload) + "\n";
+        return JSON.stringify(payload) + "\n";
+    }
+
     function textTransport(model, strategy, data, effort = "off"): var {
         if (model.api_format === "gguf")
             return {
                 command: ["/usr/bin/python3", Quickshell.shellPath("scripts/ai/gguf_runtime.py")],
-                environment: ({}),
+                stdinMode: "json",
+                transportMeta: null,
                 payload: root.localRequestForModel(model, data, effort)
             };
         if (model.local && ["ollama", "lmstudio"].includes(model.provider_id))
             return {
-                command: ["/usr/bin/python3", Quickshell.shellPath("scripts/ai/local-provider-session.py")],
-                environment: ({
-                        AI_ENDPOINT: String(model.endpoint),
-                        AI_LOCAL_MODEL: String(model.model),
-                        AI_LOCAL_PROVIDER: String(model.provider_id),
-                        AI_LOCAL_FINGERPRINT: String(model.local_fingerprint ?? ""),
-                        AI_LOCAL_KEY: model.requires_key ? root.credentialForModel(model) : ""
-                    }),
+                command: ["/usr/bin/python3", Quickshell.shellPath("scripts/ai/local-provider-session.py"), "--stdin-envelope"],
+                stdinMode: "envelope",
+                transportMeta: {
+                    AI_ENDPOINT: String(model.endpoint),
+                    AI_LOCAL_MODEL: String(model.model),
+                    AI_LOCAL_PROVIDER: String(model.provider_id),
+                    AI_LOCAL_FINGERPRINT: String(model.local_fingerprint ?? ""),
+                    AI_LOCAL_KEY: model.requires_key ? root.credentialForModel(model) : ""
+                },
                 payload: data
             };
         const endpoint = String(strategy.buildEndpoint(model));
-        const queryKey = endpoint.endsWith("${API_KEY}");
-        const environment = {
-            AI_ENDPOINT: queryKey ? endpoint.slice(0, -10) : endpoint
-        };
-        if (model.requires_key)
-            environment[root.apiKeyEnvVarName] = root.credentialForModel(model);
+        const queryKeyToken = `\${${root.apiKeyEnvVarName}}`;
+        const queryKey = endpoint.includes(queryKeyToken);
+        const apiKey = model.requires_key ? String(root.credentialForModel(model) ?? "").replace(/[\r\n\0]/g, "") : "";
+        const resolvedUrl = queryKey ? endpoint.split(queryKeyToken).join(apiKey) : endpoint;
+        const authHeaders = root._curlAuthHeadersForModel(model, strategy, apiKey);
+        const curlConfigLines = [`url = "${root._curlEscapeConfigValue(resolvedUrl)}"`];
+        for (const hdr of authHeaders)
+            curlConfigLines.push(`header = "${root._curlEscapeConfigValue(hdr)}"`);
         const status = String.fromCharCode(37) + "{http_code}";
-        const auth = root.authorizationHeaderForModel(model, strategy);
-        const url = queryKey ? '"${AI_ENDPOINT}${API_KEY}"' : '"${AI_ENDPOINT}"';
+        const bashScript =
+            'ai_cfg=""; while IFS= read -r ai_line; do [ -z "$ai_line" ] && break; ai_cfg="${ai_cfg}${ai_line}"$\'\\n\'; done; ' +
+            'IFS= read -r ai_payload || exit 1; ' +
+            'printf \'%s\' "$ai_payload" | curl -q -sS --no-buffer --max-time 75' +
+            (model.local ? " --noproxy '*'" : "") +
+            ' -K <(printf \'%s\' "$ai_cfg") -H \'Content-Type: application/json\' --data @- --write-out \'\\n__ALIS_HTTP_STATUS__:' + status + '\\n\'';
         return {
-            command: ["/usr/bin/bash", "-c", 'IFS= read -r ai_payload; printf \'%s\' "$ai_payload" | curl -q -sS --no-buffer --max-time 75' + (model.local ? " --noproxy '*'" : "") + ' --url ' + url + ' -H \'Content-Type: application/json\'' + (auth ? " " + auth : "") + " --data @- --write-out '\\n__ALIS_HTTP_STATUS__:" + status + "\\n'"],
-            environment: environment,
+            command: ["/usr/bin/bash", "-c", bashScript],
+            stdinMode: "curl-config",
+            transportMeta: {
+                curlConfig: curlConfigLines.join("\n") + "\n"
+            },
             payload: data
         };
     }
@@ -1745,15 +1805,39 @@ Singleton {
         stdinEnabled: true
         property var localPayload: null
         property string localScript: ""
+        property bool _pendingStart: false
+        property int _startSerial: 0
+        function _scheduleStart(): void {
+            requester._pendingStart = true;
+            const gen = ++requester._startSerial;
+            Qt.callLater(() => {
+                if (requester._startSerial === gen && requester._pendingStart) {
+                    requester._pendingStart = false;
+                    requester.running = true;
+                }
+            });
+        }
         onStarted: {
+            _pendingStart = false;
             if (localPayload) {
-                requester.write(JSON.stringify(localPayload) + "\n");
+                const payloadToSend = localPayload;
+                localPayload = null;
+                requester.write(JSON.stringify(payloadToSend) + "\n");
+                requester.stdinEnabled = false;
                 localRequestDeadline.restart();
             } else if (localScript.length > 0) {
                 const scriptToRun = localScript;
                 localScript = "";
                 requester.write(scriptToRun);
                 requester.stdinEnabled = false;
+            }
+        }
+        onRunningChanged: {
+            // Quickshell emits onExited before onRunningChanged(false); preserve
+            // payloads queued by tool-call continuations while _pendingStart is set.
+            if (!running && !_pendingStart) {
+                localPayload = null;
+                localScript = "";
             }
         }
         property list<string> baseCommand: ["/usr/bin/bash"]
@@ -1781,7 +1865,7 @@ Singleton {
             // Called mid-stream by tool-call continuations: setting running
             // on a live process is a no-op and would silently drop the
             // follow-up request, so queue it for onExited instead
-            if (requester.running) {
+            if (requester.running || requester._pendingStart) {
                 requester._restartQueued = true;
                 return;
             }
@@ -1813,12 +1897,6 @@ Singleton {
             requester.currentStrategy.reset();
             requester.httpStatus = 0;
 
-            // Replace the environment object so a key from the previous model
-            // cannot survive a switch to a local or differently keyed provider.
-            requester.environment = model?.requires_key ? ({
-                    [root.apiKeyEnvVarName]: apiKey
-                }) : ({});
-
             /* Build endpoint, request data */
             const endpoint = root.currentApiStrategy.buildEndpoint(model);
             const messageArray = root.messageIDs.map(id => root.messageByID[id]);
@@ -1844,23 +1922,25 @@ Singleton {
             root.messageIDs = [...root.messageIDs, id];
             root.messageByID[id] = requester.message;
             if (model.api_format === "gguf") {
+                requester.localScript = "";
                 requester.localPayload = root.localRequestForModel(model, data);
+                requester.stdinEnabled = true;
                 root.pendingFilePath = "";
                 requester.command = ["/usr/bin/python3", Quickshell.shellPath("scripts/ai/gguf_runtime.py")];
-                Qt.callLater(() => {
-                    requester.running = true;
-                });
+                requester._scheduleStart();
                 return;
             }
             if (model.local && ["ollama", "lmstudio"].includes(model.provider_id)) {
                 const request = root.textTransport(model, requester.currentStrategy, data);
-                requester.localPayload = request.payload;
-                requester.environment = request.environment;
+                requester.localScript = "";
+                requester.localPayload = {
+                    env: request.transportMeta,
+                    payload: request.payload
+                };
+                requester.stdinEnabled = true;
                 root.pendingFilePath = "";
                 requester.command = request.command;
-                Qt.callLater(() => {
-                    requester.running = true;
-                });
+                requester._scheduleStart();
                 return;
             }
             requester.localScript = "";
@@ -1869,18 +1949,12 @@ Singleton {
             /* Build header string for curl */
             let headerString = Object.entries(requestHeaders).filter(([k, v]) => v && v.length > 0).map(([k, v]) => `-H '${CF.StringUtils.shellSingleQuoteEscape(k)}: ${CF.StringUtils.shellSingleQuoteEscape(v)}'`).join(' ');
 
-            // console.log("Request headers: ", JSON.stringify(requestHeaders));
-            // console.log("Header string: ", headerString);
-
-            /* Get authorization header from strategy. Only send it when the
-               model actually uses a key — otherwise the API_KEY env var is
-               unset and we'd send an empty `Authorization: Bearer `, which
-               local/keyless endpoints (e.g. Ollama) reject with a missing-auth
-               error. */
-            const authHeader = root.authorizationHeaderForModel(model, requester.currentStrategy);
-
-            /* Script shebang */
-            const scriptShebang = "#!/usr/bin/env bash\numask 077\n";
+            /* Script shebang — deliver API key strictly over bash -s stdin (never Process.environment or argv) */
+            const cleanApiKey = model?.requires_key ? String(apiKey ?? "").replace(/[\r\n\0]/g, "") : "";
+            const scriptShebang = "#!/usr/bin/env bash\numask 077\n"
+                + (model?.requires_key
+                    ? `${root.apiKeyEnvVarName}='${CF.StringUtils.shellSingleQuoteEscape(cleanApiKey)}'\n`
+                    : `unset ${root.apiKeyEnvVarName}\n`);
 
             /* Create extra setup when there's an attached file */
             let scriptFileSetupContent = "";
@@ -1893,14 +1967,24 @@ Singleton {
             /* Create command string. The payload goes through the printf
                builtin into curl's stdin: as a curl argument it hits the
                kernel's per-argument exec limit (~128 KiB) on large payloads
-               (e.g. get_shell_config output), killing the request silently. */
+               (e.g. get_shell_config output), killing the request silently.
+               URL & auth headers go via curl -K <(printf ...) so secrets
+               never enter /proc/<pid>/cmdline. */
             let scriptRequestContent = "";
             const curlStatusToken = String.fromCharCode(37) + "{http_code}";
             const queryKeyToken = `\${${root.apiKeyEnvVarName}}`;
-            const hasQueryKey = endpoint.endsWith(queryKeyToken);
-            const safeEndpoint = CF.StringUtils.shellSingleQuoteEscape(hasQueryKey ? endpoint.slice(0, -queryKeyToken.length) : endpoint);
-            const curlUrlArg = hasQueryKey ? `'${safeEndpoint}'"\$${root.apiKeyEnvVarName}"` : `'${safeEndpoint}'`;
-            scriptRequestContent += `printf '%s' '${CF.StringUtils.shellSingleQuoteEscape(JSON.stringify(data))}'` + ` | curl -q -sS --no-buffer ${curlUrlArg}` + ` ${headerString}` + (authHeader ? ` ${authHeader}` : "") + ` --data @-` + ` --write-out '\n__ALIS_HTTP_STATUS__:${curlStatusToken}\n'` + "\n";
+            const hasQueryKey = endpoint.includes(queryKeyToken);
+            const resolvedUrl = hasQueryKey ? endpoint.split(queryKeyToken).join(cleanApiKey) : endpoint;
+            const authHeaders = root._curlAuthHeadersForModel(model, requester.currentStrategy, cleanApiKey);
+            const curlConfigLines = [`url = "${root._curlEscapeConfigValue(resolvedUrl)}"`];
+            for (const hdr of authHeaders)
+                curlConfigLines.push(`header = "${root._curlEscapeConfigValue(hdr)}"`);
+            const safeCurlConfig = CF.StringUtils.shellSingleQuoteEscape(curlConfigLines.join("\n") + "\n");
+            scriptRequestContent += `printf '%s' '${CF.StringUtils.shellSingleQuoteEscape(JSON.stringify(data))}'`
+                + ` | curl -q -sS --no-buffer` + (model.local ? " --noproxy '*'" : "")
+                + ` -K <(printf '%s' '${safeCurlConfig}')`
+                + ` ${headerString} --data @-`
+                + ` --write-out '\n__ALIS_HTTP_STATUS__:${curlStatusToken}\n'` + "\n";
 
             /* Send the request cleanly over bash -s stdin (no racey async FileView write or world-readable /tmp script) */
             const scriptContent = requester.currentStrategy.finalizeScriptContent(scriptShebang + scriptFileSetupContent + scriptRequestContent);
@@ -1909,9 +1993,7 @@ Singleton {
             requester.command = baseCommand.concat(["-s"]);
             // Setting running=true from inside this Process's own onExited
             // handler is silently dropped — start on the next event-loop turn
-            Qt.callLater(() => {
-                requester.running = true;
-            });
+            requester._scheduleStart();
         }
 
         stdout: SplitParser {
@@ -1922,6 +2004,8 @@ Singleton {
                     requester.httpStatus = Number(data.substring("__ALIS_HTTP_STATUS__:".length).trim()) || 0;
                     return;
                 }
+                if (!requester.message)
+                    return;
                 if (requester.message.thinking)
                     requester.message.thinking = false;
                 _log("[Ai] Raw response line: ", data.substring(0, 100));
@@ -1957,9 +2041,17 @@ Singleton {
 
         onExited: (exitCode, exitStatus) => {
             localRequestDeadline.stop();
+            requester.localPayload = null;
             requester.localScript = "";
             requester.stdinEnabled = true;
             const finishedMessage = requester.message;
+            if (!finishedMessage) {
+                if (requester._restartQueued) {
+                    requester._restartQueued = false;
+                    requester.makeRequest();
+                }
+                return;
+            }
             const result = requester.currentStrategy.onRequestFinished(finishedMessage);
 
             // A tool call flushed at end-of-stream still needs handling
@@ -2036,13 +2128,19 @@ Singleton {
         onTriggered: if (requester.running)
             requester.signal(15)
     }
-    readonly property bool busy: requester.running
+    readonly property bool busy: requester.running || requester._pendingStart
     readonly property bool waitingForApproval: requester.message?.functionPending === true
 
     function stopRequest() {
+        requester._restartQueued = false;
+        if (requester._pendingStart) {
+            requester._pendingStart = false;
+            requester._startSerial++;
+            requester.localPayload = null;
+            requester.localScript = "";
+        }
         if (!requester.running)
             return;
-        requester._restartQueued = false;
         requester.signal(15);
     }
 

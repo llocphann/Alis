@@ -23,13 +23,17 @@ if grep -Eq 'fetchProc\.command.*source\.url' "$service"; then
     fail 'subscription URL must not be placed directly in fetchProc.command argv'
 fi
 
-grep -Fq -- 'fetchProc.environment = ({ ALIS_ICS_URL: cleanUrl })' "$service" \
-    || fail 'subscription URL must be passed via fetchProc.environment'
+if grep -Eq '(\.environment\s*=|^\s*environment\s*:)' "$service"; then
+    fail 'CalendarSync.qml must never assign Process.environment (Qt 6.8 incompatible)'
+fi
 
-grep -Fq -- '--proto =http,https --proto-redir =http,https' "$service" \
+grep -Fq -- 'fetchProc.write(`url = "${url}"\n`)' "$service" \
+    || fail 'subscription URL must be written directly to curl -K - over stdin'
+
+grep -Fq -- '"--proto", "=http,https", "--proto-redir", "=http,https"' "$service" \
     || fail 'curl fetch must restrict protocols and redirects to http/https'
 
-grep -Fq -- '-K -' "$service" \
+grep -Fq -- '"-K", "-"' "$service" \
     || fail 'curl fetch must read URL via stdin config (-K -)'
 
 grep -Fq -- 'chmod 700' "$service" \
@@ -88,17 +92,18 @@ t.start()
 
 try:
     test_url = f"http://127.0.0.1:{port}/{SECRET_TOKEN}/basic.ics"
-    shell_cmd = "printf 'url = \"%s\"\\n' \"$ALIS_ICS_URL\" | exec /usr/bin/curl -sL --max-time 30 --compressed --proto =http,https --proto-redir =http,https -H 'Accept: text/calendar' -K -"
-    env = dict(os.environ)
-    env["ALIS_ICS_URL"] = test_url
     proc = subprocess.Popen(
-        ["/bin/sh", "-c", shell_cmd],
+        [
+            "/usr/bin/curl", "-sL", "--max-time", "30", "--compressed",
+            "--proto", "=http,https", "--proto-redir", "=http,https",
+            "-H", "Accept: text/calendar", "-K", "-",
+        ],
+        stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        env=env,
     )
     proc_ref["proc"] = proc
-    out, err = proc.communicate(timeout=15)
+    out, err = proc.communicate(input=f'url = "{test_url}"\n'.encode("utf-8"), timeout=15)
     assert proc.returncode == 0, f"curl failed rc={proc.returncode} err={err!r}"
     text = out.decode("utf-8", "replace")
     assert "BEGIN:VCALENDAR" in text and "Loopback Privacy Check" in text, f"unexpected body: {text!r}"

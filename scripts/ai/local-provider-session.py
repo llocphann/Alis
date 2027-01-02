@@ -78,24 +78,43 @@ def _classify_http_error(code: int, raw_bytes: bytes) -> str:
     return "Local provider rejected this request."
 
 
-def main():
+def main(argv=None):
     try:
-        raw = sys.stdin.buffer.readline(MAX_REQUEST_BYTES + 1)
-        if len(raw) > MAX_REQUEST_BYTES:
-            raise LocalProviderError('request_too_large')
-        body = json.loads(raw)
-        endpoint = os.environ.get('AI_ENDPOINT', '')
-        model = os.environ.get('AI_LOCAL_MODEL', '')
-        key = os.environ.get('AI_LOCAL_KEY', '')
+        use_envelope = '--stdin-envelope' in (sys.argv[1:] if argv is None else argv)
+        if use_envelope:
+            raw = sys.stdin.buffer.readline(MAX_REQUEST_BYTES + 16384 + 1)
+            if len(raw) > MAX_REQUEST_BYTES + 16384:
+                raise LocalProviderError('request_too_large')
+            envelope = json.loads(raw)
+            if not isinstance(envelope, dict) or not isinstance(envelope.get('payload'), dict):
+                raise LocalProviderError('request_identity_mismatch')
+            env_map = envelope.get('env') if isinstance(envelope.get('env'), dict) else {}
+            body = envelope['payload']
+            if len(json.dumps(body).encode('utf-8')) > MAX_REQUEST_BYTES:
+                raise LocalProviderError('request_too_large')
+            endpoint = str(env_map.get('AI_ENDPOINT') or '')
+            model = str(env_map.get('AI_LOCAL_MODEL') or '')
+            provider = str(env_map.get('AI_LOCAL_PROVIDER') or '')
+            expected = str(env_map.get('AI_LOCAL_FINGERPRINT') or '')
+            key = str(env_map.get('AI_LOCAL_KEY') or '')
+        else:
+            raw = sys.stdin.buffer.readline(MAX_REQUEST_BYTES + 1)
+            if len(raw) > MAX_REQUEST_BYTES:
+                raise LocalProviderError('request_too_large')
+            body = json.loads(raw)
+            endpoint = os.environ.get('AI_ENDPOINT', '')
+            model = os.environ.get('AI_LOCAL_MODEL', '')
+            provider = os.environ.get('AI_LOCAL_PROVIDER', '')
+            expected = os.environ.get('AI_LOCAL_FINGERPRINT', '')
+            key = os.environ.get('AI_LOCAL_KEY', '')
         origin(endpoint)
         if not isinstance(body, dict) or body.get('model') != model or body.get('stream') is not True:
             raise LocalProviderError('request_identity_mismatch')
-        metadata = verify(os.environ.get('AI_LOCAL_PROVIDER', ''), endpoint, model, key)
-        expected = os.environ.get('AI_LOCAL_FINGERPRINT', '')
+        metadata = verify(provider, endpoint, model, key)
         if expected and (not re.fullmatch('[0-9a-f]{64}', expected) or expected != metadata['fingerprint']):
             raise LocalProviderError('metadata_changed')
         if isinstance(body.get('reasoning'), dict) and body['reasoning'].get('effort') == 'none':
-            verify_reasoning_off(os.environ.get('AI_LOCAL_PROVIDER', ''), endpoint, model, metadata, key)
+            verify_reasoning_off(provider, endpoint, model, metadata, key)
         # The prompt is held in this process until the fresh metadata check.
         request = urllib.request.Request(endpoint, data=json.dumps(body).encode(), headers=headers(key))
         with client().open(request, timeout=120) as response:

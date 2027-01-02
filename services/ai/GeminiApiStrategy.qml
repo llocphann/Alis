@@ -297,10 +297,13 @@ ApiStrategy {
         content += 'tmp_header_file="$AI_UPLOAD_TMP/upload-header.tmp"\n';
         content += 'tmp_file_info_file="$AI_UPLOAD_TMP/file-info.json.tmp"\n';
 
+        content += '_alis_gemini_key="${' + apiKeyEnvVarName + '//\\\\/\\\\\\\\}"\n';
+        content += '_alis_gemini_key="${_alis_gemini_key//\\"/\\\\\\"}"\n';
+
         // Initial resumable request defining metadata.
         // The upload url is in the response headers dump them to a file.
         content += 'curl "https://generativelanguage.googleapis.com/upload/v1beta/files"'
-            + ` -H "x-goog-api-key: \$${apiKeyEnvVarName}"`
+            + ' -K <(printf \'header = "x-goog-api-key: %s"\\n\' "$_alis_gemini_key")'
             + ' -D "$tmp_header_file"'
             + ' -H "X-Goog-Upload-Protocol: resumable"'
             + ' -H "X-Goog-Upload-Command: start"'
@@ -316,7 +319,7 @@ ApiStrategy {
 
         // Upload the actual file
         content += 'curl "${upload_url}"'
-            + ` -H "x-goog-api-key: \$${apiKeyEnvVarName}"`
+            + ' -K <(printf \'header = "x-goog-api-key: %s"\\n\' "$_alis_gemini_key")'
             + ' -H "Content-Length: ${NUM_BYTES}"'
             + ' -H "X-Goog-Upload-Offset: 0"'
             + ' -H "X-Goog-Upload-Command: upload, finalize"'

@@ -8,8 +8,11 @@
 #####################################################################################
 detect_system() {
     # Distro detection
-    if [[ -f /etc/os-release ]]; then
-        source /etc/os-release
+    local _os_root="${ALIS_OS_RELEASE_ROOT:-}"
+    _os_root="${_os_root%/}"
+    local _os_release="${_os_root}/etc/os-release"
+    if [[ -f "$_os_release" ]]; then
+        source "$_os_release"
         DETECTED_DISTRO="${PRETTY_NAME:-$NAME}"
         DETECTED_DISTRO_ID="${ID}"
     else
@@ -58,7 +61,9 @@ detect_system
 #####################################################################################
 # Greeting Surface
 #####################################################################################
-clear
+if [[ -t 1 && "${quiet:-false}" != "true" && "${DRY_RUN:-false}" != "true" && -n "${TERM:-}" && "${TERM:-}" != "dumb" ]]; then
+    clear
+fi
 
 local_visual_mode="plain"
 $HAS_GUM && local_visual_mode="gum"

@@ -58,6 +58,7 @@ pkgbase = alis-shell
 	optdepends = plasma-browser-integration: browser MPRIS sessions and artwork
 	optdepends = plasma-integration: Qt platform theme integration
 	optdepends = polkit-gnome: optional standalone polkit agent (Alis ships a built-in Quickshell Polkit agent)
+	optdepends = power-profiles-daemon: power profile switching (satisfied by power-profiles-daemon, tlp-pd, or tuned-ppd)
 	optdepends = qt6ct: Qt theme configuration
 	optdepends = socat: optional EasyEffects control transport for equalizer
 	optdepends = swappy: optional external screenshot annotation editor (Alis ships a built-in editor)

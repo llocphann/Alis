@@ -1789,7 +1789,13 @@ Singleton {
             if (thumbgenProc.running) return
             thumbgenProc.directory = root._pendingThumbnailDir
             thumbgenProc._size = root._pendingThumbnailSize
-            thumbgenProc.command = ["/usr/bin/nice", "-n", "19", thumbgenScriptPath, "--size", root._pendingThumbnailSize, "--workers", "4", "--machine_progress", "-d", root._pendingThumbnailDir]
+            thumbgenProc.command = [
+                "env",
+                `ALIS_VENV=${Directories.alisVenvPath}`,
+                `ILLOGICAL_IMPULSE_VIRTUAL_ENV=${Directories.alisVenvPath}`,
+                "/usr/bin/nice", "-n", "19", thumbgenScriptPath,
+                "--size", root._pendingThumbnailSize, "--workers", "4", "--machine_progress", "-d", root._pendingThumbnailDir
+            ]
             root.thumbnailGenerationProgress = 0
             thumbgenProc.running = true
         }
@@ -1799,10 +1805,6 @@ Singleton {
         id: thumbgenProc
         property string directory
         property string _size: ""
-        environment: ({
-            "ALIS_VENV": Directories.alisVenvPath,
-            "ILLOGICAL_IMPULSE_VIRTUAL_ENV": Directories.alisVenvPath
-        })
         stdout: SplitParser {
             onRead: data => {
                 let match = data.match(/PROGRESS (\d+)\/(\d+)/)

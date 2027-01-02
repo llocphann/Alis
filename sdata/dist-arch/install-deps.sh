@@ -67,6 +67,7 @@ if [[ -n "${ONLY_MISSING_DEPS:-}" ]]; then
     [swaylock]="swaylock"
     [swayidle]="swayidle"
     [trans]="translate-shell"
+    [powerprofilesctl]="power-profiles-daemon"
     # Legacy/package-level checks with no direct command binary.
     [dunstify]="dunst"
     [syntax-highlighting]="syntax-highlighting"
@@ -183,13 +184,18 @@ install_pkgbuild_deps() {
 
   log_info "Installing missing: ${missing_deps[*]}"
 
-  local installflags="--needed"
-  $ask || installflags="$installflags --noconfirm"
+  local aur_flags="--needed"
+  $ask || aur_flags="$aur_flags --noconfirm"
+  local installflags="--disable-download-timeout $aur_flags"
 
-  # Install via pacman first (for official repos)
+  # Install via pacman first (for official repos); disable libalpm's 10s low-speed
+  # timeout so transient mirror hiccups do not abort non-interactive installs.
   pkg_sudo pacman -S $installflags "${missing_deps[@]}" 2>/dev/null || {
-    # Some packages may be AUR-only, try with AUR helper
-    $AUR_HELPER -S $installflags "${missing_deps[@]}"
+    # Some packages may be AUR-only, try with AUR helper (retry once on mirror stall)
+    $AUR_HELPER -S $aur_flags "${missing_deps[@]}" || {
+      sleep 3
+      $AUR_HELPER -S $aur_flags "${missing_deps[@]}"
+    }
   }
 }
 
@@ -293,6 +299,22 @@ done
 if $_qs_shell_found; then
   pkg_sudo pacman -Sy 2>/dev/null || true
 fi
+
+arch_needs_power_profiles_daemon() {
+  # Satisfied when power-profiles-daemon, tlp-pd, or tuned-ppd is installed
+  # (both tlp-pd and tuned-ppd provide power-profiles-daemon on Arch).
+  if pacman -T power-profiles-daemon &>/dev/null 2>&1; then
+    return 1
+  fi
+  local _ppd_pkg
+  for _ppd_pkg in power-profiles-daemon tlp-pd tuned-ppd tlp; do
+    if pacman -Q "$_ppd_pkg" &>/dev/null 2>&1; then
+      return 1
+    fi
+  done
+  return 0
+}
+
 tui_info "Installing official repo packages..."
 
 # These packages are now in official Arch repos (extra) - NO AUR, NO COMPILATION!
@@ -304,6 +326,9 @@ OFFICIAL_PACKAGES=(
   niri
   starship
   eza
+  jq
+  sqlite
+  kde-cli-tools
   xwayland-satellite
 
   # Emoji font (CRITICAL — overview search, notifications, etc.)
@@ -342,6 +367,11 @@ OFFICIAL_PACKAGES=(
   # Video wallpaper support (thumbnail + SDDM background extraction)
   ffmpeg
 )
+
+if ${INSTALL_TOOLKIT:-true} && arch_needs_power_profiles_daemon; then
+  OFFICIAL_PACKAGES+=(power-profiles-daemon)
+  log_info "No power profile provider or TLP detected — adding power-profiles-daemon"
+fi
 
 installflags="--needed"
 $ask || installflags="$installflags --noconfirm"
@@ -582,55 +612,67 @@ unset _meta_dir _meta_build_dir _alis_ver
 
 #####################################################################################
 # Post-install: Check for Qt/Quickshell ABI mismatch
-# pacman -Syu may update Qt while quickshell-git/quickshell-bin (AUR) was built
-# against the old Qt. Quickshell uses Qt private APIs, so minor bumps break ABI.
+# pacman -Syu may update Qt while quickshell (extra repo or AUR) was built
+# against the previous Qt minor version. Quickshell uses Qt private APIs, so
+# any Qt minor bump breaks ABI and causes runtime crashes until rebuilt.
 #####################################################################################
 if command -v qs >/dev/null 2>&1; then
-  qs_abi_output="$(timeout 5 env QT_QPA_PLATFORM=offscreen qs --version 2>&1 || true)"
-  if echo "$qs_abi_output" | grep -qiE "built against Qt|Qt.*mismatch|incompatible Qt"; then
-    log_warning "Qt/Quickshell ABI mismatch detected!"
-    log_warning "Quickshell was built against a different Qt version than what is installed."
-    log_warning "The shell will crash until quickshell is rebuilt."
-
-    qs_rebuild_pkg=""
-    if pacman -Qi quickshell-git &>/dev/null; then
-      qs_rebuild_pkg="quickshell-git"
-    elif pacman -Qi quickshell-bin &>/dev/null; then
-      qs_rebuild_pkg="quickshell-bin"
+  _qs_abi_mismatch=false
+  _qs_abi_detail=""
+  if declare -F _doctor_abi_detect >/dev/null 2>&1; then
+    if ! _doctor_abi_detect; then
+      _qs_abi_mismatch=true
+      _qs_abi_detail="${_doctor_abi_msg:-Qt/Quickshell ABI mismatch}"
     fi
-
-    if [[ -n "$qs_rebuild_pkg" && -n "${AUR_HELPER:-}" ]]; then
-      # Determine correct rebuild method:
-      # - Foreign/AUR package: --rebuild triggers source compilation
-      # - Binary repo (CachyOS, chaotic-aur): -Sa forces AUR source build
-      qs_rebuild_cmd=""
-      if pacman -Qm "$qs_rebuild_pkg" &>/dev/null; then
-        qs_rebuild_cmd="$AUR_HELPER -S --rebuild --noconfirm $qs_rebuild_pkg"
-      else
-        qs_rebuild_cmd="$AUR_HELPER -Sa --noconfirm $qs_rebuild_pkg"
+  else
+    qs_abi_output="$(timeout 5 env QT_QPA_PLATFORM=offscreen qs --version 2>&1 || true)"
+    if echo "$qs_abi_output" | grep -qiE "built against Qt|Qt.*mismatch|incompatible Qt"; then
+      _qs_abi_mismatch=true
+      _qs_abi_detail="$qs_abi_output"
+    else
+      _qs_path="$(command -v qs 2>/dev/null || true)"
+      _qs_bt=""
+      _qs_rt=""
+      [[ -n "$_qs_path" ]] && command -v strings >/dev/null 2>&1 && \
+        _qs_bt="$(strings "$_qs_path" 2>/dev/null | grep -P '^6\.\d+\.\d+$' | head -1 || true)"
+      [[ -L /usr/lib/libQt6Core.so.6 ]] && \
+        _qs_rt="$(readlink -f /usr/lib/libQt6Core.so.6 2>/dev/null | grep -oP '[0-9]+\.[0-9]+\.[0-9]+$' || true)"
+      if [[ -n "$_qs_bt" && -n "$_qs_rt" && "$_qs_bt" != "$_qs_rt" ]]; then
+        _qs_abi_mismatch=true
+        _qs_abi_detail="Quickshell built against Qt ${_qs_bt} but system has Qt ${_qs_rt}"
       fi
+    fi
+  fi
 
+  if $_qs_abi_mismatch; then
+    log_warning "Qt/Quickshell ABI mismatch detected! (${_qs_abi_detail})"
+    log_warning "Quickshell uses Qt private APIs and must be rebuilt against the installed Qt6 version."
+
+    _pinned_builder="${REPO_ROOT}/scripts/lib/quickshell-pinned-build.sh"
+    if [[ -f "$_pinned_builder" ]]; then
       do_rebuild=false
       if ! $ask; then
         do_rebuild=true
-      elif tui_confirm "Rebuild $qs_rebuild_pkg for current Qt version?"; then
+      elif tui_confirm "Build and install ABI-matched pinned Quickshell against current Qt6?"; then
         do_rebuild=true
       fi
 
       if $do_rebuild; then
-        log_info "Running: $qs_rebuild_cmd"
-        if eval "$qs_rebuild_cmd"; then
-          log_success "Rebuilt $qs_rebuild_pkg — ABI mismatch resolved"
+        _pb_args=(--arch-pkg)
+        $ask || _pb_args+=(--noconfirm)
+        log_info "Building ABI-matched pinned Quickshell via ${_pinned_builder}..."
+        if bash "$_pinned_builder" "${_pb_args[@]}"; then
+          rm -f "${XDG_CACHE_HOME:-$HOME/.cache}/alis-framework/alis/abi-check" \
+                "${XDG_CACHE_HOME:-$HOME/.cache}/alis/abi-check" 2>/dev/null || true
+          log_success "Rebuilt pinned Quickshell — ABI mismatch resolved"
         else
-          log_error "Rebuild failed. Try manually: ${qs_rebuild_cmd/--noconfirm /}"
+          log_error "Pinned Quickshell rebuild failed. Try manually: alis doctor --fix-abi"
         fi
       else
-        log_warning "To fix: ${qs_rebuild_cmd/--noconfirm /}"
+        log_warning "To fix later: alis doctor --fix-abi"
       fi
-    elif [[ -n "$qs_rebuild_pkg" ]]; then
-      log_warning "To fix: yay -Sa $qs_rebuild_pkg  (forces AUR source build; or use paru)"
     else
-      log_warning "Reinstall quickshell from official repos: sudo pacman -S quickshell"
+      log_warning "Run 'alis doctor --fix-abi' to rebuild Quickshell against current Qt6"
     fi
   fi
 fi

@@ -54,6 +54,7 @@ if [[ -n "${ONLY_MISSING_DEPS:-}" ]]; then
     [gum]="gum"
     [xwayland-satellite]="xwayland-satellite"
     [missioncenter]="io.missioncenter.MissionCenter"
+    [powerprofilesctl]="power-profiles-daemon"
   )
 
   _fed_installflags=""
@@ -163,6 +164,7 @@ FEDORA_CORE_PKGS=(
   rust
   cargo
   dbus-devel
+  sqlite-devel
   cairo-devel
   cairo-gobject-devel
   gobject-introspection-devel
@@ -175,7 +177,10 @@ FEDORA_CORE_PKGS=(
   curl
   wget
   ripgrep
+  jq
+  fish
   xdg-user-dirs
+  xdg-utils
   rsync
   git
   unzip
@@ -191,6 +196,7 @@ FEDORA_CORE_PKGS=(
 
   # Network
   NetworkManager
+  nm-connection-editor
   gnome-keyring
 
   # File manager runtime/build dep (Alis Files built locally via GTK4-rs)
@@ -207,6 +213,7 @@ FEDORA_CORE_PKGS=(
 FEDORA_QT6_PKGS=(
   qt6-qtbase
   qt6-qtdeclarative
+  qt6-qtdeclarative-devel
   qt6-qtsvg
   qt6-qtwayland
   qt6-qt5compat
@@ -225,6 +232,8 @@ FEDORA_QT6_PKGS=(
 
   # Qt theming
   qt6ct
+  plasma-integration
+  kde-cli-tools
   kde-gtk-config
   breeze-gtk
 )
@@ -298,7 +307,33 @@ if ${INSTALL_AUDIO:-true}; then
   v sudo dnf install $installflags "${FEDORA_AUDIO_PKGS[@]}"
 fi
 
+fedora_needs_power_profiles_daemon() {
+  if rpm -q --whatprovides power-profiles-daemon &>/dev/null 2>&1; then
+    return 1
+  fi
+  local _ppd_pkg
+  for _ppd_pkg in power-profiles-daemon tlp-pd tuned-ppd tlp; do
+    if rpm -q "$_ppd_pkg" &>/dev/null 2>&1; then
+      return 1
+    fi
+  done
+  if command -v systemctl &>/dev/null; then
+    local _ppd_unit
+    for _ppd_unit in power-profiles-daemon.service tlp-pd.service tuned-ppd.service tlp.service; do
+      if systemctl is-active --quiet "$_ppd_unit" 2>/dev/null \
+        || systemctl is-enabled --quiet "$_ppd_unit" 2>/dev/null; then
+        return 1
+      fi
+    done
+  fi
+  return 0
+}
+
 if ${INSTALL_TOOLKIT:-true}; then
+  if fedora_needs_power_profiles_daemon; then
+    FEDORA_TOOLKIT_PKGS+=(power-profiles-daemon)
+    log_info "No power profile provider or TLP detected — adding power-profiles-daemon"
+  fi
   log_info "Installing toolkit packages..."
   v sudo dnf install $installflags "${FEDORA_TOOLKIT_PKGS[@]}"
 fi
@@ -306,6 +341,12 @@ fi
 if ${INSTALL_SCREENCAPTURE:-true}; then
   log_info "Installing screen capture packages..."
   v sudo dnf install $installflags "${FEDORA_SCREENCAPTURE_PKGS[@]}"
+  if ! command -v ffmpeg &>/dev/null; then
+    log_info "Installing ffmpeg (allowing replacement of ffmpeg-free)..."
+    sudo dnf install -y --allowerasing ffmpeg 2>/dev/null || \
+      sudo dnf install -y ffmpeg-free 2>/dev/null || \
+      log_warning "Could not install ffmpeg"
+  fi
 fi
 
 if ${INSTALL_FONTS:-true}; then
@@ -384,23 +425,40 @@ install_github_binary() {
 # Wallpaper transitions are handled natively by Alis's built-in GPU shader;
 # external `awww` is optional and no longer installed by default.
 
-# darkly - Qt theme (download .rpm from GitHub)
+# darkly - Qt theme (COPR deltacopy/darkly first, fallback to GitHub release RPM)
 if ${INSTALL_FONTS:-true}; then
   if ! rpm -q darkly &>/dev/null; then
-    log_info "Installing darkly theme from GitHub..."
-    DARKLY_RPM_URL=$(curl -s "https://api.github.com/repos/Bali10050/darkly/releases/latest" | \
-      jq -r ".assets[] | select(.name | test(\"fc${FEDORA_VERSION}.*x86_64.rpm$\")) | .browser_download_url" | head -1)
-
-    # Fallback to any Fedora RPM if exact version not found
-    if [[ -z "$DARKLY_RPM_URL" || "$DARKLY_RPM_URL" == "null" ]]; then
-      DARKLY_RPM_URL=$(curl -s "https://api.github.com/repos/Bali10050/darkly/releases/latest" | \
-        jq -r '.assets[] | select(.name | test("fc[0-9]+.*x86_64.rpm$")) | .browser_download_url' | head -1)
-    fi
-
-    if [[ -n "$DARKLY_RPM_URL" && "$DARKLY_RPM_URL" != "null" ]]; then
-      v sudo dnf install -y "$DARKLY_RPM_URL"
+    log_info "Installing darkly Qt style..."
+    if sudo dnf copr enable -y deltacopy/darkly 2>/dev/null && sudo dnf install -y darkly 2>/dev/null; then
+      log_success "darkly installed from COPR (deltacopy/darkly)"
     else
-      log_warning "darkly RPM not found for Fedora ${FEDORA_VERSION}"
+      _fed_darkly_json="$(curl -fsSL "https://api.github.com/repos/Bali10050/darkly/releases/latest" 2>/dev/null || true)"
+      DARKLY_RPM_URL=""
+      if [[ -n "$_fed_darkly_json" ]] && command -v jq &>/dev/null; then
+        DARKLY_RPM_URL="$(printf '%s' "$_fed_darkly_json" | \
+          jq -r ".assets[]? | select(.name | test(\"fc${FEDORA_VERSION}.*x86_64\\\\.rpm$\")) | .browser_download_url" 2>/dev/null | head -1 || true)"
+
+        if [[ -z "$DARKLY_RPM_URL" || "$DARKLY_RPM_URL" == "null" ]]; then
+          DARKLY_RPM_URL="$(printf '%s' "$_fed_darkly_json" | \
+            jq -r '.assets[]? | select(.name | test("^darkly-[0-9].*\\.x86_64\\.rpm$") and (contains("openSUSE") | not)) | .browser_download_url' 2>/dev/null | head -1 || true)"
+        fi
+      fi
+
+      if [[ -z "$DARKLY_RPM_URL" || "$DARKLY_RPM_URL" == "null" ]]; then
+        _fed_darkly_latest="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/Bali10050/darkly/releases/latest" 2>/dev/null || true)"
+        _fed_darkly_tag="${_fed_darkly_latest##*/}"
+        _fed_darkly_ver="${_fed_darkly_tag#v}"
+        if [[ -n "$_fed_darkly_tag" && -n "$_fed_darkly_ver" && "$_fed_darkly_tag" != "latest" ]]; then
+          _cand="https://github.com/Bali10050/darkly/releases/download/${_fed_darkly_tag}/darkly-${_fed_darkly_ver}.fc${FEDORA_VERSION}.x86_64.rpm"
+          curl -fsSLI "$_cand" >/dev/null 2>&1 && DARKLY_RPM_URL="$_cand"
+        fi
+      fi
+
+      if [[ -n "$DARKLY_RPM_URL" && "$DARKLY_RPM_URL" != "null" ]]; then
+        sudo dnf install -y "$DARKLY_RPM_URL" || log_warning "darkly RPM install failed"
+      else
+        log_warning "darkly RPM not found for Fedora ${FEDORA_VERSION}"
+      fi
     fi
   fi
 fi
@@ -575,7 +633,7 @@ if ! fc-list | grep -qi "Geist"; then
   TEMP_DIR="/tmp/geist-font-$$"
   mkdir -p "$TEMP_DIR"
   if curl -fsSL -o "$TEMP_DIR/geist.zip" \
-    "https://github.com/vercel/geist-font/releases/latest/download/Geist.zip"; then
+    "https://github.com/vercel/geist-font/releases/latest/download/Geist.zip" 2>/dev/null; then
     unzip -o "$TEMP_DIR/geist.zip" -d "$TEMP_DIR" >/dev/null 2>&1
     find "$TEMP_DIR" -name "*.ttf" -exec cp {} "$FONT_DIR/" \;
     log_success "Geist font installed"
@@ -630,26 +688,9 @@ if ! rpm -q polkit-kde &>/dev/null; then
   v sudo dnf install -y polkit-kde
 fi
 
-#####################################################################################
-# Setup configuration files
-#####################################################################################
-tui_info "Setting up configuration files..."
-
-# GTK configuration
-setup-gtk-config "Bibata-Modern-Classic" "WhiteSur-dark" "adw-gtk3-dark" "Geist"
-
-# Kvantum configuration
-setup-kvantum-config "MaterialAdw"
-
-# Environment variables
-setup-environment-config "Bibata-Modern-Classic"
-
-# Terminal configuration
-setup-kitty-config
-setup-foot-config
-
-# Fish shell configuration
-setup-fish-config
+# Note: User dotfiles (GTK, Kvantum, kitty, foot, fish) are deployed by
+# Stage 3 (sdata/subcmd-install/3.files.sh) AFTER auto_backup_configs saves any
+# pre-existing user configs to $BACKUP_DIR. Do not overwrite ~/.config here.
 
 #####################################################################################
 # Python environment setup

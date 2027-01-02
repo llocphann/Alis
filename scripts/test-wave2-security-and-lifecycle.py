@@ -50,8 +50,8 @@ def _check_static_contracts() -> None:
     assert "${Cliphist.cliphistBinary} decode" not in ai_chat, "AiChat still references legacy cliphistBinary decode"
 
     net = (ROOT / "services/Network.qml").read_text(encoding="utf-8")
-    assert '["nmcli", "--", "dev", "wifi", "connect", accessPoint.ssid]' in net, "Network connect missing -- delimiter"
-    assert '["nmcli", "--", "connection", "down", "id", active.ssid]' in net, "Network down missing id delimiter"
+    assert '["env", "LANG=C", "LC_ALL=C", "nmcli", "--", "dev", "wifi", "connect", accessPoint.ssid]' in net, "Network connect missing -- delimiter"
+    assert '["env", "LANG=C", "LC_ALL=C", "nmcli", "--", "connection", "down", "id", active.ssid]' in net, "Network down missing id delimiter"
     assert 'wifi-sec.psk' not in net, "Network must never pass wifi-sec.psk in nmcli argv"
     assert 'wifi-connect.py' in net and 'stdinEnabled: true' in net, "Network password changes must stream secrets via stdin helper"
     assert 'ALIS_STANDALONE_WINDOW' in net and '"offscreen"' in net, "Network must skip nmcli monitor in standalone/offscreen sessions"

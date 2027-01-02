@@ -210,6 +210,7 @@ echo ""
 echo -e "${STY_BLUE}Desktop integration:${STY_RST}"
 echo "  xdg-desktop-portal, xdg-desktop-portal-gtk, xdg-desktop-portal-gnome"
 echo "  polkit, networkmanager, gnome-keyring, blueman"
+echo "  power-profiles-daemon (or tlp-pd / tuned-ppd for power profiles)"
 echo ""
 
 echo -e "${STY_BLUE}Optional but recommended:${STY_RST}"

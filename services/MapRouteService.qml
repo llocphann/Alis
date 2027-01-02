@@ -88,7 +88,7 @@ Singleton {
     }
 
     function _pumpRouteQueue(): void {
-        if (routeProc.running || root._routeQueue.length === 0)
+        if (routeProc.running || root._activeRouteJob !== null || root._routeQueue.length === 0)
             return
         const job = root._routeQueue.shift()
         root._activeRouteJob = job
@@ -111,11 +111,11 @@ Singleton {
         }
         if (job.eventStartIso.length > 0)
             args.push("--event-start", job.eventStartIso)
-        const gKey = String(Config.options?.calendar?.map?.googleApiKey || "").trim()
-        routeProc.environment = (gKey.length > 0 && root._normalizeProvider() === "google")
-            ? ({ ALIS_GOOGLE_ROUTES_API_KEY: gKey })
-            : ({ ALIS_GOOGLE_ROUTES_API_KEY: "" })
-
+        args.push("--api-key-stdin")
+        const gKey = String(Config.options?.calendar?.map?.googleApiKey || "").replace(/[\r\n\0]/g, "").trim()
+        const effectiveKey = (gKey.length > 0 && root._normalizeProvider() === "google") ? gKey : ""
+        routeProc._pendingSecretPayload = JSON.stringify({ ALIS_GOOGLE_ROUTES_API_KEY: effectiveKey }) + "\n"
+        routeProc.stdinEnabled = true
         routeProc.command = args
         routeProc.running = true
     }
@@ -188,8 +188,21 @@ Singleton {
     Process {
         id: routeProc
         running: false
+        stdinEnabled: true
+        property string _pendingSecretPayload: ""
         stdout: StdioCollector { id: routeOut }
+        onStarted: {
+            const payload = routeProc._pendingSecretPayload
+            routeProc._pendingSecretPayload = ""
+            routeProc.write(payload.length > 0 ? payload : "{}\n")
+            routeProc.stdinEnabled = false
+        }
+        onRunningChanged: {
+            if (!running)
+                routeProc._pendingSecretPayload = ""
+        }
         onExited: (code) => {
+            routeProc._pendingSecretPayload = ""
             const job = root._activeRouteJob
             root._activeRouteJob = null
             if (job) {
@@ -205,7 +218,9 @@ Singleton {
                     parsed = { ok: false, error: "Route lookup failed", query: job.dest }
                 if (parsed.ok)
                     root._storeRoute(job.key, parsed)
-                root.routeUpdated(job.key, parsed)
+                const emitKey = job.key
+                const emitData = parsed
+                Qt.callLater(() => root.routeUpdated(emitKey, emitData))
             }
             Qt.callLater(root._pumpRouteQueue)
         }

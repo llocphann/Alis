@@ -263,7 +263,7 @@ Singleton {
         const occupied = root.listForOutput(String(output ?? ""))
             .filter(item => String(item.id ?? "") !== String(excludeItemId ?? ""))
 
-        function isFree(x, y): bool {
+        function isFree(x, y) {
             for (const item of occupied) {
                 const itemX = Number(item.x ?? 0)
                 const itemY = Number(item.y ?? 0)

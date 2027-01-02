@@ -67,6 +67,7 @@ optdepends=(
   'plasma-browser-integration: browser MPRIS sessions and artwork'
   'plasma-integration: Qt platform theme integration'
   'polkit-gnome: optional standalone polkit agent (Alis ships a built-in Quickshell Polkit agent)'
+  'power-profiles-daemon: power profile switching (satisfied by power-profiles-daemon, tlp-pd, or tuned-ppd)'
   'qt6ct: Qt theme configuration'
   'socat: optional EasyEffects control transport for equalizer'
   'swappy: optional external screenshot annotation editor (Alis ships a built-in editor)'

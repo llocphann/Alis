@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Effects
+import Quickshell
 
 Item {
     id: root
@@ -88,19 +88,26 @@ Item {
             + (root.shadowBottom ? root.shadowExtent + 2 : 0)
         clip: true
 
-        RectangularShadow {
+        Loader {
+            id: frameShadowLoader
+            readonly property bool useNativeRectShadow: Quickshell.env("ALIS_QT_HAS_RECTANGULAR_SHADOW") !== "0"
+            active: shadowClip.visible
             x: body.x - shadowClip.x
             y: body.y - shadowClip.y
             width: body.width
             height: body.height
-            radius: body.surfaceRadius + root.shadowExtent * 0.75
-            blur: root.shadowExtent
-            spread: 0
-            offset: Qt.vector2d(0, 0)
-            color: root.shadowColor
-            // Connected bodies translate every frame and can reverse mid-slide.
-            // Keep the shadow live so cached FBO state cannot blink or lag.
-            cached: false
+            source: frameShadowLoader.useNativeRectShadow
+                ? Qt.resolvedUrl("../widgets/NativeRectangularShadow.qml")
+                : Qt.resolvedUrl("../widgets/MultiEffectShadowFallback.qml")
+
+            Binding { target: frameShadowLoader.item; property: "width"; value: body.width; when: frameShadowLoader.item !== null }
+            Binding { target: frameShadowLoader.item; property: "height"; value: body.height; when: frameShadowLoader.item !== null }
+            Binding { target: frameShadowLoader.item; property: "radius"; value: frameShadowLoader.useNativeRectShadow ? (body.surfaceRadius + root.shadowExtent * 0.75) : body.surfaceRadius; when: frameShadowLoader.item !== null }
+            Binding { target: frameShadowLoader.item; property: "blur"; value: root.shadowExtent; when: frameShadowLoader.item !== null }
+            Binding { target: frameShadowLoader.item; property: "spread"; value: 0; when: frameShadowLoader.item !== null }
+            Binding { target: frameShadowLoader.item; property: "offset"; value: Qt.vector2d(0, 0); when: frameShadowLoader.item !== null }
+            Binding { target: frameShadowLoader.item; property: "color"; value: root.shadowColor; when: frameShadowLoader.item !== null }
+            Binding { target: frameShadowLoader.item; property: "cached"; value: false; when: frameShadowLoader.item !== null }
         }
     }
 

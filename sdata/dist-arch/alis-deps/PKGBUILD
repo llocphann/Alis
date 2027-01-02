@@ -114,6 +114,7 @@ depends=(
 
   #--- Input / HW ---
   upower
+  power-profiles-daemon
   ddcutil
   geoclue
   fprintd

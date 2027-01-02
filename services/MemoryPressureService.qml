@@ -361,14 +361,20 @@ Singleton {
             root._vramCardIndex = -1
             if (failedIdx !== 0) {
                 root._vramProbeIdx = 0
-                root._triggerAsyncFileView(vramTotalFile, root._vramPath(0, "mem_info_vram_total"))
+                Qt.callLater(() => {
+                    if (root.enabled && root._vramProbeIdx === 0)
+                        root._triggerAsyncFileView(vramTotalFile, root._vramPath(0, "mem_info_vram_total"))
+                })
                 return
             }
         }
         const nextIdx = failedIdx + 1
         if (nextIdx < root._vramCards.length) {
             root._vramProbeIdx = nextIdx
-            root._triggerAsyncFileView(vramTotalFile, root._vramPath(nextIdx, "mem_info_vram_total"))
+            Qt.callLater(() => {
+                if (root.enabled && root._vramProbeIdx === nextIdx)
+                    root._triggerAsyncFileView(vramTotalFile, root._vramPath(nextIdx, "mem_info_vram_total"))
+            })
         } else {
             root._vramProbeIdx = -1
             root._vramCardIndex = -1
@@ -376,6 +382,10 @@ Singleton {
             root.currentVramTotalMb = 0
             root.currentVramUsedMb = 0
             root.currentVramRatio = 0
+            Qt.callLater(() => {
+                if (root._vramProbeIdx === -1)
+                    vramTotalFile.path = ""
+            })
         }
     }
 

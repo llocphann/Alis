@@ -59,6 +59,9 @@ done
 unset _alis_compat_helper
 
 qs_bin="${ALIS_QS_BIN:-/usr/bin/qs}"
+if [[ ! -x "$qs_bin" ]] && command -v qs >/dev/null 2>&1; then
+    qs_bin="$(command -v qs)"
+fi
 user_config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/alis"
 system_config_dir="${ALIS_SYSTEM_RUNTIME_DIR:-/usr/local/share/quickshell/alis}"
 fallback_system_config_dir="${ALIS_FALLBACK_SYSTEM_RUNTIME_DIR:-/usr/share/quickshell/alis}"
@@ -2352,12 +2355,23 @@ EOF
                     ;;
             esac
         done <<< "$_qs_sys_env"
-        # Use the manager's rich PATH (set by compositor + PAM login) which
-        # includes user dirs (~/.local/bin, flatpak exports, nvm, pnpm, etc.)
-        # absent from the minimal systemd unit PATH. ShellExec repeats this
-        # synchronization at user-app launch time to avoid a stale snapshot.
+        # Merge the manager's rich PATH (set by compositor + PAM login) with
+        # the current process PATH so user dirs (~/.local/bin, flatpak, nvm)
+        # are imported without discarding package-wrapper paths (e.g. NixOS
+        # makeWrapper runtimeDeps). ShellExec repeats this synchronization at
+        # user-app launch time to avoid a stale snapshot.
         if [[ -n "$_qs_sys_path" && "$_qs_sys_path" != "$PATH" ]]; then
             local _qs_merged="$_qs_sys_path"
+            local _qs_orig_entry _qs_ifs_saved="$IFS"
+            IFS=':'
+            for _qs_orig_entry in $PATH; do
+                [[ -z "$_qs_orig_entry" ]] && continue
+                case ":${_qs_merged}:" in
+                    *":${_qs_orig_entry}:"*) ;;
+                    *) _qs_merged="${_qs_merged}:${_qs_orig_entry}" ;;
+                esac
+            done
+            IFS="$_qs_ifs_saved"
             for _qs_p in /usr/local/bin /usr/bin; do
                 case ":${_qs_merged}:" in
                     *":${_qs_p}:"*) ;;
@@ -2368,6 +2382,32 @@ EOF
         fi
     fi
     _alis_ensure_utf8_locale
+
+    # Detect Qt < 6.9 so StyledRectangularShadow / ConnectedSurfaceFrame cleanly
+    # use MultiEffect fallback instead of Qt 6.9+'s RectangularShadow type.
+    if [[ -z "${ALIS_QT_HAS_RECTANGULAR_SHADOW:-}" ]]; then
+        local _qt_ver="" _qt_lib=""
+        for _qt_lib in /usr/lib/libQt6Core.so.6 /usr/lib64/libQt6Core.so.6 /usr/lib/x86_64-linux-gnu/libQt6Core.so.6; do
+            if [[ -L "$_qt_lib" ]]; then
+                _qt_ver="$(readlink -f "$_qt_lib" 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+$' || true)"
+                [[ -n "$_qt_ver" ]] && break
+            fi
+        done
+        if [[ -z "$_qt_ver" ]] && command -v qtpaths6 >/dev/null 2>&1; then
+            _qt_ver="$(qtpaths6 --qt-version 2>/dev/null | grep -oE '^[0-9]+\.[0-9]+\.[0-9]+' || true)"
+        fi
+        if [[ -z "$_qt_ver" && -n "${qs_bin:-}" && -x "$qs_bin" ]] && command -v ldd >/dev/null 2>&1; then
+            _qt_lib="$(ldd "$qs_bin" 2>/dev/null | awk '/libQt6Core\.so\.6/ {print $3; exit}' || true)"
+            [[ -n "$_qt_lib" ]] && _qt_ver="$(readlink -f "$_qt_lib" 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+$' || true)"
+        fi
+        if [[ "$_qt_ver" =~ ^6\.([0-9]+)\. ]]; then
+            if (( BASH_REMATCH[1] < 9 )); then
+                export ALIS_QT_HAS_RECTANGULAR_SHADOW=0
+            else
+                export ALIS_QT_HAS_RECTANGULAR_SHADOW=1
+            fi
+        fi
+    fi
 
     local _canonical_venv="${XDG_STATE_HOME:-$HOME/.local/state}/alis-framework/alis/.venv"
     local _cur_venv="${ALIS_VENV:-${ILLOGICAL_IMPULSE_VIRTUAL_ENV:-}}"
@@ -3441,14 +3481,13 @@ show_status_command() {
 
     local service_active="inactive" service_enabled="disabled" service_pid=""
     if command -v systemctl >/dev/null 2>&1; then
-        local _sd_info=""
-        _sd_info="$(systemctl --user show -p ActiveState -p MainPID --value alis.service 2>/dev/null || true)"
-        if [[ -n "$_sd_info" ]]; then
-            {
-                IFS= read -r service_active || true
-                IFS= read -r service_pid || true
-            } <<< "$_sd_info"
-        fi
+        local _sd_key="" _sd_val=""
+        while IFS='=' read -r _sd_key _sd_val; do
+            case "$_sd_key" in
+                ActiveState) service_active="$_sd_val" ;;
+                MainPID) service_pid="$_sd_val" ;;
+            esac
+        done <<< "$(systemctl --user show -p ActiveState -p MainPID alis.service 2>/dev/null || true)"
         [[ -z "$service_active" ]] && service_active="inactive"
         service_enabled="$(service_link_summary)"
         [[ "$service_pid" == "0" ]] && service_pid=""
