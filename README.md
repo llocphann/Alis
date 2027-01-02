@@ -7,6 +7,16 @@
 [![Repo Size](https://img.shields.io/github/languages/code-size/llocphann/Alis?style=for-the-badge&label=SIZE&labelColor=1e202b&color=86dbce&logo=files&logoColor=cad3f5)](https://github.com/llocphann/Alis)
 [![License](https://img.shields.io/github/license/llocphann/Alis?style=for-the-badge&label=LICENSE&labelColor=1e202b&color=86dbc0&logo=gnu&logoColor=cad3f5)](LICENSE)
 
+<p>
+  <sub>Works on</sub>&nbsp;&nbsp;
+  <img src="https://cdn.simpleicons.org/archlinux/1793D1" alt="Arch Linux" title="Arch Linux" height="18" align="absmiddle" />&nbsp;&nbsp;
+  <img src="https://cdn.simpleicons.org/fedora/51A2DA" alt="Fedora" title="Fedora" height="18" align="absmiddle" />&nbsp;&nbsp;
+  <img src="https://cdn.simpleicons.org/ubuntu/E95420" alt="Ubuntu" title="Ubuntu" height="18" align="absmiddle" />&nbsp;&nbsp;
+  <img src="https://cdn.simpleicons.org/debian/D70A53" alt="Debian" title="Debian" height="18" align="absmiddle" />&nbsp;&nbsp;
+  <img src="https://cdn.simpleicons.org/opensuse/73BA25" alt="openSUSE" title="openSUSE" height="18" align="absmiddle" />&nbsp;&nbsp;
+  <img src="https://cdn.simpleicons.org/nixos/5277C3" alt="NixOS" title="NixOS" height="18" align="absmiddle" />
+</p>
+
 [Video Showcase](#video-showcase) · [Resource Usage](#resource-usage) · [Ecosystem](#ecosystem-repositories) · [Quick Start](#quick-start) · [Documentation](#documentation) · [Star History](#star-history) · [Thanks](#thanks)
 
 </div>
